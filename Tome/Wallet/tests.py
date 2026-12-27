@@ -13,6 +13,7 @@ from Wallet.asset_creation import build_asset_operation, create_asset_for_user
 from Wallet.models import AssetCreationRequest, TrackedAsset, TrackedAssetHolding, UserWallet, WalletAddress, WalletProfile, WalletPreferences
 from API.models import MessageChannelPolicy
 from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
+from Settings.models import UserProfile
 from Listings.models import DecPokerGameInstance, DecPokerHand
 from Wallet.rip10 import (
     RIP10ValidationError,
@@ -1431,6 +1432,7 @@ class SendFundsViewTests(TestCase):
     @patch('Wallet.views.RPC.importprivkey')
     def test_create_profile_derives_next_external_address(self, mock_importprivkey, mock_network_mode):
         self.client.force_login(self.user)
+        UserProfile.objects.update_or_create(user=self.user, defaults={'rpc_endpoint_mode': 'local'})
         WalletProfile.objects.create(
             wallet=self.user_wallet,
             address=WalletAddress.objects.get(wallet=self.user_wallet, index=0, is_change=False),
@@ -1453,6 +1455,10 @@ class SendFundsViewTests(TestCase):
         self.assertFalse(created_profile.is_main)
         self.assertTrue(created_profile.address.address)
         mock_importprivkey.assert_called_once()
+        self.assertEqual(
+            mock_importprivkey.call_args.args[1],
+            f'defitome-{created_profile.address.address}',
+        )
 
     @patch('Wallet.views._active_network_mode', return_value='testnet')
     def test_set_main_profile_updates_send_receive_source(self, mock_network_mode):

@@ -21,6 +21,7 @@ from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfi
 from .wallet import Wallet
 from .asset_creation import create_asset_for_user
 from .asset_tracking import classify_asset_type, sync_tracked_assets
+from .node_keys import import_key_to_node
 from .rpc import RPC, create_and_send_evr_transaction, create_and_send_asset_transfer_transaction
 from API.models import AtomicSwapTransferMessage, DexMarketEventMessage, MessageChannelPolicy
 from Listings.models import DecPokerHand
@@ -284,7 +285,7 @@ def _ensure_external_wallet_address(user_wallet, index):
     wallet_instance = _wallet_for_network(user_wallet)
     address = wallet_instance.get_address(index=index)
     wif = wallet_instance.get_wif(index=index)
-    RPC.importprivkey(wif, str(user_wallet.entropy), False)
+    import_key_to_node(wif, address)
     address_record, _created = WalletAddress.objects.get_or_create(
         wallet=user_wallet,
         network_mode=network_mode,
@@ -1218,7 +1219,7 @@ def portfolio(request):
             )
             address = wallet.address()
             wif = wallet.wif()
-            RPC.importprivkey(wif, str(user_wallet.entropy), False)
+            import_key_to_node(wif, address)
             WalletAddress.objects.get_or_create(
                 wallet=user_wallet,
                 network_mode=_active_network_mode(),
