@@ -10,6 +10,7 @@ than adding standalone Markdown files at the repository root.
 
 - [Asset integration summary](ASSET_INTEGRATION_SUMMARY.md)
 - [Asset type reference](EVRMORE_ASSET_TYPES.md)
+- [ASSET_METADATA_SPEC.md](ASSET_METADATA_SPEC.md): fields of the Evrmore asset metadata file, implemented in `Tome/Media/asset_metadata.py`
 - [Asset integration security summary](SECURITY_SUMMARY.md)
 
 ### NFTs

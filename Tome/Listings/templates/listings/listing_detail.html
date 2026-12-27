@@ -344,6 +344,12 @@
             </div>
             {% endif %}
             
+            {% if asset_metadata.fields %}
+            <div class="nft-info-box" style="margin-top: 1rem;">
+                {% include "media/asset_metadata.html" %}
+            </div>
+            {% endif %}
+
             <div class="swap-info">
                 <div class="swap-info-title">Atomic Asset Exchange</div>
                 <div class="swap-info-text">

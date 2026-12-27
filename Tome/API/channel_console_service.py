@@ -225,7 +225,7 @@ def _validate_existing_channel_asset_binding(channel_asset_name, channel_key, ne
     if not (isinstance(existing_asset_data, dict) and existing_asset_data):
         return ''
 
-    cid = _extract_asset_ipfs_hash(existing_asset_data)
+    cid = extract_asset_ipfs_hash(existing_asset_data)
     if not cid:
         raise ValueError(
             'This channel asset already exists on-chain without valid console metadata and cannot be rebound safely.'
@@ -518,7 +518,7 @@ def _create_channel_console_asset_for_user(user, data, network_mode):
     }
 
 
-def _extract_asset_ipfs_hash(asset_data):
+def extract_asset_ipfs_hash(asset_data):
     if not isinstance(asset_data, dict):
         return ''
     for key in (
@@ -565,7 +565,7 @@ def _validated_channel_console(asset_name):
     asset_data = evrmore_rpc.get_asset_data(normalized_name)
     if not (isinstance(asset_data, dict) and asset_data):
         raise ValueError('Messaging channel asset was not found on the selected network.')
-    cid = _extract_asset_ipfs_hash(asset_data)
+    cid = extract_asset_ipfs_hash(asset_data)
     if not cid:
         raise ValueError('Messaging channel asset has no on-chain IPFS metadata CID.')
     payload = KuboAPIUploader().download_json(cid)
@@ -774,7 +774,7 @@ def _scan_channel_console_assets(asset_pattern, count, start, resolved_network_m
                 })
                 continue
 
-            cid = _extract_asset_ipfs_hash(asset_data)
+            cid = extract_asset_ipfs_hash(asset_data)
             if not cid:
                 error = 'confirmed_asset_missing_ipfs_hash'
                 _update_policy_chain_metadata(

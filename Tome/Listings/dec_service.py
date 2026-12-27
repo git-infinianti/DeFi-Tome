@@ -31,6 +31,7 @@ from API.unified_workflow_policy import (
     UNIFIED_WORKFLOW_STRICT_RULES,
 )
 from Media.address_metadata import _sign_metadata_message, _verify_metadata_signature
+from Media.asset_metadata import build_asset_metadata
 from Media.kubo_api import KuboAPIUploader
 from Tome.rpc_client import using_network_mode
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
@@ -1175,6 +1176,11 @@ def _funded_address_and_wif(user, network_mode, minimum_evr):
 
 def _build_reward_metadata(instance_name, reward_asset_name, network_mode):
     return {
+        **build_asset_metadata(reward_asset_name, {
+            "name": f"{instance_name} reward token",
+            "description": f"Reward token for the DeFi Tome poker game {instance_name}.",
+            "type": "Tokens",
+        }),
         "schema": "defitome.dec-reward-token",
         "version": 1,
         "asset_name": reward_asset_name,

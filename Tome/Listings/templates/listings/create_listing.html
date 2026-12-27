@@ -455,6 +455,33 @@
                         <div class="help-text">Metadata v1 supports one image only. Selecting an existing image disables new upload.</div>
                     </div>
 
+                    <details class="form-group">
+                        <summary style="cursor: pointer; color: var(--text-secondary);">More details (optional)</summary>
+                        <div class="help-text" style="margin: 0.5rem 0 1rem;">Anything you enter here is stored with the asset on a public network and cannot be removed later.</div>
+                        {% for detail in mint_detail_fields %}
+                        <div class="form-group">
+                            <label for="mint_meta_{{ detail.key }}">{{ detail.label }}</label>
+                            {% if detail.key == 'forsale' %}
+                            <select id="mint_meta_forsale" name="mint_meta_forsale">
+                                <option value="">Not stated</option>
+                                <option value="true" {% if detail.value == 'true' %}selected{% endif %}>Yes</option>
+                                <option value="false" {% if detail.value == 'false' %}selected{% endif %}>No</option>
+                            </select>
+                            {% else %}
+                            <input id="mint_meta_{{ detail.key }}" name="mint_meta_{{ detail.key }}" value="{{ detail.value }}">
+                            {% endif %}
+                            {% if detail.key == 'forsale_price' %}<div class="help-text">A number, a space and a currency, such as 5000 EVR.</div>{% endif %}
+                            {% if detail.key == 'contact_address' %}<div class="help-text">Separate lines with the | character.</div>{% endif %}
+                            {% if detail.key == 'keywords' %}<div class="help-text">Separate keywords with commas.</div>{% endif %}
+                        </div>
+                        {% endfor %}
+                        <div class="form-group">
+                            <label for="mint_icon_file">Icon</label>
+                            <input id="mint_icon_file" name="mint_icon_file" type="file" accept="image/png">
+                            <div class="help-text">A PNG image of exactly 32 by 32 pixels.</div>
+                        </div>
+                    </details>
+
                     <div class="form-actions">
                         <button type="submit" class="btn btn-primary">Mint Unique Asset</button>
                     </div>
