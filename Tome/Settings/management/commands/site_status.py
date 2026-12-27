@@ -1,0 +1,71 @@
+import requests
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.core.management.base import BaseCommand, CommandError
+
+from API.models import MessageChannelPolicy
+from Tome.rpc_client import RPC, get_default_rpc_endpoint_mode
+
+
+def node_report():
+    """Return whether the node has caught up with its peers, and a sentence saying where it is."""
+    try:
+        chain = RPC.getblockchaininfo()
+        peers = int(RPC.getnetworkinfo()['connections'])
+        blocks, headers = int(chain['blocks']), int(chain['headers'])
+    except Exception as exc:
+        return False, f'no usable answer ({type(exc).__name__}); it may still be starting'
+    if not peers:
+        return False, f'at block {blocks:,}, but connected to no other node'
+    if blocks == 0 or headers - blocks > 1:
+        return False, f'catching up, at block {blocks:,} of {headers:,} ({peers} peers)'
+    return True, f'up to date at block {blocks:,} ({peers} peers)'
+
+
+def ipfs_report():
+    try:
+        response = requests.post(f'{settings.IPFS_STORAGE_API_URL.rstrip("/")}/version', timeout=5)
+        response.raise_for_status()
+        return True, f'running, version {response.json()["Version"]}'
+    except Exception as exc:
+        return False, f'no usable answer ({type(exc).__name__})'
+
+
+class Command(BaseCommand):
+    help = 'Show whether the node, IPFS and the optional parts of this site are ready.'
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--synced',
+            action='store_true',
+            help='Only check that the node has caught up; fail if it has not.',
+        )
+
+    def handle(self, *args, **options):
+        synced, node = node_report()
+        if options['synced']:
+            if not synced:
+                raise CommandError(node)
+            self.stdout.write(node)
+            return
+
+        ipfs_ok, ipfs = ipfs_report()
+        channel = MessageChannelPolicy.objects.filter(
+            status='active',
+            network_mode='testnet',
+            chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
+        ).exists()
+        google = settings.GOOGLE_OAUTH_CLIENT_ID and settings.GOOGLE_OAUTH_CLIENT_SECRET
+        discord = settings.DISCORD_OAUTH_CLIENT_ID and settings.DISCORD_OAUTH_CLIENT_SECRET
+        rows = [
+            ('Testnet node', synced, node),
+            ('IPFS', ipfs_ok, ipfs),
+            ('Node for new accounts', get_default_rpc_endpoint_mode() == 'local', get_default_rpc_endpoint_mode()),
+            ('Sending', not settings.CHAIN_BROADCAST_PAUSED, 'paused' if settings.CHAIN_BROADCAST_PAUSED else 'on'),
+            ('Admin account', User.objects.filter(is_superuser=True).exists(), ''),
+            ('Swap channel', channel, 'active' if channel else 'not set up; swaps are refused until it is'),
+            ('Google sign-in', bool(google), 'keys set' if google else 'no keys'),
+            ('Discord sign-in', bool(discord), 'keys set' if discord else 'no keys'),
+        ]
+        for name, ready, detail in rows:
+            self.stdout.write(f'{"[ok]" if ready else "[--]"} {name}{": " + detail if detail else ""}')

@@ -6,6 +6,8 @@ small API.
 
 ## Setup
 
+The [test site](TEST_SITE.md) does this for you.
+
 1. Create one shared key: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 2. In the DeFi Tome `.env`, set `COMPANION_BOT_KEY` to that key, and
    `COMPANION_BOT_INVITE_URL` to the bot's invite link if you want one shown.

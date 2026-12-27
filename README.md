@@ -131,6 +131,13 @@ DeFiTome/
 - Kubo/IPFS for metadata and media
 - Server-rendered Django templates with vanilla JavaScript and shared CSS
 
+## Run a Test Site
+
+With Docker installed, start the site, a testnet node, IPFS and backups together:
+double-click `test-site.cmd` on Windows or `test-site.command` on Mac, or run
+`./test-site.sh` on Linux. The [guide](.github/docs/TEST_SITE.md) covers a public address,
+the Discord bot, and what it costs to run.
+
 ## Local Development
 
 ### Prerequisites

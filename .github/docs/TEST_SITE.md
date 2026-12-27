@@ -1,0 +1,158 @@
+# Test site
+
+Runs a complete DeFi Tome on one computer: the site, an Evrmore testnet node, IPFS,
+the scheduled jobs and daily backups. A public web address and the Discord bot are
+optional. It works on Windows, Mac and Linux, and uses test coins only: sending on
+mainnet is switched off.
+
+## 1. Install Docker
+
+| System | What to install |
+| --- | --- |
+| Windows 10 or 11 | [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) |
+| Mac (Apple or Intel chip) | [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) |
+| Linux | [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin |
+
+Docker Desktop is free for personal use. Plan for 8 GB of memory and 40 GB of free disk.
+
+## 2. Start it
+
+Get the code with `git clone`, or download the ZIP from GitHub and extract all of it.
+
+| System | Start |
+| --- | --- |
+| Windows | Double-click `test-site.cmd` |
+| Mac | Double-click `test-site.command`. If macOS blocks it, open Terminal in the folder and run `sh test-site.sh` |
+| Linux | `./test-site.sh` |
+
+The first start downloads and builds everything, which takes several minutes. Then open
+<http://localhost:8000>. Only this computer can open that address.
+
+The first start also creates `deploy/.env` with this site's secrets. **Copy that file
+somewhere safe now, away from the backups.** Without it, the wallets on the site cannot
+be recovered.
+
+## 3. Create your admin account and check the parts
+
+Commands are typed in a terminal in the project folder. On Windows use `test-site.cmd`,
+on Mac and Linux `./test-site.sh`:
+
+| Command | What it does |
+| --- | --- |
+| `./test-site.sh admin` | Creates an administrator |
+| `./test-site.sh status` | Shows what is ready and what is missing |
+| `./test-site.sh logs` | Shows what is happening; add a part's name, such as `logs node` |
+| `./test-site.sh node getpeerinfo` | Sends a command to the node |
+| `./test-site.sh backup` | Makes a backup now |
+| `./test-site.sh stop` | Stops everything and keeps all data |
+
+The node first downloads the test blockchain. Until `status` says it is up to date,
+balances and sending do not work and the scheduled jobs wait. If it stays "connected to
+no other node" for an hour, the testnet may be down or need another Evrmore version.
+Compare the block number with the
+[testnet explorer](https://evr-rpc-testnet.evrmorecoin.org/explorer).
+
+The node looks up its first peers by itself, so nothing has to be opened in your router.
+
+## 4. Get test coins
+
+We know of no faucet that gives out Evrmore test coins. The testnet can be mined on an
+ordinary processor. Let the node mine into its own wallet once it is up to date, then send
+the coins to your address on the site (**Portfolio > Receive**):
+
+```bash
+./test-site.sh node setgenerate true 1
+./test-site.sh node getbalance
+./test-site.sh node sendtoaddress YOUR_ADDRESS 1000
+./test-site.sh node setgenerate false
+```
+
+The first command starts mining on one processor core and the last one stops it. How long
+a block takes depends on how many others are mining. Mined coins count in the balance
+after 100 more blocks, roughly 100 minutes. Do not mine straight to an address on the
+site: it does not know that new coins must wait, and sending from it can fail meanwhile.
+
+## 5. Switch on swaps
+
+Swaps are refused until the site has a verified message channel. Sign in as the
+administrator, with a wallet that holds at least 610 test EVR:
+
+1. Create a main asset at `/wallet/portfolio/admin/assets/create/`. Choose **Broadcast**.
+   It costs 500 EVR.
+2. After about two minutes, select **Sync balance** in the portfolio.
+3. At `/wallet/portfolio/admin/messaging-channels/`, choose that asset and keep the
+   suggested values. It costs 100 EVR.
+4. After about two minutes, activate it, with your asset's and your administrator's name:
+
+   ```bash
+   docker compose -f deploy/compose.yaml exec site python manage.py bootstrap_message_channels --channel-name "YOURASSET~SWAPFLOWV5" --admin-username YOU --system-username YOU
+   ```
+
+`status` then shows the swap channel as active.
+
+## Open it to other people (optional)
+
+[Tailscale](https://tailscale.com/) gives the site a free, permanent `https` address
+without a domain or router changes. Its free plan is for non-commercial use.
+
+1. Create a Tailscale account. On its **DNS** page, turn on **MagicDNS** and **HTTPS
+   Certificates**. New accounts allow Funnel by default; if yours does not, follow
+   [these steps](https://tailscale.com/docs/features/tailscale-funnel).
+2. In `deploy/.env`, set `COMPOSE_PROFILES=public` and start the site again.
+3. Run `./test-site.sh logs public`, open the sign-in link it shows and approve the
+   machine. In the Tailscale admin page, choose **Disable key expiry** for it, or it goes
+   offline after 180 days.
+4. Copy its full name, such as `defitome.tail1234.ts.net`, into `PUBLIC_HOST` in
+   `deploy/.env` and start the site again. The first visit can take a minute.
+
+Anyone with the address can sign up. The server holds the keys of every wallet on it, so
+tell people it is a test and keep the computer itself secure.
+
+## Discord bot (optional)
+
+1. Create an application and bot in the
+   [Discord Developer Portal](https://discord.com/developers/applications). Under **Bot**,
+   turn on all three **Privileged Gateway Intents**, or the bot cannot start.
+2. In `deploy/.env`, set `DISCORD_BOT_TOKEN`, and add `bot` to the profiles, for example
+   `COMPOSE_PROFILES=public,bot`. Start the site again.
+
+The link between the bot and the site is already set up. The bot's channel is in
+`configuration.json` in the Evrmore-Bot repository. To run your own copy of the bot, set
+`BOT_SOURCE` in `deploy/.env` to its folder.
+
+## Google and Discord sign-in (optional)
+
+Set `PUBLIC_HOST` first, then follow [the steps](SOCIAL_SIGN_IN.md) and put the four
+values in `deploy/.env`. The return addresses start with `https://` and your public host.
+
+## Where to run it
+
+Prices checked on 27 December 2026, before tax. All of them run the same setup.
+
+| Where | Cost per month | Good to know |
+| --- | --- | --- |
+| Your own computer | Electricity: about $1.40 at 10 W, $6.80 at 50 W ([18.64 cents/kWh](https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_3)) | The site is offline when the computer is off or asleep |
+| [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) | $0 for 2 ARM cores and 12 GB | Needs a payment card to sign up, is often out of capacity, and may take back idle servers |
+| [OVHcloud VPS-1](https://us.ovhcloud.com/vps/) | From $4.54 for 4 GB and 40 GB of disk | Always on. The lowest price can need a longer commitment |
+| [Hetzner CX23](https://www.hetzner.com/cloud/cost-optimized) | €5.99 for 4 GB and 40 GB of disk | Shown as sold out when checked |
+
+Start on your own computer. To move later, stop the site, then move `deploy/.env` and the
+Docker volumes `defitome_site-data` and `defitome_bot-data`. The rest is downloaded again,
+except files people uploaded, which are in `defitome_ipfs-data`.
+
+## Backups and updates
+
+- Backups are made daily into `deploy/backups/` and kept for 14 days. They cover the
+  site's and the bot's databases, but not `deploy/.env` or uploaded files.
+- To restore, follow the [operator runbook](OPERATOR_RUNBOOK.md#restore).
+- To update, get the new code into the same folder and start again. With a new ZIP, copy
+  `deploy/.env` over from the old folder first.
+- To stop all sending in an emergency, set `CHAIN_BROADCAST_PAUSED=True` in `deploy/.env`
+  and start again.
+
+## What has been checked
+
+Site, jobs, node, IPFS and backups were run together on Linux with the released Evrmore
+1.1.0 node on a private chain: sign-up, wallet, sending, upload, swap channel, restart.
+The Windows and Mac start files were run on Linux with stand-ins. Not yet tried:
+the live testnet, a real Windows or Mac computer, Tailscale, and real Discord.

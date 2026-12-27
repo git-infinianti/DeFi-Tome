@@ -5,6 +5,8 @@
 .ipynb
 *.db
 db.sqlite3
+Tome/staticfiles/
+deploy/backups/
 evrmore_auth.sqlite3
 migrations/
 __pycache__/

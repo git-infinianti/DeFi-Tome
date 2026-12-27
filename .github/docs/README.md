@@ -8,6 +8,7 @@ than adding standalone Markdown files at the repository root.
 
 ### Operations and Security
 
+- [Test site](TEST_SITE.md): run everything on one computer or server
 - [Operator runbook](OPERATOR_RUNBOOK.md)
 - [Testnet release criteria](TESTNET_RELEASE_CRITERIA.md)
 - [Threat model](THREAT_MODEL.md)

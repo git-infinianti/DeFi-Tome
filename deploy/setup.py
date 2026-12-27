@@ -1,0 +1,70 @@
+"""Create deploy/.env with fresh secrets. Never changes a file that already exists."""
+import base64
+import os
+import secrets
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TEMPLATE = """\
+# Settings and secrets of this DeFi Tome test site. Never share this file.
+# Keep a copy somewhere safe: without WALLET_ENCRYPTION_KEYS, wallets cannot be recovered.
+# After a change, start the site again.
+
+# Optional parts: public, bot, or public,bot
+COMPOSE_PROFILES=
+
+# Public address, without https://, for example defitome.tail1234.ts.net
+PUBLIC_HOST=
+# Only for signing Tailscale in without opening the link in its log
+TAILSCALE_AUTH_KEY=
+
+# Discord bot
+DISCORD_BOT_TOKEN=
+COMPANION_BOT_INVITE_URL=
+
+# Sign-in with Google and Discord. Steps: .github/docs/SOCIAL_SIGN_IN.md
+GOOGLE_OAUTH_CLIENT_ID=
+GOOGLE_OAUTH_CLIENT_SECRET=
+DISCORD_OAUTH_CLIENT_ID=
+DISCORD_OAUTH_CLIENT_SECRET=
+
+# Emergency stop: True keeps every transaction from being sent
+CHAIN_BROADCAST_PAUSED=False
+
+# Created for this site. Do not change these.
+DJANGO_SECRET_KEY={django}
+EVRMORE_AUTH_JWT_SECRET={jwt}
+WALLET_ENCRYPTION_KEYS={wallet}
+RPC_PASSWORD={rpc}
+COMPANION_BOT_KEY={companion}
+"""
+
+
+def main():
+    backups = HERE / 'backups'
+    backups.mkdir(exist_ok=True)
+    if hasattr(os, 'chown') and os.geteuid() == 0:
+        os.chown(backups, 1000, 1000)  # the account the containers use
+    content = TEMPLATE.format(
+        django=secrets.token_urlsafe(50),
+        jwt=secrets.token_urlsafe(50),
+        wallet=base64.urlsafe_b64encode(os.urandom(32)).decode(),
+        rpc=secrets.token_urlsafe(32),
+        companion=secrets.token_urlsafe(32),
+    )
+    path = HERE / '.env'
+    try:
+        # "x" refuses to replace an existing file, whose keys protect real wallets.
+        with open(path, 'x', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as file:
+            file.write(content)
+    except FileExistsError:
+        print(f'{path.name} already exists and was left alone.')
+        return
+    owner = HERE.stat()
+    if hasattr(os, 'chown') and os.geteuid() == 0:
+        os.chown(path, owner.st_uid, owner.st_gid)
+    print('Created deploy/.env with new secrets.')
+
+
+if __name__ == '__main__':
+    main()

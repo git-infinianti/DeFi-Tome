@@ -1,0 +1,4 @@
+# Windows checkouts must not change these: Linux containers cannot run scripts with CRLF.
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.command text eol=lf

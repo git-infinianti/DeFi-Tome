@@ -1,0 +1,106 @@
+"""Run the scheduled jobs from the operator runbook, one at a time, and daily backups."""
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+MINUTE = 60
+TESTNET = ['--network', 'testnet']
+# (command, seconds between runs)
+CHAIN_JOBS = [
+    (['reconcile_swap_settlements', *TESTNET], 5 * MINUTE),
+    (['reconcile_market_fills', *TESTNET], 5 * MINUTE),
+    (['reconcile_unique_mint_requests', *TESTNET], 5 * MINUTE),
+    (['purge_expired_swap_offers', *TESTNET], 60 * MINUTE),
+    (['reconcile_channel', '--channel', 'tome0808_swapflow', *TESTNET], 15 * MINUTE),
+    (['reconcile_dec_channel', *TESTNET], 15 * MINUTE),
+]
+DATABASES = [
+    Path('/data/db.sqlite3'),
+    Path('/data/evrmore_auth.sqlite3'),
+    Path('/bot-data/wallet.db'),
+]
+BACKUPS = Path('/backups')
+KEEP_DAYS = 14
+
+
+def log(message):
+    print(f'{datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} {message}', flush=True)
+
+
+def manage(*command):
+    """Run a manage.py command; return whether it worked and its last line of output."""
+    try:
+        result = subprocess.run(
+            [sys.executable, 'manage.py', *command], capture_output=True, text=True, timeout=600,
+        )
+    except subprocess.TimeoutExpired:
+        return False, 'stopped after 10 minutes'
+    lines = (result.stdout if result.returncode == 0 else result.stderr).strip().splitlines()
+    return result.returncode == 0, lines[-1] if lines else ''
+
+
+def back_up(databases=None, folder=None):
+    """Copy each database into today's folder and drop folders older than KEEP_DAYS."""
+    folder = folder or BACKUPS
+    today = folder / f'{datetime.now(timezone.utc):%Y-%m-%d}'
+    today.mkdir(parents=True, exist_ok=True)
+    for source in databases or DATABASES:
+        if not source.exists():
+            continue
+        target = today / source.name
+        partial = target.with_name(target.name + '.partial')
+        partial.unlink(missing_ok=True)
+        with (
+            closing(sqlite3.connect(f'file:{source}?mode=ro', uri=True, timeout=30)) as live,
+            closing(sqlite3.connect(partial)) as copy,
+        ):
+            live.backup(copy)
+        partial.replace(target)
+        log(f'backed up {source.name}')
+    dated = sorted(path for path in folder.glob('????-??-??') if path.is_dir())
+    for old in dated[:-KEEP_DAYS]:
+        for file in old.iterdir():
+            file.unlink()
+        old.rmdir()
+
+
+def back_up_if_due():
+    if (BACKUPS / f'{datetime.now(timezone.utc):%Y-%m-%d}' / DATABASES[0].name).exists():
+        return
+    try:
+        back_up()
+    except (OSError, sqlite3.Error) as exc:
+        log(f'BACKUP FAILED: {exc}')
+
+
+def main():
+    next_run = {}
+    log('started')
+    while True:
+        back_up_if_due()
+        # A node that is behind would report finished swaps as missing.
+        # Waiting first also gives a restarted node time to hear of new blocks.
+        time.sleep(2 * MINUTE)
+        synced, reason = manage('site_status', '--synced')
+        if not synced:
+            log(f'waiting for the node: {reason}')
+            continue
+        for command, interval in CHAIN_JOBS:
+            if time.monotonic() < next_run.get(command[0], 0):
+                continue
+            next_run[command[0]] = time.monotonic() + interval
+            worked, line = manage(*command)
+            # Until the swap or poker channel exists there is nothing to reconcile.
+            outcome = 'ok' if worked else 'skipped' if 'No active' in line else 'FAILED'
+            log(f'{command[0]}: {outcome}. {line}')
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['backup']:
+        back_up()
+    else:
+        main()

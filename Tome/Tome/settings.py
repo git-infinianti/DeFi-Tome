@@ -100,6 +100,10 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+if not DEBUG:
+    # runserver serves the CSS in development; elsewhere the app serves the collected files.
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+
 ROOT_URLCONF = 'Tome.urls'
 
 TEMPLATES = [
@@ -128,7 +132,9 @@ WSGI_APPLICATION = 'Tome.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': config('DJANGO_DATABASE_PATH', default=str(BASE_DIR / 'db.sqlite3')),
+        # The scheduled jobs write to the same file as the site, so wait for each other.
+        'OPTIONS': {'timeout': 20},
     }
 }
 
@@ -177,6 +183,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+STATIC_ROOT = config('DJANGO_STATIC_ROOT', default=str(BASE_DIR / 'staticfiles'))
 
 # Keep AutoField to match existing integer PKs
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
@@ -237,7 +244,7 @@ RPC_MAINNET_PORT = config(
 ) or None
 RPC_MAINNET_HOST = config('RPC_MAINNET_HOST', default=config('RPC_HOST', default='')) or None
 RPC_MAINNET_SCHEME = config('RPC_MAINNET_SCHEME', default='http')
-RPC_MAINNET_PATH = config('RPC_MAINNET_PATH', default='/rpc')
+RPC_MAINNET_PATH = config('RPC_MAINNET_PATH', default='/')
 RPC_MAINNET_URL = config('RPC_MAINNET_URL', default='') or None
 
 RPC_TESTNET_USER = config(
@@ -255,7 +262,7 @@ RPC_TESTNET_PORT = config(
 ) or None
 RPC_TESTNET_HOST = config('RPC_TESTNET_HOST', default=config('RPC_HOST', default='')) or None
 RPC_TESTNET_SCHEME = config('RPC_TESTNET_SCHEME', default='http')
-RPC_TESTNET_PATH = config('RPC_TESTNET_PATH', default='/rpc')
+RPC_TESTNET_PATH = config('RPC_TESTNET_PATH', default='/')
 RPC_TESTNET_URL = config('RPC_TESTNET_URL', default='') or None
 
 RPC_TIMEOUT_SECONDS = config('RPC_TIMEOUT_SECONDS', default=10, cast=int)

@@ -1,7 +1,9 @@
 from django.db import models
 from django.contrib.auth.models import User
 
-# Create your models here.
+from Tome.rpc_client import get_default_rpc_endpoint_mode
+
+
 class UserProfile(models.Model):
     THEME_CHOICES = [
         ('default', 'Default (Dark)'),
@@ -20,7 +22,7 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     theme = models.CharField(max_length=20, choices=THEME_CHOICES, default='default')
     network_mode = models.CharField(max_length=10, choices=NETWORK_MODE_CHOICES, default='testnet')
-    rpc_endpoint_mode = models.CharField(max_length=10, choices=RPC_ENDPOINT_MODE_CHOICES, default='public')
+    rpc_endpoint_mode = models.CharField(max_length=10, choices=RPC_ENDPOINT_MODE_CHOICES, default=get_default_rpc_endpoint_mode)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     

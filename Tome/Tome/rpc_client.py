@@ -149,10 +149,17 @@ def set_active_rpc_endpoint_mode(rpc_endpoint_mode):
     _thread_local.rpc_endpoint_mode = normalize_rpc_endpoint_mode(rpc_endpoint_mode)
 
 
+def get_default_rpc_endpoint_mode():
+    """Return the operator's endpoint for new accounts, visitors, and scheduled jobs."""
+    return normalize_rpc_endpoint_mode(
+        getattr(django_settings, 'DEFAULT_EVRMORE_RPC_ENDPOINT_MODE', RPC_ENDPOINT_PUBLIC)
+    )
+
+
 def get_active_rpc_endpoint_mode():
-    configured_default = getattr(django_settings, 'DEFAULT_EVRMORE_RPC_ENDPOINT_MODE', RPC_ENDPOINT_PUBLIC)
-    fallback_default = normalize_rpc_endpoint_mode(configured_default)
-    return normalize_rpc_endpoint_mode(getattr(_thread_local, 'rpc_endpoint_mode', fallback_default))
+    return normalize_rpc_endpoint_mode(
+        getattr(_thread_local, 'rpc_endpoint_mode', get_default_rpc_endpoint_mode())
+    )
 
 
 def clear_active_rpc_endpoint_mode():
@@ -227,7 +234,7 @@ class RoutedEvrmoreClient:
             rpcport = getattr(django_settings, 'RPC_MAINNET_PORT', None)
             rpchost = getattr(django_settings, 'RPC_MAINNET_HOST', None)
             rpcscheme = getattr(django_settings, 'RPC_MAINNET_SCHEME', 'http')
-            rpcpath = getattr(django_settings, 'RPC_MAINNET_PATH', '/rpc')
+            rpcpath = getattr(django_settings, 'RPC_MAINNET_PATH', '/')
             rpcurl = getattr(django_settings, 'RPC_MAINNET_URL', None)
         else:
             datadir = getattr(django_settings, 'RPC_TESTNET_DATADIR', default_datadir)
@@ -237,14 +244,14 @@ class RoutedEvrmoreClient:
             rpcport = getattr(django_settings, 'RPC_TESTNET_PORT', None)
             rpchost = getattr(django_settings, 'RPC_TESTNET_HOST', None)
             rpcscheme = getattr(django_settings, 'RPC_TESTNET_SCHEME', 'http')
-            rpcpath = getattr(django_settings, 'RPC_TESTNET_PATH', '/rpc')
+            rpcpath = getattr(django_settings, 'RPC_TESTNET_PATH', '/')
             rpcurl = getattr(django_settings, 'RPC_TESTNET_URL', None)
 
         if rpcurl or rpchost:
             url = str(rpcurl).strip() if rpcurl else None
             if not url:
                 host = str(rpchost).strip()
-                path = str(rpcpath or '/rpc').strip() or '/rpc'
+                path = str(rpcpath or '/').strip() or '/'
                 if not path.startswith('/'):
                     path = f'/{path}'
                 if rpcport is not None:

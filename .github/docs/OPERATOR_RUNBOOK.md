@@ -8,11 +8,14 @@ Run every command from `Tome/` with the virtual environment active.
 
 ## Setup
 
+The [test site](TEST_SITE.md) does all of this with Docker, including the node, scheduled
+jobs and backups. The steps below are for setting it up by hand.
+
 1. Install Python 3.12, then `pip install -r requirements.txt`.
 2. Copy `.env.example` to `.env` at the repository root and make it readable
    only by the service account (`chmod 600 .env`).
 3. Fill in the required values below.
-4. `python manage.py migrate`, then `python manage.py check --deploy`.
+4. `python manage.py migrate` and `python manage.py collectstatic`, then `python manage.py check --deploy`.
 5. `python manage.py createsuperuser`, then
    `python manage.py bootstrap_access_scaffold`.
 
@@ -59,8 +62,9 @@ rpcpassword=<long random password>
 ```
 
 Turning on an index for an existing node needs a reindex. Never expose the RPC
-port: private keys are sent over it when a transaction is signed. Each user must
-choose the **local** endpoint in Settings to sign. The public endpoint is for
+port: private keys are sent over it when a transaction is signed. Signing needs
+the **local** endpoint: set `DEFAULT_EVRMORE_RPC_ENDPOINT_MODE=local` so new accounts start
+with it. Older accounts choose it in Settings. The public endpoint is for
 reading only.
 
 ### Nodes used with older versions
