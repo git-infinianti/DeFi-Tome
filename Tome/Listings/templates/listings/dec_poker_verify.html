@@ -1,76 +1,25 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify DEC Hand</title>
-    <style>
-        body {
-            margin: 0;
-            font-family: "Trebuchet MS", "Avenir Next", sans-serif;
-            background: linear-gradient(160deg, #113c32, #215845 50%, #2c6d56);
-            color: #f6f2e9;
-            min-height: 100vh;
-        }
-        .wrap {
-            max-width: 900px;
-            margin: 0 auto;
-            padding: 1.5rem;
-        }
-        .panel {
-            background: rgba(0, 0, 0, 0.28);
-            border: 1px solid rgba(255,255,255,0.14);
-            border-radius: 12px;
-            padding: 1rem;
-            margin-bottom: 1rem;
-        }
-        .ok { color: #9df0b5; }
-        .bad { color: #ffb3b3; }
-        code {
-            display: block;
-            white-space: pre-wrap;
-            word-break: break-all;
-            background: rgba(255,255,255,0.08);
-            padding: 0.7rem;
-            border-radius: 8px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            color: #1f1f1f;
-            background: rgba(255,255,255,0.94);
-        }
-        th, td {
-            padding: 0.45rem;
-            text-align: left;
-            vertical-align: top;
-            border-bottom: 1px solid rgba(0,0,0,0.12);
-            word-break: break-word;
-        }
-        .table-wrap { overflow-x: auto; }
-        a { color: #cce6ff; }
-    </style>
-    {% include "listings/dec_theme.html" %}
-</head>
-<body class="theme-{{ user_theme }}">
+{% extends "site/base.html" %}
+
+{% block title %}Verify DEC hand{% endblock %}
+
+{% block styles %}
+<style>
+    .panel {
+        padding: 1rem;
+        margin-bottom: 1rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
 <div class="wrap">
-    <header>
-        <div class="header-left"><a class="logo" href="{% url 'markets' %}">DeFi Tome</a></div>
-        <div class="header-right">
-            <nav>
-                <a href="{% url 'markets' %}">Markets</a>
-                <a href="{% url 'dec_poker_lobby' %}">Casino</a>
-                <a href="{% url 'my_orders' %}">Orders</a>
-                <a href="{% url 'portfolio' %}">Portfolio</a>
-            </nav>
+    <div class="page-head">
+        <div>
+            <h1>Check hand #{{ hand.id }}</h1>
+            <p class="lead">We dealt this hand again from its published numbers and compared the result. Outcome: <strong class="{% if verification.is_valid %}ok{% else %}bad{% endif %}">{% if verification.is_valid %}everything matches{% else %}something does not match{% endif %}</strong></p>
         </div>
-    </header>
-    <section class="page-title">
-        <div class="badge">Public Testnet</div>
-        <h1>Verify Hand #{{ hand.id }}</h1>
-        <p>Validation status: <strong class="{% if verification.is_valid %}ok{% else %}bad{% endif %}">{% if verification.is_valid %}valid{% else %}invalid{% endif %}</strong></p>
-        <div class="page-actions"><a class="btn btn-secondary" href="{% url 'dec_poker_instance' hand.game_instance.id %}">Back to Game</a></div>
-    </section>
+        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_instance' hand.game_instance.id %}">Back to the table</a></div>
+    </div>
 
     <div class="panel">
         <h2>Checks</h2>
@@ -96,12 +45,12 @@
     </div>
 
     <div class="panel">
-        <h2>Recomputed Outcome</h2>
+        <h2>Recomputed outcome</h2>
         <code>{{ verification.recomputed }}</code>
     </div>
 
     <div class="panel">
-        <h2>Applied Payout Policy</h2>
+        <h2>Applied payout policy</h2>
         <div>Policy version: {{ hand.payout_policy_version }}</div>
         <div>Settlement status: {{ hand.settlement_status|upper }}</div>
         <div>Policy hash</div>
@@ -111,7 +60,7 @@
     </div>
 
     <div class="panel">
-        <h2>Audit Ledger</h2>
+        <h2>Audit ledger</h2>
         <div>Policy hash matches hand snapshot: <strong class="{% if ledger_verification.policy_hash_matches %}ok{% else %}bad{% endif %}">{{ ledger_verification.policy_hash_matches }}</strong></div>
         <div>Sequence is contiguous: <strong class="{% if ledger_verification.sequence_matches %}ok{% else %}bad{% endif %}">{{ ledger_verification.sequence_matches }}</strong></div>
         <div>Hash chain is valid: <strong class="{% if ledger_verification.hash_chain_matches %}ok{% else %}bad{% endif %}">{{ ledger_verification.hash_chain_matches }}</strong></div>
@@ -125,9 +74,9 @@
                     <th>Currency</th>
                     <th>Stake</th>
                     <th>Payout</th>
-                    <th>Balance Delta</th>
+                    <th>Balance delta</th>
                     <th>External Tx</th>
-                    <th>Entry Hash</th>
+                    <th>Entry hash</th>
                 </tr>
                 </thead>
                 <tbody>
@@ -150,5 +99,4 @@
         </div>
     </div>
 </div>
-</body>
-</html>
+{% endblock %}

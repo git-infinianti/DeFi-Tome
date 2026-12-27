@@ -1,332 +1,174 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - API Documentation</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        /* Theme variables */
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --code-bg: rgba(15, 23, 42, 0.9);
-            --success-color: #10b981;
-            --warning-color: #f59e0b;
-        }
-        
-        body.theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(148, 163, 184, 0.3);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --code-bg: rgba(241, 245, 249, 0.9);
-            --success-color: #10b981;
-            --warning-color: #f59e0b;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            text-align: center;
-            margin-bottom: 3rem;
-        }
-        
-        .page-title h1 {
-            font-size: 2.5rem;
-            margin-bottom: 0.5rem;
-            background: linear-gradient(135deg, var(--accent-light), #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .page-title p {
-            color: var(--text-muted);
-            font-size: 1.1rem;
-        }
-        
-        .api-section {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2rem;
-            margin-bottom: 2rem;
-        }
-        
-        .api-section h2 {
-            color: var(--accent-light);
-            margin-bottom: 1.5rem;
-            font-size: 1.8rem;
-        }
-        
-        .api-endpoint {
-            background: var(--code-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            padding: 1.5rem;
-            margin-bottom: 1.5rem;
-        }
-        
-        .api-endpoint:last-child {
-            margin-bottom: 0;
-        }
-        
+{% extends "site/base.html" %}
+
+{% block title %}API documentation{% endblock %}
+
+{% block styles %}
+<style>
+    .api-section {
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
+
+    .api-endpoint {
+        background: var(--app-input);
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .api-endpoint:last-child {
+        margin-bottom: 0;
+    }
+
+    .endpoint-header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1rem;
+    }
+
+    .http-method {
+        display: inline-block;
+        padding: 0.3rem 0.8rem;
+        border-radius: var(--app-radius-sm);
+        font-weight: 600;
+        font-size: 0.85rem;
+        font-family: var(--app-mono);
+    }
+
+    .method-get {
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+        border: 1px solid var(--app-accent);
+    }
+
+    .method-post {
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+        border: 1px solid var(--app-accent);
+    }
+
+    .endpoint-path {
+        font-family: var(--app-mono);
+        color: var(--app-text);
+        font-size: 1.1rem;
+    }
+
+    .endpoint-description {
+        color: var(--app-text-secondary);
+        margin-bottom: 1rem;
+        line-height: 1.6;
+    }
+
+    .param-list {
+        margin-top: 1rem;
+    }
+
+    .param-list h4 {
+        color: var(--app-accent);
+        margin-bottom: 0.5rem;
+        font-size: 1rem;
+    }
+
+    .param-item {
+        display: flex;
+        gap: 1rem;
+        padding: 0.5rem 0;
+        border-bottom: 1px solid var(--app-line);
+    }
+
+    .param-item:last-child {
+        border-bottom: none;
+    }
+
+    .param-name {
+        font-family: var(--app-mono);
+        color: var(--app-accent);
+        min-width: 120px;
+    }
+
+    .param-type {
+        font-family: var(--app-mono);
+        color: var(--app-muted);
+        font-size: 0.85rem;
+        min-width: 80px;
+    }
+
+    .param-desc {
+        color: var(--app-text-secondary);
+        flex: 1;
+    }
+
+    @media (max-width: 768px) {
         .endpoint-header {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            margin-bottom: 1rem;
+            flex-direction: column;
+            align-items: flex-start;
         }
-        
-        .http-method {
-            display: inline-block;
-            padding: 0.3rem 0.8rem;
-            border-radius: 4px;
-            font-weight: bold;
-            font-size: 0.85rem;
-            font-family: 'Courier New', monospace;
-        }
-        
-        .method-get {
-            background: rgba(16, 185, 129, 0.2);
-            color: var(--success-color);
-            border: 1px solid var(--success-color);
-        }
-        
-        .method-post {
-            background: rgba(59, 130, 246, 0.2);
-            color: var(--accent-primary);
-            border: 1px solid var(--accent-primary);
-        }
-        
-        .endpoint-path {
-            font-family: 'Courier New', monospace;
-            color: var(--text-primary);
-            font-size: 1.1rem;
-        }
-        
-        .endpoint-description {
-            color: var(--text-secondary);
-            margin-bottom: 1rem;
-            line-height: 1.6;
-        }
-        
-        .code-block {
-            background: rgba(15, 23, 42, 0.5);
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            padding: 1rem;
-            margin-top: 0.5rem;
-            overflow-x: auto;
-        }
-        
-        .code-block pre {
-            margin: 0;
-            font-family: 'Courier New', monospace;
-            font-size: 0.9rem;
-            color: #e2e8f0;
-        }
-        
-        .code-block code {
-            color: #e2e8f0;
-        }
-        
-        .param-list {
-            margin-top: 1rem;
-        }
-        
-        .param-list h4 {
-            color: var(--accent-light);
-            margin-bottom: 0.5rem;
-            font-size: 1rem;
-        }
-        
+
         .param-item {
-            display: flex;
-            gap: 1rem;
-            padding: 0.5rem 0;
-            border-bottom: 1px solid var(--border-color);
+            flex-direction: column;
+            gap: 0.25rem;
         }
-        
-        .param-item:last-child {
-            border-bottom: none;
-        }
-        
-        .param-name {
-            font-family: 'Courier New', monospace;
-            color: var(--accent-light);
-            min-width: 120px;
-        }
-        
-        .param-type {
-            font-family: 'Courier New', monospace;
-            color: var(--text-muted);
-            font-size: 0.85rem;
-            min-width: 80px;
-        }
-        
-        .param-desc {
-            color: var(--text-secondary);
-            flex: 1;
-        }
-        
-        .status-badge {
-            display: inline-block;
-            padding: 0.25rem 0.75rem;
-            border-radius: 12px;
-            font-size: 0.75rem;
-            font-weight: bold;
-            text-transform: uppercase;
-        }
-        
-        .status-planned {
-            background: rgba(245, 158, 11, 0.2);
-            color: var(--warning-color);
-            border: 1px solid var(--warning-color);
-        }
-        
-        @media (max-width: 768px) {
-            .page-title h1 {
-                font-size: 2rem;
-            }
-            
-            .endpoint-header {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-            
-            .param-item {
-                flex-direction: column;
-                gap: 0.25rem;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="logo">DeFi Tome</div>
-            <nav>
-                <a href="{% url 'home' %}">Home</a>
-                <a href="{% url 'explorer' %}">Explorer</a>
-                <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-                <a href="{% url 'portfolio' %}">Portfolio</a>
-                <a href="{% url 'settings' %}">Settings</a>
-            </nav>
-        </header>
-        
-        <div class="page-title">
-            <h1>API Documentation</h1>
-            <p>DeFi Tome RESTful API - Solidity Contracts & Evrmore Blockchain</p>
+        <div class="page-head">
+            <div>
+                <h1>For developers</h1>
+                <p class="lead">Connect your own software to DeFi Tome. If you only want to use the app, you can skip this page.</p>
+            </div>
         </div>
-        
+
         {% if user.is_authenticated %}
             {% if not user_has_api_key %}
-            <div style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.5); border-radius: 12px; padding: 1.5rem; margin-bottom: 2rem;">
-                <h3 style="color: var(--warning-color); margin-bottom: 0.75rem;">⚠️ API Key Required</h3>
-                <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+            <div style="background: var(--app-warning-soft); border: 1px solid color-mix(in srgb, var(--app-warning) 45%, transparent); border-radius: var(--app-radius-sm); padding: 1.5rem; margin-bottom: 2rem">
+                <h3 style="color: var(--app-warning); margin-bottom: 0.75rem">API key required</h3>
+                <p style="color: var(--app-text-secondary); margin-bottom: 1rem">
                     You need an API key to access authenticated endpoints. Create one in your settings to get started.
                 </p>
-                <a href="{% url 'settings' %}" style="display: inline-block; background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); color: white; padding: 0.75rem 1.5rem; border-radius: 8px; text-decoration: none; font-weight: 500;">
-                    Go to Settings →
+                <a href="{% url 'settings' %}" class="btn btn-primary">
+                    Go to settings 
                 </a>
             </div>
             {% else %}
-            <div style="background: rgba(34, 197, 94, 0.2); border: 1px solid rgba(34, 197, 94, 0.5); border-radius: 12px; padding: 1.5rem; margin-bottom: 2rem;">
-                <h3 style="color: var(--success-color); margin-bottom: 0.75rem;">✓ You're all set!</h3>
-                <p style="color: var(--text-secondary);">
+            <div style="background: var(--app-accent-soft); border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); padding: 1.5rem; margin-bottom: 2rem">
+                <h3 style="margin-bottom: 0.75rem">You're all set</h3>
+                <p style="color: var(--app-text-secondary)">
                     You have active API keys. Use them in your requests to access authenticated endpoints.
                 </p>
             </div>
             {% endif %}
         {% else %}
-        <div style="background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.5); border-radius: 12px; padding: 1.5rem; margin-bottom: 2rem;">
-            <h3 style="color: var(--error-color); margin-bottom: 0.75rem;">🔒 Authentication Required</h3>
-            <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+        <div style="background: var(--app-danger-soft); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent); border-radius: var(--app-radius-sm); padding: 1.5rem; margin-bottom: 2rem">
+            <h3 style="color: var(--app-danger); margin-bottom: 0.75rem">Authentication required</h3>
+            <p style="color: var(--app-text-secondary); margin-bottom: 1rem">
                 Please log in to create an API key and access authenticated endpoints.
             </p>
-            <a href="{% url 'login' %}" style="display: inline-block; background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); color: white; padding: 0.75rem 1.5rem; border-radius: 8px; text-decoration: none; font-weight: 500;">
-                Log In →
+            <a href="{% url 'login' %}" class="btn btn-primary">
+                Log in 
             </a>
         </div>
         {% endif %}
-        
+
         <div class="api-section">
-            <h2>🔐 Authentication</h2>
-            
+            <h2>Authentication</h2>
+
             <div class="api-endpoint">
                 <p class="endpoint-description">
-                    All endpoints marked as "requires authentication" require an API key. You can create and manage your API keys in the <a href="{% url 'settings' %}" style="color: var(--accent-light);">Settings page</a>.
+                    All endpoints marked as "requires authentication" require an API key. You can create and manage your API keys in the <a href="{% url 'settings' %}">Settings page</a>.
                 </p>
-                
+
                 <div class="param-list">
-                    <h4>How to Authenticate:</h4>
-                    <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+                    <h4>How to authenticate:</h4>
+                    <p style="color: var(--app-text-secondary); margin-bottom: 1rem">
                         Include your API key in one of the following headers:
                     </p>
                 </div>
-                
+
                 <div class="code-block">
                     <pre><code># Option 1: Authorization header with Bearer token
 Authorization: Bearer YOUR_API_KEY_HERE
@@ -334,13 +176,13 @@ Authorization: Bearer YOUR_API_KEY_HERE
 # Option 2: X-API-Key header
 X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 </div>
-                
-                <div style="margin-top: 1rem;">
-                    <p style="color: var(--text-secondary); font-size: 0.9rem;">
+
+                <div style="margin-top: 1rem">
+                    <p style="color: var(--app-text-secondary); font-size: 0.9rem">
                         <strong>Example with curl:</strong>
                     </p>
                 </div>
-                
+
                 <div class="code-block">
                     <pre><code>curl -X POST https://your-domain.com/api/v1/contracts/ \
   -H "Authorization: Bearer YOUR_API_KEY_HERE" \
@@ -349,10 +191,10 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 </div>
             </div>
         </div>
-        
+
         <div class="api-section">
-            <h2>📋 API Information</h2>
-            
+            <h2>API information</h2>
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -382,7 +224,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
         </div>
 
         <div class="api-section">
-            <h2>🧱 Allowed RPC Procedures</h2>
+            <h2>Allowed RPC procedures</h2>
 
             <div class="api-endpoint">
                 <div class="endpoint-header">
@@ -398,7 +240,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/rpc/execute/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Executes only whitelisted Evrmore RPC procedures using positional parameters.
@@ -411,15 +253,15 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 </div>
 
                 {% if rpc_procedure_catalog %}
-                <div class="param-list" style="margin-top: 1.5rem;">
-                    <h4>Allowed Procedures</h4>
+                <div class="param-list" style="margin-top: 1.5rem">
+                    <h4>Allowed procedures</h4>
                     {% for group in rpc_procedure_catalog %}
-                    <div style="margin: 1rem 0;">
-                        <strong style="color: var(--accent-light);">{{ group.category }}</strong>
-                        <div style="color: var(--text-secondary); margin-top: 0.4rem; line-height: 1.8;">
+                    <div style="margin: 1rem 0">
+                        <strong>{{ group.category }}</strong>
+                        <div style="color: var(--app-text-secondary); margin-top: 0.4rem; line-height: 1.8">
                             {% for procedure in group.procedures %}
                                 {% if procedure != '-' %}
-                                <code style="margin-right: 0.4rem;">{{ procedure }}</code>
+                                <code style="margin-right: 0.4rem">{{ procedure }}</code>
                                 {% endif %}
                             {% endfor %}
                         </div>
@@ -429,10 +271,10 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 {% endif %}
             </div>
         </div>
-        
+
         <div class="api-section">
-            <h2>📜 Solidity Smart Contracts</h2>
-            
+            <h2>Solidity smart contracts</h2>
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -442,7 +284,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     List all deployed Solidity contracts (stateless contracts on Evrmore).
                 </p>
                 <div class="param-list">
-                    <h4>Query Parameters:</h4>
+                    <h4>Query parameters:</h4>
                     <div class="param-item">
                         <span class="param-name">page</span>
                         <span class="param-type">integer</span>
@@ -460,18 +302,18 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/contracts/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Deploy a new Solidity contract. Requires API key authentication.
                 </p>
                 <div class="param-list">
-                    <h4>Request Body:</h4>
+                    <h4>Request body:</h4>
                     <div class="param-item">
                         <span class="param-name">name</span>
                         <span class="param-type">string</span>
@@ -499,7 +341,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -509,18 +351,18 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     Get detailed information about a specific contract including source code, ABI, and recent interactions.
                 </p>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/contracts/{contract_id}/interact/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Interact with a deployed contract by calling a function. Requires API key authentication.
                 </p>
                 <div class="param-list">
-                    <h4>Request Body:</h4>
+                    <h4>Request body:</h4>
                     <div class="param-item">
                         <span class="param-name">function_name</span>
                         <span class="param-type">string</span>
@@ -534,10 +376,10 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 </div>
             </div>
         </div>
-        
+
         <div class="api-section">
-            <h2>🪙 Evrmore Assets</h2>
-            
+            <h2>Evrmore assets</h2>
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -547,7 +389,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     List all assets on the Evrmore blockchain.
                 </p>
                 <div class="param-list">
-                    <h4>Query Parameters:</h4>
+                    <h4>Query parameters:</h4>
                     <div class="param-item">
                         <span class="param-name">asset</span>
                         <span class="param-type">string</span>
@@ -565,7 +407,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -575,18 +417,18 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     Get detailed information about a specific asset.
                 </p>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/assets/issue/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Issue a new asset on the Evrmore blockchain. Requires API key authentication.
                 </p>
                 <div class="param-list">
-                    <h4>Request Body:</h4>
+                    <h4>Request body:</h4>
                     <div class="param-item">
                         <span class="param-name">asset_name</span>
                         <span class="param-type">string</span>
@@ -614,18 +456,18 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/assets/transfer/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Transfer an asset to another address. Requires API key authentication.
                 </p>
                 <div class="param-list">
-                    <h4>Request Body:</h4>
+                    <h4>Request body:</h4>
                     <div class="param-item">
                         <span class="param-name">asset_name</span>
                         <span class="param-type">string</span>
@@ -653,13 +495,13 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/nfts/mint/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Mint an NFT by issuing an Evrmore unique asset named <code>ROOT#TAG</code>.
                 </p>
                 <div class="param-list">
-                    <h4>Request Body:</h4>
+                    <h4>Request body:</h4>
                     <div class="param-item">
                         <span class="param-name">root_name</span>
                         <span class="param-type">string</span>
@@ -678,10 +520,10 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 </div>
             </div>
         </div>
-        
+
         <div class="api-section">
-            <h2>🔗 Blockchain Operations</h2>
-            
+            <h2>Blockchain operations</h2>
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -691,7 +533,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     Get general blockchain information including chain type, block count, and difficulty.
                 </p>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -701,7 +543,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     Get information about a specific block by its hash.
                 </p>
                 <div class="param-list">
-                    <h4>Query Parameters:</h4>
+                    <h4>Query parameters:</h4>
                     <div class="param-item">
                         <span class="param-name">verbosity</span>
                         <span class="param-type">integer</span>
@@ -709,7 +551,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -729,7 +571,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
 }</code></pre>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -739,7 +581,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     Get transaction IDs for a specific address.
                 </p>
                 <div class="param-list">
-                    <h4>Query Parameters:</h4>
+                    <h4>Query parameters:</h4>
                     <div class="param-item">
                         <span class="param-name">start</span>
                         <span class="param-type">integer</span>
@@ -752,7 +594,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -763,21 +605,21 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 </p>
             </div>
         </div>
-        
+
         <div class="api-section">
-            <h2>💬 Messaging</h2>
-            
+            <h2>Messaging</h2>
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-post">POST</span>
                     <span class="endpoint-path">/api/v1/messages/send/</span>
-                    <span class="status-badge" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid #fca5a5;">🔒 Auth Required</span>
+                    <span class="status-badge" style="background: var(--app-danger-soft); color: var(--app-danger); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent)">Auth Required</span>
                 </div>
                 <p class="endpoint-description">
                     Send a message to a channel on the Evrmore blockchain. Requires API key authentication.
                 </p>
                 <div class="param-list">
-                    <h4>Request Body:</h4>
+                    <h4>Request body:</h4>
                     <div class="param-item">
                         <span class="param-name">channel_name</span>
                         <span class="param-type">string</span>
@@ -795,7 +637,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     </div>
                 </div>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -805,7 +647,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     View all messages from subscribed channels.
                 </p>
             </div>
-            
+
             <div class="api-endpoint">
                 <div class="endpoint-header">
                     <span class="http-method method-get">GET</span>
@@ -817,5 +659,4 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
             </div>
         </div>
     </div>
-</body>
-</html>
+{% endblock %}

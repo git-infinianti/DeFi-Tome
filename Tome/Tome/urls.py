@@ -20,12 +20,15 @@ from User import views as user_views
 
 urlpatterns = [
     path('', user_views.home, name='home'),
+    path('learn/', user_views.learn, name='learn'),
     path('admin/', admin.site.urls),
     path('user/', include('User.urls')),
     path('wallet/', include('Wallet.urls')),
     path('settings/', include('Settings.urls')),
+    path('companion/', include('Companion.urls')),
     path('listings/', include('Listings.urls')),
     path('explorer/', include('Explorer.urls')),
+    path('api/v1/companion/', include('Companion.api_urls')),
     path('api/', include('API.urls')),
     path('defi/', include('DeFi.urls')),
     path('media/', include('Media.urls')),

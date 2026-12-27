@@ -1,6 +1,8 @@
 from django.shortcuts import render, redirect
 from django.core.cache import cache
 from django.http import Http404, JsonResponse
+from API.channel_console_service import extract_asset_ipfs_hash
+from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
@@ -318,6 +320,9 @@ def handle_search(request, query):
                 # Not a valid transaction hash
                 pass
         
+        elif _rpc_call('getassetdata', query):
+            return redirect('explorer_asset_detail', asset_name=query)
+
         # If nothing found, return to explorer with error
         return redirect('explorer')
         
@@ -325,9 +330,37 @@ def handle_search(request, query):
         return redirect('explorer')
 
 
+def asset_detail(request, asset_name):
+    """Show an asset's on-chain settings and every metadata field the app recognizes."""
+    context = {'asset_name': asset_name}
+    status = 200
+    try:
+        asset = _rpc_call('getassetdata', asset_name)
+    except Exception:
+        asset = None
+        context['error_message'] = 'The network could not be reached. Try again in a moment.'
+        status = 503
+    else:
+        if not isinstance(asset, dict) or not asset:
+            asset = None
+            context['error_message'] = f'No asset named {asset_name} exists on this network.'
+            status = 404
+
+    if asset:
+        cid = extract_asset_ipfs_hash(asset)
+        context.update({'asset': asset, 'metadata_cid': cid})
+        if cid:
+            try:
+                context['asset_metadata'] = read_asset_metadata(fetch_metadata_json(cid), asset_name)
+            except ValueError as exc:
+                context['metadata_error'] = str(exc)
+    return render(request, 'explorer/asset_detail.html', context, status=status)
+
+
 def block_detail(request, height):
     """Display detailed information about a specific block"""
     error_message = None
+    is_sample = False
     block_data = None
     transactions = []
     
@@ -374,6 +407,7 @@ def block_detail(request, height):
         demo_mode = request.GET.get('demo', 'true') == 'true'
         
         if demo_mode and not error_message:
+            is_sample = True
             block_data = {
                 'height': int(height),
                 'hash': 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6a7b8c9d0e1f2',
@@ -403,9 +437,11 @@ def block_detail(request, height):
             error_message = f"Error fetching block details: {str(e)}"
     
     context = {
-        'block': block_data,
+        # Not named 'block': Django reserves that name inside template blocks.
+        'block_info': block_data,
         'transactions': transactions,
         'error_message': error_message,
+        'is_sample': is_sample,
     }
     return render(request, 'explorer/block_detail.html', context)
 
@@ -413,6 +449,7 @@ def block_detail(request, height):
 def transaction_detail(request, txid):
     """Display detailed information about a specific transaction"""
     error_message = None
+    is_sample = False
     tx_data = None
     
     try:
@@ -448,6 +485,7 @@ def transaction_detail(request, txid):
         demo_mode = request.GET.get('demo', 'true') == 'true'
         
         if demo_mode and not error_message:
+            is_sample = True
             tx_data = {
                 'txid': txid,
                 'hash': txid,
@@ -497,5 +535,6 @@ def transaction_detail(request, txid):
     context = {
         'transaction': tx_data,
         'error_message': error_message,
+        'is_sample': is_sample,
     }
     return render(request, 'explorer/transaction_detail.html', context)

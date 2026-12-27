@@ -34,6 +34,7 @@ from Wallet.rpc import (
 from Tome.rpc_client import RPC, get_current_network_mode
 from Settings.access import FEATURE_MARKET_MANAGEMENT, user_has_feature_access
 from Media.kubo_api import KuboAPIUploader
+from Media.asset_metadata import SPEC_FIELDS, read_asset_metadata
 from Media.models import IPFSUpload
 from Tome.qr import build_qr_data_uri
 from DeFi.message_channels import (
@@ -69,6 +70,8 @@ MARKETABLE_ASSET_TYPES = {
     TrackedAsset.ASSET_TYPE_SUB,
     TrackedAsset.ASSET_TYPE_RESTRICTED,
 }
+# Spec fields the mint form sets itself instead of asking for them under "More details".
+MINT_FORM_MANAGED_FIELDS = {'symbol', 'name', 'description', 'description_mime', 'image_url', 'icon'}
 UNIQUE_ASSET_TYPES = {TrackedAsset.ASSET_TYPE_UNIQUE}
 ADMIN_ASSET_TYPES = {TrackedAsset.ASSET_TYPE_ADMIN}
 SETTLEMENT_ASSET_TYPES = {
@@ -124,6 +127,26 @@ def _upload_qr_image_to_ipfs(qr_payload, file_name='qrcode.svg'):
         pin=True,
         cid_version=0,
     )
+
+
+def _mint_detail_fields(post_data):
+    """Describe the optional metadata inputs of the mint form with their submitted values."""
+    return [
+        {'key': key, 'label': label, 'value': post_data.get(f'mint_meta_{key}', '').strip()}
+        for key, label in SPEC_FIELDS.items()
+        if key not in MINT_FORM_MANAGED_FIELDS
+    ]
+
+
+def _read_mint_details(request):
+    """Collect the optional spec fields submitted with the mint form."""
+    details = {item['key']: item['value'] for item in _mint_detail_fields(request.POST) if item['value']}
+    if 'forsale' in details:
+        details['forsale'] = details['forsale'] == 'true'
+    icon_file = request.FILES.get('mint_icon_file')
+    if icon_file:
+        details['icon'] = base64.b64encode(icon_file.read()).decode('ascii')
+    return details
 
 
 def _is_image_filename(filename):
@@ -744,6 +767,7 @@ def create_listing(request):
             'nft_image_uri_template': nft_image_uri_template,
             'recent_mint_requests': recent_mint_requests,
             'media_upload_options': media_upload_options,
+            'mint_detail_fields': _mint_detail_fields(request.POST),
         }
         if extra_context:
             context.update(extra_context)
@@ -836,6 +860,11 @@ def create_listing(request):
             return _render({'mint_admin_asset': mint_admin_asset, 'mint_asset_tag': mint_asset_tag, 'mint_name': mint_name, 'mint_description': mint_description})
 
         try:
+            mint_details = _read_mint_details(request)
+            # Check the typed fields before anything is uploaded or broadcast.
+            build_unique_metadata_payload(
+                root_name, mint_asset_tag, mint_name, mint_description, '', mint_details,
+            )
             if mint_image_file:
                 image_upload = KuboAPIUploader().upload_fileobj(
                     mint_image_file,
@@ -872,6 +901,7 @@ def create_listing(request):
                 name=mint_name,
                 description=mint_description,
                 image=mint_image_uri,
+                extra_fields=mint_details,
             )
             metadata_bytes = json.dumps(
                 normalized_metadata,
@@ -1021,7 +1051,7 @@ def create_listing(request):
                 source_cid=metadata_cid,
             )
             image_cid = extract_cid_from_uri(normalized_metadata.get('image', ''))
-            title = str(normalized_metadata.get('name') or token_offered).strip() or token_offered
+            title = normalized_metadata['name'][:ListingItem._meta.get_field('title').max_length]
             description = str(normalized_metadata.get('description') or '').strip()
         except Exception as exc:
             messages.error(request, f'Unable to load unique asset metadata from chain/IPFS: {str(exc)}')
@@ -1121,6 +1151,10 @@ def listing_detail(request, listing_id):
         'nft': nft,
         'nft_image_url': nft.get_ipfs_url() if nft else None,
         'swap_offer': swap_offer,
+        'asset_metadata': (
+            read_asset_metadata(nft.metadata_json.get('raw') or nft.metadata_json, nft.token_id)
+            if nft and isinstance(nft.metadata_json, dict) else None
+        ),
     }
     return render(request, 'listings/listing_detail.html', context)
 

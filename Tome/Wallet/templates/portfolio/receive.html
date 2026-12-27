@@ -1,366 +1,144 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Receive Funds</title>
-    <style>
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --accent-purple: #a78bfa;
-            --input-bg: rgba(15, 23, 42, 0.5);
-            --input-focus-bg: rgba(15, 23, 42, 0.7);
-            --error-bg: rgba(239, 68, 68, 0.1);
-            --error-text: #fca5a5;
-            --alert-border: rgba(59, 130, 246, 0.3);
-            --warning-bg: rgba(245, 158, 11, 0.1);
-            --warning-border: rgba(245, 158, 11, 0.3);
-            --warning-text: #fcd34d;
-        }
-        
-        .theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --accent-purple: #9333ea;
-            --input-bg: rgba(255, 255, 255, 0.7);
-            --input-focus-bg: rgba(255, 255, 255, 0.9);
-            --error-bg: rgba(239, 68, 68, 0.1);
-            --error-text: #dc2626;
-            --alert-border: rgba(59, 130, 246, 0.3);
-            --warning-bg: rgba(245, 158, 11, 0.1);
-            --warning-border: rgba(245, 158, 11, 0.3);
-            --warning-text: #d97706;
-        }
-        
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 900px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .header-right {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .wallet-balance-display {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: rgba(59, 130, 246, 0.1);
-            padding: 0.5rem 1rem;
-            border-radius: 8px;
-            border: 1px solid rgba(59, 130, 246, 0.3);
-        }
-        
-        .balance-label {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-        
-        .balance-amount {
-            color: var(--accent-primary);
-            font-weight: 600;
-            font-size: 1.1rem;
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-            background: linear-gradient(135deg, var(--accent-light), var(--accent-purple));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .page-subtitle {
-            font-size: 1.1rem;
-            color: var(--text-muted);
-            margin-bottom: 3rem;
-        }
-        
-        .card {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2rem;
-            margin-bottom: 2rem;
-        }
-        
-        .card h2 {
-            color: var(--accent-light);
-            margin-bottom: 1.5rem;
-            font-size: 1.5rem;
-        }
-        
-        .alert {
-            background: rgba(59, 130, 246, 0.1);
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            border-radius: 8px;
-            padding: 1rem;
-            margin-bottom: 1.5rem;
-            color: #93c5fd;
-        }
-        
-        .alert-icon {
-            margin-right: 0.5rem;
-        }
-        
-        .address-display {
-            background: var(--input-focus-bg);
-            border: 2px solid var(--alert-border);
-            border-radius: 12px;
-            padding: 1.5rem;
-            margin: 1.5rem 0;
-        }
-        
-        .address-label {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-            margin-bottom: 0.75rem;
-        }
-        
-        .address-value {
-            font-family: 'Courier New', monospace;
-            font-size: 1.1rem;
-            color: var(--accent-light);
-            word-break: break-all;
-            margin-bottom: 1rem;
-        }
-        
-        .qr-placeholder {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            padding: 2rem;
-            text-align: center;
-            margin-top: 1.5rem;
-        }
-        
-        .qr-placeholder p {
-            color: #64748b;
-            font-size: 0.9rem;
-        }
+{% extends "site/base.html" %}
 
-        .qr-image {
-            width: 220px;
-            max-width: 100%;
-            height: auto;
-            background: white;
-            padding: 0.5rem;
-            border-radius: 8px;
-            border: 1px solid var(--border-color);
-        }
+{% block title %}Receive funds{% endblock %}
 
-        .clipboard-tools {
-            margin-top: 1rem;
-            display: grid;
-            gap: 0.75rem;
-        }
+{% block styles %}
+<style>
+    .card {
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
 
-        .clipboard-address {
-            background: var(--input-bg);
-            border: 1px solid var(--border-color);
-            color: var(--text-primary);
-            border-radius: 8px;
-            padding: 0.75rem;
-            width: 100%;
-        }
+    .address-display {
+        padding: 1.5rem;
+        margin: 1.5rem 0;
+    }
 
-        .muted-note {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-        
-        .btn {
-            display: inline-block;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-            padding: 0.75rem 2rem;
-            border-radius: 8px;
-            text-decoration: none;
-            transition: all 0.3s;
-            border: none;
-            cursor: pointer;
-            font-size: 1rem;
-            font-weight: 500;
-        }
-        
-        .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(59, 130, 246, 0.3);
-        }
-        
-        .btn-secondary {
-            background: rgba(59, 130, 246, 0.2);
-            border: 1px solid rgba(59, 130, 246, 0.5);
-        }
-        
-        .btn-secondary:hover {
-            background: rgba(59, 130, 246, 0.3);
-        }
-        
+    .address-label {
+        color: var(--app-muted);
+        font-size: 0.9rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .address-value {
+        font-family: var(--app-mono);
+        font-size: 1.1rem;
+        color: var(--app-accent);
+        word-break: break-all;
+        margin-bottom: 1rem;
+    }
+
+    .qr-placeholder {
+        background: var(--app-surface);
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        padding: 2rem;
+        text-align: center;
+        margin-top: 1.5rem;
+    }
+
+    .qr-placeholder p {
+        color: var(--app-muted);
+        font-size: 0.9rem;
+    }
+
+    .qr-image {
+        width: 220px;
+        max-width: 100%;
+        height: auto;
+        border-radius: var(--app-radius-sm);
+        border: 1px solid var(--app-line);
+    }
+
+    .clipboard-tools {
+        margin-top: 1rem;
+        display: grid;
+        gap: 0.75rem;
+    }
+
+    .clipboard-address {
+        background: var(--app-input);
+        border: 1px solid var(--app-line);
+        color: var(--app-text);
+        border-radius: var(--app-radius-sm);
+        padding: 0.75rem;
+        width: 100%;
+    }
+
+    .muted-note {
+        color: var(--app-muted);
+        font-size: 0.9rem;
+    }
+
+    .action-buttons {
+        display: flex;
+        gap: 1rem;
+        margin-top: 2rem;
+    }
+
+    @media (max-width: 768px) {
         .action-buttons {
-            display: flex;
-            gap: 1rem;
-            margin-top: 2rem;
+            flex-direction: column;
         }
-        
-        @media (max-width: 768px) {
-            .page-title {
-                font-size: 2rem;
-            }
-            
-            .action-buttons {
-                flex-direction: column;
-            }
-            
-            .btn {
-                width: 100%;
-                text-align: center;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="header-left">
-                <div class="logo">DeFi Tome</div>
+        <div class="page-head">
+            <div>
+                <h1>Receive</h1>
+                <p class="lead">Share this address with someone so they can send you coins or items. It is safe to give out.</p>
             </div>
-            <div class="header-right">
-                <nav>
-                    <a href="{% url 'home' %}">Home</a>
-                    <a href="{% url 'explorer' %}">Explorer</a>
-                    <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-                    <a href="{% url 'portfolio' %}">Portfolio</a>
-                    <a href="{% url 'api_docs' %}">Docs</a>
-                    <a href="{% url 'settings' %}">Settings</a>
-                </nav>
-                {% if has_wallet and user_wallet_balance is not None %}
-                <div class="wallet-balance-display">
-                    <span class="balance-label">Balance:</span>
-                    <span class="balance-amount">{{ user_wallet_balance|floatformat:8 }} EVR</span>
-                </div>
-                {% endif %}
-            </div>
-        </header>
-        
-        <h1 class="page-title">📥 Receive Funds</h1>
-        <p class="page-subtitle">Share your wallet address to receive funds</p>
-        
+            <div class="page-actions"><a class="btn" href="{% url 'portfolio' %}">Wallet</a><a class="btn" href="{% url 'send_funds' %}">Send</a></div>
+        </div>
+
         <div class="card">
-            <h2>Your Wallet Address</h2>
-            
+            <h2>Your address</h2>
+
             <div class="alert">
-                <span class="alert-icon">ℹ️</span>
-                Share this address to receive funds. Anyone can send to this address.
+                <span class="alert-icon"></span>
+                Send only Evrmore coins and items to this address. Anything from another network would be lost.
             </div>
-            
+
             <div class="address-display">
-                <div class="address-label">Wallet Address (EVR):</div>
+                <div class="address-label">Wallet address</div>
                 <div class="address-value">{{ address }}</div>
-                <button class="btn btn-secondary" onclick="copyAddress()">📋 Copy Address</button>
+                <button class="btn btn-secondary" onclick="copyAddress()">Copy address</button>
             </div>
-            
+
             {% if wallet_preferences.show_receive_qr|default:True %}
             <div class="qr-placeholder">
-                <p style="margin-bottom: 0.75rem;">🔳 Receive Address QR</p>
+                <p style="margin-bottom: 0.75rem">Scan to get this address</p>
                 {% if address_qr_data_uri %}
                 <img src="{{ address_qr_data_uri }}" alt="QR code for receiving address" class="qr-image">
                 {% else %}
-                <p style="margin-top: 0.5rem;">Unable to generate QR code for this address.</p>
+                <p style="margin-top: 0.5rem">Unable to generate QR code for this address.</p>
                 {% endif %}
             </div>
             {% endif %}
 
             <div class="qr-placeholder">
-                <p style="margin-bottom: 0.75rem;">📋 Paste Address From Clipboard</p>
-                <p class="muted-note" style="margin-bottom: 1rem;">If your browser allows clipboard access, you can paste an address and generate a QR code for sharing.</p>
+                <p style="margin-bottom: 0.75rem">Make a QR code for another address</p>
+                <p class="muted-note" style="margin-bottom: 1rem">Paste any address to turn it into a code that a phone camera can read.</p>
                 <div class="clipboard-tools">
-                    <button class="btn btn-secondary" onclick="pasteAddressAndGenerateQr()">Paste Address From Clipboard</button>
+                    <button class="btn btn-secondary" onclick="pasteAddressAndGenerateQr()">Paste address from clipboard</button>
                     <input id="clipboard-address" class="clipboard-address" type="text" placeholder="Address from clipboard will appear here" aria-label="Clipboard address">
-                    <button class="btn btn-secondary" onclick="generateQrFromInput()">Generate QR For Entered Address</button>
+                    <button class="btn btn-secondary" onclick="generateQrFromInput()">Make QR code</button>
                 </div>
-                <div id="clipboard-qr-result" style="display: none; margin-top: 1rem;">
+                <div id="clipboard-qr-result" style="display: none; margin-top: 1rem">
                     <img id="clipboard-qr-image" alt="QR code generated from pasted address" class="qr-image">
                 </div>
             </div>
-            
+
             <div class="action-buttons">
-                <a href="{% url 'send_funds' %}" class="btn">Send Funds</a>
-                <a href="{% url 'portfolio' %}" class="btn btn-secondary">Back to Portfolio</a>
+                <a href="{% url 'send_funds' %}" class="btn">Send funds</a>
+                <a href="{% url 'portfolio' %}" class="btn btn-secondary">Back to wallet</a>
             </div>
         </div>
     </div>
-    
+
     <script>
         function copyAddress() {
             const address = '{{ address }}';
@@ -420,5 +198,4 @@
             }
         }
     </script>
-</body>
-</html>
+{% endblock %}

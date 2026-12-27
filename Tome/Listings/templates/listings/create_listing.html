@@ -1,334 +1,44 @@
+{% extends "site/base.html" %}
 {% load market_tags %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Create Atomic Swap</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --input-bg: rgba(15, 23, 42, 0.6);
-            --input-focus-bg: rgba(15, 23, 42, 0.8);
-        }
-        
-        body.theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #1e293b;
-            --text-muted: #475569;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --input-bg: rgba(241, 245, 249, 0.6);
-            --input-focus-bg: rgba(241, 245, 249, 0.9);
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .header-right {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .wallet-balance-display {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: rgba(59, 130, 246, 0.1);
-            padding: 0.5rem 1rem;
-            border-radius: 8px;
-            border: 1px solid rgba(59, 130, 246, 0.3);
-        }
-        
-        .balance-label {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-        
-        .balance-amount {
-            color: var(--accent-primary);
-            font-weight: 600;
-            font-size: 1.1rem;
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            text-align: center;
-            margin-bottom: 3rem;
-        }
-        
-        .page-title h1 {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-            background: linear-gradient(135deg, #60a5fa, #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .page-title p {
-            font-size: 1.1rem;
-            color: var(--text-muted);
-        }
-        
+
+{% block title %}Publish offer{% endblock %}
+
+{% block styles %}
+<style>
+    .form-container {
+        max-width: 600px;
+        margin: 0 auto;
+        padding: 2.5rem;
+    }
+
+    @media (max-width: 768px) {
         .form-container {
-            max-width: 600px;
-            margin: 0 auto;
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2.5rem;
+            padding: 1.5rem;
         }
-        
-        .form-group {
-            margin-bottom: 1.5rem;
-        }
-        
-        .form-group label {
-            display: block;
-            margin-bottom: 0.5rem;
-            color: var(--text-secondary);
-            font-weight: 500;
-        }
-        
-        .form-group input,
-        .form-group textarea,
-        .form-group select {
-            width: 100%;
-            padding: 0.75rem;
-            background: var(--input-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            color: var(--text-primary);
-            font-size: 1rem;
-            font-family: inherit;
-            transition: border-color 0.3s, background 0.3s;
-        }
-        
-        .form-group input:focus,
-        .form-group textarea:focus,
-        .form-group select:focus {
-            outline: none;
-            border-color: var(--accent-primary);
-            background: var(--input-focus-bg);
-        }
-        
-        .form-group textarea {
-            resize: vertical;
-            min-height: 120px;
-        }
-        
-        .form-group input::placeholder,
-        .form-group textarea::placeholder {
-            color: var(--text-muted);
-        }
-        
-        .form-actions {
-            display: flex;
-            gap: 1rem;
-            margin-top: 2rem;
-        }
-        
-        .btn {
-            flex: 1;
-            padding: 0.875rem;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.3s;
-            text-decoration: none;
-            display: inline-block;
-            text-align: center;
-        }
-        
-        .btn-primary {
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-        }
-        
-        .btn-primary:hover {
-            background: linear-gradient(135deg, #2563eb, #7c3aed);
-            transform: translateY(-2px);
-            box-shadow: 0 8px 16px rgba(59, 130, 246, 0.3);
-        }
-        
-        .btn-secondary {
-            background: rgba(51, 65, 85, 0.8);
-            color: var(--text-secondary);
-            border: 1px solid var(--border-color);
-        }
-        
-        .btn-secondary:hover {
-            background: rgba(71, 85, 105, 0.8);
-            border-color: var(--border-color);
-        }
-        
-        .messages {
-            margin-bottom: 2rem;
-        }
-        
-        .message {
-            padding: 1rem;
-            border-radius: 8px;
-            margin-bottom: 1rem;
-        }
-        
-        .message.error {
-            background: rgba(239, 68, 68, 0.1);
-            border: 1px solid rgba(239, 68, 68, 0.3);
-            color: #fca5a5;
-        }
-        
-        .message.success {
-            background: rgba(34, 197, 94, 0.1);
-            border: 1px solid rgba(34, 197, 94, 0.3);
-            color: #86efac;
-        }
-        
-        .message.info {
-            background: rgba(59, 130, 246, 0.1);
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            color: #93c5fd;
-        }
-        
-        .help-text {
-            font-size: 0.875rem;
-            color: var(--text-muted);
-            margin-top: 0.25rem;
-        }
-        
-        @media (max-width: 768px) {
-            .form-container {
-                padding: 1.5rem;
-            }
-            
-            .page-title h1 {
-                font-size: 2rem;
-            }
-            
-            .form-actions {
-                flex-direction: column;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="header-left">
-                <div class="logo">DeFi Tome</div>
+        <div class="page-head">
+            <div>
+                <h1>Offer an item for swap</h1>
+                <p class="lead">Choose a one-of-a-kind item you own and say what you want for it. When someone accepts, both sides trade in one step.</p>
             </div>
-            <div class="header-right">
-                <nav>
-                    <a href="{% url 'home' %}">Home</a>
-                    <a href="{% url 'explorer' %}">Explorer</a>
-                    <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-                    <a href="{% url 'markets' %}">Markets</a>
-                    <a href="{% url 'markets' %}">Decentralized Exchange</a>
-                    <a href="{% url 'lending_home' %}">Lending</a>
-                    <a href="{% url 'portfolio' %}">Portfolio</a>
-                    <a href="{% url 'api_docs' %}">Docs</a>
-                    <a href="{% url 'settings' %}">Settings</a>
-                </nav>
-                {% if has_wallet and user_wallet_balance is not None %}
-                <div class="wallet-balance-display">
-                    <span class="balance-label">Balance:</span>
-                    <span class="balance-amount">{{ user_wallet_balance|floatformat:8 }} EVR</span>
-                </div>
-                {% endif %}
-            </div>
-        </header>
-        
-        <section class="page-title">
-            <h1>Create Atomic Swap</h1>
-            <p>Offer a unique Evrmore asset (NFT) for EVR in one on-chain settlement transaction.</p>
-            <p style="font-size: 0.95rem; margin-top: 0.5rem;">Active network: {{ network_mode|default:'testnet' }}</p>
-        </section>
-        
-        {% if messages %}
-            <div class="messages">
-                {% for message in messages %}
-                    <div class="message {{ message.tags }}">
-                        {{ message }}
-                    </div>
-                {% endfor %}
-            </div>
-        {% endif %}
-        
+            <div class="page-actions"><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a></div>
+        </div>
+        <details class="explain">
+            <summary>What can I offer?</summary>
+            <div><p>Only unique items work here. They have a # in their name, such as GALLERY#SUNSET, and only one of each exists. You can ask for EVR or for another coin in return. If you have ordinary coins to trade, use Markets instead.</p></div>
+        </details>
+
         <div class="form-container">
             <form method="post">
                 {% csrf_token %}
-                
+
                 <div class="form-group">
-                    <label for="price">Settlement Amount</label>
+                    <label for="price">How much you want</label>
                     <input 
                         type="number" 
                         id="price" 
@@ -339,52 +49,52 @@
                         value="{{ price|default:'' }}"
                         required
                     >
-                    <div class="help-text">Amount of the selected fungible settlement asset requested for this unique asset.</div>
+                    <div class="help-text">The total price, in the coin you choose below.</div>
                 </div>
-                
+
                 <div class="form-group" id="token-offered-group">
-                    <label for="token_offered">Unique Asset Offered *</label>
+                    <label for="token_offered">Item you are offering *</label>
                     <select id="token_offered" name="token_offered" required>
-                        <option value="">Select a unique asset (ROOT#TAG)</option>
+                        <option value="">Choose an item from your wallet</option>
                         {% for asset in asset_options %}
                             <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-balance="{{ asset.balance_value }}" {% if token_offered == asset.symbol %}selected{% endif %}>
                                 {{ asset.symbol|market_symbol }} (NFT) - {{ asset.balance_display }}
                             </option>
                         {% endfor %}
                     </select>
-                    <div class="help-text">Only unique assets are allowed for atomic swap creation.</div>
+                    <div class="help-text">Only one-of-a-kind items can be offered. Their names contain a #, such as GALLERY#SUNSET.</div>
                     {% if not asset_options %}
-                        <div class="help-text" style="color: var(--text-muted);">No unique assets found in your wallet.</div>
+                        <div class="help-text" style="color: var(--app-muted)">Your wallet has no one-of-a-kind items yet, so there is nothing to offer.</div>
                     {% endif %}
                 </div>
-                
+
                 <div class="form-group">
-                    <label for="preferred_token">Settlement Asset</label>
+                    <label for="preferred_token">What you want to be paid in</label>
                     <select id="preferred_token" name="preferred_token" required>
                         {% for token_symbol in settlement_token_options %}
                             <option value="{{ token_symbol }}" title="{{ token_symbol|asset_tooltip }}" {% if preferred_token == token_symbol %}selected{% endif %}>{{ token_symbol|market_symbol }}</option>
                         {% endfor %}
                     </select>
-                    <div class="help-text">Choose EVR or a tracked fungible main/sub asset on this network.</div>
+                    <div class="help-text">EVR is the usual choice. You can also ask for another coin on this network.</div>
                 </div>
 
                 {{ settlement_token_units|json_script:"settlement-token-units-data" }}
-                
+
                 <div class="form-group">
-                    <label for="counterparty">Counterparty (Optional)</label>
+                    <label for="counterparty">Who can accept (optional)</label>
                     <select id="counterparty" name="counterparty">
-                        <option value="">Any counterparty</option>
+                        <option value="">Anyone</option>
                         {% for user in all_users %}
                             <option value="{{ user.username }}" {% if counterparty == user.username %}selected{% endif %}>
                                 {{ user.username }}
                             </option>
                         {% endfor %}
                     </select>
-                    <div class="help-text">Leave empty to publish a public atomic swap.</div>
+                    <div class="help-text">Pick one person to make a private offer, or leave it open to everyone.</div>
                 </div>
-                
+
                 <div class="form-group">
-                    <label for="expiry_days">Atomic Swap Expiry (Days)</label>
+                    <label for="expiry_days">Days until the offer ends</label>
                     <input 
                         type="number" 
                         id="expiry_days" 
@@ -396,23 +106,23 @@
                     >
                     <div class="help-text">The offer expires after this many days.</div>
                 </div>
-                
+
                 <div class="form-actions">
                     <a href="{% url 'available_swap_offers' %}" class="btn btn-secondary">Cancel</a>
-                    <button type="submit" class="btn btn-primary" {% if not asset_options %}disabled{% endif %}>Create Atomic Swap</button>
+                    <button type="submit" class="btn btn-primary" {% if not asset_options %}disabled{% endif %}>Publish offer</button>
                 </div>
             </form>
 
             {% if not asset_options and admin_asset_options %}
-                <hr style="margin: 2rem 0; border: none; border-top: 1px solid var(--border-color);">
-                <h3 style="margin-bottom: 1rem; color: var(--text-secondary);">Mint a New Unique Asset</h3>
-                <p class="help-text" style="margin-bottom: 1rem;">You have admin ownership assets. Mint a unique asset with standardized metadata, then list it after confirmation.</p>
+                <hr style="margin: 2rem 0; border: none; border-top: 1px solid var(--app-line)">
+                <h3 style="margin-bottom: 1rem; color: var(--app-text-secondary)">Create a new item</h3>
+                <p class="help-text" style="margin-bottom: 1rem">You control a name on the blockchain, so you can create one-of-a-kind items under it. Create one here, then offer it once the network has confirmed it.</p>
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="mint_unique_asset">
 
                     <div class="form-group">
-                        <label for="mint_admin_asset">Admin Asset</label>
+                        <label for="mint_admin_asset">Admin asset</label>
                         <select id="mint_admin_asset" name="mint_admin_asset" required>
                             <option value="">Select admin asset</option>
                             {% for admin_asset in admin_asset_options %}
@@ -422,28 +132,28 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="mint_asset_tag">Unique Tag</label>
+                        <label for="mint_asset_tag">Unique tag</label>
                         <input id="mint_asset_tag" name="mint_asset_tag" value="{{ mint_asset_tag|default:'' }}" placeholder="e.g., 001" required>
                     </div>
 
                     <div class="form-group">
-                        <label for="mint_name">Metadata Name</label>
+                        <label for="mint_name">Metadata name</label>
                         <input id="mint_name" name="mint_name" value="{{ mint_name|default:'' }}" placeholder="e.g., Collection Piece #001">
                     </div>
 
                     <div class="form-group">
-                        <label for="mint_description">Metadata Description</label>
-                        <textarea id="mint_description" name="mint_description" placeholder="Describe this unique asset">{{ mint_description|default:'' }}</textarea>
+                        <label for="mint_description">Metadata description</label>
+                        <textarea id="mint_description" name="mint_description" placeholder="What is this item?">{{ mint_description|default:'' }}</textarea>
                     </div>
 
                     <div class="form-group">
-                        <label for="mint_image_file">Metadata Image File</label>
+                        <label for="mint_image_file">Metadata image file</label>
                         <input id="mint_image_file" name="mint_image_file" type="file" accept="image/*">
                         <div class="help-text">Upload one image for metadata. The system stores it and links it for later display.</div>
                     </div>
 
                     <div class="form-group">
-                        <label for="mint_existing_upload_id">Use Existing Uploaded Media (Optional)</label>
+                        <label for="mint_existing_upload_id">Use existing uploaded media (optional)</label>
                         <select id="mint_existing_upload_id" name="mint_existing_upload_id">
                             <option value="">Select previously uploaded image</option>
                             {% for media_upload in media_upload_options %}
@@ -455,39 +165,66 @@
                         <div class="help-text">Metadata v1 supports one image only. Selecting an existing image disables new upload.</div>
                     </div>
 
+                    <details class="form-group">
+                        <summary>More details (optional)</summary>
+                        <div class="help-text" style="margin: 0.5rem 0 1rem">Anything you enter here is stored with the asset on a public network and cannot be removed later.</div>
+                        {% for detail in mint_detail_fields %}
+                        <div class="form-group">
+                            <label for="mint_meta_{{ detail.key }}">{{ detail.label }}</label>
+                            {% if detail.key == 'forsale' %}
+                            <select id="mint_meta_forsale" name="mint_meta_forsale">
+                                <option value="">Not stated</option>
+                                <option value="true" {% if detail.value == 'true' %}selected{% endif %}>Yes</option>
+                                <option value="false" {% if detail.value == 'false' %}selected{% endif %}>No</option>
+                            </select>
+                            {% else %}
+                            <input id="mint_meta_{{ detail.key }}" name="mint_meta_{{ detail.key }}" value="{{ detail.value }}">
+                            {% endif %}
+                            {% if detail.key == 'forsale_price' %}<div class="help-text">A number, a space and a currency, such as 5000 EVR.</div>{% endif %}
+                            {% if detail.key == 'contact_address' %}<div class="help-text">Separate lines with the | character.</div>{% endif %}
+                            {% if detail.key == 'keywords' %}<div class="help-text">Separate keywords with commas.</div>{% endif %}
+                        </div>
+                        {% endfor %}
+                        <div class="form-group">
+                            <label for="mint_icon_file">Icon</label>
+                            <input id="mint_icon_file" name="mint_icon_file" type="file" accept="image/png">
+                            <div class="help-text">A PNG image of exactly 32 by 32 pixels.</div>
+                        </div>
+                    </details>
+
                     <div class="form-actions">
-                        <button type="submit" class="btn btn-primary">Mint Unique Asset</button>
+                        <button type="submit" class="btn btn-primary">Create item</button>
                     </div>
                 </form>
             {% endif %}
 
             {% if recent_mint_requests %}
-                <hr style="margin: 2rem 0; border: none; border-top: 1px solid var(--border-color);">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem;">
-                    <h3 style="color: var(--text-secondary);">Recent Mint Requests</h3>
+                <hr style="margin: 2rem 0; border: none; border-top: 1px solid var(--app-line)">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem">
+                    <h3 style="color: var(--app-text-secondary)">Recent mint requests</h3>
                     <form method="post">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="refresh_mint_statuses">
-                        <button type="submit" class="btn btn-secondary" style="padding: 0.5rem 1rem;">Refresh Status</button>
+                        <button type="submit" class="btn btn-secondary">Refresh status</button>
                     </form>
                 </div>
-                <div style="overflow-x: auto;">
-                    <table style="width: 100%; border-collapse: collapse; font-size: 0.92rem;">
+                <div style="overflow-x: auto">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 0.92rem">
                         <thead>
-                            <tr style="text-align: left; border-bottom: 1px solid var(--border-color);">
-                                <th style="padding: 0.5rem;">Asset</th>
-                                <th style="padding: 0.5rem;">Status</th>
-                                <th style="padding: 0.5rem;">Confirmations</th>
-                                <th style="padding: 0.5rem;">Metadata CID</th>
+                            <tr style="text-align: left; border-bottom: 1px solid var(--app-line)">
+                                <th style="padding: 0.5rem">Asset</th>
+                                <th style="padding: 0.5rem">Status</th>
+                                <th style="padding: 0.5rem">Confirmations</th>
+                                <th style="padding: 0.5rem">Metadata CID</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for mint in recent_mint_requests %}
-                                <tr style="border-bottom: 1px solid var(--border-color);">
-                                    <td style="padding: 0.5rem;">{{ mint.unique_asset_name }}</td>
-                                    <td style="padding: 0.5rem;">{{ mint.status }}</td>
-                                    <td style="padding: 0.5rem;">{{ mint.confirmation_depth }}</td>
-                                    <td style="padding: 0.5rem; word-break: break-all;">{{ mint.metadata_ipfs_cid }}</td>
+                                <tr style="border-bottom: 1px solid var(--app-line)">
+                                    <td style="padding: 0.5rem">{{ mint.unique_asset_name }}</td>
+                                    <td style="padding: 0.5rem">{{ mint.status }}</td>
+                                    <td style="padding: 0.5rem">{{ mint.confirmation_depth }}</td>
+                                    <td style="padding: 0.5rem; word-break: break-all">{{ mint.metadata_ipfs_cid }}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -551,5 +288,4 @@
             syncMintImageInputs();
         });
     </script>
-</body>
-</html>
+{% endblock %}

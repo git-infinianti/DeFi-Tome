@@ -1,0 +1,23 @@
+{% comment %}Shows an AssetMetadata object passed as "asset_metadata".{% endcomment %}
+{% if asset_metadata.icon_data_uri %}
+<img src="{{ asset_metadata.icon_data_uri }}" alt="Asset icon" width="32" height="32" class="asset-metadata-icon">
+{% endif %}
+{% if asset_metadata.rows %}
+<dl class="asset-metadata">
+    {% for row in asset_metadata.rows %}
+    <div class="asset-metadata-row">
+        <dt>{{ row.label }}</dt>
+        <dd>{% if row.href %}<a href="{{ row.href }}" target="_blank" rel="noopener noreferrer nofollow">{{ row.value }}</a>{% else %}{{ row.value }}{% endif %}</dd>
+    </div>
+    {% endfor %}
+</dl>
+<p class="asset-metadata-note">These details were written by whoever issued the asset. DeFi Tome has not verified them{% if asset_metadata.fields.contract_signature %}, including the contract signature{% endif %}.</p>
+{% else %}
+<p class="asset-metadata-note">The metadata file has no fields that DeFi Tome recognizes.</p>
+{% endif %}
+{% if asset_metadata.problems %}
+<div class="asset-metadata-note">
+    Some fields were left out because they do not follow the Evrmore metadata format:
+    <ul>{% for problem in asset_metadata.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+</div>
+{% endif %}

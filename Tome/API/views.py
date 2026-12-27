@@ -19,6 +19,7 @@ from .message_channel_lib import (
     validate_console_payload,
 )
 from .channel_console_service import (
+    extract_asset_ipfs_hash,
     create_channel_console_asset_for_user,
     scan_channel_console_assets as scan_channel_console_assets_service,
 )
@@ -26,6 +27,7 @@ from .rpc_procedure_registry import (
     execute_allowed_rpc_procedure,
     get_rpc_procedure_catalog,
 )
+from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Media.kubo_api import KuboAPIUploader
 
 
@@ -195,15 +197,28 @@ def asset_detail(request, asset_name):
         asset_name: Name of the asset
         
     Returns:
-        JSON response with asset data
+        JSON response with asset data and, when the asset has metadata, the
+        fields recognized from the Evrmore metadata spec
     """
     try:
         asset_data = evrmore_rpc.get_asset_data(asset_name)
-        
-        return JsonResponse({
+        response = {
             'success': True,
             'asset': asset_data
-        })
+        }
+        cid = extract_asset_ipfs_hash(asset_data)
+        if cid:
+            try:
+                metadata = read_asset_metadata(fetch_metadata_json(cid), asset_name)
+                response['metadata'] = {
+                    'ipfs_cid': cid,
+                    'fields': metadata.fields,
+                    'extra': metadata.extra,
+                    'problems': metadata.problems,
+                }
+            except ValueError as exc:
+                response['metadata'] = {'ipfs_cid': cid, 'error': str(exc)}
+        return JsonResponse(response)
     except Exception as e:
         return JsonResponse({
             'success': False,

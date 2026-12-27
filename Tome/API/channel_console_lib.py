@@ -1,6 +1,8 @@
 import json
 import re
 
+from Media.asset_metadata import SPEC_FIELDS, build_asset_metadata
+
 CONSOLE_CHANNEL_SCHEMA = 'defitome.messaging-channel-console'
 CONSOLE_CHANNEL_SCHEMA_VERSION = 1
 
@@ -94,10 +96,18 @@ def build_console_metadata(asset_name, channel_key, channel_name, metadata):
     if not isinstance(strict_rules, dict):
         raise ValueError('strict_rules must be a JSON object.')
 
+    normalized_asset_name = str(asset_name).strip()
+    spec_fields = build_asset_metadata(normalized_asset_name, {
+        'name': str(channel_name).strip(),
+        'type': 'Messaging channel',
+        **{key: base[key] for key in SPEC_FIELDS if key in base},
+    })
+
     payload = {
+        **spec_fields,
         'schema': CONSOLE_CHANNEL_SCHEMA,
         'version': CONSOLE_CHANNEL_SCHEMA_VERSION,
-        'asset_name': str(asset_name).strip(),
+        'asset_name': normalized_asset_name,
         'channel_key': normalize_channel_key(channel_key),
         'channel_name': str(channel_name).strip().upper(),
         'description': description,

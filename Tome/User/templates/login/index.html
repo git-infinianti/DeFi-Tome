@@ -1,288 +1,35 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Login</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        /* Theme variables */
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --input-bg: rgba(15, 23, 42, 0.5);
-            --input-focus-bg: rgba(59, 130, 246, 0.1);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #2563eb;
-            --accent-light: #60a5fa;
-            --error-bg: rgba(239, 68, 68, 0.2);
-            --error-border: rgba(239, 68, 68, 0.3);
-            --error-text: #fca5a5;
-            --success-bg: rgba(34, 197, 94, 0.2);
-            --success-border: rgba(34, 197, 94, 0.3);
-            --success-text: #86efac;
-        }
-        
-        body.theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(148, 163, 184, 0.3);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --input-bg: rgba(241, 245, 249, 0.8);
-            --input-focus-bg: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #2563eb;
-            --accent-light: #2563eb;
-            --error-bg: rgba(239, 68, 68, 0.1);
-            --error-border: rgba(239, 68, 68, 0.5);
-            --error-text: #dc2626;
-            --success-bg: rgba(34, 197, 94, 0.1);
-            --success-border: rgba(34, 197, 94, 0.5);
-            --success-text: #16a34a;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        
-        .login-container {
-            width: 100%;
-            max-width: 420px;
-            padding: 2rem;
-        }
-        
-        .login-card {
-            background: var(--card-bg);
-            backdrop-filter: blur(10px);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2.5rem;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-        }
-        
-        .logo {
-            font-size: 1.5rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), #8b5cf6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            text-align: center;
-            margin-bottom: 0.5rem;
-        }
-        
-        .subtitle {
-            text-align: center;
-            color: var(--text-muted);
-            font-size: 0.9rem;
-            margin-bottom: 2rem;
-        }
-        
-        .form-group {
-            margin-bottom: 1.5rem;
-        }
-        
-        label {
-            display: block;
-            margin-bottom: 0.5rem;
-            color: var(--text-secondary);
-            font-size: 0.9rem;
-            font-weight: 500;
-        }
-        
-        input[type="text"],
-        input[type="password"] {
-            width: 100%;
-            padding: 0.75rem 1rem;
-            background: var(--input-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            color: var(--text-primary);
-            font-size: 1rem;
-            transition: all 0.3s;
-        }
-        
-        input[type="text"]:focus,
-        input[type="password"]:focus {
-            outline: none;
-            border-color: var(--accent-primary);
-            background: var(--input-focus-bg);
-            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
-        }
-        
-        .remember-me {
-            display: flex;
-            align-items: center;
-            margin-bottom: 1.5rem;
-        }
-        
-        input[type="checkbox"] {
-            width: 18px;
-            height: 18px;
-            margin-right: 0.5rem;
-            cursor: pointer;
-            accent-color: var(--accent-primary);
-        }
-        
-        .remember-me label {
-            margin: 0;
-            font-size: 0.9rem;
-            cursor: pointer;
-        }
-        
-        .forgot-password {
-            text-align: right;
-            margin-bottom: 1.5rem;
-        }
-        
-        .forgot-password a {
-            color: var(--accent-light);
-            text-decoration: none;
-            font-size: 0.9rem;
-            transition: color 0.3s;
-        }
-        
-        .forgot-password a:hover {
-            color: #93c5fd;
-        }
-        
-        button[type="submit"] {
-            width: 100%;
-            padding: 0.75rem;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-        
-        button[type="submit"]:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(59, 130, 246, 0.3);
-        }
-        
-        button[type="submit"]:active {
-            transform: translateY(0);
-        }
-        
-        .signup-link {
-            text-align: center;
-            margin-top: 1.5rem;
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-        
-        .signup-link a {
-            color: var(--accent-light);
-            text-decoration: none;
-            font-weight: 600;
-            transition: color 0.3s;
-        }
-        
-        .signup-link a:hover {
-            color: #93c5fd;
-        }
-        
-        .message {
-            padding: 0.75rem 1rem;
-            border-radius: 8px;
-            margin-bottom: 1.5rem;
-            font-size: 0.9rem;
-        }
-        
-        .message.error {
-            background: var(--error-bg);
-            border: 1px solid var(--error-border);
-            color: var(--error-text);
-        }
-        
-        .message.success {
-            background: var(--success-bg);
-            border: 1px solid var(--success-border);
-            color: var(--success-text);
-        }
-        
-        @media (max-width: 480px) {
-            .login-card {
-                padding: 1.5rem;
-            }
-            
-            .login-container {
-                padding: 1rem;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
-    <div class="login-container">
-        <div class="login-card">
-            <div class="logo">DeFi Tome</div>
-            <div class="subtitle">Welcome back</div>
-            
-            {% if messages %}
-                {% for message in messages %}
-                    <div class="message {{ message.tags }}">{{ message }}</div>
-                {% endfor %}
-            {% endif %}
-            
+{% extends "site/base.html" %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+    <div class="auth">
+        <div class="card">
+            <h1>Welcome back</h1>
             <form method="POST" action="{% url 'login' %}">
                 {% csrf_token %}
                 {% if next_url %}
                     <input type="hidden" name="next" value="{{ next_url }}">
                 {% endif %}
-                
+
                 <div class="form-group">
                     <label for="username">Username</label>
-                    <input type="text" id="username" name="username" required>
+                    <input type="text" id="username" name="username" autocomplete="username" required>
                 </div>
-                
+
                 <div class="form-group">
                     <label for="password">Password</label>
-                    <input type="password" id="password" name="password" required>
+                    <input type="password" id="password" name="password" autocomplete="current-password" required>
                 </div>
-                
-                <div class="remember-me">
-                    <input type="checkbox" id="remember" name="remember">
-                    <label for="remember">Remember me</label>
-                </div>
-                
-                <div class="forgot-password">
-                    <a href="#forgot">Forgot password?</a>
-                </div>
-                
-                <button type="submit">Sign In</button>
+
+                <button type="submit">Sign in</button>
             </form>
 
-            <div class="signup-link">
-                <a href="{% url 'wallet_login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Sign in with an Evrmore wallet</a>
-            </div>
-            
-            <div class="signup-link">
-                Don't have an account? <a href="{% url 'register' %}">Sign up</a>
+            <div class="auth-links">
+                <p>New here? <a href="{% url 'register' %}">Create an account</a></p>
+                <p><a href="{% url 'wallet_login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Sign in with an Evrmore wallet</a></p>
             </div>
         </div>
+        {% include "site/auth_aside.html" %}
     </div>
-</body>
-</html>
+{% endblock %}

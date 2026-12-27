@@ -1,531 +1,242 @@
+{% extends "site/base.html" %}
 {% load static market_tags %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Decentralized Exchange Trading</title>
+
+{% block title %}Decentralized exchange trading{% endblock %}
+
+{% block head %}
     <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4/dist/lightweight-charts.standalone.production.js"></script>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-            color: #e2e8f0;
-            min-height: 100vh;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 1rem 2rem;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.2);
-            background: rgba(15, 23, 42, 0.8);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .header-right {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .logo {
-            font-size: 1.5rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: #cbd5e1;
-            text-decoration: none;
-            font-size: 0.9rem;
-            margin-left: 1.5rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: #3b82f6;
-        }
-        
-        .wallet-balance-display {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: rgba(59, 130, 246, 0.1);
-            padding: 0.5rem 1rem;
-            border-radius: 8px;
-            border: 1px solid rgba(59, 130, 246, 0.3);
-        }
-        
-        .balance-label {
-            color: #94a3b8;
-            font-size: 0.85rem;
-        }
-        
-        .balance-amount {
-            color: #3b82f6;
-            font-weight: 600;
-            font-size: 1rem;
-        }
-        
+{% endblock %}
+
+{% block styles %}
+<style>
+    .main-content {
+        display: grid;
+        grid-template-columns: 270px minmax(0, 1fr) 320px;
+        gap: 1rem;
+        align-items: start;
+    }
+
+    .left-panel,
+    .center-panel,
+    .right-panel {
+        min-width: 0;
+        padding: 1.25rem;
+    }
+
+    .left-panel .panel-title {
+        margin-bottom: 0.75rem;
+    }
+
+    .price-ladder + .price-ladder {
+        margin-top: 1rem;
+    }
+
+    .price-ladder > .muted {
+        margin-bottom: 0.25rem;
+        font-size: 0.875rem;
+    }
+
+    .panel-title {
+        font: 600 1rem var(--app-display);
+    }
+
+    .price-ladder {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+
+    .price-level {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+        padding: 0.5rem;
+        background: var(--app-input);
+        border-radius: var(--app-radius-sm);
+        font-size: 0.85rem;
+        cursor: pointer;
+    }
+
+    .price-sell {
+        color: var(--app-danger);
+    }
+
+    .price-buy {
+        color: var(--app-accent);
+    }
+
+    .price-amount {
+        color: var(--app-muted);
+        text-align: right;
+    }
+
+    .chart-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--app-line);
+    }
+
+    .pair-selector {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .pair-selector select {
+        min-width: 180px;
+    }
+
+    .pair-info {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .pair-name {
+        font-size: 1.2rem;
+        font-weight: 600;
+        color: var(--app-text);
+    }
+
+    .pair-price {
+        color: var(--app-accent);
+        font: 600 1.4rem var(--app-display);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .timeframe-selector {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    #chart-container {
+        min-height: 400px;
+    }
+
+    .side-btn.active.buy {
+        border-color: var(--app-accent);
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+    }
+
+    .side-btn.active.sell {
+        border-color: var(--app-danger);
+        background: var(--app-danger-soft);
+        color: var(--app-danger);
+    }
+
+    .side-selector {
+        margin-bottom: 1.25rem;
+    }
+
+    .balance-info {
+        margin-bottom: 1rem;
+    }
+
+    .order-btn {
+        width: 100%;
+    }
+
+    .chart-header {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    .tab-buttons {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+    }
+
+    .balance-info {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.875rem;
+        color: var(--app-muted);
+        padding: 0.5rem;
+        background: var(--app-input);
+        border-radius: var(--app-radius-sm);
+    }
+
+    .pair-balances {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+
+    .pair-balance {
+        padding: 0.65rem;
+        background: var(--app-input);
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        min-width: 0;
+    }
+
+    .pair-balance strong,
+    .pair-balance span {
+        display: block;
+        overflow-wrap: anywhere;
+    }
+
+    .pair-balance strong {
+        color: var(--app-text);
+        font-size: 0.85rem;
+    }
+
+    .pair-balance span {
+        color: var(--app-muted);
+        font-size: 0.875rem;
+        margin-top: 0.2rem;
+    }
+
+    .side-selector {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+
+    @keyframes slideIn {
+        from { transform: translateX(400px); opacity: 0 }
+        to { transform: translateX(0); opacity: 1 }
+    }
+
+    .trades-section {
+        border-top: 1px solid var(--app-line);
+        padding-top: 1rem;
+    }
+
+    .trades-table {
+        width: 100%;
+        font-size: 0.875rem;
+    }
+
+    @media (max-width: 1080px) {
         .main-content {
-            display: grid;
-            grid-template-columns: 300px 1fr 350px;
-            gap: 1.5rem;
-            padding: 1.5rem;
-            height: calc(100vh - 80px);
+            grid-template-columns: 1fr;
         }
-        
-        /* Left Panel - Order Book */
-        .left-panel {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-            background: rgba(30, 41, 59, 0.9);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 12px;
-            padding: 1.5rem;
-            overflow-y: auto;
-        }
-        
-        .panel-title {
-            font-size: 1rem;
-            font-weight: 600;
-            color: #60a5fa;
-            margin-bottom: 0.5rem;
-        }
-        
-        .price-ladder {
-            display: flex;
-            flex-direction: column;
-            gap: 0.25rem;
-        }
-        
-        .price-level {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.5rem;
-            padding: 0.5rem;
-            background: rgba(15, 23, 42, 0.5);
-            border-radius: 4px;
-            font-size: 0.85rem;
-            transition: background 0.2s;
-            cursor: pointer;
-        }
-        
-        .price-level:hover {
-            background: rgba(59, 130, 246, 0.1);
-        }
-        
-        .price-sell {
-            color: #f87171;
-        }
-        
-        .price-buy {
-            color: #4ade80;
-        }
-        
-        .price-amount {
-            color: #94a3b8;
-            text-align: right;
-        }
-        
-        /* Center Panel - Chart */
-        .center-panel {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-            background: rgba(30, 41, 59, 0.9);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 12px;
-            padding: 1rem;
-            overflow: hidden;
-        }
-        
-        .chart-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding-bottom: 1rem;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.2);
-        }
-        
-        .pair-selector {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
+    }
+</style>
+{% endblock %}
 
-        .pair-selector select {
-            min-width: 180px;
-        }
-        
-        .pair-info {
-            display: flex;
-            flex-direction: column;
-        }
-        
-        .pair-name {
-            font-size: 1.2rem;
-            font-weight: 600;
-            color: #e2e8f0;
-        }
-        
-        .pair-price {
-            font-size: 1.5rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, #60a5fa, #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .timeframe-selector {
-            display: flex;
-            gap: 0.5rem;
-        }
-        
-        .timeframe-btn {
-            padding: 0.4rem 0.8rem;
-            background: rgba(15, 23, 42, 0.8);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            color: #94a3b8;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 0.75rem;
-            transition: all 0.2s;
-        }
-        
-        .timeframe-btn:hover,
-        .timeframe-btn.active {
-            background: rgba(59, 130, 246, 0.3);
-            border-color: #3b82f6;
-            color: #60a5fa;
-        }
-        
-        #chart-container {
-            flex: 1;
-            min-height: 0;
-        }
-        
-        /* Right Panel - Trading */
-        .right-panel {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-            background: rgba(30, 41, 59, 0.9);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 12px;
-            padding: 1.5rem;
-            overflow-y: auto;
-        }
-        
-        .tab-buttons {
-            display: flex;
-            gap: 0.5rem;
-            margin-bottom: 1rem;
-        }
-        
-        .tab-btn {
-            flex: 1;
-            padding: 0.6rem;
-            background: rgba(15, 23, 42, 0.8);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            color: #cbd5e1;
-            border-radius: 6px;
-            cursor: pointer;
-            transition: all 0.2s;
-            font-size: 0.9rem;
-        }
-        
-        .tab-btn.active {
-            background: rgba(59, 130, 246, 0.3);
-            border-color: #3b82f6;
-            color: #60a5fa;
-        }
-        
-        .tab-content {
-            display: none;
-        }
-        
-        .tab-content.active {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-        }
-        
-        .form-group {
-            display: flex;
-            flex-direction: column;
-            gap: 0.4rem;
-        }
-        
-        .form-label {
-            font-size: 0.85rem;
-            color: #cbd5e1;
-            font-weight: 500;
-        }
-        
-        .form-input {
-            padding: 0.6rem 0.8rem;
-            background: rgba(15, 23, 42, 0.8);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            color: #e2e8f0;
-            border-radius: 6px;
-            font-size: 0.9rem;
-            transition: all 0.2s;
-        }
-        
-        .form-input:focus {
-            outline: none;
-            border-color: #3b82f6;
-            background: rgba(15, 23, 42, 0.95);
-        }
-        
-        .balance-info {
-            display: flex;
-            justify-content: space-between;
-            font-size: 0.8rem;
-            color: #94a3b8;
-            padding: 0.5rem;
-            background: rgba(15, 23, 42, 0.5);
-            border-radius: 4px;
-        }
-
-        .pair-balances {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.5rem;
-        }
-
-        .pair-balance {
-            padding: 0.65rem;
-            background: rgba(15, 23, 42, 0.65);
-            border: 1px solid rgba(148, 163, 184, 0.16);
-            border-radius: 6px;
-            min-width: 0;
-        }
-
-        .pair-balance strong,
-        .pair-balance span {
-            display: block;
-            overflow-wrap: anywhere;
-        }
-
-        .pair-balance strong {
-            color: #e2e8f0;
-            font-size: 0.85rem;
-        }
-
-        .pair-balance span {
-            color: #94a3b8;
-            font-size: 0.75rem;
-            margin-top: 0.2rem;
-        }
-        
-        .side-selector {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.5rem;
-        }
-        
-        .side-btn {
-            padding: 0.6rem;
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 6px;
-            cursor: pointer;
-            font-weight: 500;
-            transition: all 0.2s;
-            font-size: 0.9rem;
-        }
-        
-        .side-btn.buy {
-            background: rgba(74, 222, 128, 0.1);
-            color: #4ade80;
-            border-color: rgba(74, 222, 128, 0.3);
-        }
-        
-        .side-btn.buy.active {
-            background: rgba(74, 222, 128, 0.2);
-            border-color: #4ade80;
-        }
-        
-        .side-btn.sell {
-            background: rgba(248, 113, 113, 0.1);
-            color: #f87171;
-            border-color: rgba(248, 113, 113, 0.3);
-        }
-        
-        .side-btn.sell.active {
-            background: rgba(248, 113, 113, 0.2);
-            border-color: #f87171;
-        }
-        
-        .order-btn {
-            padding: 0.8rem;
-            border: none;
-            border-radius: 6px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
-            font-size: 0.95rem;
-        }
-        
-        .order-btn.buy {
-            background: linear-gradient(135deg, #4ade80, #22c55e);
-            color: white;
-        }
-        
-        .order-btn.buy:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 16px rgba(74, 222, 128, 0.3);
-        }
-        
-        .order-btn.sell {
-            background: linear-gradient(135deg, #f87171, #ef4444);
-            color: white;
-        }
-        
-        .order-btn.sell:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 16px rgba(248, 113, 113, 0.3);
-        }
-        
-        .messages {
-            position: fixed;
-            top: 100px;
-            right: 20px;
-            z-index: 1000;
-            max-width: 400px;
-        }
-        
-        .alert {
-            padding: 1rem;
-            background: rgba(30, 41, 59, 0.95);
-            border: 1px solid rgba(148, 163, 184, 0.3);
-            border-radius: 6px;
-            margin-bottom: 0.5rem;
-            animation: slideIn 0.3s ease-out;
-        }
-        
-        .alert.error {
-            border-color: #f87171;
-            background: rgba(248, 113, 113, 0.1);
-            color: #fca5a5;
-        }
-        
-        .alert.success {
-            border-color: #4ade80;
-            background: rgba(74, 222, 128, 0.1);
-            color: #86efac;
-        }
-        
-        @keyframes slideIn {
-            from {
-                transform: translateX(400px);
-                opacity: 0;
-            }
-            to {
-                transform: translateX(0);
-                opacity: 1;
-            }
-        }
-        
-        .trades-section {
-            border-top: 1px solid rgba(148, 163, 184, 0.2);
-            padding-top: 1rem;
-        }
-        
-        .trades-table {
-            width: 100%;
-            font-size: 0.8rem;
-        }
-        
-        .trades-table tr {
-            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
-        }
-        
-        .trades-table th {
-            color: #94a3b8;
-            text-align: left;
-            padding: 0.4rem 0;
-            font-weight: 500;
-        }
-        
-        .trades-table td {
-            padding: 0.4rem 0;
-            color: #cbd5e1;
-        }
-        
-        .trade-buy {
-            color: #4ade80;
-        }
-        
-        .trade-sell {
-            color: #f87171;
-        }
-        
-        @media (max-width: 1400px) {
-            .main-content {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-    <link rel="stylesheet" href="{% static 'css/market-dex.css' %}">
-</head>
-<body class="theme-{{ user_theme }}">
-    <header>
-        <div class="header-left">
-            <div class="logo">DeFi Tome</div>
-            <nav>
-                <a href="{% url 'markets' %}">Markets</a>
-                <a href="{% url 'dex_orderbook' selected_pair.pair_slug %}" class="active">Trade</a>
-                <a href="{% url 'my_orders' %}">Orders</a>
-                <a href="{% url 'portfolio' %}">Portfolio</a>
-            </nav>
+{% block content %}
+    <div class="page-head">
+        <div>
+            <h1>{% if selected_pair %}{{ selected_pair.base_token|market_symbol }}/{{ selected_pair.quote_token|market_symbol }}{% else %}Trade{% endif %}</h1>
+            <p class="lead">{% if selected_pair %}Buy or sell {{ selected_pair.base_token|market_symbol }}. Prices are in {{ selected_pair.quote_token|market_symbol }}.{% else %}Pick a market to see its price and place an order.{% endif %}</p>
         </div>
-        <div class="header-right">
-            {% if has_wallet and user_wallet_balance is not None %}
-            <div class="wallet-balance-display">
-                <span class="balance-label">Balance:</span>
-                <span class="balance-amount">{{ user_wallet_balance|floatformat:8 }} EVR</span>
-            </div>
-            {% endif %}
-        </div>
-    </header>
-
-    {% if messages %}
-    <div class="messages">
-        {% for message in messages %}
-            <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'success' %}success{% else %}info{% endif %}">
-                {{ message }}
-            </div>
-        {% endfor %}
+        <div class="page-actions"><a class="btn" href="{% url 'markets' %}">All markets</a><a class="btn" href="{% url 'my_orders' %}">My orders</a></div>
     </div>
-    {% endif %}
-
+    <details class="explain">
+        <summary>Which kind of order should I use?</summary>
+        <div><p>Use <strong>Limit</strong> to name your own price and wait for someone to agree. Use <strong>Market</strong> to trade right away at the best price on offer. Use <strong>Stop loss</strong> to sell automatically if the price falls to a level you pick. The order book on this page lists what other people are asking and offering.</p></div>
+    </details>
     <div class="main-content">
         <!-- Left Panel: Order Book Depth -->
         <div class="left-panel">
-            <div class="panel-title">Order Book</div>
+            <div class="panel-title">Order book</div>
             <div class="price-ladder" id="sell-orders">
-                <div style="text-align: center; color: #94a3b8; font-size: 0.8rem; padding: 1rem;">
-                    Sell Orders
-                </div>
+                <div class="muted">People selling</div>
                 {% for order in sell_orders %}
                 <div class="price-level" data-price="{{ order.price }}" onclick="fillPrice({{ order.price }})">
                     <div class="price-sell">{{ order.price|floatformat:8 }}</div>
@@ -536,9 +247,7 @@
                 {% endfor %}
             </div>
             <div class="price-ladder" id="buy-orders">
-                <div style="text-align: center; color: #94a3b8; font-size: 0.8rem; padding: 1rem;">
-                    Buy Orders
-                </div>
+                <div class="muted">People buying</div>
                 {% for order in buy_orders %}
                 <div class="price-level" data-price="{{ order.price }}" onclick="fillPrice({{ order.price }})">
                     <div class="price-buy">{{ order.price|floatformat:8 }}</div>
@@ -548,10 +257,10 @@
                 <div class="price-level"><div class="price-amount">No open buy orders</div></div>
                 {% endfor %}
             </div>
-            <div class="panel-title" style="margin-top: 1rem;">Atomic Listings</div>
+            <div class="panel-title" style="margin-top: 1rem">Items offered for swap</div>
             <div class="price-ladder">
                 {% for offer in atomic_listings %}
-                <a class="price-level" href="{% url 'listing_detail' offer.listing_id %}" style="text-decoration: none;">
+                <a class="price-level" href="{% url 'listing_detail' offer.listing_id %}" style="text-decoration: none">
                     <div class="price-buy" title="{{ offer.offer_token|asset_tooltip }}">{{ offer.offer_token|market_symbol }}</div>
                     <div class="price-amount">
                         {{ offer.request_amount|floatformat:8 }} <span title="{{ offer.request_token|asset_tooltip }}">{{ offer.request_token|market_symbol }}</span>
@@ -559,7 +268,7 @@
                     </div>
                 </a>
                 {% empty %}
-                <div class="price-level"><div class="price-amount">No active atomic listings</div></div>
+                <div class="price-level"><div class="price-amount">Nothing offered right now</div></div>
                 {% endfor %}
             </div>
         </div>
@@ -575,14 +284,7 @@
                     </select>
                 </div>
                 <div class="pair-info">
-                    <div class="pair-name">
-                        {% if selected_pair %}
-                            <span title="{{ selected_pair.base_token|asset_tooltip }}">{{ selected_pair.base_token|market_symbol }}</span>/<span title="{{ selected_pair.quote_token|asset_tooltip }}">{{ selected_pair.quote_token|market_symbol }}</span>
-                            <div class="pair-type">{{ selected_pair.get_instrument_type_display }}</div>
-                        {% else %}
-                            No Pair Selected
-                        {% endif %}
-                    </div>
+                    <div class="muted">{% if selected_pair %}Latest price{% else %}No market selected{% endif %}</div>
                     <div class="pair-price" id="current-price">0.0000</div>
                 </div>
                 <div class="timeframe-selector">
@@ -594,7 +296,7 @@
                 </div>
             </div>
             <div id="chart-container"></div>
-            <div id="chart-empty" class="empty-state" hidden>No executed trades for this market and timeframe.</div>
+            <div id="chart-empty" class="empty-state" hidden>No trades yet in this market.</div>
         </div>
 
         <!-- Right Panel: Trading Forms -->
@@ -610,19 +312,19 @@
                     <span>Available: <span id="quote-available-balance">{{ quote_available_balance }}</span></span>
                 </div>
             </div>
-            <div id="balance-status" class="form-label">Loading live wallet balances...</div>
+            <div id="balance-status" class="form-label">Checking your balance...</div>
             {% endif %}
             <div class="tab-buttons">
                 <button class="tab-btn active" onclick="switchTab('limit')">Limit</button>
                 <button class="tab-btn" onclick="switchTab('market')">Market</button>
-                <button class="tab-btn" onclick="switchTab('stop')">Stop Loss</button>
+                <button class="tab-btn" onclick="switchTab('stop')">Stop loss</button>
             </div>
 
             <!-- Limit Order Tab -->
             <div id="limit" class="tab-content active">
                 <div class="side-selector">
-                    <button class="side-btn buy active" onclick="setSide('buy', this)">BUY</button>
-                    <button class="side-btn sell" onclick="setSide('sell', this)">SELL</button>
+                    <button class="side-btn buy active" onclick="setSide('buy', this)">Buy</button>
+                    <button class="side-btn sell" onclick="setSide('sell', this)">Sell</button>
                 </div>
 
                 <form method="POST" action="{% url 'place_limit_order' %}" id="limit-form">
@@ -657,8 +359,8 @@
             <!-- Market Order Tab -->
             <div id="market" class="tab-content">
                 <div class="side-selector">
-                    <button class="side-btn buy active" onclick="setMarketSide('buy', this)">BUY</button>
-                    <button class="side-btn sell" onclick="setMarketSide('sell', this)">SELL</button>
+                    <button class="side-btn buy active" onclick="setMarketSide('buy', this)">Buy</button>
+                    <button class="side-btn sell" onclick="setMarketSide('sell', this)">Sell</button>
                 </div>
 
                 <form method="POST" action="{% url 'place_market_order' %}" id="market-form">
@@ -676,15 +378,15 @@
                         <span id="market-available-value">{{ market_buy_capacity }}</span>
                     </div>
 
-                    <button type="submit" class="order-btn buy" id="market-btn">Execute Market Order</button>
+                    <button type="submit" class="order-btn buy" id="market-btn">Trade now</button>
                 </form>
             </div>
 
             <!-- Stop Loss Tab -->
             <div id="stop" class="tab-content">
                 <div class="side-selector">
-                    <button class="side-btn sell active" onclick="setStopSide('sell', this)">SELL</button>
-                    <button class="side-btn buy" onclick="setStopSide('buy', this)">BUY</button>
+                    <button class="side-btn sell active" onclick="setStopSide('sell', this)">Sell</button>
+                    <button class="side-btn buy" onclick="setStopSide('buy', this)">Buy</button>
                 </div>
 
                 <form method="POST" action="{% url 'place_stop_loss_order' %}" id="stop-form">
@@ -702,20 +404,19 @@
                         <input type="number" name="quantity" class="form-input" placeholder="0.00" step="{{ base_amount_step }}" required>
                     </div>
 
-
                     <div class="balance-info">
                         <span id="stop-available-label">Available {{ selected_pair.base_token|market_symbol }}</span>
                         <span id="stop-available-value">{{ base_available_balance }}</span>
                     </div>
 
-                    <button type="submit" class="order-btn sell">Set Stop Loss</button>
+                    <button type="submit" class="order-btn sell">Set stop loss</button>
                 </form>
             </div>
 
             <!-- Recent Trades -->
             {% if recent_trades %}
             <div class="trades-section">
-                <div class="panel-title">Recent Trades</div>
+                <div class="panel-title">Recent trades</div>
                 <table class="trades-table">
                     <thead>
                         <tr>
@@ -755,13 +456,15 @@
             quoteStep: "{{ quote_amount_step|escapejs }}",
         };
         let balanceRefreshInFlight = false;
-        
-        // Initialize chart
+
+        const themeColor = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
+
+        // Initialize chart. The rest of the page keeps working if the chart library can't load.
         const chartContainer = document.getElementById('chart-container');
-        const chart = LightweightCharts.createChart(chartContainer, {
+        const chart = window.LightweightCharts?.createChart(chartContainer, {
             layout: {
-                background: { color: 'rgba(15, 23, 42, 0.9)' },
-                textColor: '#cbd5e1',
+                background: { color: 'transparent' },
+                textColor: themeColor('--app-text-secondary'),
             },
             timeScale: {
                 timeVisible: true,
@@ -773,20 +476,20 @@
             },
             grid: {
                 vertLines: { color: 'rgba(148, 163, 184, 0.1)' },
-                hLines: { color: 'rgba(148, 163, 184, 0.1)' },
+                horzLines: { color: 'rgba(148, 163, 184, 0.1)' },
             },
             rightPriceScale: {
-                textColor: '#94a3b8',
+                textColor: themeColor('--app-muted'),
             },
         });
 
-        const candleSeries = chart.addCandlestickSeries({
-            upColor: '#4ade80',
-            downColor: '#f87171',
-            borderUpColor: '#4ade80',
-            borderDownColor: '#f87171',
-            wickUpColor: '#4ade80',
-            wickDownColor: '#f87171',
+        const candleSeries = chart?.addCandlestickSeries({
+            upColor: themeColor('--app-accent'),
+            downColor: themeColor('--app-danger'),
+            borderUpColor: themeColor('--app-accent'),
+            borderDownColor: themeColor('--app-danger'),
+            wickUpColor: themeColor('--app-accent'),
+            wickDownColor: themeColor('--app-danger'),
         });
 
         const chartTrades = JSON.parse(document.getElementById('chart-trades-data').textContent)
@@ -819,12 +522,12 @@
 
         function renderChart(timeframe) {
             const candles = buildCandles(chartTrades, timeframeSeconds[timeframe]);
-            candleSeries.setData(candles);
+            candleSeries?.setData(candles);
             chartEmpty.hidden = candles.length > 0;
             if (candles.length > 0) {
                 const latest = candles[candles.length - 1];
-                document.getElementById('current-price').textContent = latest.close.toFixed(8);
-                chart.timeScale().fitContent();
+                document.getElementById('current-price').textContent = `${Number(latest.close.toFixed(8))} ${balanceState.quoteToken}`;
+                chart?.timeScale().fitContent();
             } else {
                 document.getElementById('current-price').textContent = 'No trades';
             }
@@ -839,7 +542,7 @@
         });
 
         new ResizeObserver((entries) => {
-            chart.applyOptions({ width: entries[0].contentRect.width });
+            chart?.applyOptions({ width: entries[0].contentRect.width });
         }).observe(chartContainer);
 
         renderChart('1');
@@ -851,7 +554,7 @@
                 priceInput.value = price;
                 // Trigger change event to recalculate total
                 priceInput.dispatchEvent(new Event('change', { bubbles: true }));
-                
+
                 // Switch to limit tab if not already there
                 const limitTab = document.getElementById('limit');
                 if (!limitTab.classList.contains('active')) {
@@ -864,7 +567,7 @@
         function switchTab(tab) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-            
+
             document.getElementById(tab).classList.add('active');
             // Activate the corresponding tab button
             const tabBtns = document.querySelectorAll('.tab-btn');
@@ -879,7 +582,7 @@
             document.getElementById('order-side').value = side;
             document.querySelectorAll('#limit .side-btn').forEach(el => el.classList.remove('active'));
             if (clickedBtn) clickedBtn.classList.add('active');
-            
+
             const btn = document.getElementById('limit-btn');
             if (side === 'buy') {
                 btn.classList.remove('sell');
@@ -976,7 +679,7 @@
             updateLimitAvailability();
             updateMarketAvailability();
             updateStopAvailability();
-            setText('balance-status', data.balances_are_live ? `Live wallet balances · ${new Date().toLocaleTimeString()}` : 'Balance refresh unavailable');
+            setText('balance-status', data.balances_are_live ? `Live wallet balances · ${new Date().toLocaleTimeString()}` : 'Couldn’t check your balance right now');
         }
 
         async function refreshPairBalances() {
@@ -987,7 +690,7 @@
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 applyBalanceData(await response.json());
             } catch (error) {
-                setText('balance-status', 'Balance refresh unavailable');
+                setText('balance-status', 'Couldn’t check your balance right now');
             } finally {
                 balanceRefreshInFlight = false;
             }
@@ -1008,5 +711,4 @@
         window.setInterval(refreshPairBalances, 15000);
 
     </script>
-</body>
-</html>
+{% endblock %}

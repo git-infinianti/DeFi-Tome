@@ -1,0 +1,118 @@
+{% extends "site/base.html" %}
+{% load site_tags %}
+
+{% block title %}{{ asset_name }}{% endblock %}
+
+{% block styles %}
+<style>
+    .card {
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
+
+    .card-title {
+        font-size: 1.25rem;
+        font-weight: 600;
+        color: var(--app-text);
+        margin-bottom: 1.5rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--app-line);
+    }
+
+    .detail-grid {
+        display: grid;
+        gap: 1.5rem;
+    }
+
+    .detail-item {
+        display: grid;
+        grid-template-columns: 200px 1fr;
+        gap: 1rem;
+        align-items: start;
+    }
+
+    .detail-label {
+        font-weight: 600;
+        color: var(--app-muted);
+    }
+
+    .detail-value {
+        color: var(--app-text-secondary);
+        word-break: break-all;
+    }
+
+    .detail-value.mono {
+        font-family: var(--app-mono);
+        font-size: 0.9rem;
+        background: var(--app-input);
+        padding: 0.5rem;
+        border-radius: var(--app-radius-sm);
+    }
+
+    .detail-value a {
+        color: var(--app-accent);
+        text-decoration: none;
+    }
+
+    @media (max-width: 760px) {
+        .detail-item {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.25rem;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="{% url 'explorer' %}">Explorer</a> / Asset
+        </div>
+
+        <div class="page-head">
+            <div>
+                <h1>{{ asset_name }}</h1>
+                <p class="lead">A coin or item recorded on the blockchain, and what its creator says about it.</p>
+            </div>
+        </div>
+
+        {% if error_message %}
+        <div class="error-message">{{ error_message }}</div>
+        {% else %}
+        <div class="card">
+            <h2 class="card-title">What the blockchain records</h2>
+            <div class="detail-grid">
+                <div class="detail-item">
+                    <div class="detail-label">How many exist</div>
+                    <div class="detail-value">{{ asset.amount|amount }}</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">Decimal places</div>
+                    <div class="detail-value">{{ asset.units }}</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">More can be made</div>
+                    <div class="detail-value">{{ asset.reissuable|yesno:"Yes,No" }}</div>
+                </div>
+                {% if metadata_cid %}
+                <div class="detail-item">
+                    <div class="detail-label">Details file (IPFS)</div>
+                    <div class="detail-value mono">{{ metadata_cid }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <h2 class="card-title">What the creator says</h2>
+            {% if asset_metadata %}
+                {% include "media/asset_metadata.html" %}
+            {% elif metadata_error %}
+                <p class="muted">{{ metadata_error }}</p>
+            {% else %}
+                <p class="muted">The creator did not attach any details.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+{% endblock %}

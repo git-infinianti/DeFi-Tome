@@ -1,356 +1,9 @@
+{% extends "site/base.html" %}
 {% load static market_tags %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Create Market</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --input-bg: rgba(15, 23, 42, 0.6);
-            --input-focus-bg: rgba(15, 23, 42, 0.8);
-        }
-        
-        body.theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #1e293b;
-            --text-muted: #475569;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --input-bg: rgba(241, 245, 249, 0.6);
-            --input-focus-bg: rgba(241, 245, 249, 0.9);
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .header-right {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .wallet-balance-display {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: rgba(59, 130, 246, 0.1);
-            padding: 0.5rem 1rem;
-            border-radius: 8px;
-            border: 1px solid rgba(59, 130, 246, 0.3);
-        }
-        
-        .balance-label {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-        
-        .balance-amount {
-            color: var(--accent-primary);
-            font-weight: 600;
-            font-size: 1.1rem;
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-        
-        .page-title h1 {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-            background: linear-gradient(135deg, #60a5fa, #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .page-title p {
-            font-size: 1.1rem;
-            color: var(--text-muted);
-        }
-        
-        .form-container {
-            max-width: 600px;
-            margin: 0 auto;
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2.5rem;
-        }
-        
-        .form-group {
-            margin-bottom: 1.5rem;
-        }
-        
-        .form-group label {
-            display: block;
-            margin-bottom: 0.5rem;
-            color: var(--text-secondary);
-            font-weight: 500;
-        }
-        
-        .form-group input,
-        .form-group select {
-            width: 100%;
-            padding: 0.75rem;
-            background: var(--input-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            color: var(--text-primary);
-            font-size: 1rem;
-            font-family: inherit;
-            transition: border-color 0.3s, background 0.3s;
-        }
-        
-        .form-group input:focus,
-        .form-group select:focus {
-            outline: none;
-            border-color: var(--accent-primary);
-            background: var(--input-focus-bg);
-        }
-        
-        .form-group input::placeholder {
-            color: var(--text-muted);
-        }
-        
-        .form-group select option {
-            background: var(--card-bg);
-            color: var(--text-primary);
-        }
-        
-        .no-assets-warning {
-            background: rgba(245, 158, 11, 0.1);
-            border: 1px solid rgba(245, 158, 11, 0.3);
-            padding: 12px 15px;
-            border-radius: 8px;
-            margin-bottom: 1.5rem;
-            color: #fcd34d;
-            font-size: 0.9rem;
-        }
-        
-        .asset-balance-hint {
-            color: var(--text-muted);
-            font-size: 0.85rem;
-            margin-top: 0.5rem;
-        }
-        
-        .form-group .help-text {
-            margin-top: 0.25rem;
-            font-size: 0.875rem;
-            color: var(--text-muted);
-        }
-        
-        .pair-preview {
-            background: var(--input-bg);
-            border: 1px dashed var(--accent-primary);
-            border-radius: 8px;
-            padding: 20px;
-            margin-bottom: 1.5rem;
-            text-align: center;
-        }
-        
-        .pair-preview .label {
-            font-size: 12px;
-            color: var(--text-muted);
-            margin-bottom: 8px;
-        }
-        
-        .pair-preview .pair-display {
-            font-size: 24px;
-            font-weight: 700;
-            color: var(--accent-light);
-        }
-        
-        .pair-preview .pair-display span {
-            color: var(--text-muted);
-        }
-        
-        .btn-group {
-            display: flex;
-            gap: 1rem;
-            margin-top: 2rem;
-        }
-        
-        .btn {
-            flex: 1;
-            padding: 0.875rem;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-size: 1rem;
-            font-weight: 500;
-            text-decoration: none;
-            text-align: center;
-            transition: all 0.3s;
-        }
-        
-        .btn-primary {
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-        }
-        
-        .btn-primary:hover {
-            background: linear-gradient(135deg, #2563eb, #7c3aed);
-            transform: translateY(-2px);
-            box-shadow: 0 8px 16px rgba(59, 130, 246, 0.3);
-        }
-        
-        .btn-secondary {
-            background: rgba(51, 65, 85, 0.8);
-            color: var(--text-secondary);
-            border: 1px solid var(--border-color);
-        }
-        
-        .btn-secondary:hover {
-            background: rgba(71, 85, 105, 0.8);
-            border-color: var(--border-color);
-        }
-        
-        .messages {
-            margin-bottom: 1.5rem;
-        }
-        
-        .alert {
-            padding: 12px 20px;
-            border-radius: 8px;
-            margin-bottom: 10px;
-        }
-        
-        .alert-success {
-            background: rgba(34, 197, 94, 0.1);
-            border: 1px solid rgba(34, 197, 94, 0.3);
-            color: #86efac;
-        }
-        
-        .alert-error {
-            background: rgba(239, 68, 68, 0.1);
-            border: 1px solid rgba(239, 68, 68, 0.3);
-            color: #fca5a5;
-        }
-        
-        .alert-warning {
-            background: rgba(245, 158, 11, 0.1);
-            border: 1px solid rgba(245, 158, 11, 0.3);
-            color: #fcd34d;
-        }
-        
-        .info-box {
-            background: rgba(59, 130, 246, 0.1);
-            border: 1px solid rgba(59, 130, 246, 0.2);
-            padding: 15px;
-            border-radius: 8px;
-            margin-bottom: 1.5rem;
-        }
-        
-        .info-box h3 {
-            color: #93c5fd;
-            font-size: 0.95rem;
-            margin-bottom: 8px;
-        }
-        
-        .info-box ul {
-            margin-left: 20px;
-            color: var(--text-secondary);
-            font-size: 0.875rem;
-        }
-        
-        .info-box ul li {
-            margin-bottom: 5px;
-        }
-        
-        @media (max-width: 768px) {
-            .container {
-                padding: 1.5rem;
-            }
-            
-            header {
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 1rem;
-            }
-            
-            nav a {
-                margin-left: 0;
-                margin-right: 1rem;
-            }
-            
-            .form-container {
-                padding: 1.5rem;
-            }
-            
-            .btn-group {
-                flex-direction: column;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="{% static 'css/market-dex.css' %}">
+
+{% block title %}Create market{% endblock %}
+
+{% block head %}
     <script>
         function synchronizePairOptions(changedSide) {
             const baseSelect = document.getElementById('base_token');
@@ -367,7 +20,8 @@
                 }
             }
 
-            for (const option of baseSelect.options) {
+            // With nothing in the wallet, the first field is a text box without options.
+            for (const option of baseSelect.options || []) {
                 option.hidden = Boolean(option.value && option.value === quoteSelect.value);
                 option.disabled = option.hidden;
             }
@@ -382,7 +36,7 @@
         function updatePairPreview() {
             const baseSelect = document.getElementById('base_token');
             const quoteSelect = document.getElementById('quote_token');
-            const baseOption = baseSelect?.selectedOptions[0];
+            const baseOption = baseSelect?.selectedOptions?.[0];
             const quoteOption = quoteSelect?.selectedOptions[0];
             const baseToken = baseOption?.dataset.display || 'BASE';
             const quoteToken = quoteOption?.dataset.display || 'QUOTE';
@@ -393,80 +47,117 @@
 
         document.addEventListener('DOMContentLoaded', () => synchronizePairOptions());
     </script>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+{% endblock %}
+
+{% block styles %}
+<style>
+    .form-container {
+        max-width: 600px;
+        margin: 0 auto;
+        padding: 2.5rem;
+    }
+
+    .no-assets-warning {
+        background: var(--app-warning-soft);
+        border: 1px solid color-mix(in srgb, var(--app-warning) 45%, transparent);
+        padding: 12px 15px;
+        border-radius: var(--app-radius-sm);
+        margin-bottom: 1.5rem;
+        color: var(--app-warning);
+        font-size: 0.9rem;
+    }
+
+    .asset-balance-hint {
+        color: var(--app-muted);
+        font-size: 0.85rem;
+        margin-top: 0.5rem;
+    }
+
+    .pair-preview {
+        background: var(--app-input);
+        border: 1px dashed var(--app-accent);
+        border-radius: var(--app-radius-sm);
+        padding: 20px;
+        margin-bottom: 1.5rem;
+        text-align: center;
+    }
+
+    .pair-preview .label {
+        font-size: 12px;
+        color: var(--app-muted);
+        margin-bottom: 8px;
+    }
+
+    .pair-preview .pair-display {
+        font-size: 24px;
+        font-weight: 600;
+        color: var(--app-accent);
+    }
+
+    .pair-preview .pair-display span {
+        color: var(--app-muted);
+    }
+
+    .btn-group {
+        display: flex;
+        gap: 1rem;
+        margin-top: 2rem;
+    }
+
+    @media (max-width: 768px) {
+        .form-container {
+            padding: 1.5rem;
+        }
+
+        .btn-group {
+            flex-direction: column;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="header-left">
-                <div class="logo">DeFi Tome</div>
+        <div class="page-head">
+            <div>
+                <h1>Open a new market</h1>
+                <p class="lead">Let people buy and sell a coin on {{ current_network|title }}.</p>
             </div>
-            <div class="header-right">
-                <nav>
-                    <a href="{% url 'markets' %}">Markets</a>
-                    <a href="{% url 'markets' %}">Decentralized Exchange</a>
-                    <a href="{% url 'my_orders' %}">Orders</a>
-                    <a href="{% url 'portfolio' %}">Portfolio</a>
-                </nav>
-                {% if has_wallet and user_wallet_balance is not None %}
-                <div class="wallet-balance-display">
-                    <span class="balance-label">Balance:</span>
-                    <span class="balance-amount">{{ user_wallet_balance|floatformat:8 }} EVR</span>
-                </div>
-                {% endif %}
-            </div>
-        </header>
-        
-        <section class="page-title">
-            <h1>Create New Market</h1>
-            <p>List a native asset for continuous spot trading on {{ current_network|title }}</p>
-        </section>
-        
-        {% if messages %}
-        <div class="messages">
-            {% for message in messages %}
-            <div class="alert alert-{{ message.tags }}">
-                {{ message }}
-            </div>
-            {% endfor %}
+            <div class="page-actions"><a class="btn" href="{% url 'markets' %}">All markets</a></div>
         </div>
-        {% endif %}
-        
+
         <div class="info-box">
-            <h3>Market Instrument</h3>
+            <h3>How a market is named</h3>
             <ul>
-                <li>Base token is the asset being traded (e.g., BTC in BTC/USDT)</li>
-                <li>Quote token is the pricing currency (e.g., USDT in BTC/USDT)</li>
-                <li>Token symbols must be alphanumeric (2-10 characters)</li>
-                <li>Both tokens must be different</li>
-                <li>Base token cannot be EVR</li>
-                <li>Restricted assets are identified as security-capable instruments</li>
+                <li>The first name is the coin being traded. In ALPHA/EVR, people trade ALPHA.</li>
+                <li>The second name is what people pay with, usually EVR.</li>
+                <li>The two have to be different, and the first can't be EVR.</li>
             </ul>
         </div>
-        
+
         {% if not available_base_tokens %}
         <div class="no-assets-warning">
-            ⚠️ You don't have any assets in your wallet to select as a base token. Please acquire some assets first.
+            You need to own a coin before you can open a market for it.
         </div>
         {% endif %}
-        
+
         <div class="form-container">
         <form method="POST" action="{% url 'create_market' %}">
             {% csrf_token %}
-            
+
             <div class="pair-preview">
-                <div class="label">Market Pair Preview</div>
+                <div class="label">Your market</div>
                 <div class="pair-display" id="pair-display">
                     {% if base_token and quote_token %}
                     <span title="{{ base_token|asset_tooltip }}">{{ base_token|market_symbol }}</span>/<span title="{{ quote_token|asset_tooltip }}">{{ quote_token|market_symbol }}</span>
                     {% else %}
-                    BASE<span>/</span>QUOTE
+                    COIN<span>/</span>EVR
                     {% endif %}
                 </div>
             </div>
-            
+
             <div class="form-group">
-                <label for="base_token">Base Token Symbol *</label>
+                <label for="base_token">Coin to trade *</label>
                 {% if available_base_tokens %}
                 <select 
                     id="base_token" 
@@ -474,53 +165,52 @@
                     onchange="synchronizePairOptions('base')"
                     required
                 >
-                    <option value="">-- Select a base token from your assets --</option>
+                    <option value="">Choose one of your coins</option>
                     {% for token in available_base_tokens %}
                     <option value="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if base_token == token %}selected{% endif %}>
                         {{ token|market_symbol }} · {{ token|asset_type_label }}
                     </option>
                     {% endfor %}
                 </select>
-                <div class="asset-balance-hint">Select from your available assets (EVR cannot be used as base token)</div>
+                <div class="asset-balance-hint">Coins you own. EVR can’t go here, because prices are normally in EVR.</div>
                 {% else %}
                 <input 
                     type="text" 
                     id="base_token" 
                     name="base_token" 
                     value="{{ base_token }}"
-                    placeholder="e.g., BTC, ETH, XNT"
+                    placeholder="For example, COFFEE"
                     maxlength="10"
                     oninput="updatePairPreview()"
                     disabled
                 >
-                <div class="asset-balance-hint">You need assets in your wallet first</div>
+                <div class="asset-balance-hint">You need to own a coin first</div>
                 {% endif %}
             </div>
-            
+
             <div class="form-group">
-                <label for="quote_token">Quote Token Symbol *</label>
+                <label for="quote_token">Paid for with *</label>
                 <select 
                     id="quote_token" 
                     name="quote_token" 
                     onchange="synchronizePairOptions('quote')"
                     required
                 >
-                    <option value="">-- Select a quote token --</option>
+                    <option value="">Choose a coin</option>
                     {% for token in available_quote_tokens %}
                     <option value="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if quote_token == token or quote_token == '' and token == 'EVR' %}selected{% endif %}>
                         {{ token|market_symbol }} · {{ token|asset_type_label }}
                     </option>
                     {% endfor %}
                 </select>
-                <div class="asset-balance-hint">Select the pricing token (EVR is the recommended default)</div>
+                <div class="asset-balance-hint">Prices will be shown in this coin. EVR is the usual choice.</div>
             </div>
-            
+
             <div class="btn-group">
                 <a href="{% url 'markets' %}" class="btn btn-secondary">Cancel</a>
-                <button type="submit" class="btn btn-primary">Create Market</button>
+                <button type="submit" class="btn btn-primary">Create market</button>
             </div>
         </form>
         </div>
     </div>
-</body>
-</html>
+{% endblock %}

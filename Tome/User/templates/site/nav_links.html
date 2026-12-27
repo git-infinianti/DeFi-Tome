@@ -1,0 +1,8 @@
+{% with here=request.resolver_match.url_name %}
+<a href="{% url 'home' %}"{% if here == 'home' %} aria-current="page"{% endif %}>Home</a>
+<a href="{% url 'portfolio' %}"{% if here == 'portfolio' or here == 'send_funds' or here == 'recieve_funds' or here == 'wallet_transactions' or here == 'backup_wallet' or here == 'wallet_preferences' %} aria-current="page"{% endif %}>Wallet</a>
+<a href="{% url 'available_swap_offers' %}"{% if here == 'available_swap_offers' or here == 'accept_swap_offer' or here == 'cancel_swap_offer' or here == 'my_swap_offers' or here == 'my_swap_history' or here == 'create_listing' or here == 'listing_detail' %} aria-current="page"{% endif %}>Swaps</a>
+<a href="{% url 'markets' %}"{% if here == 'markets' or here == 'dex_orderbook' or here == 'my_orders' or here == 'create_market' %} aria-current="page"{% endif %}>Markets</a>
+<a href="{% url 'explorer' %}"{% if here == 'explorer' or here == 'block_detail' or here == 'transaction_detail' %} aria-current="page"{% endif %}>Explorer</a>
+<a href="{% url 'learn' %}"{% if here == 'learn' %} aria-current="page"{% endif %}>Learn</a>
+{% endwith %}

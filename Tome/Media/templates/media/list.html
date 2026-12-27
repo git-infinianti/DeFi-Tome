@@ -1,400 +1,119 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - My Media</title>
-    <style>
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --accent-purple: #a78bfa;
-            --success-text: #4ade80;
-            --error-text: #fca5a5;
-            --warning-text: #fcd34d;
-        }
-        
-        .theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --accent-purple: #9333ea;
-            --success-text: #16a34a;
-            --error-text: #dc2626;
-            --warning-text: #d97706;
-        }
-        
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .back-link {
-            color: var(--text-secondary);
-            text-decoration: none;
-            font-size: 0.9rem;
-            transition: color 0.3s;
-        }
-        
-        .back-link:hover {
-            color: var(--accent-primary);
-        }
-        
-        nav {
-            display: flex;
-            align-items: center;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-        
-        .page-title h1 {
-            font-size: 2.5rem;
-            background: linear-gradient(135deg, var(--accent-light), var(--accent-purple));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 0.5rem;
-        }
-        
-        .page-title p {
-            color: var(--text-muted);
-            font-size: 1rem;
-        }
-        
-        .messages {
-            margin-bottom: 2rem;
-        }
-        
-        .message {
-            padding: 1rem;
-            border-radius: 8px;
-            margin-bottom: 1rem;
-            border-left: 4px solid;
-        }
-        
-        .message.success {
-            background: rgba(74, 222, 128, 0.1);
-            border-color: var(--success-text);
-            color: var(--success-text);
-        }
-        
-        .message.error {
-            background: rgba(239, 68, 68, 0.1);
-            border-color: var(--error-text);
-            color: var(--error-text);
-        }
-        
-        .message.warning {
-            background: rgba(245, 158, 11, 0.1);
-            border-color: var(--warning-text);
-            color: var(--warning-text);
-        }
-        
-        .actions {
-            display: flex;
-            justify-content: flex-end;
-            margin-bottom: 2rem;
-        }
-        
-        .btn {
-            padding: 0.75rem 1.5rem;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            cursor: pointer;
-            text-decoration: none;
-            display: inline-block;
-            transition: all 0.3s;
-        }
-        
-        .btn-primary {
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-        }
-        
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-        }
-        
-        .btn-secondary {
-            background: rgba(59, 130, 246, 0.1);
-            color: var(--accent-light);
-            border: 1px solid var(--accent-primary);
-        }
-        
-        .btn-secondary:hover {
-            background: rgba(59, 130, 246, 0.2);
-        }
-        
-        .btn-danger {
-            background: rgba(239, 68, 68, 0.1);
-            color: var(--error-text);
-            border: 1px solid var(--error-text);
-        }
-        
-        .btn-danger:hover {
-            background: rgba(239, 68, 68, 0.2);
-        }
-        
+{% extends "site/base.html" %}
+
+{% block title %}My media{% endblock %}
+
+{% block styles %}
+<style>
+    .media-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+        gap: 1.5rem;
+        margin-top: 2rem;
+    }
+
+    .media-card {
+        overflow: hidden;
+    }
+
+
+    .media-content {
+        padding: 1.5rem;
+    }
+
+    .media-filename {
+        font-weight: 600;
+        color: var(--app-text);
+        margin-bottom: 0.5rem;
+        word-break: break-all;
+        font-size: 0.95rem;
+    }
+
+    .media-hash {
+        font-size: 0.75rem;
+        color: var(--app-muted);
+        word-break: break-all;
+        margin-bottom: 0.75rem;
+        font-family: var(--app-mono);
+    }
+
+    .media-date {
+        font-size: 0.85rem;
+        color: var(--app-text-secondary);
+        margin-bottom: 1rem;
+    }
+
+    .uri-hover-trigger {
+        position: relative;
+        display: inline-block;
+        color: var(--app-accent);
+        cursor: help;
+        text-decoration: underline dotted;
+        text-underline-offset: 0.15rem;
+        outline: none;
+    }
+
+    .uri-hover-value {
+        position: absolute;
+        left: 0;
+        top: calc(100% + 0.45rem);
+        min-width: 260px;
+        max-width: min(90vw, 520px);
+        padding: 0.65rem;
+        border-radius: var(--app-radius-sm);
+        border: 1px solid var(--app-line);
+        background: var(--app-surface);
+        color: var(--app-text);
+        word-break: break-all;
+        z-index: 10;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .uri-hover-trigger:hover .uri-hover-value,
+    .uri-hover-trigger:focus .uri-hover-value,
+    .uri-hover-trigger:focus-visible .uri-hover-value {
+        opacity: 1;
+        visibility: visible;
+    }
+
+    .uri-copy-status {
+        margin-left: 0.35rem;
+        color: var(--app-accent);
+        font-size: 0.75rem;
+    }
+
+    .media-actions {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    @media (max-width: 768px) {
         .media-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-            gap: 1.5rem;
-            margin-top: 2rem;
+            grid-template-columns: 1fr;
         }
-        
-        .media-card {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            overflow: hidden;
-            transition: all 0.3s;
-        }
-        
-        .media-card:hover {
-            border-color: var(--accent-primary);
-            transform: translateY(-4px);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-        }
-        
-        .media-preview {
-            width: 100%;
-            height: 200px;
-            background: rgba(15, 23, 42, 0.5);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--text-muted);
-            font-size: 3rem;
-        }
-        
-        .media-content {
-            padding: 1.5rem;
-        }
-        
-        .media-filename {
-            font-weight: 600;
-            color: var(--text-primary);
-            margin-bottom: 0.5rem;
-            word-break: break-all;
-            font-size: 0.95rem;
-        }
-        
-        .media-hash {
-            font-size: 0.75rem;
-            color: var(--text-muted);
-            word-break: break-all;
-            margin-bottom: 0.75rem;
-            font-family: monospace;
-        }
-        
-        .media-date {
-            font-size: 0.85rem;
-            color: var(--text-secondary);
-            margin-bottom: 1rem;
-        }
+    }
+</style>
+{% endblock %}
 
-        .uri-hover-trigger {
-            position: relative;
-            display: inline-block;
-            color: var(--accent-light);
-            cursor: help;
-            text-decoration: underline dotted;
-            text-underline-offset: 0.15rem;
-            outline: none;
-        }
-
-        .uri-hover-value {
-            position: absolute;
-            left: 0;
-            top: calc(100% + 0.45rem);
-            min-width: 260px;
-            max-width: min(90vw, 520px);
-            padding: 0.65rem;
-            border-radius: 8px;
-            border: 1px solid var(--border-color);
-            background: var(--card-bg);
-            color: var(--text-primary);
-            word-break: break-all;
-            z-index: 10;
-            opacity: 0;
-            visibility: hidden;
-            pointer-events: none;
-            transition: opacity 0.2s ease;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
-        }
-
-        .uri-hover-trigger:hover .uri-hover-value,
-        .uri-hover-trigger:focus .uri-hover-value,
-        .uri-hover-trigger:focus-visible .uri-hover-value {
-            opacity: 1;
-            visibility: visible;
-        }
-
-        .uri-copy-status {
-            margin-left: 0.35rem;
-            color: #4ade80;
-            font-size: 0.75rem;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-        
-        .media-actions {
-            display: flex;
-            gap: 0.5rem;
-        }
-        
-        .btn-sm {
-            padding: 0.5rem 1rem;
-            font-size: 0.85rem;
-            flex: 1;
-            text-align: center;
-        }
-        
-        .empty-state {
-            background: var(--card-bg);
-            border: 2px dashed var(--border-color);
-            border-radius: 12px;
-            padding: 4rem 2rem;
-            text-align: center;
-            margin-top: 2rem;
-        }
-        
-        .empty-state-icon {
-            font-size: 4rem;
-            margin-bottom: 1rem;
-        }
-        
-        .empty-state h3 {
-            color: var(--text-primary);
-            margin-bottom: 0.5rem;
-        }
-        
-        .empty-state p {
-            color: var(--text-muted);
-            margin-bottom: 1.5rem;
-        }
-        
-        @media (max-width: 768px) {
-            .media-grid {
-                grid-template-columns: 1fr;
-            }
-            
-            .page-title h1 {
-                font-size: 2rem;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+{% block content %}
     <div class="container">
-        <header>
-            <div class="header-left">
-                <div class="logo">DeFi Tome</div>
-                <a href="{% url 'portfolio' %}" class="back-link">← Back to Portfolio</a>
+        <div class="page-head">
+            <div>
+                <h1>Files</h1>
+                <p class="lead">Pictures and documents you can attach to digital items.</p>
             </div>
-            <nav>
-                <a href="{% url 'home' %}">Home</a>
-                <a href="{% url 'portfolio' %}">Portfolio</a>
-                <a href="{% url 'settings' %}">Settings</a>
-            </nav>
-        </header>
-        
-        <div class="page-title">
-            <h1>My Media</h1>
-            <p>Manage your IPFS uploads</p>
+            <div class="page-actions"><a class="btn btn-primary" href="{% url 'media_upload' %}">Upload a file</a></div>
         </div>
-        
-        {% if messages %}
-        <div class="messages">
-            {% for message in messages %}
-            <div class="message {{ message.tags }}">
-                {{ message }}
-            </div>
-            {% endfor %}
-        </div>
-        {% endif %}
-        
-        <div class="actions">
-            <a href="{% url 'media_upload' %}" class="btn btn-primary">📤 Upload New Media</a>
-            <a href="{% url 'address_metadata_tag_list' %}" class="btn btn-secondary">Address Profiles</a>
-        </div>
-        
+        <details class="explain">
+            <summary>Where do my files go?</summary>
+            <div><p>Files are stored on IPFS, a network that keeps files on many computers. Anyone with the link can open them, and copies may remain after you delete a file here. Don't upload anything private.</p></div>
+        </details>
+
         {% if uploads %}
         <div class="media-grid">
             {% for upload in uploads %}
             <div class="media-card">
-                <div class="media-preview">
-                    📁
-                </div>
                 <div class="media-content">
                     <div class="media-filename">
                         {{ upload.display_filename }}
@@ -413,12 +132,12 @@
                         </span>
                     </div>
                     {% else %}
-                    <div class="media-hash" style="color: var(--warning-text);">
-                        ⚠️ Not uploaded to IPFS
+                    <div class="media-hash" style="color: var(--app-warning)">
+                        Not uploaded to IPFS
                     </div>
                     {% endif %}
                     <div class="media-date">
-                        📅 {{ upload.created_at|date:"M d, Y - g:i A" }}
+                        {{ upload.created_at|date:"M d, Y - g:i A" }}
                     </div>
                     <div class="media-actions">
                         <a href="{% url 'media_preview' upload.pk %}" class="btn btn-primary btn-sm">Preview</a>
@@ -430,10 +149,10 @@
         </div>
         {% else %}
         <div class="empty-state">
-            <div class="empty-state-icon">📂</div>
-            <h3>No Media Yet</h3>
-            <p>Upload your first file to IPFS to get started</p>
-            <a href="{% url 'media_upload' %}" class="btn btn-primary">📤 Upload Now</a>
+            <div class="empty-state-icon"></div>
+            <h3>No files yet</h3>
+            <p>Upload a picture or document to use with a digital item.</p>
+            <a href="{% url 'media_upload' %}" class="btn btn-primary">Upload now</a>
         </div>
         {% endif %}
     </div>
@@ -495,5 +214,4 @@
             });
         })();
     </script>
-</body>
-</html>
+{% endblock %}
