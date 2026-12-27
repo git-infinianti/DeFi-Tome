@@ -3,6 +3,8 @@ from decimal import Decimal, InvalidOperation
 
 from django import template
 
+from User.social_auth import configured_providers
+
 
 register = template.Library()
 
@@ -27,3 +29,9 @@ def unix_time(value):
         return datetime.fromtimestamp(int(value), tz=timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
+
+
+@register.simple_tag
+def social_providers():
+    """The outside accounts people can sign in with on this server."""
+    return configured_providers()

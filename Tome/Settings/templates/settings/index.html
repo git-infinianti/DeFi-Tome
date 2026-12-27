@@ -403,6 +403,28 @@
                     </div>
                     <span class="not-ready">Not available yet</span>
                 </div>
+                {% for method in sign_in_methods %}
+                <div class="settings-item">
+                    <div>
+                        <label>{{ method.provider.name }} sign-in</label>
+                        <div class="description">
+                            {% if method.account %}Connected{% if method.account.label %} as {{ method.account.label }}{% endif %}
+                            {% else %}Sign in with your {{ method.provider.name }} account instead of a password{% endif %}
+                        </div>
+                    </div>
+                    {% if method.account %}
+                    <form method="post" action="{% url 'social_disconnect' method.provider.key %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-danger" aria-label="Remove {{ method.provider.name }} sign-in">Remove</button>
+                    </form>
+                    {% else %}
+                    <form method="post" action="{% url 'social_start' method.provider.key %}">
+                        {% csrf_token %}
+                        <button type="submit" aria-label="Connect {{ method.provider.name }}">Connect</button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
                 <div class="settings-item">
                     <div>
                         <label>Wallet sign-in</label>

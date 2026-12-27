@@ -279,3 +279,10 @@ DEC_PLAYER_WAGER_TREASURY_BPS = config('DEC_PLAYER_WAGER_TREASURY_BPS', default=
 # must send the same value.
 COMPANION_BOT_KEY = config('COMPANION_BOT_KEY', default='')
 COMPANION_BOT_INVITE_URL = config('COMPANION_BOT_INVITE_URL', default='')
+
+
+# Google and Discord sign-in. Each button appears once its id and secret are both set.
+GOOGLE_OAUTH_CLIENT_ID = config('GOOGLE_OAUTH_CLIENT_ID', default='').strip()
+GOOGLE_OAUTH_CLIENT_SECRET = config('GOOGLE_OAUTH_CLIENT_SECRET', default='').strip()
+DISCORD_OAUTH_CLIENT_ID = config('DISCORD_OAUTH_CLIENT_ID', default='').strip()
+DISCORD_OAUTH_CLIENT_SECRET = config('DISCORD_OAUTH_CLIENT_SECRET', default='').strip()

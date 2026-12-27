@@ -50,3 +50,24 @@ class SignInAttemptState(models.Model):
 
     def __str__(self):
         return f"SignInAttemptState(user_id={self.user_id}, known_browser={self.known_browser})"
+
+
+class SocialAccount(models.Model):
+    """A Google or Discord account that can sign in to a DeFi Tome account."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='social_accounts')
+    provider = models.CharField(max_length=20)
+    # The provider's permanent id. Emails and usernames can change hands, so never match on them.
+    uid = models.CharField(max_length=255)
+    label = models.CharField(max_length=254, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_authenticated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['provider', 'uid'], name='unique_social_identity'),
+            models.UniqueConstraint(fields=['user', 'provider'], name='one_social_account_per_provider'),
+        ]
+
+    def __str__(self):
+        return f"SocialAccount(provider={self.provider}, user_id={self.user_id})"

@@ -21,6 +21,7 @@
     <div class="auth">
         <div class="card">
             <h1>Create your account</h1>
+            {% include "social_auth/buttons.html" %}
             <form method="POST" action="{% url 'register' %}" id="registerForm">
                 {% csrf_token %}
 
