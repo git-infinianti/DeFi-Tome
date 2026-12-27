@@ -11,6 +11,7 @@ than adding standalone Markdown files at the repository root.
 - [Operator runbook](OPERATOR_RUNBOOK.md)
 - [Testnet release criteria](TESTNET_RELEASE_CRITERIA.md)
 - [Threat model](THREAT_MODEL.md)
+- [Google and Discord sign-in](SOCIAL_SIGN_IN.md)
 
 ### Evrmore Assets
 

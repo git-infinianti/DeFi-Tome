@@ -6,6 +6,7 @@
     <div class="auth">
         <div class="card">
             <h1>Welcome back</h1>
+            {% include "social_auth/buttons.html" %}
             <form method="POST" action="{% url 'login' %}">
                 {% csrf_token %}
                 {% if next_url %}

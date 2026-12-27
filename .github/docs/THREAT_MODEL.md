@@ -54,6 +54,7 @@ compromised staff account, dishonest operator.
 | 12 | Unauthenticated API reads flood the node (`assets_list` has no upper limit on `count`) | None | Rate limits and caps | Medium |
 | 13 | Hostile metadata or uploads | Templates escape output, schema checks, 2 MB preview cap | Uploads are public on IPFS for good; tell users | Low |
 | 14 | Internal details in error messages shown to users | None | Many views show the raw exception; log it instead | Low |
+| 15 | Taken-over Google or Discord account opens a DeFi Tome account | Spending and the recovery phrase still need the DeFi Tome password. Connecting or removing a provider needs it too, and a matching email never joins accounts | The thief can see balances and history. Staff who connect a provider rely on its security for the admin | Medium |
 
 ## Out of scope
 

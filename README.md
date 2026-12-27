@@ -197,6 +197,9 @@ EVRMORE_AUTH_JWT_SECRET=replace-with-a-random-secret-of-at-least-32-bytes
 EVRMORE_AUTH_CHALLENGE_EXPIRY_MINUTES=10
 ```
 
+To offer Google and Discord sign-in, follow
+[the setup steps](.github/docs/SOCIAL_SIGN_IN.md).
+
 Network-specific RPC URL, scheme, path, datadir, and timeout settings are also
 available in `Tome/Tome/settings.py`.
 

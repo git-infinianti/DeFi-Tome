@@ -1322,6 +1322,41 @@ tbody tr:hover {
     width: 100%;
 }
 
+.auth .social-button[type="submit"] {
+    margin-bottom: 0.6rem;
+    border-color: var(--app-line-strong);
+    background: transparent;
+    color: var(--app-text);
+}
+
+.auth .social-button[type="submit"]:hover {
+    border-color: var(--app-muted);
+    background: var(--app-surface-raised);
+}
+
+.social-button svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+.auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    margin: 0.75rem 0 1.25rem;
+    color: var(--app-muted);
+    font-size: 0.9rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+    flex: 1;
+    height: 1px;
+    background: var(--app-line);
+    content: "";
+}
+
 .auth-links {
     margin-top: 1.25rem;
     color: var(--app-muted);

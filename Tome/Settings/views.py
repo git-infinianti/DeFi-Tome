@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.http import JsonResponse
 from User.models import EmailVerification
 from User.password_check import password_required
+from User.social_auth import PROVIDERS
 from .models import UserProfile
 from API.models import APIKey
 
@@ -66,7 +67,15 @@ def settings(request):
     # Check for newly created API key in session
     new_api_key = request.session.pop('new_api_key', None)
     
+    connected_accounts = {account.provider: account for account in request.user.social_accounts.all()}
+    sign_in_methods = [
+        {'provider': provider, 'account': connected_accounts.get(provider.key)}
+        for provider in PROVIDERS.values()
+        if provider.is_configured or provider.key in connected_accounts
+    ]
+
     context = {
+        'sign_in_methods': sign_in_methods,
         'email_verification': email_verification,
         'user_profile': user_profile,
         'api_keys': api_keys,
