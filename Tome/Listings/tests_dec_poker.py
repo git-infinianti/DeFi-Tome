@@ -1072,6 +1072,7 @@ class DecPokerSettlementTests(TestCase):
     ):
         instance = SimpleNamespace(
             is_active=True,
+            reconciliation_status=DecPokerGameInstance.RECONCILIATION_STATUS_SYNCED,
             status="active",
             profile_tag_asset_name="DECWIN#ANT",
             profile_tag_txid="profile-tag-txid",
@@ -1282,6 +1283,7 @@ class DecPokerSettlementTests(TestCase):
         instance = SimpleNamespace(
             id=3,
             is_active=True,
+            reconciliation_status=DecPokerGameInstance.RECONCILIATION_STATUS_SYNCED,
             status="active",
             profile_tag_asset_name="DECWIN#ANT",
             profile_tag_txid="profile-tag-txid",
@@ -1324,8 +1326,17 @@ class DecPokerSettlementTests(TestCase):
 
         mock_stage_event.side_effect = failed_stage_event
 
+        def spend_after_rotation(*_args, **_kwargs):
+            # A failed payment still reveals the seed, so it must already be replaced.
+            self.assertNotEqual(instance.active_server_seed_secret, "server-seed")
+            return txids.pop(0)
+
+        txids = ["spend-txid", "reward-txid"]
+        mock_sign_and_broadcast.side_effect = spend_after_rotation
+
         result = play_dec_poker_hand(object(), instance, Decimal("1"), "client-seed")
 
+        self.assertNotEqual(instance.active_server_seed_secret, "server-seed")
         self.assertIs(result, recorded_hand)
         mock_claim_hand_slot.assert_called_once_with(instance)
         mock_ensure_payout_policy.assert_called_once_with(instance)

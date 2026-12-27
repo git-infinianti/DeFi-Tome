@@ -5,20 +5,35 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.db import IntegrityError
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
 from DeFi.models import SwapOffer
+from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.models import DexMarketEventMessage, MessageChannelPolicy
+from API.unified_workflow_policy import UNIFIED_WORKFLOW_CHANNEL_KEY, UNIFIED_WORKFLOW_POLICY_VERSION
 from Media.models import IPFSUpload
 from Wallet.models import TrackedAsset
 from Wallet.rpc import InsufficientSpendableBalance
 from Settings.models import MembershipPlan, UserMembership
+from .metadata import build_unique_metadata_payload, validate_unique_asset_metadata
 from .models import BalanceLock, LimitOrder, Listing, ListingItem, MarketFavorite, MarketOrder, NFT, OrderExecution, TradingPair, UniqueAssetMintRequest
 from .templatetags.market_tags import asset_tooltip, asset_type_label, market_symbol
 from .views import _match_order, _settle_market_fill, _sync_order_balance_lock
+
+
+class UniqueAssetMetadataTests(SimpleTestCase):
+	def _minted(self):
+		payload, _version = build_unique_metadata_payload(
+			root_name='COLLECTIBLE', asset_tag='001', name='Piece', description='', image='',
+		)
+		return payload
+
+	def test_metadata_minted_by_the_app_can_be_listed(self):
+		normalized, version = validate_unique_asset_metadata('COLLECTIBLE#001', self._minted())
+		self.assertEqual((normalized['name'], version), ('Piece', 1))
 
 
 class AtomicSwapCreationTestCase(TestCase):
@@ -26,22 +41,14 @@ class AtomicSwapCreationTestCase(TestCase):
 		self.user = User.objects.create_user(username='seller', password='testpass123')
 		self.client = Client()
 		MessageChannelPolicy.objects.create(
-			channel_key='atomic_swap_transfer',
+			channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY,
 			channel_name='SYSTEM~SWAPS',
 			network_mode='testnet',
-			version=1,
+			version=UNIFIED_WORKFLOW_POLICY_VERSION,
 			status='active',
 			owner_account=self.user,
 			manager_account=self.user,
-			allowed_stages=[
-				'offer_created',
-				'settlement_lock_created',
-				'settlement_build_failed',
-				'settlement_pending_reconciliation',
-				'settlement_broadcasted',
-				'swap_cancelled',
-				'swap_expired',
-			],
+			allowed_stages=list(DEFAULT_ALLOWED_STAGES),
 			chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
 		)
 
@@ -1216,8 +1223,9 @@ class MarketSettlementRoutingTests(TestCase):
 			quantity=Decimal('2'),
 		)
 
-		with self.assertRaisesMessage(ValueError, 'mempool rejected'):
-			_match_order(buy_order)
+		problem = _match_order(buy_order)
+
+		self.assertIn('mempool rejected', problem)
 
 		buy_order.refresh_from_db()
 		self.assertEqual(buy_order.filled_quantity, Decimal('0'))

@@ -7,7 +7,12 @@ from django.utils import timezone
 
 from Tome.rpc_client import get_active_rpc_endpoint_mode, get_current_network_mode, using_network_mode
 from Wallet.models import WalletAddress
-from Wallet.rpc import RPC, create_and_send_asset_transfer_transaction, create_and_send_issue_asset_transaction
+from Wallet.rpc import (
+    RPC,
+    _resolve_burn_address,
+    create_and_send_asset_transfer_transaction,
+    create_and_send_issue_asset_transaction,
+)
 from Wallet.wallet import Wallet
 
 from API.models import MessageChannelPolicy
@@ -637,12 +642,7 @@ def burn_channel_asset_for_revision(user, asset_name, network_mode=None):
         raise ValueError('This messaging channel asset already has a recorded revision burn.')
 
     with using_network_mode(resolved_network_mode):
-        burn_addresses = RPC.getburnaddresses()
-        burn_address = str(
-            burn_addresses.get('global_burn_address') if isinstance(burn_addresses, dict) else ''
-        ).strip()
-        if not burn_address:
-            raise ValueError('The selected network node did not provide a global asset burn address.')
+        burn_address = _resolve_burn_address('global_burn_address')
 
         source_address, source_wif = _get_primary_wallet_address_and_wif(
             user,

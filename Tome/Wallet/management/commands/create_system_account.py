@@ -90,7 +90,7 @@ class Command(BaseCommand):
                 self.style.SUCCESS(f'✓ Created wallet: {wallet_name}')
             )
             self.stdout.write(
-                self.style.WARNING(f'Entropy: {entropy}')
+                self.style.WARNING('Sign in as this user and open the wallet backup page to record the recovery phrase.')
             )
 
         # Generate addresses

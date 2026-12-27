@@ -26,6 +26,7 @@ from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from DeFi.message_channels import record_atomic_swap_stage_event, record_market_stage_event
 from DeFi.channel_reconciliation import reconcile_atomic_swap_subscription
 from Listings.models import LimitOrder, TradingPair
+from Wallet.rpc import BroadcastUncertain, signed_transaction_id
 from .models import (
     SwapFundingLock,
     LiquidityPool,
@@ -38,6 +39,9 @@ from .models import (
     SwapOffer,
     SwapTransaction,
 )
+
+SIGNED_TX = '0200000001' + '11' * 60
+SIGNED_TXID = signed_transaction_id(SIGNED_TX)
 
 
 class AtomicSwapAcceptanceTestCase(TestCase):
@@ -203,8 +207,8 @@ class AtomicSwapAcceptanceTestCase(TestCase):
             wif_keys=['L1MarketChannelWif'],
         )
 
-    @patch('DeFi.views.sign_and_broadcast_raw_transaction', return_value='chain-transaction-id')
-    @patch('DeFi.views.uuid.uuid4', return_value='temp-fallback-id')
+    @patch('DeFi.views.submit_signed_transaction', return_value='chain-transaction-id')
+    @patch('DeFi.views.sign_raw_transaction', return_value=SIGNED_TX)
     @patch('DeFi.views._get_available_token_amount', side_effect=[Decimal('1'), Decimal('2')])
     @patch('DeFi.views.create_raw_atomic_asset_evr_swap_transaction', return_value={'raw_tx': 'raw-swap'})
     @patch('DeFi.views._derive_user_wif_for_address', side_effect=['seller-wif', 'buyer-wif'])
@@ -215,7 +219,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         mock_derive_wif,
         mock_create_raw_swap,
         mock_available,
-        mock_uuid,
+        mock_sign,
         mock_broadcast,
     ):
         self.client.login(username='buyer', password='testpass123')
@@ -226,7 +230,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.swap_offer.refresh_from_db()
         self.assertEqual(self.swap_offer.status, 'completed')
         self.assertEqual(self.swap_offer.settlement_txid, 'chain-transaction-id')
-        self.assertEqual(self.swap_offer.settlement_temp_txid, 'temp-temp-fallback-id')
+        self.assertEqual(self.swap_offer.settlement_temp_txid, SIGNED_TXID)
         self.assertEqual(P2PSwapTransaction.objects.get().tx_hash, 'chain-transaction-id')
         self.assertEqual(SwapFundingLock.objects.filter(swap_offer=self.swap_offer, status='consumed').count(), 2)
         self.assertEqual(SwapFundingLock.objects.filter(swap_offer=self.swap_offer, status='locked').count(), 0)
@@ -238,13 +242,12 @@ class AtomicSwapAcceptanceTestCase(TestCase):
             asset_quantity=Decimal('1'),
             payment_evr=Decimal('2'),
         )
-        mock_broadcast.assert_called_once_with(
-            'raw-swap',
-            wif_keys=['seller-wif', 'buyer-wif'],
-        )
+        mock_sign.assert_called_once_with('raw-swap', wif_keys=['seller-wif', 'buyer-wif'])
+        mock_broadcast.assert_called_once_with(SIGNED_TX)
+        self.assertEqual(self.swap_offer.settlement_signed_tx, '')
 
-    @patch('DeFi.views.sign_and_broadcast_raw_transaction', side_effect=RuntimeError('network timeout'))
-    @patch('DeFi.views.uuid.uuid4', return_value='temp-fallback-id')
+    @patch('DeFi.views.submit_signed_transaction', side_effect=BroadcastUncertain('network timeout', SIGNED_TXID))
+    @patch('DeFi.views.sign_raw_transaction', return_value=SIGNED_TX)
     @patch('DeFi.views._get_available_token_amount', side_effect=[Decimal('1'), Decimal('2')])
     @patch('DeFi.views.create_raw_atomic_asset_evr_swap_transaction', return_value={'raw_tx': 'raw-swap'})
     @patch('DeFi.views._derive_user_wif_for_address', side_effect=['seller-wif', 'buyer-wif'])
@@ -255,7 +258,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         mock_derive_wif,
         mock_create_raw_swap,
         mock_available,
-        mock_uuid,
+        mock_sign,
         mock_broadcast,
     ):
         self.client.login(username='buyer', password='testpass123')
@@ -265,7 +268,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.assertRedirects(response, reverse('available_swap_offers'))
         self.swap_offer.refresh_from_db()
         self.assertEqual(self.swap_offer.status, 'settling')
-        self.assertEqual(self.swap_offer.settlement_temp_txid, 'temp-temp-fallback-id')
+        self.assertEqual(self.swap_offer.settlement_temp_txid, SIGNED_TXID)
         self.assertIn('reconciliation', self.swap_offer.settlement_error)
         self.assertEqual(SwapFundingLock.objects.filter(swap_offer=self.swap_offer, status='locked').count(), 2)
         self.assertFalse(P2PSwapTransaction.objects.filter(swap_offer=self.swap_offer).exists())
@@ -345,8 +348,8 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.assertFalse(SwapOffer.objects.filter(id=self.swap_offer.id).exists())
         self.assertFalse(SwapFundingLock.objects.filter(swap_offer_id=self.swap_offer.id).exists())
 
-    @patch('DeFi.views.sign_and_broadcast_raw_transaction', return_value='asset-asset-chain-txid')
-    @patch('DeFi.views.uuid.uuid4', return_value='temp-asset-asset')
+    @patch('DeFi.views.submit_signed_transaction', return_value='asset-asset-chain-txid')
+    @patch('DeFi.views.sign_raw_transaction', return_value=SIGNED_TX)
     @patch('DeFi.views._get_available_token_amount', side_effect=[Decimal('1'), Decimal('6')])
     @patch('DeFi.views.create_raw_atomic_asset_asset_swap_transaction', return_value={'raw_tx': 'raw-asset-asset-swap'})
     @patch('DeFi.views._derive_user_wif_for_address', side_effect=['seller-wif', 'buyer-wif'])
@@ -357,7 +360,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         _mock_derive_wif,
         mock_create_asset_asset_swap,
         _mock_available,
-        _mock_uuid,
+        _mock_sign,
         _mock_broadcast,
     ):
         TrackedAsset.objects.create(

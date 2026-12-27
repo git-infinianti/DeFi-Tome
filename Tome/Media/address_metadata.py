@@ -12,6 +12,7 @@ from django.utils import timezone
 from Media.kubo_api import KuboAPIUploader
 from Media.models import AddressMetadataTag
 from Wallet.models import WalletAddress
+from Wallet.node_keys import import_key_to_node
 from Wallet.rip10 import (
     MetadataValidationResult,
     RIP10ValidationError,
@@ -25,7 +26,7 @@ from Wallet.rip10 import (
 )
 from Wallet.rpc import RPC, create_and_send_issue_unique_transaction
 from Wallet.wallet import Wallet
-from Tome.rpc_client import get_current_network_mode
+from Tome.rpc_client import KeyExposureError, get_current_network_mode
 
 
 class AddressMetadataTagError(Exception):
@@ -427,6 +428,8 @@ def _sign_metadata_message(address: str, wif: str, message: str) -> str:
         signature = RPC.signmessagewithprivkey(wif, message)
         if signature:
             return str(signature)
+    except KeyExposureError as exc:
+        raise AddressMetadataTagError(str(exc)) from exc
     except Exception as exc:
         signing_errors.append(exc)
 
@@ -437,10 +440,7 @@ def _sign_metadata_message(address: str, wif: str, message: str) -> str:
     except Exception as exc:
         signing_errors.append(exc)
 
-    try:
-        RPC.importprivkey(wif, f"rip10-{address}", False)
-    except Exception as exc:
-        signing_errors.append(exc)
+    import_key_to_node(wif, address)
 
     try:
         signature = RPC.signmessage(address, message)

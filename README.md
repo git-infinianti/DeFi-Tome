@@ -3,7 +3,9 @@
 DeFi Tome is a testnet-stage Django application for wallet operations, native
 asset management, peer-to-peer trading, and chain exploration on EVRMore. The
 project is focused on native EVR and EVRMore assets: no wrapped assets, bridges,
-or off-chain custody are required for its settlement workflows.
+or off-chain custody are required for its settlement workflows. The server does
+hold each user's wallet keys and signs for them, so whoever runs it is trusted
+with those wallets.
 
 > **Project status:** Active testnet alpha. The wallet, asset, market, and
 > atomic-swap workflows are implemented and covered by automated tests, but the
@@ -152,6 +154,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
+cp .env.example .env   # then review the values
+
 cd Tome
 python manage.py migrate
 python manage.py createsuperuser
@@ -165,7 +169,16 @@ variables or a local `.env` file at the repository root. Useful settings include
 
 ```ini
 DJANGO_SECRET_KEY=replace-this-for-any-shared-environment
+# Development only; use False on any shared machine
 DJANGO_DEBUG=True
+
+# Encrypts stored wallet secrets. Back it up: without it, wallets are lost.
+WALLET_ENCRYPTION_KEYS=replace-with-a-fernet-key
+
+# Emergency stop, and the separate switch for sending on mainnet
+CHAIN_BROADCAST_PAUSED=False
+MAINNET_BROADCAST_ENABLED=False
+
 DEFAULT_EVRMORE_NETWORK=testnet
 DEFAULT_EVRMORE_RPC_ENDPOINT_MODE=public
 
@@ -196,6 +209,19 @@ Run the full Django suite from the repository root:
 .venv/bin/python Tome/manage.py check
 python scripts/verify_rpc_cheatsheet.py
 ```
+
+The same checks run on every pull request, except the cheatsheet check, which needs
+a local node.
+
+Run full swaps against a throwaway private node (about 20 seconds, nothing leaves
+your machine):
+
+```bash
+.venv/bin/python scripts/e2e_regtest.py --evrmored /path/to/evrmored
+```
+
+To build Evrmore 1.1.0 on Ubuntu 24.04, first apply
+`scripts/evrmore-1.1.0-ubuntu-24.04.patch` to its source.
 
 Local-node transaction probes live in `scripts/`. They can sign or broadcast
 transactions; inspect each script and its configured network before running it.
@@ -229,13 +255,15 @@ Roadmap status reflects repository implementation, not production readiness.
 - [x] Fungible market registry and order-book workflows
 - [x] Limit, market, and stop-loss order paths
 - [x] Messaging-channel publication gates for governed swap operations
-- [ ] Complete repeatable end-to-end local-node testnet scenarios
-- [ ] Add broader failure-injection and recovery coverage
-- [ ] Publish operator runbooks and testnet release criteria
+- [x] Repeatable end-to-end scenarios on a private regtest node
+- [ ] Record the same scenarios on the live testnet
+- [x] Add broader failure-injection and recovery coverage
+- [x] Publish operator runbooks and testnet release criteria
 
 ### Milestone 4: Security and Controlled Mainnet - Planned
 
-- [ ] Threat model and security review of key custody and settlement
+- [x] Threat model of key custody and settlement
+- [ ] Security review of the threat model's open items
 - [ ] Independent audit of transaction and authorization paths
 - [ ] Production secrets, database, backup, monitoring, and alerting plan
 - [ ] Limited-value mainnet pilot with emergency pause procedures
@@ -253,6 +281,9 @@ Roadmap status reflects repository implementation, not production readiness.
 
 Maintainer references are collected in [`.github/docs/`](.github/docs/README.md):
 
+- [Operator runbook](.github/docs/OPERATOR_RUNBOOK.md)
+- [Testnet release criteria](.github/docs/TESTNET_RELEASE_CRITERIA.md)
+- [Threat model](.github/docs/THREAT_MODEL.md)
 - [EVRMore command cheatsheet](.github/docs/commands-cheatsheet.md)
 - [Asset type reference](.github/docs/EVRMORE_ASSET_TYPES.md)
 - [Asset integration summary](.github/docs/ASSET_INTEGRATION_SUMMARY.md)
