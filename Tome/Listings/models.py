@@ -261,6 +261,12 @@ class LimitOrder(models.Model):
     price = models.DecimalField(max_digits=20, decimal_places=8, db_index=True)
     quantity = models.DecimalField(max_digits=20, decimal_places=8)
     filled_quantity = models.DecimalField(max_digits=20, decimal_places=8, default=0)
+    held_quantity = models.DecimalField(
+        max_digits=20,
+        decimal_places=8,
+        default=0,
+        help_text='Unfilled quantity committed to settlements whose outcome is not known yet.',
+    )
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending', db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -271,6 +277,11 @@ class LimitOrder(models.Model):
     @property
     def remaining_quantity(self):
         return self.quantity - self.filled_quantity
+
+    @property
+    def matchable_quantity(self):
+        """Quantity that may be matched now, excluding settlements in flight."""
+        return max(self.remaining_quantity - self.held_quantity, 0)
 
 class MarketOrder(models.Model):
     """Market order for instant execution"""
@@ -305,6 +316,7 @@ class StopLossOrder(models.Model):
         ('pending', 'Pending'),
         ('triggered', 'Triggered'),
         ('executed', 'Executed'),
+        ('failed', 'Failed'),
         ('cancelled', 'Cancelled'),
     ]
     
@@ -313,12 +325,22 @@ class StopLossOrder(models.Model):
     side = models.CharField(max_length=4, choices=ORDER_SIDE_CHOICES)
     trigger_price = models.DecimalField(max_digits=20, decimal_places=8)
     quantity = models.DecimalField(max_digits=20, decimal_places=8)
+    filled_quantity = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     executed_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     tx_hash = models.CharField(max_length=100, blank=True)
+    last_error = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     triggered_at = models.DateTimeField(null=True, blank=True)
     
+    @property
+    def executable_quantity(self):
+        """Quantity still to execute, excluding settlements in flight."""
+        in_flight = self.settlements.filter(
+            status__in=MarketFillSettlement.OPEN_STATUSES,
+        ).aggregate(total=models.Sum('quantity'))['total'] or 0
+        return max(self.quantity - self.filled_quantity - in_flight, 0)
+
     def __str__(self):
         return f"Stop-Loss {self.side.upper()} {self.quantity} {self.trading_pair.base_token} @ {self.trigger_price}"
 
@@ -375,6 +397,45 @@ class BalanceLock(models.Model):
             status='locked'
         ).aggregate(total=Sum('amount'))['total']
         return total or 0
+
+
+class MarketFillSettlement(models.Model):
+    """
+    Durable record of one order-book fill, written before its broadcast.
+
+    An open row holds the matched quantity so it cannot be matched twice while the
+    on-chain outcome is unknown, including after a crash during the broadcast.
+    """
+    STATUS_BROADCASTING = 'broadcasting'
+    STATUS_UNCERTAIN = 'uncertain'
+    STATUS_SETTLED = 'settled'
+    STATUS_RELEASED = 'released'
+    STATUS_CHOICES = [
+        (STATUS_BROADCASTING, 'Broadcasting'),
+        (STATUS_UNCERTAIN, 'Outcome uncertain'),
+        (STATUS_SETTLED, 'Settled'),
+        (STATUS_RELEASED, 'Released'),
+    ]
+    OPEN_STATUSES = (STATUS_BROADCASTING, STATUS_UNCERTAIN)
+
+    trading_pair = models.ForeignKey(TradingPair, on_delete=models.CASCADE, related_name='settlements')
+    buyer = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='buy_settlements')
+    seller = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='sell_settlements')
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    quantity = models.DecimalField(max_digits=20, decimal_places=8)
+    buyer_order = models.ForeignKey(LimitOrder, on_delete=models.CASCADE, null=True, blank=True, related_name='buy_settlements')
+    seller_order = models.ForeignKey(LimitOrder, on_delete=models.CASCADE, null=True, blank=True, related_name='sell_settlements')
+    stop_loss_order = models.ForeignKey(StopLossOrder, on_delete=models.CASCADE, null=True, blank=True, related_name='settlements')
+    taker_lock = models.ForeignKey(BalanceLock, on_delete=models.SET_NULL, null=True, blank=True, related_name='settlements')
+    execution = models.OneToOneField(OrderExecution, on_delete=models.SET_NULL, null=True, blank=True, related_name='settlement')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_BROADCASTING, db_index=True)
+    txid = models.CharField(max_length=100, blank=True, default='')
+    error = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Settlement {self.pk}: {self.quantity} {self.trading_pair.base_token} ({self.status})'
 
 
 class NFT(models.Model):

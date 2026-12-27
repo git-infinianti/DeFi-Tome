@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 import base64
+from dataclasses import dataclass
 import logging
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import mimetypes
@@ -26,6 +27,7 @@ from Wallet.asset_tracking import classify_asset_type, sync_tracked_assets
 from Wallet.models import TrackedAsset
 from Wallet.asset_units import amount_quantum_for_units, get_asset_units, normalize_amount_for_asset
 from Wallet.rpc import (
+    BroadcastUncertain,
     InsufficientSpendableBalance,
     create_and_send_atomic_asset_asset_swap_transaction,
     create_and_send_atomic_asset_evr_swap_transaction,
@@ -42,6 +44,14 @@ from DeFi.message_channels import (
     get_active_atomic_swap_policy,
     record_atomic_swap_stage_event,
     record_market_stage_event,
+)
+from .fills import (
+    UnverifiedSettlement,
+    begin_fill,
+    mark_fill_uncertain,
+    release_fill,
+    settle_fill,
+    sync_order_balance_lock as _sync_order_balance_lock,
 )
 from .metadata import (
     build_unique_metadata_payload,
@@ -320,40 +330,6 @@ def _get_verified_available_token_balance(user, token_symbol):
     )
 
 
-def _order_reservation(order):
-    if order.side == 'buy':
-        return order.trading_pair.quote_token, order.remaining_quantity * order.price
-    return order.trading_pair.base_token, order.remaining_quantity
-
-
-def _sync_order_balance_lock(order):
-    asset_symbol, amount = _order_reservation(order)
-    balance_lock = BalanceLock.objects.filter(limit_order=order).first()
-    if amount <= 0 or order.status not in {'pending', 'partial'}:
-        if balance_lock and balance_lock.status == 'locked':
-            balance_lock.status = 'consumed' if order.status == 'filled' else 'released'
-            balance_lock.amount = Decimal('0')
-            balance_lock.released_at = timezone.now()
-            balance_lock.save(update_fields=['status', 'amount', 'released_at'])
-        return balance_lock
-
-    if balance_lock is None:
-        return BalanceLock.objects.create(
-            user=order.user,
-            asset_symbol=asset_symbol,
-            amount=amount,
-            status='locked',
-            limit_order=order,
-        )
-
-    balance_lock.asset_symbol = asset_symbol
-    balance_lock.amount = amount
-    balance_lock.status = 'locked'
-    balance_lock.released_at = None
-    balance_lock.save(update_fields=['asset_symbol', 'amount', 'status', 'released_at'])
-    return balance_lock
-
-
 def _create_reserved_limit_order(user, trading_pair, side, price, quantity):
     asset_symbol = trading_pair.quote_token if side == 'buy' else trading_pair.base_token
     required_amount = price * quantity if side == 'buy' else quantity
@@ -398,10 +374,10 @@ def _market_buy_capacity(
         if remaining_quote <= 0 or order.price <= 0:
             break
         affordable_quantity = remaining_quote / order.price
-        fill_quantity = min(order.remaining_quantity, affordable_quantity)
+        fill_quantity = min(order.matchable_quantity, affordable_quantity)
         capacity += fill_quantity
         remaining_quote -= fill_quantity * order.price
-        if fill_quantity < order.remaining_quantity:
+        if fill_quantity < order.matchable_quantity:
             break
 
     if base_units is None:
@@ -516,7 +492,8 @@ def _settle_market_fill(trading_pair, buyer, seller, quantity, price):
 
     txid = str(result.get('txid') or '').strip()
     if len(txid) != 64:
-        raise ValueError('Market settlement did not return a valid transaction id.')
+        # The broadcast call returned, so the transaction may already be on the network.
+        raise UnverifiedSettlement('Market settlement did not return a valid transaction id.', txid=txid)
     return txid
 
 
@@ -1416,9 +1393,11 @@ def place_limit_order(request):
             )
             
             # Try to match the order
-            _match_order(order)
+            settlement_problem = _match_order(order)
             
             messages.success(request, f'Limit {side} order placed successfully!')
+            if settlement_problem:
+                messages.warning(request, settlement_problem)
             
         except TradingPair.DoesNotExist:
             messages.error(request, 'Trading pair not found.')
@@ -1465,166 +1444,19 @@ def place_market_order(request):
                 strict=True,
             )
             
-            # Get opposite side orders for matching
-            if side == 'buy':
-                # For buy orders, get sell orders sorted by lowest price first, then by creation time (FIFO)
-                opposite_orders = LimitOrder.objects.filter(
-                    trading_pair=trading_pair,
-                    side='sell',
-                    status__in=['pending', 'partial']
-                ).exclude(user=request.user).order_by('price', 'created_at')
-            else:
-                # For sell orders, get buy orders sorted by highest price first, then by creation time (FIFO)
-                opposite_orders = LimitOrder.objects.filter(
-                    trading_pair=trading_pair,
-                    side='buy',
-                    status__in=['pending', 'partial']
-                ).exclude(user=request.user).order_by('-price', 'created_at')
-            
-            if not opposite_orders.exists():
-                messages.error(request, 'No orders available for immediate execution.')
-                return _redirect_to_order_book(pair_id)
-            
-            # Calculate maximum cost for buy orders (worst case scenario)
-            if side == 'buy':
-                # Calculate worst-case total cost (if all matches at highest available price)
-                remaining_qty = quantity_decimal
-                total_cost = Decimal('0')
-                
-                for limit_order in opposite_orders:
-                    if remaining_qty <= 0:
-                        break
-                    
-                    available_qty = limit_order.remaining_quantity
-                    fill_qty = min(remaining_qty, available_qty)
-                    total_cost += fill_qty * limit_order.price
-                    remaining_qty -= fill_qty
-                
-                # Check if user has enough quote token balance
-                user_balance = _get_verified_available_token_balance(request.user, trading_pair.quote_token)
-                if user_balance < total_cost:
-                    messages.error(
-                        request, 
-                        f'Insufficient {trading_pair.quote_token} balance. Required: {total_cost:.8f}, Available: {user_balance:.8f}'
-                    )
-                    return _redirect_to_order_book(pair_id)
-            else:
-                user_balance = _get_verified_available_token_balance(request.user, trading_pair.base_token)
-                if user_balance < quantity_decimal:
-                    messages.error(
-                        request,
-                        f'Insufficient {trading_pair.base_token} balance. Required: {quantity_decimal:.8f}, Available: {user_balance:.8f}'
-                    )
-                    return _redirect_to_order_book(pair_id)
-            
-            # Execute market order
-            remaining_qty = quantity_decimal
-            total_cost = Decimal('0')
-            executed_trades = 0
-            
-            with transaction.atomic():
-                for limit_order in opposite_orders:
-                    if remaining_qty <= 0:
-                        break
-                    
-                    # Lock the limit order for update to prevent race conditions
-                    limit_order = LimitOrder.objects.select_for_update().get(id=limit_order.id)
-                    if limit_order.user == request.user:
-                        continue
-                    
-                    # Calculate quantity to fill
-                    available_qty = limit_order.remaining_quantity
-                    fill_qty = min(remaining_qty, available_qty)
-                    
-                    # Create execution record
-                    if side == 'buy':
-                        buyer = request.user
-                        seller = limit_order.user
-                        buyer_order = None
-                        seller_order = limit_order
-                    else:
-                        buyer = limit_order.user
-                        seller = request.user
-                        buyer_order = limit_order
-                        seller_order = None
+            result = _execute_market_order(request.user, trading_pair, side, quantity_decimal)
+            _check_stop_loss_triggers(trading_pair)
 
-                    try:
-                        tx_hash = _settle_market_fill(
-                            trading_pair,
-                            buyer=buyer,
-                            seller=seller,
-                            quantity=fill_qty,
-                            price=limit_order.price,
-                        )
-                    except InsufficientSpendableBalance as exc:
-                        logger.info(
-                            'Deferred market fill for pair=%s maker_order=%s: %s',
-                            trading_pair.pk,
-                            limit_order.pk,
-                            exc,
-                        )
-                        continue
-
-                    OrderExecution.objects.create(
-                        trading_pair=trading_pair,
-                        buyer=buyer,
-                        seller=seller,
-                        price=limit_order.price,
-                        quantity=fill_qty,
-                        buyer_order=buyer_order,
-                        seller_order=seller_order,
-                        tx_hash=tx_hash,
-                    )
-                    
-                    # Update limit order
-                    limit_order.filled_quantity += fill_qty
-                    if limit_order.filled_quantity >= limit_order.quantity:
-                        limit_order.status = 'filled'
-                    else:
-                        limit_order.status = 'partial'
-                    limit_order.save()
-                    
-                    total_cost += fill_qty * limit_order.price
-                    remaining_qty -= fill_qty
-                    executed_trades += 1
-                
-                # Create market order record
-                filled_qty = quantity_decimal - remaining_qty
-                if filled_qty > 0:
-                    avg_price = total_cost / filled_qty
-                else:
-                    raise ValueError(
-                        'Matching orders are awaiting spendable on-chain funds or change confirmation.'
-                    )
-                
-                market_order = MarketOrder.objects.create(
-                    user=request.user,
-                    trading_pair=trading_pair,
-                    side=side,
-                    quantity=filled_qty,
-                    executed_price=avg_price,
-                    status='executed',
-                    tx_hash=tx_hash if filled_qty > 0 else '',
-                )
-                
-                # Create balance lock for buy orders to track EVR consumption
-                if side == 'buy' and total_cost > 0:
-                    BalanceLock.objects.create(
-                        user=request.user,
-                        asset_symbol=trading_pair.quote_token,
-                        amount=total_cost,
-                        status='consumed',
-                        market_order=market_order
-                    )
-            
-            if remaining_qty > 0:
-                messages.warning(request, f'Market order partially executed: {filled_qty}/{quantity_decimal} {trading_pair.base_token} @ avg price {avg_price:.8f}')
-            else:
-                messages.success(request, f'Market {side} order executed successfully! {executed_trades} trades at avg price {avg_price:.8f}')
+            if result.filled_quantity > 0 and result.remaining_quantity > 0:
+                messages.warning(request, f'Market order partially executed: {result.filled_quantity}/{quantity_decimal} {trading_pair.base_token} @ avg price {result.average_price:.8f}')
+            elif result.filled_quantity > 0:
+                messages.success(request, f'Market {side} order executed successfully! {result.trades} trades at avg price {result.average_price:.8f}')
+            if result.problem:
+                messages.warning(request, result.problem)
             
         except TradingPair.DoesNotExist:
             messages.error(request, 'Trading pair not found.')
-        except ValueError as exc:
+        except (MarketExecutionError, ValueError) as exc:
             messages.error(request, str(exc))
         except InvalidOperation:
             messages.error(request, 'Invalid quantity format.')
@@ -1706,15 +1538,16 @@ def cancel_order(request, order_id):
     """Cancel a limit order"""
     if request.method == 'POST':
         try:
-            order = LimitOrder.objects.get(id=order_id, user=request.user)
-            
-            if order.status not in ['pending', 'partial']:
-                messages.error(request, 'Only pending or partially filled orders can be cancelled.')
-                return redirect('my_orders')
-            
-            order.status = 'cancelled'
-            order.save()
-            _sync_order_balance_lock(order)
+            with transaction.atomic():
+                order = LimitOrder.objects.select_for_update().get(id=order_id, user=request.user)
+                
+                if order.status not in ['pending', 'partial']:
+                    messages.error(request, 'Only pending or partially filled orders can be cancelled.')
+                    return redirect('my_orders')
+                
+                order.status = 'cancelled'
+                order.save(update_fields=['status', 'updated_at'])
+                _sync_order_balance_lock(order)
             
             messages.success(request, 'Order cancelled successfully!')
             
@@ -1733,14 +1566,15 @@ def cancel_stop_loss(request, order_id):
     """Cancel a stop-loss order"""
     if request.method == 'POST':
         try:
-            order = StopLossOrder.objects.get(id=order_id, user=request.user)
-            
-            if order.status != 'pending':
-                messages.error(request, 'Only pending stop-loss orders can be cancelled.')
-                return redirect('my_orders')
-            
-            order.status = 'cancelled'
-            order.save()
+            with transaction.atomic():
+                order = StopLossOrder.objects.select_for_update().get(id=order_id, user=request.user)
+                
+                if order.status not in ['pending', 'triggered']:
+                    messages.error(request, 'Only pending stop-loss orders can be cancelled.')
+                    return redirect('my_orders')
+                
+                order.status = 'cancelled'
+                order.save(update_fields=['status'])
             
             messages.success(request, 'Stop-loss order cancelled successfully!')
             
@@ -1790,171 +1624,292 @@ def my_orders(request):
     }
     return render(request, 'listings/my_orders.html', context)
 
+FILL_SETTLED = 'settled'
+FILL_SKIPPED = 'skipped'
+FILL_FAILED = 'failed'
+FILL_UNCERTAIN = 'uncertain'
+
+
+class MarketExecutionError(Exception):
+    """A market execution could not start or filled nothing."""
+
+
+class MarketBalanceError(MarketExecutionError):
+    """The user does not hold enough unreserved balance for the execution."""
+
+
+@dataclass
+class MarketExecution:
+    filled_quantity: Decimal
+    remaining_quantity: Decimal
+    average_price: Decimal
+    trades: int
+    market_order: MarketOrder = None
+    problem: str = ''
+
+
+def _opposite_orders(trading_pair, side, user, limit_price=None):
+    """Open orders a user can match, in price-time priority."""
+    orders = LimitOrder.objects.filter(
+        trading_pair=trading_pair,
+        side='sell' if side == 'buy' else 'buy',
+        status__in=['pending', 'partial'],
+    ).exclude(user=user)
+    if limit_price is not None:
+        orders = orders.filter(
+            **{'price__lte' if side == 'buy' else 'price__gte': limit_price}
+        )
+    return orders.order_by('price' if side == 'buy' else '-price', 'created_at')
+
+
+def _execute_fill(trading_pair, *, side, taker, maker_order, quantity, taker_order=None, stop_loss_order=None):
+    """
+    Settle one fill against a resting order.
+
+    The fill is reserved and committed before the broadcast and finalized in its own
+    transaction afterwards, so later fills can never undo it. Must run outside any
+    surrounding transaction. Returns (outcome, settlement, detail).
+    """
+    maker = maker_order.user
+    settlement = begin_fill(
+        trading_pair=trading_pair,
+        buyer=taker if side == 'buy' else maker,
+        seller=maker if side == 'buy' else taker,
+        price=maker_order.price,
+        quantity=quantity,
+        buyer_order=taker_order if side == 'buy' else maker_order,
+        seller_order=maker_order if side == 'buy' else taker_order,
+        stop_loss_order=stop_loss_order,
+    )
+    if settlement is None:
+        return FILL_SKIPPED, None, ''
+
+    try:
+        txid = _settle_market_fill(
+            trading_pair,
+            buyer=settlement.buyer,
+            seller=settlement.seller,
+            quantity=quantity,
+            price=settlement.price,
+        )
+    except InsufficientSpendableBalance as exc:
+        logger.info(
+            'Deferred fill for pair=%s maker_order=%s: %s',
+            trading_pair.pk, maker_order.pk, exc,
+        )
+        release_fill(settlement, str(exc))
+        return FILL_SKIPPED, settlement, str(exc)
+    except (BroadcastUncertain, UnverifiedSettlement) as exc:
+        txid = str(getattr(exc, 'txid', '') or '')
+        logger.error('Fill settlement=%s has an unknown outcome txid=%s: %s', settlement.pk, txid, exc)
+        mark_fill_uncertain(settlement, txid, str(exc))
+        return FILL_UNCERTAIN, settlement, str(exc)
+    except Exception as exc:
+        logger.warning('Fill settlement=%s failed: %s', settlement.pk, exc)
+        release_fill(settlement, str(exc))
+        return FILL_FAILED, settlement, str(exc)
+
+    try:
+        settle_fill(settlement, txid)
+    except Exception:
+        # The held row survives; reconcile_market_fills completes it with this txid.
+        logger.critical('Fill settlement=%s broadcast as txid=%s but was not recorded.', settlement.pk, txid)
+        raise
+    return FILL_SETTLED, settlement, ''
+
+
+def _fill_problem(outcome, detail):
+    if outcome == FILL_UNCERTAIN:
+        return 'A trade was sent but is not confirmed yet. That quantity is on hold until the network confirms it.'
+    return f'Matching stopped because a trade could not be settled: {detail}'
+
+
 def _match_order(order):
     """
-    Internal function to match a limit order with existing orders in the order book.
-    
-    Implements price-time priority matching:
-    - Orders are matched at the best available price
-    - At the same price level, orders are matched FIFO (first in, first out)
-    
-    Args:
-        order: LimitOrder instance to match against the order book
-        
-    Side effects:
-        - Creates OrderExecution records for matched trades
-        - Updates filled_quantity and status of matched orders
-        - May trigger stop-loss orders based on execution prices
-    """
-    with transaction.atomic():
-        if order.side == 'buy':
-            # Match with sell orders (price ascending, then FIFO)
-            opposite_orders = LimitOrder.objects.filter(
-                trading_pair=order.trading_pair,
-                side='sell',
-                status__in=['pending', 'partial'],
-                price__lte=order.price  # Only match if sell price <= buy price
-            ).exclude(user=order.user).order_by('price', 'created_at')
-        else:
-            # Match with buy orders (price descending, then FIFO)
-            opposite_orders = LimitOrder.objects.filter(
-                trading_pair=order.trading_pair,
-                side='buy',
-                status__in=['pending', 'partial'],
-                price__gte=order.price  # Only match if buy price >= sell price
-            ).exclude(user=order.user).order_by('-price', 'created_at')
-        
-        for opposite in opposite_orders:
-            if order.remaining_quantity <= 0:
-                break
-            
-            # Lock both orders for update to prevent race conditions
-            opposite = LimitOrder.objects.select_for_update().get(id=opposite.id)
-            order = LimitOrder.objects.select_for_update().get(id=order.id)
-            
-            # Prevent self-trading
-            if order.user == opposite.user:
-                continue
-            
-            # Calculate fill quantity
-            fill_qty = min(order.remaining_quantity, opposite.remaining_quantity)
-            
-            # Use the price of the earlier order (maker price)
-            execution_price = opposite.price
-            
-            # Create execution
-            if order.side == 'buy':
-                buyer = order.user
-                seller = opposite.user
-                buyer_order = order
-                seller_order = opposite
-            else:
-                buyer = opposite.user
-                seller = order.user
-                buyer_order = opposite
-                seller_order = order
-            
-            try:
-                tx_hash = _settle_market_fill(
-                    order.trading_pair,
-                    buyer=buyer,
-                    seller=seller,
-                    quantity=fill_qty,
-                    price=execution_price,
-                )
-            except InsufficientSpendableBalance as exc:
-                logger.info(
-                    'Deferred limit fill for pair=%s maker_order=%s taker_order=%s: %s',
-                    order.trading_pair_id,
-                    opposite.pk,
-                    order.pk,
-                    exc,
-                )
-                continue
+    Match a limit order against the book in price-time priority.
 
-            OrderExecution.objects.create(
-                trading_pair=order.trading_pair,
-                buyer=buyer,
-                seller=seller,
-                price=execution_price,
-                quantity=fill_qty,
-                buyer_order=buyer_order,
-                seller_order=seller_order,
-                tx_hash=tx_hash,
-            )
-            
-            # Update both orders
-            order.filled_quantity += fill_qty
-            opposite.filled_quantity += fill_qty
-            
-            # Update statuses
-            if order.filled_quantity >= order.quantity:
-                order.status = 'filled'
-            elif order.filled_quantity > 0:
-                order.status = 'partial'
-            
-            if opposite.filled_quantity >= opposite.quantity:
-                opposite.status = 'filled'
-            elif opposite.filled_quantity > 0:
-                opposite.status = 'partial'
-            
-            order.save()
-            opposite.save()
-            _sync_order_balance_lock(order)
-            _sync_order_balance_lock(opposite)
-        
-        # Check stop-loss orders that might be triggered
-        _check_stop_loss_triggers(order.trading_pair)
+    Each fill is committed on its own. A failed or uncertain fill stops matching but
+    leaves the order and its earlier fills in place. Stop-loss orders reached by the
+    resulting price are then executed.
+
+    Returns a message describing why matching stopped early, or an empty string.
+    """
+    problem = ''
+    trading_pair = order.trading_pair
+    for opposite in list(_opposite_orders(trading_pair, order.side, order.user, limit_price=order.price)):
+        order.refresh_from_db()
+        opposite.refresh_from_db()
+        fill_quantity = min(order.matchable_quantity, opposite.matchable_quantity)
+        if order.matchable_quantity <= 0 or order.status not in {'pending', 'partial'}:
+            break
+        if fill_quantity <= 0:
+            continue
+
+        outcome, _settlement, detail = _execute_fill(
+            trading_pair,
+            side=order.side,
+            taker=order.user,
+            maker_order=opposite,
+            quantity=fill_quantity,
+            taker_order=order,
+        )
+        if outcome in {FILL_FAILED, FILL_UNCERTAIN}:
+            problem = _fill_problem(outcome, detail)
+            break
+
+    order.refresh_from_db()
+    _check_stop_loss_triggers(trading_pair)
+    return problem
+
+
+def _execute_market_order(user, trading_pair, side, quantity, stop_loss_order=None):
+    """Execute immediately against the book for a market or triggered stop-loss order."""
+    opposite_orders = [
+        order for order in _opposite_orders(trading_pair, side, user)
+        if order.matchable_quantity > 0
+    ]
+    if not opposite_orders:
+        raise MarketExecutionError('No orders available for immediate execution.')
+
+    if side == 'buy':
+        asset_symbol = trading_pair.quote_token
+        required = Decimal('0')
+        unmatched = quantity
+        for opposite in opposite_orders:
+            fill_quantity = min(unmatched, opposite.matchable_quantity)
+            required += fill_quantity * opposite.price
+            unmatched -= fill_quantity
+            if unmatched <= 0:
+                break
+    else:
+        asset_symbol = trading_pair.base_token
+        required = quantity
+    available = _get_verified_available_token_balance(user, asset_symbol)
+    if available < required:
+        raise MarketBalanceError(
+            f'Insufficient {asset_symbol} balance. Required: {required:.8f}, Available: {available:.8f}'
+        )
+
+    remaining = quantity
+    total_cost = Decimal('0')
+    settlements = []
+    problem = ''
+    for opposite in opposite_orders:
+        if remaining <= 0:
+            break
+        opposite.refresh_from_db()
+        fill_quantity = min(remaining, opposite.matchable_quantity)
+        if fill_quantity <= 0 or opposite.status not in {'pending', 'partial'}:
+            continue
+
+        outcome, settlement, detail = _execute_fill(
+            trading_pair,
+            side=side,
+            taker=user,
+            maker_order=opposite,
+            quantity=fill_quantity,
+            stop_loss_order=stop_loss_order,
+        )
+        if outcome == FILL_SETTLED:
+            settlements.append(settlement)
+            total_cost += fill_quantity * settlement.price
+            remaining -= fill_quantity
+        elif outcome in {FILL_FAILED, FILL_UNCERTAIN}:
+            problem = _fill_problem(outcome, detail)
+            break
+
+    filled = quantity - remaining
+    if filled <= 0:
+        raise MarketExecutionError(
+            problem or 'Matching orders are awaiting spendable on-chain funds or change confirmation.'
+        )
+
+    average_price = total_cost / filled
+    with transaction.atomic():
+        market_order = MarketOrder.objects.create(
+            user=user,
+            trading_pair=trading_pair,
+            side=side,
+            quantity=filled,
+            executed_price=average_price,
+            status='executed',
+            tx_hash=settlements[-1].txid,
+        )
+        BalanceLock.objects.filter(
+            settlements__in=[settlement.pk for settlement in settlements],
+        ).update(market_order=market_order)
+    return MarketExecution(
+        filled_quantity=filled,
+        remaining_quantity=remaining,
+        average_price=average_price,
+        trades=len(settlements),
+        market_order=market_order,
+        problem=problem,
+    )
+
+
+def _next_triggered_stop_loss(trading_pair, attempted):
+    """Return the next stop-loss order that is due at the latest traded price."""
+    orders = StopLossOrder.objects.filter(trading_pair=trading_pair).exclude(pk__in=attempted)
+    due = Q(status='triggered')
+    latest = OrderExecution.objects.filter(trading_pair=trading_pair).order_by('-created_at', '-id').first()
+    if latest is not None:
+        due |= Q(status='pending', side='sell', trigger_price__gte=latest.price)
+        due |= Q(status='pending', side='buy', trigger_price__lte=latest.price)
+    return orders.filter(due).order_by('created_at', 'id').first()
+
 
 def _check_stop_loss_triggers(trading_pair):
     """
-    Check and trigger stop-loss orders based on latest execution prices.
-    
-    Stop-loss logic:
-    - Sell stop-loss: Triggers when price DROPS to or below trigger price (protect long positions)
-    - Buy stop-loss: Triggers when price RISES to or above trigger price (protect short positions)
-    
-    Args:
-        trading_pair: TradingPair instance to check stop-loss orders for
-        
-    Side effects:
-        - Updates stop-loss order status to 'triggered' then 'executed'
-        - Creates market orders to execute the stop-loss
+    Execute stop-loss orders reached by the latest traded price.
+
+    - Sell stop-loss: triggers when the price drops to or below its trigger price
+    - Buy stop-loss: triggers when the price rises to or above its trigger price
+
+    Executions move the price and can trigger further orders, so due orders are
+    re-read after each one. Every order is tried at most once per call, which bounds
+    the loop. An order the book cannot fill stays 'triggered' and is retried the next
+    time the market is matched; one the user can no longer fund becomes 'failed'.
     """
-    # Get the latest execution price for the pair
-    latest_execution = OrderExecution.objects.filter(
-        trading_pair=trading_pair
-    ).order_by('-created_at').first()
-    
-    if not latest_execution:
-        return
-    
-    current_price = latest_execution.price
-    
-    with transaction.atomic():
-        # Check sell stop-loss orders (trigger when price drops to or below trigger price)
-        sell_stops = StopLossOrder.objects.filter(
-            trading_pair=trading_pair,
-            side='sell',
-            status='pending',
-            trigger_price__gte=current_price  # Trigger when current_price <= trigger_price
+    attempted = set()
+    while True:
+        stop_order = _next_triggered_stop_loss(trading_pair, attempted)
+        if stop_order is None:
+            return
+        attempted.add(stop_order.pk)
+
+        if stop_order.status == 'pending':
+            claimed = StopLossOrder.objects.filter(pk=stop_order.pk, status='pending').update(
+                status='triggered',
+                triggered_at=timezone.now(),
+            )
+            if not claimed:
+                continue
+
+        quantity = stop_order.executable_quantity
+        if quantity <= 0:
+            continue
+
+        status = 'triggered'
+        try:
+            error = _execute_market_order(
+                stop_order.user,
+                trading_pair,
+                stop_order.side,
+                quantity,
+                stop_loss_order=stop_order,
+            ).problem
+        except MarketBalanceError as exc:
+            status, error = 'failed', str(exc)
+        except Exception as exc:
+            logger.warning('Stop-loss order=%s was not executed: %s', stop_order.pk, exc)
+            error = str(exc)
+        # settle_fill owns the executed status, so only touch orders still waiting.
+        StopLossOrder.objects.filter(pk=stop_order.pk, status='triggered').update(
+            status=status,
+            last_error=error,
         )
-        
-        # Check buy stop-loss orders (trigger when price rises to or above trigger price)
-        buy_stops = StopLossOrder.objects.filter(
-            trading_pair=trading_pair,
-            side='buy',
-            status='pending',
-            trigger_price__lte=current_price  # Trigger when current_price >= trigger_price
-        )
-        
-        # Trigger and execute stop-loss orders
-        for stop_order in list(sell_stops) + list(buy_stops):
-            stop_order.status = 'triggered'
-            stop_order.triggered_at = timezone.now()
-            stop_order.save()
-            
-            stop_order.save(update_fields=['status', 'triggered_at'])
+
 
 # Markets Views
 @login_required

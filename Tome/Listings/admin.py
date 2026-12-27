@@ -6,7 +6,7 @@ from .models import (
     StopLossOrder, OrderExecution, BalanceLock, NFT,
     DecPokerGameInstance, DecPokerHand, DecPokerPayoutLedgerEntry,
     DecPokerAuditAuthority, DecPokerMarketValuation, DecPokerPayoutPolicy,
-    DecPokerValuationBid,
+    DecPokerValuationBid, MarketFillSettlement,
 )
 
 # Register your models here.
@@ -23,6 +23,21 @@ admin.site.register(MarketOrder)
 admin.site.register(StopLossOrder)
 admin.site.register(OrderExecution)
 admin.site.register(BalanceLock)
+
+
+@admin.register(MarketFillSettlement)
+class MarketFillSettlementAdmin(admin.ModelAdmin):
+    list_display = ('id', 'trading_pair', 'quantity', 'price', 'status', 'txid', 'created_at')
+    list_filter = ('status',)
+    readonly_fields = tuple(field.name for field in MarketFillSettlement._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 admin.site.register(NFT)
 admin.site.register(DecPokerGameInstance)
 

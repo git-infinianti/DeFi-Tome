@@ -1210,8 +1210,9 @@ class MarketSettlementRoutingTests(TestCase):
 			quantity=Decimal('2'),
 		)
 
-		with self.assertRaisesMessage(ValueError, 'mempool rejected'):
-			_match_order(buy_order)
+		problem = _match_order(buy_order)
+
+		self.assertIn('mempool rejected', problem)
 
 		buy_order.refresh_from_db()
 		self.assertEqual(buy_order.filled_quantity, Decimal('0'))
