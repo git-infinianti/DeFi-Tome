@@ -16,6 +16,7 @@ from .models import (
 )
 from Settings.access import FEATURE_PRICE_REPORTING, user_has_feature_access
 from User.password_check import password_required
+from Wallet.addresses import store_wallet_address
 from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type
 from Wallet.models import TrackedAsset, WalletAddress
@@ -57,26 +58,7 @@ def _get_user_primary_address(user):
         return address_record.address
 
     try:
-        wallet_instance = Wallet(
-            user_wallet.entropy,
-            user_wallet.passphrase,
-            network_mode=get_current_network_mode(),
-        )
-        wallet = wallet_instance.get_wallet()
-        address = wallet.address()
-
-        WalletAddress.objects.get_or_create(
-            wallet=user_wallet,
-            network_mode=get_current_network_mode(),
-            account=0,
-            index=0,
-            is_change=False,
-            defaults={
-                'address': address,
-                'wif': wallet.wif(),
-            },
-        )
-        return address
+        return store_wallet_address(user_wallet, get_current_network_mode()).address
     except Exception:
         return None
 

@@ -88,6 +88,8 @@
     }
 
     .oracle-item {
+        flex-wrap: wrap;
+        gap: 0.75rem;
         background: var(--app-input);
         border-radius: var(--app-radius-sm);
         padding: 1rem;
@@ -102,7 +104,12 @@
         color: var(--app-text);
     }
 
+    .oracle-item > div {
+        min-width: 0;
+    }
+
     .oracle-item .address {
+        overflow-wrap: anywhere;
         font-size: 0.85rem;
         color: var(--app-muted);
         font-family: var(--app-mono);
@@ -147,7 +154,7 @@
                     </div>
                     <div class="price-info">
                         <label>Sources:</label>
-                        <span>{{ price.num_sources }} oracle(s)</span>
+                        <span>{{ price.num_sources }} source{{ price.num_sources|pluralize }}</span>
                     </div>
                     <div class="price-info">
                         <label>Confidence:</label>
@@ -171,13 +178,13 @@
             </div>
             {% else %}
             <div class="no-data">
-                <p>No price data available yet. Be the first to submit price feeds!</p>
+                <p>No prices have been reported yet.</p>
             </div>
             {% endif %}
         </div>
 
         <div class="oracle-sources">
-            <h2>Active oracle sources</h2>
+            <h2>Price sources</h2>
             {% if oracle_sources %}
             <div class="oracle-list">
                 {% for source in oracle_sources %}
@@ -196,7 +203,7 @@
             </div>
             {% else %}
             <div class="no-data">
-                <p>No oracle sources registered yet.</p>
+                <p>No price sources yet.</p>
             </div>
             {% endif %}
         </div>

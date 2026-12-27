@@ -3,9 +3,18 @@ from .models import AssetCreationRequest, RetiredWallet, UserWallet, WalletProfi
 
 # Register your models here.
 class SecretBearingAdmin(admin.ModelAdmin):
-	"""Keep encrypted secrets out of admin forms."""
+	"""Show records without their secrets, and never let the admin reassign them.
+
+	Handing a wallet to another account would let that account's password open it.
+	"""
 
 	def has_add_permission(self, request):
+		return False
+
+	def has_change_permission(self, request, obj=None):
+		return False
+
+	def has_delete_permission(self, request, obj=None):
 		return False
 
 

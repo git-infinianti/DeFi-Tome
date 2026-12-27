@@ -9,10 +9,12 @@ from django.db.models import Q
 from django.utils import timezone
 from hdwallet.entropies import BIP39Entropy
 
+from API.models import MessageChannelPolicy
 from DeFi.models import SwapOffer
-from Listings.models import DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
+from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
 from User.models import EvrmoreAuthenticationAddress
 
+from .addresses import key_matches_address
 from .models import (
     RetiredWallet,
     RetiredWalletAddress,
@@ -43,6 +45,9 @@ from .wallet import Wallet
 
 # Keeps one transaction far below the network's 100 kB relay limit.
 MAX_INPUTS_PER_MOVE = 200
+# Inputs kept free for coins, so that a wallet full of items can still pay its fee.
+MIN_COIN_INPUTS = 20
+SIGNED_INPUT_BYTES = 148
 
 
 class WalletBusy(Exception):
@@ -80,6 +85,23 @@ def wallet_commitments(user):
     if DecPokerGameInstance.objects.filter(vault_profile__wallet__user=user).exists():
         commitments.append('This wallet pays out poker games, so it cannot be replaced here.')
     return commitments
+
+
+def replacement_side_effects(user):
+    """Things that keep working only after the user has done something, in plain words."""
+    effects = []
+    if MessageChannelPolicy.objects.filter(
+        Q(owner_account=user) | Q(manager_account=user), status='active',
+    ).exists():
+        effects.append(
+            'Your wallet signs the message channel that swaps rely on. Nobody can swap until '
+            'you have moved everything and the network has confirmed it.'
+        )
+    if DecPokerAuditAuthority.objects.filter(
+        authority_address__in=WalletAddress.objects.filter(wallet__user=user).values('address'),
+    ).exists():
+        effects.append('Your address checks the poker games. Set that up again with your new address.')
+    return effects
 
 
 def replace_wallet(user, passphrase=''):
@@ -133,9 +155,21 @@ def _addresses_to_retire(wallet):
             records.append({
                 'network_mode': network_mode,
                 'address': stored.address,
-                'wif': stored.wif or keys.get_wif_for_address(stored.address),
+                'wif': _key_for(stored, keys),
             })
     return records
+
+
+def _key_for(stored, keys):
+    # Older versions stored some addresses next to a key that belongs to another one.
+    if key_matches_address(stored.wif, stored.address):
+        return stored.wif
+    try:
+        return keys.get_wif_for_address(stored.address)
+    except ValueError as exc:
+        raise WalletBusy(
+            f'The key for {stored.address} could not be found. Ask the person who runs this site.'
+        ) from exc
 
 
 @dataclass
@@ -255,7 +289,7 @@ def _build_signed_move(contents, asset_names, coins, destination, destination_wi
 
 def _choose_move(contents):
     """Pick whole assets first, then coins, up to the input limit."""
-    asset_names, room = [], MAX_INPUTS_PER_MOVE
+    asset_names, room = [], MAX_INPUTS_PER_MOVE - MIN_COIN_INPUTS
     for name, utxos in sorted(contents.assets.items(), key=lambda item: len(item[1])):
         if len(utxos) > room:
             # A single asset spread over very many inputs is moved in portions.
@@ -267,8 +301,10 @@ def _choose_move(contents):
         if room <= 0:
             break
     coins = sorted(contents.coins, key=lambda utxo: int(utxo['satoshis']), reverse=True)
-    # Always leave space for a coin to pay the fee.
-    return asset_names, coins[:max(room, 1)]
+    # Coins worth less than the fee for including them would only shrink the total.
+    input_fee = _resolve_fee_satoshis(None, 1, 0, tx_size_bytes=SIGNED_INPUT_BYTES)
+    worthwhile = [utxo for utxo in coins if int(utxo['satoshis']) > input_fee]
+    return asset_names, worthwhile[:room + MIN_COIN_INPUTS]
 
 
 def move_old_wallets(user, network_mode, destination, destination_wif):
@@ -283,6 +319,8 @@ def move_old_wallets(user, network_mode, destination, destination_wif):
         raise NothingToMove('Your old wallets are empty.')
 
     asset_names, coins = _choose_move(contents)
+    if not asset_names and not coins:
+        raise NothingToMove('What is left is worth less than the network fee.')
     refused = []
     signed = _build_signed_move(contents, asset_names, coins, destination, destination_wif)
     try:

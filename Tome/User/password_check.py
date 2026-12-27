@@ -10,13 +10,12 @@ import time
 from datetime import timedelta
 from functools import wraps
 
-from django.contrib import messages
 from django.db import transaction
 from django.db.models import F
-from django.shortcuts import redirect, render
+from django.shortcuts import render
 from django.utils import timezone
 from django.utils.cache import add_never_cache_headers
-from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
 from .models import PasswordCheckState
 
@@ -40,6 +39,7 @@ _ERRORS = {
 _STATUS_CODES = {PASSWORD_WRONG: 403, PASSWORD_LOCKED: 429}
 
 
+@sensitive_variables('raw_password')
 def check_account_password(user, raw_password):
     """Check a password, locking further checks after repeated failures."""
     PasswordCheckState.objects.get_or_create(user=user)
@@ -73,7 +73,7 @@ def password_recently_confirmed(request):
     return isinstance(confirmed_at, int) and 0 <= time.time() - confirmed_at < RECENT_SECONDS
 
 
-def _password_prompt(request, purpose, summary='', error=''):
+def _password_prompt(request, purpose, summary='', error='', go_back=False):
     fields = [
         (name, value)
         for name, values in request.POST.lists()
@@ -88,6 +88,7 @@ def _password_prompt(request, purpose, summary='', error=''):
             'summary': summary,
             'error': _ERRORS.get(error, ''),
             'fields': fields,
+            'go_back': go_back,
             'can_use_password': request.user.has_usable_password(),
         },
         status=_STATUS_CODES.get(error, 200),
@@ -111,6 +112,7 @@ def password_required(purpose, *, recent_ok=False, on_get=False, when=None, summ
     """
     def decorator(view):
         @sensitive_post_parameters(PASSWORD_FIELD)
+        @sensitive_variables('raw_password')
         @wraps(view)
         def wrapped(request, *args, **kwargs):
             if request.method != 'POST':
@@ -127,15 +129,13 @@ def password_required(purpose, *, recent_ok=False, on_get=False, when=None, summ
                 remember_password_confirmation(request.session)
                 return view(request, *args, **kwargs)
 
-            if request.FILES:
-                # A prompt cannot carry a file along, and dropping it would change the request.
-                messages.error(request, _ERRORS.get(result, f'Enter your password to {purpose}.'))
-                return redirect(request.get_full_path())
             return _password_prompt(
                 request,
                 purpose,
                 summary=summarize(request) if summarize else '',
                 error=result,
+                # A prompt cannot carry a file along, and dropping it would change the request.
+                go_back=bool(request.FILES),
             )
         return wrapped
     return decorator

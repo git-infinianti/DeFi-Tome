@@ -38,11 +38,12 @@
         </div>
         {% endif %}
 
+        {% if has_old_wallets and not old_contents.is_empty %}<details class="explain"><summary>Replace it again</summary>{% endif %}
         <div class="card">
             <h2>Start a new wallet</h2>
             {% if may_be_exposed %}
             <div class="alert alert-warning">
-                Your wallet was made with an older version of DeFi Tome that did not protect its keys well enough. We recommend replacing it.
+                Your wallet was made with an older version of DeFi Tome that did not protect its secret codes well enough, so someone else could take what is in it. We recommend replacing it.
             </div>
             {% endif %}
             {% if commitments %}
@@ -53,6 +54,7 @@
                 <li>Your address and your recovery words change. Tell anyone who sends you things.</li>
                 <li>Wallet profiles are removed, and you can make new ones.</li>
                 <li>If you sign in with this wallet, that stops working. Your password still does.</li>
+                {% for effect in side_effects %}<li><strong>{{ effect }}</strong></li>{% endfor %}
                 <li>Nothing moves by itself. You move it here in the next step.</li>
             </ul>
             <form method="post" action="{% url 'replace_wallet' %}">
@@ -71,5 +73,6 @@
             </form>
             {% endif %}
         </div>
+        {% if has_old_wallets and not old_contents.is_empty %}</details>{% endif %}
     </div>
 {% endblock %}

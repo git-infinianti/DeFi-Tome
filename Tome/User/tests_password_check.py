@@ -2,10 +2,12 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from API.rpc_procedure_registry import is_allowed_rpc_procedure
 from User.models import PasswordCheckState
 from User.password_check import MAX_FAILED_ATTEMPTS, RECENT_SECONDS
 from Wallet.models import UserWallet
@@ -79,6 +81,17 @@ class PasswordCheckTests(TestCase):
         session.save()
         self.assertContains(self.client.post(url, order), 'confirm_password')
 
+    def test_api_cannot_sign_with_keys_held_by_the_node(self):
+        for procedure in ('signrawtransaction', 'signmessagewithprivkey', 'signmessage', 'sendtoaddress', 'dumpprivkey'):
+            self.assertFalse(is_allowed_rpc_procedure(procedure))
+
+    def test_form_with_a_file_is_not_sent_on_without_it(self):
+        response = self.client.post(reverse('create_listing'), {
+            'action': 'mint_unique_asset', 'mint_image_file': SimpleUploadedFile('a.png', b'x'),
+        })
+        self.assertContains(response, 'Back button')
+        self.assertNotContains(response, 'mint_unique_asset')
+
     def test_every_spending_page_asks(self):
         self.user.is_staff = True
         self.user.save()
@@ -91,6 +104,7 @@ class PasswordCheckTests(TestCase):
             reverse('asset_creation_wizard'),
             reverse('messaging_channel_management'),
             reverse('address_metadata_tag_create'),
+            reverse('create_api_key'),
             reverse('dec_poker_admin'),
             reverse('dec_poker_instance', args=[1]),
             reverse('replace_wallet'),

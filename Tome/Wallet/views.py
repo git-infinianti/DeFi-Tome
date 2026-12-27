@@ -21,6 +21,7 @@ import time
 import requests
 from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
 from .wallet import Wallet
+from .addresses import store_wallet_address
 from .asset_creation import create_asset_for_user
 from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type, sync_tracked_assets
@@ -31,6 +32,7 @@ from .replacement import (
     move_old_wallets,
     read_old_wallets,
     replace_wallet,
+    replacement_side_effects,
     wallet_commitments,
     wallet_predates_key_protection,
 )
@@ -230,7 +232,15 @@ def _set_stored_network_balance(user_wallet, balance, updated_at=None):
         user_wallet.evr_liquidity_testnet = balance_value
         user_wallet.last_balance_update_testnet = update_time
 
-    user_wallet.save()
+    # Only these columns, and only if the wallet was not replaced while the node was
+    # answering: saving the whole row would put the old keys back.
+    names = (
+        'evr_liquidity', 'evr_liquidity_mainnet', 'evr_liquidity_testnet',
+        'last_balance_update', 'last_balance_update_mainnet', 'last_balance_update_testnet',
+    )
+    UserWallet.objects.filter(pk=user_wallet.pk, created_at=user_wallet.created_at).update(
+        **{name: getattr(user_wallet, name) for name in names}
+    )
 
 
 def _sync_user_evr_balance(user_wallet):
@@ -297,21 +307,8 @@ def _ensure_external_wallet_address(user_wallet, index):
     if address_record:
         return address_record
 
-    wallet_instance = _wallet_for_network(user_wallet)
-    address = wallet_instance.get_address(index=index)
-    wif = wallet_instance.get_wif(index=index)
-    import_key_to_node(wif, address)
-    address_record, _created = WalletAddress.objects.get_or_create(
-        wallet=user_wallet,
-        network_mode=network_mode,
-        account=0,
-        index=index,
-        is_change=False,
-        defaults={
-            'address': address,
-            'wif': wif,
-        },
-    )
+    address_record = store_wallet_address(user_wallet, network_mode, index)
+    import_key_to_node(address_record.wif, address_record.address)
     return address_record
 
 
@@ -328,21 +325,7 @@ def _ensure_change_wallet_address(user_wallet, index=0):
     if address_record:
         return address_record
 
-    wallet_instance = _wallet_for_network(user_wallet)
-    address = wallet_instance.get_change_address(index=index)
-    wif = wallet_instance.get_change_wif(index=index)
-    address_record, _created = WalletAddress.objects.get_or_create(
-        wallet=user_wallet,
-        network_mode=network_mode,
-        account=0,
-        index=index,
-        is_change=True,
-        defaults={
-            'address': address,
-            'wif': wif,
-        },
-    )
-    return address_record
+    return store_wallet_address(user_wallet, network_mode, index, is_change=True)
 
 
 def _get_or_create_main_wallet_profile(user):
@@ -1776,6 +1759,7 @@ def backup_wallet(request):
     
     context = {
         'mnemonic': mnemonic,
+        'has_passphrase': bool(user_wallet.passphrase),
     }
     return render(request, 'portfolio/backup.html', context)
 
@@ -1816,6 +1800,7 @@ def replace_wallet_view(request):
     return render(request, 'portfolio/replace_wallet.html', {
         'user_wallet': user_wallet,
         'commitments': wallet_commitments(request.user),
+        'side_effects': replacement_side_effects(request.user),
         'has_old_wallets': has_old_wallets,
         'old_contents': old_contents,
         'old_contents_error': old_contents_error,

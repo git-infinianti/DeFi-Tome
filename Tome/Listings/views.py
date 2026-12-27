@@ -23,7 +23,8 @@ from .models import (
 )
 from Wallet.models import TrackedAssetHolding, WalletAddress
 from Wallet.wallet import Wallet
-from User.password_check import password_recently_confirmed, password_required
+from User.password_check import password_required
+from Wallet.addresses import store_wallet_address
 from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type, sync_tracked_assets
 from Wallet.models import TrackedAsset
@@ -407,26 +408,7 @@ def _get_user_primary_address(user):
 
     # Fallback to deriving address from wallet entropy/passphrase
     try:
-        wallet_instance = Wallet(
-            user_wallet.entropy,
-            user_wallet.passphrase,
-            network_mode=get_current_network_mode(),
-        )
-        wallet = wallet_instance.get_wallet()
-        address = wallet.address()
-
-        WalletAddress.objects.get_or_create(
-            wallet=user_wallet,
-            network_mode=get_current_network_mode(),
-            account=0,
-            index=0,
-            is_change=False,
-            defaults={
-                'address': address,
-                'wif': wallet.wif(),
-            },
-        )
-        return address
+        return store_wallet_address(user_wallet, get_current_network_mode()).address
     except Exception:
         return None
 
@@ -752,7 +734,6 @@ def create_listing(request):
             'recent_mint_requests': recent_mint_requests,
             'media_upload_options': media_upload_options,
             'mint_detail_fields': _mint_detail_fields(request.POST),
-            'ask_password': not password_recently_confirmed(request),
         }
         if extra_context:
             context.update(extra_context)

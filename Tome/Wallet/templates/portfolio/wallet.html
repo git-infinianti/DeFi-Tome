@@ -278,7 +278,7 @@
         {% if user_wallet %}
         {% if may_be_exposed %}
         <div class="alert alert-warning">
-            This wallet was made with an older version of DeFi Tome that did not protect its keys well enough. <a href="{% url 'replace_wallet' %}">Replace it and move your things</a>.
+            This wallet was made with an older version of DeFi Tome that did not protect its secret codes well enough, so someone else could take what is in it. <a href="{% url 'replace_wallet' %}">Replace it and move your things</a>.
         </div>
         {% endif %}
         <div class="card wallet-summary">

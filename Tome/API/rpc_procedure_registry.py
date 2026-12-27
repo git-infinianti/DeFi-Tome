@@ -1,6 +1,8 @@
 from API.rpc import evrmore_rpc
 
 
+# Signing is left out on purpose. The node may hold users' keys, so signing for an API
+# caller would spend without a password, and callers must not send private keys here.
 RPC_PROCEDURE_GROUPS = {
     'General': ['-'],
     'Addressindex': [
@@ -48,7 +50,6 @@ RPC_PROCEDURE_GROUPS = {
         'decodescript',
         'getrawtransaction',
         'sendrawtransaction',
-        'signrawtransaction',
         'testmempoolaccept',
     ],
     'Restricted assets': [
@@ -65,7 +66,6 @@ RPC_PROCEDURE_GROUPS = {
     'Util': [
         'estimatefee',
         'estimatesmartfee',
-        'signmessagewithprivkey',
         'validateaddress',
     ],
     'Mining': [

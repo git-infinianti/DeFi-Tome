@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from DeFi.models import SwapOffer
 from User.models import EvrmoreAuthenticationAddress
+from Wallet.addresses import WalletReplaced, store_wallet_address
 from Wallet.asset_creation import _normalized_asset_name
 from Wallet.asset_names import normalize_asset_name
 from Wallet.models import AssetCreationRequest, RetiredWallet, UserWallet, WalletAddress
@@ -21,6 +22,7 @@ from Wallet.replacement import (
     wallet_predates_key_protection,
 )
 from Wallet.rpc import TransactionRejected, _own_unconfirmed_utxos, _select_asset_inputs
+from Wallet.views import _set_stored_network_balance
 from Wallet.wallet import Wallet
 
 
@@ -79,6 +81,35 @@ class ReplaceWalletTests(TestCase):
             replace_wallet(self.user)
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.entropy, OLD_ENTROPY)
+
+    def test_a_slow_balance_refresh_cannot_restore_the_old_keys(self):
+        stale = UserWallet.objects.get(pk=self.wallet.pk)
+        replace_wallet(self.user)
+
+        _set_stored_network_balance(stale, Decimal('5'))
+        with self.assertRaises(WalletReplaced):
+            store_wallet_address(stale, 'testnet')
+
+        self.wallet.refresh_from_db()
+        self.assertNotEqual(self.wallet.entropy, OLD_ENTROPY)
+        self.assertEqual(self.wallet.evr_liquidity_testnet, 0)
+        self.assertFalse(self.wallet.addresses.exists())
+
+    def test_a_wrong_stored_key_is_replaced_by_the_right_one(self):
+        keys = Wallet(OLD_ENTROPY, network_mode='testnet')
+        self.wallet.addresses.update(wif=keys.get_wif(3))
+        retired = replace_wallet(self.user)
+        self.assertEqual(retired.addresses.get(address=self.old_address).wif, keys.get_wif(0))
+
+    def test_admin_cannot_hand_a_wallet_to_someone_else(self):
+        retired = replace_wallet(self.user)
+        admin = User.objects.create_superuser('root', password='pw')
+        self.client.force_login(admin)
+        for name, record in (('userwallet', self.wallet), ('retiredwallet', retired)):
+            response = self.client.post(
+                reverse(f'admin:Wallet_{name}_change', args=[record.pk]), {'user': admin.pk, 'name': 'x'},
+            )
+            self.assertEqual(response.status_code, 403)
 
     def test_only_wallets_from_before_the_key_fix_are_flagged(self):
         self.assertFalse(wallet_predates_key_protection(self.wallet))
@@ -149,6 +180,10 @@ class ReplaceWalletTests(TestCase):
         self.assertEqual(result, ('txid', ['$LOCKED']))
         self.assertNotIn('$LOCKED', str(outputs))
         self.assertIn('COIN', str(outputs))
+
+    def test_coins_worth_less_than_their_fee_stay_behind(self):
+        _result, outputs = self.move({self.old_address: [utxo('a', 10 ** 8), utxo('dust', 900)]})
+        self.assertEqual(outputs, [{'ENew': '0.99999000'}])
 
     def test_empty_old_wallet_says_so(self):
         with self.assertRaises(NothingToMove):
