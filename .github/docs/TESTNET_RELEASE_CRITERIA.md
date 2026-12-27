@@ -12,8 +12,8 @@ transactions are valid but does not replace a testnet run.
 
 | # | Criterion | How to verify | Status |
 | --- | --- | --- | --- |
-| 1 | All tests pass on the release commit | `Tests` workflow is green | Check per release |
-| 2 | No missing migrations, no system check errors | Same workflow | Check per release |
+| 1 | All tests pass on the release commit | Run the commands under Validation in the [README](../../README.md#validation) | Check per release |
+| 2 | No missing migrations, no system check errors | Same commands | Check per release |
 | 3 | No warnings left unexplained from the deploy check | `manage.py check --deploy` with production settings | Not recorded |
 | 4 | No readable seed, passphrase or private key in the database | Inspect the wallet tables of a migrated copy with `sqlite3` | Not recorded |
 | 5 | Private keys are never sent to the public RPC endpoint | Automated test, plus a proxy capture while creating a wallet and signing | Not recorded |

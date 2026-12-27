@@ -207,11 +207,12 @@ Run the full Django suite from the repository root:
 ```bash
 .venv/bin/python Tome/manage.py test
 .venv/bin/python Tome/manage.py check
+.venv/bin/python Tome/manage.py makemigrations --check --dry-run
 python scripts/verify_rpc_cheatsheet.py
 ```
 
-The same checks run on every pull request, except the cheatsheet check, which needs
-a local node.
+Run these before merging a change. They do not run automatically on GitHub. The
+cheatsheet check needs a local node.
 
 Run full swaps against a throwaway private node (about 20 seconds, nothing leaves
 your machine):

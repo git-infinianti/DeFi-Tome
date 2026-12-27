@@ -1,9 +1,9 @@
 name: Tests
 
+# Started by hand from the Actions tab. To run on every change, add
+# pull_request and push triggers here.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
