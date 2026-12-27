@@ -1072,6 +1072,7 @@ class DecPokerSettlementTests(TestCase):
     ):
         instance = SimpleNamespace(
             is_active=True,
+            reconciliation_status=DecPokerGameInstance.RECONCILIATION_STATUS_SYNCED,
             status="active",
             profile_tag_asset_name="DECWIN#ANT",
             profile_tag_txid="profile-tag-txid",
@@ -1282,6 +1283,7 @@ class DecPokerSettlementTests(TestCase):
         instance = SimpleNamespace(
             id=3,
             is_active=True,
+            reconciliation_status=DecPokerGameInstance.RECONCILIATION_STATUS_SYNCED,
             status="active",
             profile_tag_asset_name="DECWIN#ANT",
             profile_tag_txid="profile-tag-txid",

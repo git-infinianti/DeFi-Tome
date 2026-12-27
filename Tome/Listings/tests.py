@@ -10,7 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from DeFi.models import SwapOffer
+from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.models import DexMarketEventMessage, MessageChannelPolicy
+from API.unified_workflow_policy import UNIFIED_WORKFLOW_CHANNEL_KEY, UNIFIED_WORKFLOW_POLICY_VERSION
 from Media.models import IPFSUpload
 from Wallet.models import TrackedAsset
 from Wallet.rpc import InsufficientSpendableBalance
@@ -25,22 +27,14 @@ class AtomicSwapCreationTestCase(TestCase):
 		self.user = User.objects.create_user(username='seller', password='testpass123')
 		self.client = Client()
 		MessageChannelPolicy.objects.create(
-			channel_key='atomic_swap_transfer',
+			channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY,
 			channel_name='SYSTEM~SWAPS',
 			network_mode='testnet',
-			version=1,
+			version=UNIFIED_WORKFLOW_POLICY_VERSION,
 			status='active',
 			owner_account=self.user,
 			manager_account=self.user,
-			allowed_stages=[
-				'offer_created',
-				'settlement_lock_created',
-				'settlement_build_failed',
-				'settlement_pending_reconciliation',
-				'settlement_broadcasted',
-				'swap_cancelled',
-				'swap_expired',
-			],
+			allowed_stages=list(DEFAULT_ALLOWED_STAGES),
 			chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
 		)
 
