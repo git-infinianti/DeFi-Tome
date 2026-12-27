@@ -93,6 +93,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'User.sign_in_limit.KnownBrowserMiddleware',
     'Settings.middleware.UserNetworkModeMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -182,6 +183,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 # Authentication settings
 LOGIN_URL = '/user/login/'
 AUTHENTICATION_BACKENDS = [
+    'User.sign_in_limit.SignInLimitBackend',
     'User.backends.EvrmoreWalletBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
