@@ -1467,3 +1467,26 @@ tbody tr:hover {
         display: none;
     }
 }
+
+/* Announcements */
+
+.announcement {
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--app-line);
+}
+
+.announcement h3 {
+    margin: 0 0 0.25rem;
+    overflow-wrap: anywhere;
+}
+
+.announcement-body,
+.announcement a {
+    overflow-wrap: anywhere;
+}
+
+.announcement-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+}

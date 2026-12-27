@@ -1,7 +1,16 @@
 from django.shortcuts import render, redirect
 from django.core.cache import cache
 from django.http import Http404, JsonResponse
+from Announcements.models import AnnouncementFollow
+from Announcements.services import (
+    LIST_LIMIT,
+    announcing_asset,
+    controlled_assets,
+    refresh_status,
+    visible_announcements,
+)
 from API.channel_console_service import extract_asset_ipfs_hash
+from Companion.models import DiscordLink
 from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import (
     RPC,
@@ -330,8 +339,27 @@ def handle_search(request, query):
         return redirect('explorer')
 
 
+def _announcement_context(request, asset_name):
+    """What the creator announced, and what this visitor can do about it."""
+    source = announcing_asset(asset_name)
+    if not source:
+        return {}
+    network_mode = get_current_network_mode()
+    refresh_status(network_mode, [source])
+    signed_in = request.user.is_authenticated
+    return {
+        'announcing_asset': source,
+        'announcements': visible_announcements(network_mode, [source])[:LIST_LIMIT],
+        'can_announce': source in controlled_assets(request.user, network_mode),
+        'is_following': signed_in and AnnouncementFollow.objects.filter(
+            user=request.user, network_mode=network_mode, asset_name=source,
+        ).exists(),
+        'discord_linked': signed_in and DiscordLink.objects.filter(user=request.user).exists(),
+    }
+
+
 def asset_detail(request, asset_name):
-    """Show an asset's on-chain settings and every metadata field the app recognizes."""
+    """Show an asset's settings, recognized metadata and creator announcements."""
     context = {'asset_name': asset_name}
     status = 200
     try:
@@ -354,6 +382,8 @@ def asset_detail(request, asset_name):
                 context['asset_metadata'] = read_asset_metadata(fetch_metadata_json(cid), asset_name)
             except ValueError as exc:
                 context['metadata_error'] = str(exc)
+    if status != 404:
+        context.update(_announcement_context(request, asset_name))
     return render(request, 'explorer/asset_detail.html', context, status=status)
 
 

@@ -30,6 +30,9 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
 | `GET markets/` | Active markets and last prices |
+| `GET announcements/` | News about what `discord_user_id` owns or follows |
+| `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |
+| `POST announcements/delivered/` | Mark one as sent: `discord_user_id`, `announcement_id` |
 
 Errors carry a stable `code`: `not_configured`, `bad_key`, `bad_network`,
 `bad_request`, `invalid_code`, `already_linked`, `not_linked`. Links are returned
@@ -42,4 +45,6 @@ as paths, and the bot adds its configured `defitome-url`.
 - Codes are stored hashed, work once, and expire after 10 minutes.
 - Balances are the last ones DeFi Tome stored. The API never calls the node and
   never returns seeds, passphrases, or private keys.
+- Only people who chose Follow on an item get its announcements as messages. Holding
+  an item is not enough, because anyone can send an item to anyone.
 - The API has no way to spend, trade, or change settings.

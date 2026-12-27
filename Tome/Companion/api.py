@@ -9,8 +9,17 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from Announcements.services import mark_delivered
+
 from .models import CompanionLinkError, DiscordLink, DiscordLinkCode
-from .services import NETWORKS, account_summary, active_markets, available_offers
+from .services import (
+    NETWORKS,
+    account_summary,
+    active_markets,
+    announcement_deliveries,
+    available_offers,
+    latest_announcements,
+)
 
 DISCORD_ID_PATTERN = re.compile(r'[0-9]{5,20}')
 
@@ -89,14 +98,18 @@ def unlink(request):
     return _ok({})
 
 
+def _active_link(discord_user_id):
+    return DiscordLink.objects.select_related('user').filter(
+        discord_user_id=discord_user_id,
+        user__is_active=True,
+    ).first()
+
+
 @bot_key_required
 @require_GET
 @network_required
 def account(request, discord_user_id, network):
-    record = DiscordLink.objects.select_related('user').filter(
-        discord_user_id=discord_user_id,
-        user__is_active=True,
-    ).first()
+    record = _active_link(discord_user_id)
     if record is None:
         return _error(404, 'not_linked', 'This Discord account is not linked.')
     return _ok(account_summary(record.user, network))
@@ -114,3 +127,32 @@ def offers(request, network):
 @network_required
 def markets(request, network):
     return _ok(active_markets(network))
+
+
+@bot_key_required
+@require_GET
+@network_required
+def announcements(request, network):
+    record = _active_link(request.GET.get('discord_user_id', ''))
+    if record is None:
+        return _error(404, 'not_linked', 'This Discord account is not linked.')
+    return _ok(latest_announcements(record.user, network))
+
+
+@bot_key_required
+@require_GET
+@network_required
+def deliveries(request, network):
+    return _ok(announcement_deliveries(network))
+
+
+@csrf_exempt
+@bot_key_required
+@require_POST
+def delivered(request):
+    body = _json_body(request) or {}
+    announcement_id = body.get('announcement_id')
+    if not isinstance(announcement_id, int) or isinstance(announcement_id, bool):
+        return _error(400, 'bad_request', 'announcement_id must be a number.')
+    mark_delivered(str(body.get('discord_user_id') or ''), announcement_id)
+    return _ok({})

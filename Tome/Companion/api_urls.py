@@ -8,4 +8,7 @@ urlpatterns = [
     path('accounts/<str:discord_user_id>/', api.account, name='companion_api_account'),
     path('offers/', api.offers, name='companion_api_offers'),
     path('markets/', api.markets, name='companion_api_markets'),
+    path('announcements/', api.announcements, name='companion_api_announcements'),
+    path('announcements/deliveries/', api.deliveries, name='companion_api_deliveries'),
+    path('announcements/delivered/', api.delivered, name='companion_api_delivered'),
 ]

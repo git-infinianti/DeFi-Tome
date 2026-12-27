@@ -8,6 +8,11 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from Announcements.services import (
+    assets_of_interest,
+    pending_deliveries,
+    visible_announcements,
+)
 from DeFi.models import SwapOffer
 from Listings.models import LimitOrder, TradingPair
 from Wallet.models import TrackedAssetHolding, WalletAddress, WalletProfile
@@ -122,4 +127,38 @@ def active_markets(network):
             for market in markets.order_by('-volume_24h', 'base_token')[:LIST_LIMIT]
         ],
         'path': reverse('markets'),
+    }
+
+
+def _announcement_payload(announcement):
+    return {
+        'id': announcement.id,
+        'asset': announcement.asset_name,
+        'title': announcement.title,
+        'message': announcement.body,
+        'link': announcement.link,
+        'created_at': announcement.created_at.isoformat(),
+        'path': reverse('explorer_asset_detail', args=[announcement.asset_name]),
+    }
+
+
+def latest_announcements(user, network):
+    """News about what this person owns or follows."""
+    announcements = visible_announcements(network, assets_of_interest(user, network))
+    return {
+        'network': network,
+        'total': announcements.count(),
+        'announcements': [_announcement_payload(item) for item in announcements[:LIST_LIMIT]],
+        'path': reverse('announcements'),
+    }
+
+
+def announcement_deliveries(network):
+    """Announcements the bot still has to send, each with the person to send it to."""
+    return {
+        'network': network,
+        'deliveries': [
+            {'discord_user_id': discord_user_id, 'announcement': _announcement_payload(item)}
+            for discord_user_id, item in pending_deliveries(network)
+        ],
     }

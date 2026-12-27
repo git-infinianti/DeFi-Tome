@@ -71,6 +71,7 @@ if config('DJANGO_TRUST_PROXY_SSL_HEADER', default=False, cast=bool):
 
 INSTALLED_APPS = [
     'API',
+    'Announcements',
     'Companion',
     'DeFi',
     'Explorer',

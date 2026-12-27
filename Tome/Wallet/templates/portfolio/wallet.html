@@ -312,7 +312,7 @@
                     <div class="asset-marker" aria-hidden="true">{{ asset.marker }}</div>
                     <div class="asset-copy">
                         <div class="asset-type">{{ asset.type_label }}</div>
-                        <h3 class="asset-symbol" title="{{ asset.symbol|asset_tooltip }}">{{ asset.symbol|market_symbol }}</h3>
+                        <h3 class="asset-symbol" title="{{ asset.symbol|asset_tooltip }}"><a href="{% url 'explorer_asset_detail' asset_name=asset.symbol %}">{{ asset.symbol|market_symbol }}</a></h3>
                         <p class="asset-description">{{ asset.description }}</p>
                     </div>
                     <div class="asset-footer">
@@ -320,6 +320,9 @@
                             <strong>{{ asset.quantity }}</strong>
                             <span>{% if asset.is_unique %}collectible{% elif asset.is_administrator %}control token{% else %}available{% endif %}</span>
                         </div>
+                        {% if asset.is_administrator %}
+                        <a href="{% url 'announcement_create' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Post an update</a>
+                        {% endif %}
                         {% if asset.is_messaging and request.user.is_staff %}
                         <a href="{% url 'messaging_channel_management' %}" class="asset-action">Manage channel</a>
                         {% elif asset.is_administrator and request.user.is_staff %}
