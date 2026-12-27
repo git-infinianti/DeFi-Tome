@@ -1,0 +1,29 @@
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+
+from django import template
+
+
+register = template.Library()
+
+
+@register.filter
+def amount(value):
+    """Show a coin amount without trailing zeros: 128.50000000 -> 128.5."""
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return value
+    if not number.is_finite():
+        return value
+    text = f'{number:,.8f}'
+    return text.rstrip('0').rstrip('.')
+
+
+@register.filter
+def unix_time(value):
+    """Turn the Unix timestamps returned by a node into a datetime."""
+    try:
+        return datetime.fromtimestamp(int(value), tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None

@@ -1,0 +1,54 @@
+{% load site_tags %}
+<header class="site-header">
+    <div class="site-header-inner">
+        <a class="site-brand" href="{% url 'home' %}">
+            <svg viewBox="0 0 32 28" width="30" height="26" aria-hidden="true"><path d="M16 5C12.5 2.4 8 1.6 2.5 2v20.5C8 22 12.5 22.9 16 25.5c3.5-2.6 8-3.5 13.5-3V2C24 1.6 19.5 2.4 16 5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 5v20.5" stroke="currentColor" stroke-width="2"/></svg>
+            DeFi Tome
+        </a>
+        {% if user.is_authenticated %}
+        <nav class="site-nav" aria-label="Main">
+            {% include "site/nav_links.html" %}
+            <details class="menu">
+                <summary>More</summary>
+                <div class="menu-panel menu-panel-wide">{% include "site/more_links.html" %}</div>
+            </details>
+        </nav>
+        <div class="site-tools">
+            <a class="network-chip{% if user_network_mode == 'mainnet' %} is-mainnet{% endif %}" href="{% url 'settings' %}" title="{% if user_network_mode == 'mainnet' %}Mainnet: coins here have real value{% else %}Testnet: coins here are for practice and have no value{% endif %}">{{ user_network_display }}</a>
+            {% if has_wallet and user_wallet_balance is not None %}
+            <a class="balance-chip" href="{% url 'portfolio' %}" title="{% if user_wallet_balance_updated_at %}Balance last updated {{ user_wallet_balance_updated_at|date:'M j, Y, H:i' }} UTC{% else %}This balance has not been updated yet{% endif %}">{{ user_wallet_balance|amount }} EVR</a>
+            {% endif %}
+            <details class="menu menu-account">
+                <summary aria-label="Account menu for {{ user.username }}"><span class="avatar" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span></summary>
+                <div class="menu-panel">
+                    <span class="menu-label">{{ user.username }}</span>
+                    <a href="{% url 'settings' %}">Settings</a>
+                    {% if has_wallet %}<a href="{% url 'backup_wallet' %}">Back up wallet</a>{% endif %}
+                    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="menu-button">Log out</button></form>
+                </div>
+            </details>
+            <details class="menu menu-mobile">
+                <summary>Menu</summary>
+                <div class="menu-panel">
+                    <nav class="menu-group" aria-label="Main, small screens">{% include "site/nav_links.html" %}</nav>
+                    {% include "site/more_links.html" %}
+                    <div class="menu-group">
+                        <span class="menu-label">{{ user.username }}</span>
+                        <a href="{% url 'settings' %}">Settings</a>
+                        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="menu-button">Log out</button></form>
+                    </div>
+                </div>
+            </details>
+        </div>
+        {% else %}
+        <div class="site-tools">
+            <a class="site-link" href="{% url 'learn' %}">How it works</a>
+            <a class="site-link" href="{% url 'login' %}">Sign in</a>
+            <a class="btn btn-primary" href="{% url 'register' %}">Create account</a>
+        </div>
+        {% endif %}
+    </div>
+    {% if user_network_mode == 'mainnet' %}
+    <p class="site-notice">You are on Mainnet, where coins have real value. DeFi Tome is still a test version, so please <a href="{% url 'settings' %}">switch to Testnet</a> unless you know you need this.</p>
+    {% endif %}
+</header>

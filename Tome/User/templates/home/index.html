@@ -1,179 +1,203 @@
-{% load static market_tags %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/app-theme.css' %}">
-    <style>
-        :root {
-            --page: #0d100e;
-            --surface: #141915;
-            --surface-raised: #1a201b;
-            --line: #2b332d;
-            --line-strong: #3b473e;
-            --text: #f0f5f1;
-            --muted: #98a49b;
-            --green: #62d98b;
-            --green-deep: #183b24;
-            --red: #f27c76;
+{% extends "site/base.html" %}
+{% load market_tags site_tags %}
+
+{% block title %}Home{% endblock %}
+
+{% block styles %}
+<style>
+    .start {
+        margin-bottom: 2.5rem;
+    }
+
+    .start ol {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.5rem;
+        margin: 1.25rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .start li {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.4rem;
+    }
+
+    .start li p {
+        flex: 1;
+        margin: 0 0 0.6rem;
+        color: var(--app-muted);
+    }
+
+    .overview {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+        margin-bottom: 2.75rem;
+        padding: 0;
+    }
+
+    .overview-balance {
+        padding: clamp(1.25rem, 3vw, 2rem);
+    }
+
+    .overview-balance > strong {
+        display: block;
+        margin: 0.2rem 0 1.4rem;
+        font: 600 clamp(2rem, 5vw, 3rem)/1.1 var(--app-display);
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.03em;
+        overflow-wrap: anywhere;
+    }
+
+    .overview-counts {
+        display: grid;
+        align-content: center;
+        padding: 1rem clamp(1.25rem, 3vw, 2rem);
+        border-left: 1px solid var(--app-line-strong);
+    }
+
+    .overview-counts a {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.75rem 0;
+        border-bottom: 1px solid var(--app-line);
+        color: var(--app-text-secondary);
+        text-decoration: none;
+    }
+
+    .overview-counts a:last-child {
+        border-bottom: 0;
+    }
+
+    .overview-counts a:hover {
+        color: var(--app-text);
+    }
+
+    .overview-counts strong {
+        color: var(--app-text);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 2rem;
+    }
+
+    .list-panel {
+        padding: 0;
+        margin: 0;
+        overflow-x: auto;
+    }
+
+    .swap-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        color: var(--app-text);
+        text-decoration: none;
+        border-bottom: 1px solid var(--app-line);
+    }
+
+    .swap-row:last-child {
+        border-bottom: 0;
+    }
+
+    .swap-row:hover {
+        background: var(--app-surface-raised);
+        color: var(--app-text);
+    }
+
+    .swap-row > span {
+        padding: 0.8rem 1rem;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+    }
+
+    .swap-row > span + span {
+        border-left: 1px solid var(--app-line-strong);
+    }
+
+    .swap-row small {
+        display: block;
+        font-weight: 400;
+    }
+
+    @media (max-width: 860px) {
+        .overview,
+        .workspace,
+        .start ol {
+            grid-template-columns: minmax(0, 1fr);
         }
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            min-height: 100vh;
-            background: linear-gradient(rgba(98, 217, 139, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(98, 217, 139, .025) 1px, transparent 1px), var(--page);
-            background-size: 32px 32px;
-            color: var(--text);
-            font-family: "IBM Plex Sans", sans-serif;
+
+        .overview-counts {
+            border-top: 1px solid var(--app-line-strong);
+            border-left: 0;
         }
-        a { color: inherit; }
-        .topbar {
-            min-height: 64px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 24px;
-            padding: 0 32px;
-            border-bottom: 1px solid var(--line);
-            background: rgba(13, 16, 14, .94);
-            position: sticky;
-            top: 0;
-            z-index: 10;
-        }
-        .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 600 18px "Space Grotesk", sans-serif; }
-        .brand-mark { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--green); color: var(--green); font-size: 11px; }
-        .nav { display: flex; align-items: center; gap: 4px; }
-        .nav a { padding: 9px 12px; color: var(--muted); text-decoration: none; font-size: 14px; border-bottom: 2px solid transparent; }
-        .nav a:hover, .nav a.active { color: var(--text); border-color: var(--green); }
-        .network { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; text-transform: uppercase; }
-        .network-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
-        main { width: min(1320px, calc(100% - 48px)); margin: 0 auto; padding: 36px 0 64px; }
-        .page-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 28px; }
-        .eyebrow { color: var(--green); font-size: 12px; font-weight: 600; text-transform: uppercase; }
-        h1, h2 { font-family: "Space Grotesk", sans-serif; letter-spacing: 0; }
-        h1 { margin: 6px 0 4px; font-size: clamp(28px, 4vw, 42px); }
-        .subhead { margin: 0; color: var(--muted); }
-        .balance { text-align: right; }
-        .balance span { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; }
-        .balance strong { font: 600 25px "Space Grotesk", sans-serif; }
-        .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); background: var(--surface); margin-bottom: 28px; }
-        .stat { min-width: 0; padding: 18px 20px; border-right: 1px solid var(--line); }
-        .stat:last-child { border-right: 0; }
-        .stat-label { color: var(--muted); font-size: 12px; text-transform: uppercase; }
-        .stat-value { margin-top: 7px; font: 600 21px "Space Grotesk", sans-serif; overflow-wrap: anywhere; }
-        .stat-value.green { color: var(--green); }
-        .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 34px; }
-        .action { min-height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid var(--line-strong); background: var(--surface); text-decoration: none; font-weight: 500; font-size: 14px; }
-        .action:hover { border-color: var(--green); background: var(--green-deep); }
-        .action.primary { border-color: var(--green); background: var(--green); color: #071009; }
-        .action svg { width: 16px; height: 16px; }
-        .workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .8fr); gap: 28px; }
-        .section { min-width: 0; }
-        .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-        .section-head h2 { margin: 0; font-size: 18px; }
-        .section-head a { color: var(--green); text-decoration: none; font-size: 13px; }
-        .data-panel, .swap-list { border: 1px solid var(--line); background: var(--surface); overflow: hidden; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 14px 16px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-        th:first-child, td:first-child { text-align: left; }
-        th { color: var(--muted); font-size: 11px; text-transform: uppercase; font-weight: 500; }
-        td { font-size: 14px; }
-        tbody tr:last-child td { border-bottom: 0; }
-        tbody tr:hover, .swap-row:hover { background: var(--surface-raised); }
-        .pair-link { text-decoration: none; font-weight: 600; }
-        .pair-link:hover { color: var(--green); }
-        .positive { color: var(--green); }
-        .negative { color: var(--red); }
-        .swap-row { display: block; padding: 16px; text-decoration: none; border-bottom: 1px solid var(--line); }
-        .swap-row:last-child { border-bottom: 0; }
-        .swap-assets { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
-        .swap-assets i { color: var(--green); font-style: normal; }
-        .swap-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 12px; }
-        .empty { padding: 28px 18px; color: var(--muted); text-align: center; }
-        @media (max-width: 900px) {
-            .topbar { padding: 12px 20px; align-items: flex-start; flex-wrap: wrap; }
-            .nav { order: 3; width: 100%; overflow-x: auto; }
-            .nav a { flex: 0 0 auto; }
-            main { width: min(100% - 32px, 1320px); padding-top: 28px; }
-            .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .stat:nth-child(2) { border-right: 0; }
-            .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-            .workspace { grid-template-columns: 1fr; }
-        }
-        @media (max-width: 560px) {
-            .page-head { align-items: flex-start; flex-direction: column; }
-            .balance { text-align: left; }
-            .stats { grid-template-columns: 1fr; }
-            .stat { border-right: 0; border-bottom: 1px solid var(--line); }
-            .stat:last-child { border-bottom: 0; }
-            .action { flex: 1 1 calc(50% - 10px); justify-content: center; }
-            .table-scroll { overflow-x: auto; }
-        }
-    </style>
-</head>
-<body class="theme-{{ user_theme }}">
-    <header class="topbar">
-        <a class="brand" href="{% url 'home' %}"><span class="brand-mark">DT</span>DeFi Tome</a>
-        <nav class="nav" aria-label="Primary navigation">
-            <a class="active" href="{% url 'home' %}">Overview</a>
-            <a href="{% url 'portfolio' %}">Wallet</a>
-            <a href="{% url 'markets' %}">Markets</a>
-            <a href="{% url 'dec_poker_lobby' %}">Casino</a>
-            <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-            <a href="{% url 'explorer' %}">Explorer</a>
-            <a href="{% url 'media_list' %}">Media</a>
-        </nav>
-        <div class="network"><span class="network-dot"></span>{{ network_mode }}</div>
-    </header>
-    <main>
-        <section class="page-head">
-            <div><div class="eyebrow">{{ network_mode }} workspace</div><h1>Good to see you, {{ user.username }}</h1><p class="subhead">Wallet, markets, and settlement activity in one place.</p></div>
-            <div class="balance"><span>Last synced wallet balance</span><strong>{% if user_wallet_balance is not None %}{{ user_wallet_balance|floatformat:8 }} EVR{% else %}No wallet{% endif %}</strong></div>
-        </section>
-        <section class="stats" aria-label="Account summary">
-            <div class="stat"><div class="stat-label">Active markets shown</div><div class="stat-value green">{{ markets|length }}</div></div>
-            <div class="stat"><div class="stat-label">Available swaps</div><div class="stat-value">{{ available_swaps|length }}</div></div>
-            <div class="stat"><div class="stat-label">Open orders</div><div class="stat-value">{{ open_order_count }}</div></div>
-            <div class="stat"><div class="stat-label">My swap offers</div><div class="stat-value">{{ open_offer_count }}</div></div>
-        </section>
-        <nav class="actions" aria-label="Quick actions">
-            <a class="action primary" href="{% url 'markets' %}"><i data-lucide="candlestick-chart"></i>Choose a market</a>
-            <a class="action" href="{% url 'dec_poker_lobby' %}"><i data-lucide="spade"></i>Open casino</a>
-            <a class="action" href="{% url 'send_funds' %}"><i data-lucide="send"></i>Send</a>
-            <a class="action" href="{% url 'recieve_funds' %}"><i data-lucide="download"></i>Receive</a>
-            <a class="action" href="{% url 'create_listing' %}"><i data-lucide="repeat-2"></i>Create atomic swap</a>
-            <a class="action" href="{% url 'media_upload' %}"><i data-lucide="upload"></i>Upload metadata</a>
-        </nav>
-        <div class="workspace">
-            <section class="section">
-                <div class="section-head"><h2>Markets</h2><a href="{% url 'markets' %}">View all markets</a></div>
-                <div class="data-panel table-scroll">
-                    {% if markets %}<table><thead><tr><th>Pair</th><th>Last</th><th>24h</th><th>Volume</th></tr></thead><tbody>
-                    {% for market in markets %}<tr>
-                        <td><a class="pair-link" href="{% url 'dex_orderbook' market.pair_slug %}" title="{{ market.base_token }}/{{ market.quote_token }}">{{ market.base_token|market_symbol }}/{{ market.quote_token|market_symbol }}</a></td>
-                        <td>{{ market.last_price|floatformat:8 }}</td>
-                        <td class="{% if market.price_change_24h > 0 %}positive{% elif market.price_change_24h < 0 %}negative{% endif %}">{{ market.price_change_24h|floatformat:2 }}%</td>
-                        <td>{{ market.volume_24h|floatformat:4 }}</td>
-                    </tr>{% endfor %}</tbody></table>{% else %}<div class="empty">No active markets on this network.</div>{% endif %}
-                </div>
-            </section>
-            <section class="section">
-                <div class="section-head"><h2>Atomic swaps</h2><a href="{% url 'available_swap_offers' %}">Browse all swaps</a></div>
-                <div class="swap-list">
-                    {% for offer in available_swaps %}<a class="swap-row" href="{% url 'accept_swap_offer' offer.id %}">
-                        <div class="swap-assets"><span>{{ offer.request_amount }} {{ offer.request_token|market_symbol }}</span><i>for</i><span>{{ offer.offer_token|market_symbol }}</span></div>
-                        <div class="swap-meta"><span>{{ offer.initiator.username }}</span><span>Expires {{ offer.expires_at|date:"M j, H:i" }}</span></div>
-                    </a>{% empty %}<div class="empty">No atomic swaps are currently available.</div>{% endfor %}
-                </div>
-            </section>
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+    <div class="page-head">
+        <div>
+            <h1>Hello, {{ user.username }}</h1>
+            <p class="lead">Swap one-of-a-kind digital items, trade coins, and keep track of what you own.{% if network_mode == 'testnet' %} You're on the practice network, so nothing here costs real money.{% endif %}</p>
         </div>
-    </main>
-    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script>if (window.lucide) { window.lucide.createIcons(); }</script>
-</body>
-</html>
+        <a class="btn" href="{% url 'learn' %}">How this works</a>
+    </div>
+
+    {% if not has_wallet %}
+    <section class="card start">
+        <h2>Get set up in three steps</h2>
+        <ol>
+            <li><h3>Create your wallet</h3><p>It holds your coins and items. You only need to choose a name.</p><a class="btn btn-primary" href="{% url 'portfolio' %}">Create wallet</a></li>
+            <li><h3>Save your recovery words</h3><p>Twelve words that can restore your wallet. Write them on paper.</p></li>
+            <li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>
+        </ol>
+    </section>
+    {% else %}
+    <section class="card overview" aria-label="Account summary">
+        <div class="overview-balance">
+            <span class="muted">Your balance{% if user_wallet_balance_updated_at %}, updated {{ user_wallet_balance_updated_at|timesince }} ago{% endif %}</span>
+            <strong>{{ user_wallet_balance|amount }} EVR</strong>
+            <div class="page-actions">
+                <a class="btn btn-primary" href="{% url 'available_swap_offers' %}">Browse swaps</a>
+                <a class="btn" href="{% url 'send_funds' %}">Send</a>
+                <a class="btn" href="{% url 'recieve_funds' %}">Receive</a>
+            </div>
+        </div>
+        <div class="overview-counts">
+            <a href="{% url 'my_swap_offers' %}"><span>Swaps you're offering</span><strong>{{ open_offer_count }}</strong></a>
+            <a href="{% url 'my_orders' %}"><span>Orders waiting to fill</span><strong>{{ open_order_count }}</strong></a>
+            <a href="{% url 'create_listing' %}"><span>Offer an item for swap</span><strong aria-hidden="true">+</strong></a>
+        </div>
+    </section>
+    {% endif %}
+
+    <div class="workspace">
+        <section>
+            <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">Items other people want to trade</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
+            <div class="card list-panel">
+                {% for offer in available_swaps %}<a class="swap-row" href="{% url 'accept_swap_offer' offer.id %}">
+                    <span><small>You give</small>{{ offer.request_amount|amount }} {{ offer.request_token|market_symbol }}</span>
+                    <span><small>You get</small>{{ offer.offer_token|market_symbol }}</span>
+                </a>{% empty %}<div class="empty">Nobody is offering a swap right now.</div>{% endfor %}
+            </div>
+        </section>
+        <section>
+            <div class="section-head"><div><h2>Busiest markets</h2><span class="muted">Coins people are buying and selling</span></div><a href="{% url 'markets' %}">All markets</a></div>
+            <div class="card list-panel">
+                {% if markets %}<table><thead><tr><th>Coin</th><th>Latest price</th><th>24 hours</th></tr></thead><tbody>
+                {% for market in markets %}<tr>
+                    <td><a href="{% url 'dex_orderbook' market.pair_slug %}" title="{{ market.base_token|asset_tooltip }}">{{ market.base_token|market_symbol }}</a></td>
+                    <td>{{ market.last_price|amount }} {{ market.quote_token|market_symbol }}</td>
+                    <td class="{% if market.price_change_24h > 0 %}positive{% elif market.price_change_24h < 0 %}negative{% endif %}">{% if market.price_change_24h > 0 %}+{% endif %}{{ market.price_change_24h|floatformat:2 }}%</td>
+                </tr>{% endfor %}</tbody></table>{% else %}<div class="empty">No coins are being traded on this network yet.</div>{% endif %}
+            </div>
+        </section>
+    </div>
+{% endblock %}

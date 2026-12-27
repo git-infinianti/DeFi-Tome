@@ -360,6 +360,7 @@ def asset_detail(request, asset_name):
 def block_detail(request, height):
     """Display detailed information about a specific block"""
     error_message = None
+    is_sample = False
     block_data = None
     transactions = []
     
@@ -406,6 +407,7 @@ def block_detail(request, height):
         demo_mode = request.GET.get('demo', 'true') == 'true'
         
         if demo_mode and not error_message:
+            is_sample = True
             block_data = {
                 'height': int(height),
                 'hash': 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6a7b8c9d0e1f2',
@@ -435,9 +437,11 @@ def block_detail(request, height):
             error_message = f"Error fetching block details: {str(e)}"
     
     context = {
-        'block': block_data,
+        # Not named 'block': Django reserves that name inside template blocks.
+        'block_info': block_data,
         'transactions': transactions,
         'error_message': error_message,
+        'is_sample': is_sample,
     }
     return render(request, 'explorer/block_detail.html', context)
 
@@ -445,6 +449,7 @@ def block_detail(request, height):
 def transaction_detail(request, txid):
     """Display detailed information about a specific transaction"""
     error_message = None
+    is_sample = False
     tx_data = None
     
     try:
@@ -480,6 +485,7 @@ def transaction_detail(request, txid):
         demo_mode = request.GET.get('demo', 'true') == 'true'
         
         if demo_mode and not error_message:
+            is_sample = True
             tx_data = {
                 'txid': txid,
                 'hash': txid,
@@ -529,5 +535,6 @@ def transaction_detail(request, txid):
     context = {
         'transaction': tx_data,
         'error_message': error_message,
+        'is_sample': is_sample,
     }
     return render(request, 'explorer/transaction_detail.html', context)

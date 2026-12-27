@@ -62,8 +62,10 @@ python manage.py startapp {name} # Generate new app
 
 ### Templates
 - Located in `{app}/templates/{feature}/{page}.html`
-- Inline CSS (no separate CSS files currently, style.css exists but unused)
-- Modern frontend with gradient backgrounds and responsive design in User app
+- Every page extends `site/base.html` (in `User/templates/site/`), which supplies the header, menu, messages and footer
+- Colors, type and controls come from `static/css/app-theme.css`; use its `--app-*` variables and keep page CSS to layout, in the `styles` block
+- Start each page with a `.page-head` (an `h1` and a one-sentence `.lead`), and write for someone who has never used cryptocurrency
+- Do not name a context variable `block`; Django overrides it inside `{% block %}`
 
 ### Admin Interface
 - Standard Django admin at `/admin/` 

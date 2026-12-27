@@ -84,7 +84,11 @@ collection of disconnected protocol demos. The near-term priorities are:
 - API key management and a restricted RPC procedure catalog.
 - API surfaces for chain reads, assets, contracts, and message-channel
   administration.
-- Responsive operational dashboard and shared desktop/mobile visual system.
+- Public welcome page at `/` and a plain-English guide at `/learn/` for people
+  who are new to cryptocurrency.
+- Responsive dashboard. Every page extends `User/templates/site/base.html` and
+  takes its colors, type, and controls from `static/css/app-theme.css`, in dark
+  and light themes.
 
 ## Experimental Surfaces
 

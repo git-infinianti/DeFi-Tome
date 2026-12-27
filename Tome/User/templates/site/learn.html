@@ -1,0 +1,169 @@
+{% extends "site/base.html" %}
+
+{% block title %}Learn the basics{% endblock %}
+
+{% block styles %}
+<style>
+    .guide {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 72ch);
+        gap: 2rem 4rem;
+    }
+
+    .guide-toc {
+        position: sticky;
+        top: 100px;
+        align-self: start;
+        display: grid;
+        gap: 0.6rem;
+    }
+
+    .guide-toc a {
+        color: var(--app-muted);
+        text-decoration: none;
+    }
+
+    .guide-toc a:hover {
+        color: var(--app-text);
+    }
+
+    .guide section {
+        margin-bottom: 3.25rem;
+        scroll-margin-top: 100px;
+    }
+
+    .guide section p,
+    .guide li,
+    .guide dd {
+        color: var(--app-text-secondary);
+    }
+
+    .guide h2 {
+        margin-bottom: 0.9rem;
+        font-size: 1.6rem;
+    }
+
+    .guide ol {
+        padding-left: 1.3rem;
+    }
+
+    .guide li {
+        margin-bottom: 0.8rem;
+        padding-left: 0.3rem;
+    }
+
+    .guide li strong,
+    .guide dt {
+        color: var(--app-text);
+        font-weight: 600;
+    }
+
+    .guide dl {
+        margin: 0;
+    }
+
+    .guide dt {
+        padding-top: 1rem;
+        border-top: 1px solid var(--app-line);
+    }
+
+    .guide dd {
+        margin: 0.2rem 0 1rem;
+    }
+
+    @media (max-width: 860px) {
+        .guide {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .guide-toc {
+            position: static;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem 1.2rem;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+    <div class="page-head">
+        <div>
+            <h1>DeFi Tome in plain English</h1>
+            <p class="lead">What this app is for, how to try it, and what the unfamiliar words mean. It takes about five minutes to read.</p>
+        </div>
+    </div>
+
+    <div class="guide">
+        <nav class="guide-toc" aria-label="On this page">
+            <a href="#purpose">What it is for</a>
+            <a href="#start">First steps</a>
+            <a href="#parts">Parts of the app</a>
+            <a href="#words">Words explained</a>
+            <a href="#safety">Staying safe</a>
+        </nav>
+        <div>
+            <section id="purpose">
+                <h2>What it is for</h2>
+                <p>Suppose you want to buy a digital artwork from someone you have never met. If you pay first, they might not send it. If they send it first, you might not pay. Usually you both rely on a company in the middle to hold the money and settle disputes.</p>
+                <p>DeFi Tome does that job with a swap. The payment and the item move in the same step. If either half can't go through, neither does.</p>
+                <p>To make that possible, ownership is written down in a public record called a blockchain. This app uses one named Evrmore. Many computers keep copies of the record, so no single person can quietly rewrite it.</p>
+            </section>
+
+            <section id="start">
+                <h2>First steps</h2>
+                <ol>
+                    <li><strong>Create a wallet.</strong> Open <a href="{% url 'portfolio' %}">Wallet</a> and give it a name. This is where your coins and items appear.</li>
+                    <li><strong>Write down your recovery words.</strong> They are twelve ordinary words that can restore your wallet. Find them under <a href="{% url 'backup_wallet' %}">Back up wallet</a> and keep them on paper.</li>
+                    <li><strong>Get some practice coins.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and give it to someone who already has test EVR. DeFi Tome doesn't hand out coins itself.</li>
+                    <li><strong>Look at what's on offer.</strong> Browse <a href="{% url 'available_swap_offers' %}">Swaps</a>. Opening an offer doesn't commit you to anything until you confirm it.</li>
+                </ol>
+            </section>
+
+            <section id="parts">
+                <h2>Parts of the app</h2>
+                <dl>
+                    <dt>Wallet</dt><dd>Your coins and items, your address, and a history of what came in and went out.</dd>
+                    <dt>Swaps</dt><dd>One-to-one trades for one-of-a-kind items. One person makes an offer and another accepts it.</dd>
+                    <dt>Markets</dt><dd>For coins where every unit is the same. Buyers and sellers post prices, and the app matches them when they agree.</dd>
+                    <dt>Explorer</dt><dd>A search tool for the public record. Use it to check that a payment really happened.</dd>
+                    <dt>Files</dt><dd>Pictures and documents you can attach to digital items.</dd>
+                    <dt>Practice area</dt><dd>Experiments with token pools, lending and savings rates. The numbers there are pretend. No coins leave your wallet.</dd>
+                    <dt>Casino</dt><dd>A card game that costs EVR to play and pays out reward tokens. You can lose what you wager.</dd>
+                </dl>
+            </section>
+
+            <section id="words">
+                <h2>Words explained</h2>
+                <dl>
+                    <dt>EVR</dt><dd>The main coin on the Evrmore network. Prices are often shown in EVR, and small network fees are paid in it.</dd>
+                    <dt>Token or asset</dt><dd>Anything other than EVR that can be owned on the network, such as a community's coin.</dd>
+                    <dt>Unique asset (NFT)</dt><dd>An item with only one copy. You can recognise it by the # in its name, as in GALLERY#SUNSET.</dd>
+                    <dt>Address</dt><dd>A long string of letters and numbers that says where to send coins. It is safe to share.</dd>
+                    <dt>Recovery phrase</dt><dd>Twelve words that open your wallet. Anyone who has them can take what is inside, so never share them.</dd>
+                    <dt>Atomic swap</dt><dd>A trade where both sides happen together or not at all.</dd>
+                    <dt>Order book</dt><dd>The list of prices people are currently willing to buy or sell at.</dd>
+                    <dt>Limit order and market order</dt><dd>A limit order waits for the price you choose. A market order trades right away at the best price available.</dd>
+                    <dt>Transaction</dt><dd>One entry in the public record, such as a payment or a swap. Once it is confirmed it can't be undone.</dd>
+                    <dt>Testnet and Mainnet</dt><dd>Testnet is for practice, and its coins have no value. Mainnet is the real network, where coins can be worth money.</dd>
+                    <dt>IPFS</dt><dd>A way to store files across many computers. Files put there are public.</dd>
+                </dl>
+            </section>
+
+            <section id="safety">
+                <h2>Staying safe</h2>
+                <p>DeFi Tome is an early test version and has not had an independent security review. When you create a wallet here, the app also stores the information needed to open it. That is convenient for testing and wrong for savings.</p>
+                <ol>
+                    <li>Stay on Testnet. You can check which network you are on at the top of every page.</li>
+                    <li>Don't type in recovery words from a wallet you use elsewhere.</li>
+                    <li>Check the address before you send. A payment to the wrong address can't be called back.</li>
+                    <li>Don't share your recovery words with anyone, including people who say they work on DeFi Tome.</li>
+                </ol>
+            </section>
+
+            {% if not user.is_authenticated %}
+            <a class="btn btn-primary" href="{% url 'register' %}">Create a free account</a>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

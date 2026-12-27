@@ -332,8 +332,15 @@ def manage_evrmore_wallet_authentication(request):
     )
 
 
-@login_required
+def learn(request):
+    """Plain-English guide to the app, open to everyone."""
+    return render(request, 'site/learn.html')
+
+
 def home(request):
+    if not request.user.is_authenticated:
+        return render(request, 'site/landing.html')
+
     network_mode = get_current_network_mode()
     available_swaps = SwapOffer.objects.filter(
         network_mode=network_mode,

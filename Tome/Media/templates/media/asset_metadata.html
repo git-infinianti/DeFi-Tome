@@ -1,15 +1,6 @@
 {% comment %}Shows an AssetMetadata object passed as "asset_metadata".{% endcomment %}
-<style>
-    .asset-metadata { display: grid; gap: 0.75rem; margin: 0; }
-    .asset-metadata-row { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: 1rem; }
-    .asset-metadata dt { color: var(--text-muted, #94a3b8); font-weight: 600; }
-    .asset-metadata dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-    .asset-metadata a { color: var(--accent-light, #60a5fa); }
-    .asset-metadata-note { color: var(--text-muted, #94a3b8); font-size: 0.875rem; margin-top: 1rem; }
-    @media (max-width: 600px) { .asset-metadata-row { grid-template-columns: 1fr; gap: 0.15rem; } }
-</style>
 {% if asset_metadata.icon_data_uri %}
-<img src="{{ asset_metadata.icon_data_uri }}" alt="Asset icon" width="32" height="32" style="margin-bottom: 1rem;">
+<img src="{{ asset_metadata.icon_data_uri }}" alt="Asset icon" width="32" height="32" class="asset-metadata-icon">
 {% endif %}
 {% if asset_metadata.rows %}
 <dl class="asset-metadata">
@@ -27,6 +18,6 @@
 {% if asset_metadata.problems %}
 <div class="asset-metadata-note">
     Some fields were left out because they do not follow the Evrmore metadata format:
-    <ul style="margin: 0.25rem 0 0 1.25rem;">{% for problem in asset_metadata.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+    <ul>{% for problem in asset_metadata.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
 </div>
 {% endif %}
