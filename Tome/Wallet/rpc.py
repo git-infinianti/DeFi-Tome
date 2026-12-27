@@ -63,7 +63,7 @@ BURN_ADDRESS_ISSUE_SUBQUALIFIER = 'EXissueSubQuaLifierXXXXXXXXXUgTjtu'
 BURN_ADDRESS_TAG = 'EXaddTagBurnXXXXXXXXXXXXXXXXb5HLXh'
 
 BURN_ADDRESS_ISSUE_MSG_CHANNEL = 'EXissueMsgChanneLAssetXXXXXXXD3mRa'
-BURN_ADDRESS_GLOBAL = 'EXBurnXXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN'
+BURN_ADDRESS_GLOBAL = 'EXBurnXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN'
 
 # From Evrmore Core src/chainparams.cpp. Release 1.1.0 has no getburnaddresses
 # RPC, so these are the addresses in use unless a node reports its own.
@@ -90,7 +90,7 @@ TESTNET_BURN_ADDRESS_FALLBACKS = {
     'issue_sub_qualifier_asset': 'n1issueSubQuaLifierXXXXXXXXXYffPLh',
     'add_null_qualifier_tag': 'n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH',
     'issue_msg_channel_asset': 'n1issueMsgChanneLAssetXXXXXXT2PBdD',
-    'global_burn_address': 'n1BurnXXXXXXXXXXXXXXXXXXXXXXXU1qejP',
+    'global_burn_address': 'n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP',
 }
 
 # Create inputs and outputs for a raw transaction

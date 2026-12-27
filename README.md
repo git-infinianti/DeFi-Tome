@@ -213,6 +213,16 @@ python scripts/verify_rpc_cheatsheet.py
 The same checks run on every pull request, except the cheatsheet check, which needs
 a local node.
 
+Run full swaps against a throwaway private node (about 20 seconds, nothing leaves
+your machine):
+
+```bash
+.venv/bin/python scripts/e2e_regtest.py --evrmored /path/to/evrmored
+```
+
+To build Evrmore 1.1.0 on Ubuntu 24.04, first apply
+`scripts/evrmore-1.1.0-ubuntu-24.04.patch` to its source.
+
 Local-node transaction probes live in `scripts/`. They can sign or broadcast
 transactions; inspect each script and its configured network before running it.
 
@@ -245,8 +255,9 @@ Roadmap status reflects repository implementation, not production readiness.
 - [x] Fungible market registry and order-book workflows
 - [x] Limit, market, and stop-loss order paths
 - [x] Messaging-channel publication gates for governed swap operations
-- [ ] Complete repeatable end-to-end local-node testnet scenarios
-- [ ] Add broader failure-injection and recovery coverage
+- [x] Repeatable end-to-end scenarios on a private regtest node
+- [ ] Record the same scenarios on the live testnet
+- [x] Add broader failure-injection and recovery coverage
 - [x] Publish operator runbooks and testnet release criteria
 
 ### Milestone 4: Security and Controlled Mainnet - Planned

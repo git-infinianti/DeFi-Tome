@@ -4,7 +4,9 @@ A controlled testnet release needs every **Required** item met. Record the commi
 date and evidence next to each one. Status as of 2026-12-27.
 
 **Current verdict: not ready.** No run against the live Evrmore testnet has been
-recorded, and there has been no independent audit.
+recorded, and there has been no independent audit. Nine swap scenarios pass on a
+private Evrmore 1.1.0 regtest node (`scripts/e2e_regtest.py`), which shows the
+transactions are valid but does not replace a testnet run.
 
 ## Required for testnet
 
@@ -16,7 +18,7 @@ recorded, and there has been no independent audit.
 | 4 | No readable seed, passphrase or private key in the database | Inspect the wallet tables of a migrated copy with `sqlite3` | Not recorded |
 | 5 | Private keys are never sent to the public RPC endpoint | Automated test, plus a proxy capture while creating a wallet and signing | Not recorded |
 | 6 | 20 swaps in a row settle on testnet (10 for EVR, 10 for an asset) | Transaction ids, each with 1 or more confirmations and the agreed amounts | **Unmet** |
-| 7 | Every failure drill below ends in the right state | Drill log | **Unmet** on testnet |
+| 7 | Every failure drill below ends in the right state | Drill log | Drills 1, 2, 4 and part of 5 pass on regtest; **unmet** on testnet |
 | 8 | Order book: 10 full and 5 partial fills match the chain | Compare executions with transactions | **Unmet** |
 | 9 | Broadcast pause works | Set it, try a send and a swap, see both refused and nothing in the mempool | Not recorded |
 | 10 | Backup restores on a clean machine within 1 hour | Rehearsal log | **Unmet** |

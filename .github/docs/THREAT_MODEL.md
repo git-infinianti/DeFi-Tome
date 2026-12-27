@@ -42,7 +42,7 @@ compromised staff account, dishonest operator.
 | --- | --- | --- | --- | --- |
 | 1 | Server compromise exposes every wallet | Encryption at rest | Key and data are on the same host. Needs an external signer or user-held keys | Critical |
 | 2 | Seeds and keys leaked by earlier versions, to node labels and possibly the public RPC server | Newer code keeps keys away from the public endpoint and seeds out of labels | Old wallets stay exposed until funds move ([runbook](OPERATOR_RUNBOOK.md#nodes-used-with-older-versions)) | Critical for old wallets |
-| 3 | Rigged poker hand. A hand whose payment fails still stores and shows its server seed, and the seed is replaced only after success (`play_dec_poker_hand`). A player who makes their own payment fail can read the seed, then choose a winning client seed for the next hand | One hand at a time, with a cooldown | Retire the seed as soon as a hand is dealt | High |
+| 3 | Rigged poker hand, by learning the server seed before play | The seed is replaced in the same step that records, and so reveals, a hand, even when payment fails | The operator can read the current seed in the database | Medium |
 | 4 | Stolen session reveals the recovery phrase (`backup_wallet`) or sends funds (`send_funds`) | Login and CSRF protection | No password re-entry, second factor or limits | High |
 | 5 | Price manipulation. Any user can register, disable or submit prices as any price source (`submit_price`, `manage_oracle`) | None | Do not use these prices for anything of value; restrict to staff | High if used |
 | 6 | Settlement outcome unknown after a network failure, causing double sale or lost record | Mempool check first, locks, recovery command | Needs testnet drills; poker has no automatic recovery | High |

@@ -109,13 +109,12 @@ Rehearse this on a separate machine at least once a quarter.
 | Job | How often |
 | --- | --- |
 | `reconcile_swap_settlements --network testnet` | 5 minutes |
+| `reconcile_market_fills --network testnet` | 5 minutes |
 | `reconcile_unique_mint_requests --network testnet` | 5 minutes |
 | `purge_expired_swap_offers --network testnet` | Hourly |
 | `reconcile_channel --channel <key> --network testnet` | 15 minutes |
 | `reconcile_dec_channel --network testnet` | 15 minutes |
 | Backups | Daily |
-
-<!-- ORDER_BOOK_RECONCILE_JOB: add the order book reconcile command here. -->
 
 ## Daily checks
 
@@ -159,7 +158,22 @@ Releasing a swap that did reach the chain lets the assets be offered twice.
 If an order's settlement outcome is unknown, look for the transaction in both
 parties' address history before anyone places the order again.
 
-<!-- ORDER_BOOK_RECONCILE_RECOVERY: add the order book reconcile command here. -->
+The affected quantity stays reserved, so it cannot be filled twice.
+
+1. `python manage.py reconcile_market_fills --network testnet` records fills found
+   on chain and lists the rest. It never broadcasts and never releases on its own.
+2. If you found the transaction yourself, record it:
+   `python manage.py reconcile_market_fills --settle <ID> --txid <TXID>`
+3. Only when you are sure it never happened:
+   `python manage.py reconcile_market_fills --release <ID>`
+   This refuses if the transaction is on the network. A fill with no recorded
+   transaction id cannot be checked, so inspect both addresses first.
+
+## Swap events missing from the message channel
+
+Each event spends the single channel token, so two events cannot be published in
+the same block. The swap itself completes; the closing event is saved with status
+`failed`. A second swap accepted before the next block is refused and can be retried.
 
 ## Poker hands
 
