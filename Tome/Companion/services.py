@@ -1,0 +1,125 @@
+"""Read-only account and market summaries for the Discord companion.
+
+Everything here comes from stored records. Nothing calls the node, derives
+keys, or returns key material, so the bot can never spend from a DeFi Tome
+wallet.
+"""
+from django.db.models import Q
+from django.urls import reverse
+from django.utils import timezone
+
+from DeFi.models import SwapOffer
+from Listings.models import LimitOrder, TradingPair
+from Wallet.models import TrackedAssetHolding, WalletAddress, WalletProfile
+
+NETWORKS = ('testnet', 'mainnet')
+LIST_LIMIT = 10
+
+
+def _number(value):
+    text = format(value or 0, 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
+def _open_offers(network):
+    return SwapOffer.objects.filter(
+        network_mode=network,
+        status='pending',
+        expires_at__gt=timezone.now(),
+    )
+
+
+def _offer_payload(offer):
+    return {
+        'id': offer.id,
+        'offer_token': offer.offer_token,
+        'offer_amount': _number(offer.offer_amount),
+        'request_token': offer.request_token,
+        'request_amount': _number(offer.request_amount),
+        'expires_at': offer.expires_at.isoformat(),
+        'path': reverse('accept_swap_offer', args=[offer.id]),
+    }
+
+
+def _receive_address(wallet, network):
+    profile = WalletProfile.objects.select_related('address').filter(
+        wallet=wallet, network_mode=network, is_main=True,
+    ).first()
+    if profile:
+        return profile.address.address
+    return WalletAddress.objects.filter(
+        wallet=wallet, network_mode=network, is_change=False,
+    ).order_by('account', 'index').values_list('address', flat=True).first()
+
+
+def account_summary(user, network):
+    wallet = getattr(user, 'user_wallet', None)
+    wallet_payload = None
+    if wallet is not None:
+        updated_at = getattr(wallet, f'last_balance_update_{network}')
+        wallet_payload = {
+            'address': _receive_address(wallet, network),
+            'evr_balance': _number(getattr(wallet, f'evr_liquidity_{network}')),
+            'balance_updated_at': updated_at.isoformat() if updated_at else None,
+        }
+
+    holdings = TrackedAssetHolding.objects.select_related('asset').filter(
+        user=user, asset__network_mode=network, quantity__gt=0,
+    ).order_by('asset__symbol')
+    offers = _open_offers(network).filter(initiator=user)
+    orders = LimitOrder.objects.filter(
+        user=user,
+        trading_pair__network_mode=network,
+        status__in=('pending', 'partial'),
+    )
+    return {
+        'username': user.username,
+        'network': network,
+        'wallet': wallet_payload,
+        'assets': [
+            {'symbol': holding.asset.symbol, 'quantity': _number(holding.quantity)}
+            for holding in holdings[:LIST_LIMIT]
+        ],
+        'asset_count': holdings.count(),
+        'open_offers': offers.count(),
+        'open_orders': orders.count(),
+        'paths': {
+            'portfolio': reverse('portfolio'),
+            'offers': reverse('my_swap_offers'),
+            'orders': reverse('my_orders'),
+        },
+    }
+
+
+def available_offers(network, discord_user_id=''):
+    """Open offers anyone may accept, plus those reserved for the linked user."""
+    visible = Q(counterparty__isnull=True)
+    offers = _open_offers(network)
+    if discord_user_id:
+        visible |= Q(counterparty__discord_link__discord_user_id=discord_user_id)
+        offers = offers.exclude(initiator__discord_link__discord_user_id=discord_user_id)
+    offers = offers.filter(visible).order_by('-created_at')
+    return {
+        'network': network,
+        'total': offers.count(),
+        'offers': [_offer_payload(offer) for offer in offers[:LIST_LIMIT]],
+        'path': reverse('available_swap_offers'),
+    }
+
+
+def active_markets(network):
+    markets = TradingPair.objects.filter(network_mode=network, is_active=True)
+    return {
+        'network': network,
+        'total': markets.count(),
+        'markets': [
+            {
+                'pair': f'{market.base_token}/{market.quote_token}',
+                'quote_token': market.quote_token,
+                'last_price': _number(market.last_price) if market.last_price else None,
+                'path': reverse('dex_orderbook', args=[market.pair_slug]),
+            }
+            for market in markets.order_by('-volume_24h', 'base_token')[:LIST_LIMIT]
+        ],
+        'path': reverse('markets'),
+    }
