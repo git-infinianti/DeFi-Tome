@@ -21,6 +21,7 @@ than adding standalone Markdown files at the repository root.
 ### Protocol Integrations
 
 - [RIP-0010 address metadata tags](RIP-0010_ADDRESS_METADATA_TAGS.md)
+- [Discord companion setup and API](DISCORD_COMPANION.md)
 
 ### RPC Operations
 
