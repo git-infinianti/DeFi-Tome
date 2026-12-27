@@ -271,7 +271,7 @@
 
                     {% if vout.asset_name %}
                     <div style="margin-top: 0.5rem; font-size: 0.9rem">
-                        Asset: <span title="{{ vout.asset_name|asset_tooltip }}">{{ vout.asset_name|market_symbol }}</span>{% if vout.asset_amount_display %} ({{ vout.asset_amount_display }}){% endif %}
+                        Asset: <a href="{% url 'explorer_asset_detail' vout.asset_name %}" title="{{ vout.asset_name|asset_tooltip }}">{{ vout.asset_name|market_symbol }}</a>{% if vout.asset_amount_display %} ({{ vout.asset_amount_display }}){% endif %}
                     </div>
                     {% if vout.asset_message %}
                     <div class="io-scriptpubkey">

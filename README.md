@@ -69,6 +69,13 @@ collection of disconnected protocol demos. The near-term priorities are:
 - Atomic swaps fail closed when no active, verified channel covers the full
   lifecycle or when a required event cannot be published.
 
+### Discord Companion
+
+- One-time codes that link an account to [Evrmore Bot](https://github.com/git-infinianti/Evrmore-Bot).
+- A read-only API that gives the bot balances, open offers, and markets.
+- No access to keys: the bot cannot spend from a DeFi Tome wallet or accept trades.
+- See the [companion setup guide](.github/docs/DISCORD_COMPANION.md).
+
 ### Explorer, Media, API, and Interface
 
 - Block, transaction, asset, output, and address-oriented explorer views.
@@ -103,6 +110,7 @@ DeFiTome/
 │   ├── DeFi/       # Atomic swaps and experimental protocol modules
 │   ├── Explorer/   # Chain explorer views and normalized chain data
 │   ├── Media/      # IPFS files and RIP-0010 address metadata
+│   ├── Companion/  # Discord account linking and the Evrmore Bot API
 │   ├── API/        # API keys, RPC catalog, messaging channel policies
 │   ├── Settings/   # User, network, RPC, and appearance preferences
 │   └── static/     # Shared operational interface theme

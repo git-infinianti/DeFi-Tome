@@ -98,6 +98,7 @@
     }
 
     .nft-info-box {
+        margin-bottom: 1.5rem;
         background: var(--app-input);
         border: 1px solid var(--app-line);
         border-radius: var(--app-radius-sm);
@@ -185,6 +186,12 @@
                 <br>
                 <div class="nft-info-label">Picture ID (IPFS)</div>
                 <div class="nft-info-value">{{ nft.image_ipfs_cid }}</div>
+            </div>
+            {% endif %}
+
+            {% if asset_metadata.fields %}
+            <div class="nft-info-box">
+                {% include "media/asset_metadata.html" %}
             </div>
             {% endif %}
 

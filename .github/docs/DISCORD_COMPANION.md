@@ -1,0 +1,45 @@
+# Discord Companion
+
+Evrmore Bot is the Discord companion to DeFi Tome. People link their two
+accounts with a one-time code, and the bot then reads from DeFi Tome through a
+small API.
+
+## Setup
+
+1. Create one shared key: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+2. In the DeFi Tome `.env`, set `COMPANION_BOT_KEY` to that key, and
+   `COMPANION_BOT_INVITE_URL` to the bot's invite link if you want one shown.
+3. Run `python manage.py migrate` and restart DeFi Tome.
+4. In the bot's `.env`, set `DEFITOME_BOT_KEY` to the same key. In its
+   `configuration.json`, set `defitome-url` to the address people use to open
+   DeFi Tome. Restart the bot.
+
+Serve DeFi Tome over HTTPS when the bot runs on another machine, because the
+key is sent with every request. While `COMPANION_BOT_KEY` is empty the API
+answers 503 and the page says the companion is not available.
+
+## API
+
+All paths are under `/api/v1/companion/` and need the `X-Companion-Key` header.
+Read endpoints need `?network=testnet` or `?network=mainnet`.
+
+| Method and path | Purpose |
+|---|---|
+| `POST link/` | Spend a code: `code`, `discord_user_id`, `discord_username` |
+| `POST unlink/` | Remove a link: `discord_user_id` |
+| `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
+| `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
+| `GET markets/` | Active markets and last prices |
+
+Errors carry a stable `code`: `not_configured`, `bad_key`, `bad_network`,
+`bad_request`, `invalid_code`, `already_linked`, `not_linked`. Links are returned
+as paths, and the bot adds its configured `defitome-url`.
+
+## Security
+
+- Anyone holding the key can read every linked account's balances. Treat it as a
+  secret and change it in both places if it leaks.
+- Codes are stored hashed, work once, and expire after 10 minutes.
+- Balances are the last ones DeFi Tome stored. The API never calls the node and
+  never returns seeds, passphrases, or private keys.
+- The API has no way to spend, trade, or change settings.

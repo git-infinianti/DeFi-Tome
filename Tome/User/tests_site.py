@@ -57,3 +57,21 @@ class DisplayFilterTests(SimpleTestCase):
     def test_unix_time_handles_missing_values(self):
         self.assertEqual(unix_time(0).year, 1970)
         self.assertFalse(unix_time(None))
+
+
+class MintFormTests(TestCase):
+    def test_mint_form_offers_every_optional_detail(self):
+        user = User.objects.create_user('maker', password='pass')
+        self.client.force_login(user)
+
+        with patch(
+            'Listings.views._get_user_asset_balances',
+            return_value=({'GALLERY!': Decimal('1')}, None),
+        ):
+            response = self.client.get(reverse('create_listing'))
+
+        fields = response.context['mint_detail_fields']
+        self.assertTrue(fields)
+        for field in fields:
+            self.assertContains(response, f'name="mint_meta_{field["key"]}"')
+        self.assertContains(response, 'name="mint_icon_file"')

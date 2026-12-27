@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from datetime import timedelta
 from unittest.mock import patch
@@ -177,8 +178,8 @@ class AtomicSwapCreationTestCase(TestCase):
 		return_value=({'COLLECTIBLE#002': Decimal('1')}, None),
 	)
 	@patch('Listings.views.RPC.getassetdata', return_value={'ipfs_hash': 'QmMetadataCid'})
-	@patch('Listings.views.KuboAPIUploader.download_json', return_value={'name': 'Unstructured NFT', 'description': 'Missing schema markers', 'image': 'ipfs://QmImageCid/image.png'})
-	def test_non_compliant_unique_metadata_is_rejected(self, _mock_download_json, _mock_getassetdata, _mock_asset_balances):
+	@patch('Listings.views.KuboAPIUploader.download_json', return_value={'symbol': 'COLLECTIBLE#999', 'name': 'Someone else\'s NFT'})
+	def test_unique_metadata_for_another_asset_is_rejected(self, _mock_download_json, _mock_getassetdata, _mock_asset_balances):
 		self.client.login(username='seller', password='testpass123')
 
 		response = self.client.post(
@@ -192,7 +193,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		)
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, 'Unique asset metadata schema is not supported.')
+		self.assertContains(response, 'Unique asset metadata does not match the selected asset.')
 		self.assertFalse(Listing.objects.exists())
 		self.assertFalse(NFT.objects.exists())
 
@@ -311,6 +312,7 @@ class AtomicSwapCreationTestCase(TestCase):
 				'mint_asset_tag': '002',
 				'mint_name': 'Collection Piece #002',
 				'mint_description': 'Minted through listing flow',
+				'mint_meta_forsale_price': '5000 EVR',
 				'mint_image_file': image_file,
 			},
 		)
@@ -325,6 +327,10 @@ class AtomicSwapCreationTestCase(TestCase):
 		self.assertEqual(mint_record.error_message, '')
 		self.assertEqual(UniqueAssetMintRequest.objects.count(), 1)
 		self.assertIn('ipfs://QmImageUploadCid/photo.png', str(mint_record.metadata_json))
+		uploaded = json.loads(mock_upload_bytes.call_args.args[0])
+		self.assertEqual(uploaded['symbol'], 'COLLECTIBLE#002')
+		self.assertEqual(uploaded['image_url'], 'ipfs://QmImageUploadCid/photo.png')
+		self.assertEqual(uploaded['forsale_price'], '5000 EVR')
 		media_record = IPFSUpload.objects.get(user=self.user)
 		self.assertEqual(media_record.ipfs_hash, 'QmImageUploadCid')
 		self.assertEqual(media_record.original_filename, 'photo.png')

@@ -35,6 +35,7 @@ ALLOWED_HOSTS = config('DJANGO_ALLOWED_HOSTS', default='*').split(',')
 
 INSTALLED_APPS = [
     'API',
+    'Companion',
     'DeFi',
     'Explorer',
     'Listings',
@@ -233,3 +234,7 @@ DEC_SYSTEM_FEE_ADDRESS_MAINNET = config('DEC_SYSTEM_FEE_ADDRESS_MAINNET', defaul
 DEC_SYSTEM_FEE_ADDRESS_TESTNET = config('DEC_SYSTEM_FEE_ADDRESS_TESTNET', default='')
 DEC_PLAYER_WAGER_TREASURY_BPS = config('DEC_PLAYER_WAGER_TREASURY_BPS', default=5000, cast=int)
 
+# Discord companion (Evrmore Bot). The API stays off until a key is set; the bot
+# must send the same value.
+COMPANION_BOT_KEY = config('COMPANION_BOT_KEY', default='')
+COMPANION_BOT_INVITE_URL = config('COMPANION_BOT_INVITE_URL', default='')

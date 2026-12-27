@@ -582,6 +582,8 @@ def asset_creation_wizard(request):
                 },
                 broadcast=request.POST.get('execution_mode') == 'broadcast',
             )
+            if result.get('metadata_note'):
+                messages.warning(request, result['metadata_note'])
             if result['broadcast']:
                 messages.success(
                     request,

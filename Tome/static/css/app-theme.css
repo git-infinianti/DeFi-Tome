@@ -1197,6 +1197,38 @@ tbody tr:hover {
     text-align: left;
 }
 
+.asset-metadata {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+}
+
+.asset-metadata-row {
+    display: grid;
+    grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+    gap: 1rem;
+}
+
+.asset-metadata dt {
+    color: var(--app-muted);
+}
+
+.asset-metadata dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.asset-metadata-note {
+    margin-top: 1rem;
+    color: var(--app-muted);
+    font-size: 0.875rem;
+}
+
+.asset-metadata-icon {
+    margin-bottom: 1rem;
+}
+
 .tx-hash,
 .endpoint-path {
     min-width: 0;
@@ -1369,8 +1401,13 @@ tbody tr:hover {
         flex-direction: column;
     }
 
-    .auth {
+    .auth,
+    .asset-metadata-row {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .asset-metadata-row {
+        gap: 0.15rem;
     }
 }
 
