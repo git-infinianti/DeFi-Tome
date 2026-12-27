@@ -4,12 +4,14 @@ from django.contrib.auth.models import User
 from django.db.models import Q
 from decimal import Decimal
 
+from .encryption import EncryptedTextField
+
 # Create your models here.
 class UserWallet(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='user_wallet')
     name = models.CharField(max_length=256, default='My Wallet')
-    entropy = models.CharField(max_length=256)
-    passphrase = models.CharField(max_length=256, blank=True)
+    entropy = EncryptedTextField()
+    passphrase = EncryptedTextField(blank=True)
     evr_liquidity = models.DecimalField(max_digits=20, decimal_places=8, default=Decimal('0'))
     last_balance_update = models.DateTimeField(blank=True, null=True)
     evr_liquidity_mainnet = models.DecimalField(max_digits=20, decimal_places=8, default=Decimal('0'))
@@ -32,7 +34,7 @@ class WalletAddress(models.Model):
     wallet = models.ForeignKey(UserWallet, on_delete=models.CASCADE, related_name='addresses')
     network_mode = models.CharField(max_length=10, choices=NETWORK_MODE_CHOICES, default=NETWORK_MODE_MAINNET)
     address = models.CharField(max_length=256)
-    wif = models.CharField(max_length=256)
+    wif = EncryptedTextField()
     account = models.PositiveIntegerField()
     index = models.PositiveIntegerField()
     is_change = models.BooleanField(default=False)
@@ -295,8 +297,8 @@ class AssetCreationRequest(models.Model):
 
 class SafeTradeCredentials(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='safe_trade_credentials')
-    api_key = models.CharField(max_length=255)
-    api_secret = models.CharField(max_length=255)
+    api_key = EncryptedTextField()
+    api_secret = EncryptedTextField()
     member_info = models.JSONField(blank=True, null=True)
     last_synced_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)

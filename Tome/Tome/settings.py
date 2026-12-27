@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 from pathlib import Path
 from decouple import AutoConfig
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,16 +20,51 @@ PROJECT_ROOT = BASE_DIR.parent
 config = AutoConfig(search_path=str(PROJECT_ROOT))
 MARKET_SYNC_ADDRESS = config('MARKET_SYNC_ADDRESS', default='EL5MFdaF8msRaUEDu9mxSNniPSswNmNRgq')
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
+DEBUG = config('DJANGO_DEBUG', default=False, cast=bool)
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = config('DJANGO_SECRET_KEY', default='django-insecure-4lyj^1t98-fr9a_6uaw7=^+j60p5wzjgr*=&_!b&n@0vtc4pl$')
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = config('DJANGO_DEBUG', default=True, cast=bool)
+def _required_secret(name, *, development_default):
+    """Read a secret, allowing a built-in value only in development."""
+    value = config(name, default='').strip()
+    if value:
+        return value
+    if DEBUG:
+        return development_default
+    raise ImproperlyConfigured(
+        f'{name} is not set. Copy .env.example to .env and set DJANGO_DEBUG=True for local '
+        f'development, or set {name} for a deployed server.'
+    )
 
-ALLOWED_HOSTS = config('DJANGO_ALLOWED_HOSTS', default='*').split(',')
+
+def _csv(name, default=''):
+    return [item.strip() for item in config(name, default=default).split(',') if item.strip()]
+
+
+SECRET_KEY = _required_secret(
+    'DJANGO_SECRET_KEY',
+    development_default='django-insecure-4lyj^1t98-fr9a_6uaw7=^+j60p5wzjgr*=&_!b&n@0vtc4pl$',
+)
+
+# Comma-separated Fernet keys protecting wallet seeds, private keys, and exchange credentials.
+# The first key encrypts; the others only decrypt. Losing these keys loses every stored wallet.
+WALLET_ENCRYPTION_KEYS = [
+    key.strip()
+    for key in _required_secret('WALLET_ENCRYPTION_KEYS', development_default='').split(',')
+    if key.strip()
+]
+# Django's test runner turns DEBUG off, so record that this process started in development.
+WALLET_ENCRYPTION_ALLOW_DERIVED_KEY = DEBUG
+
+ALLOWED_HOSTS = _csv('DJANGO_ALLOWED_HOSTS', default='localhost,127.0.0.1,[::1]')
+CSRF_TRUSTED_ORIGINS = _csv('DJANGO_CSRF_TRUSTED_ORIGINS')
+
+SESSION_COOKIE_SECURE = config('DJANGO_SECURE_COOKIES', default=not DEBUG, cast=bool)
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+SECURE_SSL_REDIRECT = config('DJANGO_SECURE_SSL_REDIRECT', default=False, cast=bool)
+SECURE_HSTS_SECONDS = config('DJANGO_SECURE_HSTS_SECONDS', default=0, cast=int)
+# Enable only behind a proxy that always sets X-Forwarded-Proto itself.
+if config('DJANGO_TRUST_PROXY_SSL_HEADER', default=False, cast=bool):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -152,7 +188,7 @@ EVRMORE_AUTH_DATABASE_PATH = config(
     'EVRMORE_AUTH_DATABASE_PATH',
     default=str(BASE_DIR / 'evrmore_auth.sqlite3'),
 )
-EVRMORE_AUTH_JWT_SECRET = config('EVRMORE_AUTH_JWT_SECRET', default=SECRET_KEY)
+EVRMORE_AUTH_JWT_SECRET = _required_secret('EVRMORE_AUTH_JWT_SECRET', development_default=SECRET_KEY)
 EVRMORE_AUTH_CHALLENGE_EXPIRY_MINUTES = config(
     'EVRMORE_AUTH_CHALLENGE_EXPIRY_MINUTES',
     default=10,
@@ -165,7 +201,7 @@ EVRMORE_AUTH_CHALLENGE_EXPIRY_MINUTES = config(
 # and configure the settings below via environment variables
 EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend')  # For development, prints emails to console
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
-EMAIL_PORT = config('EMAIL_PORT', default=587)
+EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
 EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=False, cast=bool)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
@@ -175,6 +211,9 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@defitome.com
 # Evrmore RPC routing defaults
 DEFAULT_EVRMORE_NETWORK = config('DEFAULT_EVRMORE_NETWORK', default=config('NETWORK', default='testnet'))
 DEFAULT_EVRMORE_RPC_ENDPOINT_MODE = config('DEFAULT_EVRMORE_RPC_ENDPOINT_MODE', default='public')
+# Operator gates applied to every transaction-submitting RPC call.
+CHAIN_BROADCAST_PAUSED = config('CHAIN_BROADCAST_PAUSED', default=False, cast=bool)
+MAINNET_BROADCAST_ENABLED = config('MAINNET_BROADCAST_ENABLED', default=False, cast=bool)
 RPC_DATADIR = config('RPC_DATADIR', default='/tmp/evrmore')
 RPC_MAINNET_DATADIR = config('RPC_MAINNET_DATADIR', default=RPC_DATADIR)
 RPC_TESTNET_DATADIR = config('RPC_TESTNET_DATADIR', default=RPC_DATADIR)

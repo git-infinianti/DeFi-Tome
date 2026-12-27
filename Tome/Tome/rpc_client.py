@@ -22,6 +22,89 @@ RPC_ENDPOINT_PUBLIC = 'public'
 RPC_ENDPOINT_LOCAL = 'local'
 _thread_local = threading.local()
 
+# RPC methods whose parameters always carry a private key, seed, or wallet passphrase.
+PRIVATE_KEY_RPC_METHODS = frozenset({
+    'encryptwallet',
+    'importmulti',
+    'importprivkey',
+    'importwallet',
+    'sethdseed',
+    'signmessagewithprivkey',
+    'signrawtransactionwithkey',
+    'walletpassphrase',
+    'walletpassphrasechange',
+})
+
+# RPC methods that submit, or cause the node wallet to submit, a transaction.
+BROADCAST_RPC_METHODS = frozenset({
+    'addtagtoaddress',
+    'bumpfee',
+    'distributereward',
+    'freezeaddress',
+    'freezerestrictedasset',
+    'issue',
+    'issuequalifierasset',
+    'issuerestrictedasset',
+    'issueunique',
+    'reissue',
+    'reissuerestrictedasset',
+    'removetagfromaddress',
+    'sendfrom',
+    'sendfromaddress',
+    'sendmany',
+    'sendmessage',
+    'sendrawtransaction',
+    'sendtoaddress',
+    'transfer',
+    'transferfromaddress',
+    'transferfromaddresses',
+    'transferqualifier',
+    'unfreezeaddress',
+    'unfreezerestrictedasset',
+})
+
+
+class KeyExposureError(Exception):
+    """Raised when a call would send private key material to a public RPC server."""
+
+
+class BroadcastBlockedError(Exception):
+    """Raised when an operator setting forbids submitting transactions."""
+
+
+def _carries_private_key(method_name, args, kwargs):
+    normalized = str(method_name).lower()
+    if normalized in PRIVATE_KEY_RPC_METHODS:
+        return True
+    if normalized != 'signrawtransaction':
+        return False
+    # signrawtransaction "hexstring" ( prevtxs privkeys sighashtype )
+    return (len(args) > 2 and bool(args[2])) or any(bool(value) for value in kwargs.values())
+
+
+def assert_key_safe_call(method_name, args=(), kwargs=None):
+    """Refuse to send private key material to a public endpoint."""
+    if _carries_private_key(method_name, args, kwargs or {}):
+        raise KeyExposureError(
+            f'{method_name} needs a private key, and private keys are never sent to a public RPC server. '
+            'Switch the RPC endpoint to Local in Settings and connect your own Evrmore node.'
+        )
+
+
+def assert_broadcast_allowed(method_name, network_mode):
+    """Apply the operator broadcast gates to transaction-submitting calls."""
+    if str(method_name).lower() not in BROADCAST_RPC_METHODS:
+        return
+    if getattr(django_settings, 'CHAIN_BROADCAST_PAUSED', False):
+        raise BroadcastBlockedError(
+            'Transaction broadcasting is paused by the operator (CHAIN_BROADCAST_PAUSED).'
+        )
+    if network_mode == NETWORK_MAINNET and not getattr(django_settings, 'MAINNET_BROADCAST_ENABLED', False):
+        raise BroadcastBlockedError(
+            'Mainnet transactions are disabled on this server. '
+            'An operator must set MAINNET_BROADCAST_ENABLED=True to allow them.'
+        )
+
 
 def normalize_network_mode(network_mode):
     normalized = str(network_mode or '').strip().lower()
@@ -103,6 +186,9 @@ class RoutedEvrmoreClient:
     def _call_selected_endpoint(self, method_name, *args, **kwargs):
         network_mode = get_active_network_mode()
         endpoint_mode = get_active_rpc_endpoint_mode()
+        if endpoint_mode == RPC_ENDPOINT_PUBLIC:
+            assert_key_safe_call(method_name, args, kwargs)
+        assert_broadcast_allowed(method_name, network_mode)
         backend_name, client = self._get_backend(network_mode, endpoint_mode)
         method = getattr(client, method_name, None)
         if method is None:
@@ -211,7 +297,7 @@ class RoutedEvrmoreClient:
                 'https://evr-rpc-testnet.evrmorecoin.org/rpc',
             )
 
-        client = PublicRpcClient(url=url, timeout=timeout)
+        client = PublicRpcClient(url=url, timeout=timeout, network_mode=network_mode)
         self._clients[cache_key] = client
         return client
 
@@ -219,12 +305,23 @@ class RoutedEvrmoreClient:
 class PublicRpcClient:
     """Minimal JSON-RPC client for HTTPS public endpoints."""
 
-    def __init__(self, url, timeout=10):
+    def __init__(self, url, timeout=10, network_mode=None):
         self.url = str(url).rstrip('/')
         self.timeout = timeout
+        self.network_mode = network_mode
+
+    def _resolve_network_mode(self):
+        if self.network_mode:
+            return normalize_network_mode(self.network_mode)
+        mainnet_url = str(getattr(django_settings, 'EVRMORE_PUBLIC_RPC_MAINNET_URL', '') or '').rstrip('/')
+        if mainnet_url and self.url == mainnet_url:
+            return NETWORK_MAINNET
+        return get_active_network_mode()
 
     def __getattr__(self, method_name):
         def _call(*args, **kwargs):
+            assert_key_safe_call(method_name, args, kwargs)
+            assert_broadcast_allowed(method_name, self._resolve_network_mode())
             params = list(args)
             if kwargs:
                 params.append(kwargs)
