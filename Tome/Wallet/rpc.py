@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
 from base58 import b58decode, b58decode_check, b58encode_check
 from django.conf import settings
 
-from Tome.rpc_client import RPC, PublicRpcClient
+from Tome.rpc_client import NETWORK_MAINNET, RPC, PublicRpcClient, get_active_network_mode
 
 SATOSHIS_PER_EVR = Decimal('100000000')
 DEFAULT_FEE_EVR = Decimal('0.0001')  # 0.0001 EVR as a default fee fallback
@@ -62,6 +62,11 @@ BURN_ADDRESS_ISSUE_QUALIFIER = 'EXissueQuaLifierXXXXXXXXXXXXW5Zxyf'
 BURN_ADDRESS_ISSUE_SUBQUALIFIER = 'EXissueSubQuaLifierXXXXXXXXXUgTjtu'
 BURN_ADDRESS_TAG = 'EXaddTagBurnXXXXXXXXXXXXXXXXb5HLXh'
 
+BURN_ADDRESS_ISSUE_MSG_CHANNEL = 'EXissueMsgChanneLAssetXXXXXXXD3mRa'
+BURN_ADDRESS_GLOBAL = 'EXBurnXXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN'
+
+# From Evrmore Core src/chainparams.cpp. Release 1.1.0 has no getburnaddresses
+# RPC, so these are the addresses in use unless a node reports its own.
 BURN_ADDRESS_FALLBACKS = {
     'issue_asset': BURN_ADDRESS_ISSUE_ASSET,
     'issue_sub_asset': BURN_ADDRESS_ISSUE_SUBASSET,
@@ -71,8 +76,21 @@ BURN_ADDRESS_FALLBACKS = {
     'issue_qualifier_asset': BURN_ADDRESS_ISSUE_QUALIFIER,
     'issue_sub_qualifier_asset': BURN_ADDRESS_ISSUE_SUBQUALIFIER,
     'add_null_qualifier_tag': BURN_ADDRESS_TAG,
-    # Mainnet fallback only; testnet should come from getburnaddresses.
-    'issue_msg_channel_asset': BURN_ADDRESS_ISSUE_SUBASSET,
+    'issue_msg_channel_asset': BURN_ADDRESS_ISSUE_MSG_CHANNEL,
+    'global_burn_address': BURN_ADDRESS_GLOBAL,
+}
+
+TESTNET_BURN_ADDRESS_FALLBACKS = {
+    'issue_asset': 'n1issueAssetXXXXXXXXXXXXXXXXWdnemQ',
+    'issue_sub_asset': 'n1issueSubAssetXXXXXXXXXXXXXbNiH6v',
+    'issue_unique_asset': 'n1issueUniqueAssetXXXXXXXXXXS4695i',
+    'reissue_or_remint_asset': 'n1ReissueAssetXXXXXXXXXXXXXXWG9NLd',
+    'issue_restricted_asset': 'n1issueRestrictedXXXXXXXXXXXXZVT9V',
+    'issue_qualifier_asset': 'n1issueQuaLifierXXXXXXXXXXXXUysLTj',
+    'issue_sub_qualifier_asset': 'n1issueSubQuaLifierXXXXXXXXXYffPLh',
+    'add_null_qualifier_tag': 'n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH',
+    'issue_msg_channel_asset': 'n1issueMsgChanneLAssetXXXXXXT2PBdD',
+    'global_burn_address': 'n1BurnXXXXXXXXXXXXXXXXXXXXXXXU1qejP',
 }
 
 # Create inputs and outputs for a raw transaction
@@ -231,7 +249,12 @@ def _resolve_burn_address(key):
         if value:
             return value
 
-    fallback = str(BURN_ADDRESS_FALLBACKS.get(burn_key) or '').strip()
+    fallbacks = (
+        BURN_ADDRESS_FALLBACKS
+        if get_active_network_mode() == NETWORK_MAINNET
+        else TESTNET_BURN_ADDRESS_FALLBACKS
+    )
+    fallback = str(fallbacks.get(burn_key) or '').strip()
     if fallback:
         return fallback
 

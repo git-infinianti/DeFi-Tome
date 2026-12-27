@@ -1,0 +1,77 @@
+diff --git a/src/airdrop.cpp b/src/airdrop.cpp
+index 0d9bec0..c80a2bf 100644
+--- a/src/airdrop.cpp
++++ b/src/airdrop.cpp
+@@ -3,6 +3,7 @@
+ // file COPYING or http://www.opensource.org/licenses/mit-license.php.
+ 
+ #include "airdrop.h"
++#include <cstring>
+ //#include "util.h"
+ #include "utilstrencodings.h"
+ 
+@@ -18,7 +19,7 @@ std::vector<AirdropScriptItem> LoadAirdrop() {
+     std::vector<AirdropScriptItem> vAirdrop_p2pkh;
+ 	for (const AirdropAddressItem& i: airdrop_items_p2pkh) {
+         // sanity checks
+-        assert(i.hashaddr.length() == 40);
++        assert(strlen(i.hashaddr) == 40);
+         assert(i.amount > 0);
+         // encode script for P2PKH
+ 		newentry.script = (CScript() << OP_DUP << OP_HASH160 << ParseHex(i.hashaddr) << OP_EQUALVERIFY << OP_CHECKSIG);
+@@ -29,7 +30,7 @@ std::vector<AirdropScriptItem> LoadAirdrop() {
+     std::vector<AirdropScriptItem> vAirdrop_p2sh;
+ 	for (const AirdropAddressItem& i: airdrop_items_p2sh) {
+         // sanity checks
+-        assert(i.hashaddr.length() == 40);
++        assert(strlen(i.hashaddr) == 40);
+         assert(i.amount > 0);        
+         // encode script for P2SH
+ 		newentry.script = (CScript() << OP_HASH160 << ParseHex(i.hashaddr) << OP_EQUAL);
+diff --git a/src/airdrop.h b/src/airdrop.h
+index a1906ed..a75d2a5 100644
+--- a/src/airdrop.h
++++ b/src/airdrop.h
+@@ -8,7 +8,7 @@
+ #include "primitives/transaction.h"
+ 
+ struct AirdropAddressItem {
+-    std::string hashaddr;
++    const char* hashaddr;
+     CAmount amount;
+ };
+ 
+diff --git a/src/init.cpp b/src/init.cpp
+index 36845e0..bdbd5fc 100644
+--- a/src/init.cpp
++++ b/src/init.cpp
+@@ -1839,7 +1839,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
+     // Either install a handler to notify us when genesis activates, or set fHaveGenesis directly.
+     // No locking, as this happens before any background thread is started.
+     if (chainActive.Tip() == nullptr) {
+-        uiInterface.NotifyBlockTip.connect(BlockNotifyGenesisWait);
++        uiInterface.NotifyBlockTip.connect(&BlockNotifyGenesisWait);
+     } else {
+         fHaveGenesis = true;
+     }
+@@ -1860,7 +1860,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
+         while (!fHaveGenesis) {
+             condvar_GenesisWait.wait(lock);
+         }
+-        uiInterface.NotifyBlockTip.disconnect(BlockNotifyGenesisWait);
++        uiInterface.NotifyBlockTip.disconnect(&BlockNotifyGenesisWait);
+     }
+ 
+     // ********************************************************* Step 11: start node
+diff --git a/src/support/lockedpool.cpp b/src/support/lockedpool.cpp
+index 63506f6..fe66a5a 100644
+--- a/src/support/lockedpool.cpp
++++ b/src/support/lockedpool.cpp
+@@ -3,6 +3,7 @@
+ // Distributed under the MIT software license, see the accompanying
+ // file COPYING or http://www.opensource.org/licenses/mit-license.php.
+ 
++#include <stdexcept>
+ #include "support/lockedpool.h"
+ #include "support/cleanse.h"
+ 

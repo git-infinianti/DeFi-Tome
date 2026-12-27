@@ -2377,6 +2377,20 @@ def play_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
         },
     }
     with transaction.atomic():
+        # The hand record reveals this seed, so it must never decide another hand,
+        # even if settlement fails below.
+        instance.active_server_seed_secret = _new_server_seed()
+        instance.active_server_seed_hash = _sha256_hex(instance.active_server_seed_secret)
+        instance.active_house_rule = DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE
+        instance.next_hand_nonce = fairness_nonce + 1
+        instance.save(update_fields=[
+            "active_server_seed_secret",
+            "active_server_seed_hash",
+            "active_house_rule",
+            "next_hand_nonce",
+            "updated_at",
+        ])
+
         hand = DecPokerHand.objects.create(
             game_instance=instance,
             player=player,
@@ -2444,18 +2458,6 @@ def play_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
             reward_txid = str(reward_result.get("txid") or "")
 
         with transaction.atomic():
-            instance.active_server_seed_secret = _new_server_seed()
-            instance.active_server_seed_hash = _sha256_hex(instance.active_server_seed_secret)
-            instance.active_house_rule = DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE
-            instance.next_hand_nonce = fairness_nonce + 1
-            instance.save(update_fields=[
-                "active_server_seed_secret",
-                "active_server_seed_hash",
-                "active_house_rule",
-                "next_hand_nonce",
-                "updated_at",
-            ])
-
             hand.reward_txid = reward_txid
             hand.settlement_status = DecPokerHand.SETTLEMENT_STATUS_SETTLED
             hand.settlement_error = ""
