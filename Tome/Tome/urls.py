@@ -26,6 +26,7 @@ urlpatterns = [
     path('wallet/', include('Wallet.urls')),
     path('settings/', include('Settings.urls')),
     path('announcements/', include('Announcements.urls')),
+    path('casino/', include('Casino.urls')),
     path('companion/', include('Companion.urls')),
     path('listings/', include('Listings.urls')),
     path('explorer/', include('Explorer.urls')),

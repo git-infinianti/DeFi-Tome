@@ -10,6 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from Announcements.services import mark_delivered
+from Casino.leaderboard import PERIODS
 
 from .models import CompanionLinkError, DiscordLink, DiscordLinkCode
 from .services import (
@@ -19,6 +20,7 @@ from .services import (
     announcement_deliveries,
     available_offers,
     latest_announcements,
+    leaderboard as leaderboard_payload,
 )
 
 DISCORD_ID_PATTERN = re.compile(r'[0-9]{5,20}')
@@ -127,6 +129,16 @@ def offers(request, network):
 @network_required
 def markets(request, network):
     return _ok(active_markets(network))
+
+
+@bot_key_required
+@require_GET
+@network_required
+def leaderboard(request, network):
+    period = request.GET.get('period', 'week')
+    if period not in PERIODS:
+        return _error(400, 'bad_request', f'period must be one of: {", ".join(PERIODS)}.')
+    return _ok(leaderboard_payload(network, period))
 
 
 @bot_key_required

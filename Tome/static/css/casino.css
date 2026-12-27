@@ -1,0 +1,99 @@
+/* Casino stats, limits and leaderboard. Colours come from app-theme.css. */
+
+.casino-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 1.25rem 2rem;
+    align-items: start;
+    margin-bottom: 1.25rem;
+}
+
+.casino-columns > .panel {
+    height: 100%;
+    margin: 0;
+}
+
+.casino-facts {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0 0 1rem;
+}
+
+.casino-facts div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.casino-facts dt {
+    color: var(--app-muted);
+}
+
+.casino-facts dd {
+    margin: 0;
+    font-weight: 600;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.casino-form {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.casino-form input[type="text"],
+.casino-form select {
+    width: 100%;
+}
+
+.casino-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+}
+
+.casino-buttons,
+.casino-periods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.casino-periods {
+    margin-bottom: 1.25rem;
+}
+
+.casino-periods .is-current {
+    border-color: var(--app-accent);
+    background: var(--app-accent-soft);
+    color: var(--app-accent);
+}
+
+.casino-name {
+    overflow-wrap: anywhere;
+}
+
+.casino-visibility {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.casino-visibility p {
+    flex: 1 1 320px;
+    margin: 0;
+}
+
+@media (max-width: 480px) {
+    .casino-columns th,
+    .casino-columns td {
+        padding-inline: 0.45rem;
+    }
+
+    .casino-name {
+        min-width: 6.5rem;
+    }
+}

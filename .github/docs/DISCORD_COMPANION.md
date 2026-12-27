@@ -32,6 +32,7 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
 | `GET markets/` | Active markets and last prices |
+| `GET leaderboard/` | Card game rankings: top 10 names and win counts per game; `period` is `week` (default), `last_week` or `all` |
 | `GET announcements/` | News about what `discord_user_id` owns or follows |
 | `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |
 | `POST announcements/delivered/` | Mark one as sent: `discord_user_id`, `announcement_id` |
@@ -49,4 +50,6 @@ as paths, and the bot adds its configured `defitome-url`.
   never returns seeds, passphrases, or private keys.
 - Only people who chose Follow on an item get its announcements as messages. Holding
   an item is not enough, because anyone can send an item to anyone.
+- The leaderboard shows usernames and counts, never amounts. Players who hid themselves
+  on the Leaderboard page, and inactive accounts, are left out.
 - The API has no way to spend, trade, or change settings.

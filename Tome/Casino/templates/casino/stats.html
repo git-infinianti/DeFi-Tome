@@ -1,0 +1,131 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+
+{% block title %}Your stats{% endblock %}
+
+{% block head %}<link rel="stylesheet" href="{% static 'css/casino.css' %}">{% endblock %}
+
+{% block content %}
+<div class="wrap">
+    <div class="page-head">
+        <div>
+            <h1>Your stats</h1>
+            <p class="lead">How your card games have gone so far. Only you can see this page.</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn" href="{% url 'casino_leaderboard' %}">Leaderboard</a>
+            <a class="btn" href="{% url 'dec_poker_lobby' %}">Casino</a>
+        </div>
+    </div>
+
+    <div class="casino-columns">
+        <section class="panel">
+            <h2>Against the dealer</h2>
+            {% if dealer.played %}
+            <dl class="casino-facts">
+                <div><dt>Hands played</dt><dd>{{ dealer.played }}</dd></div>
+                <div><dt>Hands won</dt><dd>{{ dealer.won }} ({{ dealer.win_percent }}%)</dd></div>
+                <div><dt>Wins in a row now</dt><dd>{{ dealer.current_streak }}</dd></div>
+                <div><dt>Most wins in a row</dt><dd>{{ dealer.best_streak }}</dd></div>
+                <div><dt>EVR bet</dt><dd>{{ dealer.evr_bet|amount }} EVR</dd></div>
+                {% for token, total in dealer.prizes %}
+                <div><dt>{% if forloop.first %}Prizes won{% endif %}</dt><dd>{{ total|amount }} {{ token }}</dd></div>
+                {% empty %}
+                <div><dt>Prizes won</dt><dd>None yet</dd></div>
+                {% endfor %}
+            </dl>
+            <p class="help-text">Prizes are tokens, not EVR, so they can't be compared with what you bet.</p>
+            {% else %}
+            <p>You haven't finished a hand yet.</p>
+            {% endif %}
+            {% if dealer.unfinished %}<p class="help-text">{{ dealer.unfinished }} hand{{ dealer.unfinished|pluralize }} not counted here: the bet was paid, but the prize still needs checking.</p>{% endif %}
+        </section>
+
+        <section class="panel">
+            <h2>Hold'em</h2>
+            {% if holdem.played %}
+            <dl class="casino-facts">
+                <div><dt>Games played</dt><dd>{{ holdem.played }}</dd></div>
+                <div><dt>Games won</dt><dd>{{ holdem.won }} ({{ holdem.win_percent }}%)</dd></div>
+                <div><dt>Entries paid</dt><dd>{{ holdem.evr_entries|amount }} EVR</dd></div>
+                <div><dt>Prizes won</dt><dd>{{ holdem.evr_prizes|amount }} EVR</dd></div>
+                <div><dt>Overall</dt><dd>{% if holdem.evr_net > 0 %}+{% endif %}{{ holdem.evr_net|amount }} EVR</dd></div>
+            </dl>
+            {% else %}
+            <p>You haven't finished a game yet.</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <section class="panel" id="limits">
+        <h2>Your limits</h2>
+        <p>Decide in advance how much you are willing to lose. Your limit covers both games together. Practice and free games never count.</p>
+        <div class="casino-columns">
+            <div>
+                <h3>Daily limit</h3>
+                {% if limits.cap is not None %}
+                <p><strong>{{ limits.cap|amount }} EVR</strong> in any 24 hours. {{ limits.spent|amount }} EVR used, {{ limits.left|amount }} EVR left.</p>
+                {% else %}
+                <p>You have no limit. In the last 24 hours you spent {{ limits.spent|amount }} EVR.</p>
+                {% endif %}
+                {% if limits.raise_at %}
+                <p class="help-text">{% if limits.next_cap is None %}Your limit ends{% else %}Your limit changes to {{ limits.next_cap|amount }} EVR{% endif %} on {{ limits.raise_at|date:"M j, H:i" }} UTC.</p>
+                {% endif %}
+                <form method="post" action="{% url 'casino_save_limit' %}" class="casino-form">
+                    {% csrf_token %}
+                    <label>Most EVR to spend in 24 hours
+                        <input type="text" inputmode="decimal" name="cap" value="{% if limits.cap is not None %}{{ limits.cap|amount }}{% endif %}" autocomplete="off">
+                    </label>
+                    <div class="casino-buttons">
+                        <button type="submit">Save limit</button>
+                        {% if limits.cap is not None %}<button type="submit" name="remove" value="1" class="secondary">Remove limit</button>{% endif %}
+                    </div>
+                    <small>A lower limit starts right away. A higher one, or none, starts after 24 hours.</small>
+                </form>
+            </div>
+            <div>
+                <h3>Take a break</h3>
+                {% if limits.break_until %}
+                <p>You are on a break until <strong>{{ limits.break_until|date:"M j, H:i" }} UTC</strong>.</p>
+                {% else %}
+                <p>Stop all betting for a while. Practice and free games stay open, and you can finish a game you are in.</p>
+                {% endif %}
+                <form method="post" action="{% url 'casino_start_break' %}" class="casino-form">
+                    {% csrf_token %}
+                    <label>Length
+                        <select name="length">{% for key, label in breaks %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+                    </label>
+                    <label class="casino-check"><input type="checkbox" required> I know that a break can't be ended early</label>
+                    <div class="casino-buttons"><button type="submit" class="secondary">{% if limits.break_until %}Make my break longer{% else %}Start my break{% endif %}</button></div>
+                </form>
+            </div>
+        </div>
+        <p class="help-text">If betting is no longer fun, <a href="https://www.gamblingtherapy.org/" rel="noopener noreferrer" target="_blank">Gambling Therapy</a> offers free support online.</p>
+    </section>
+
+    <section class="panel">
+        <h2>Latest games</h2>
+        {% if history %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>When (UTC)</th><th>Game</th><th>Table</th><th>Paid</th><th>Result</th><th>Prize</th></tr></thead>
+                <tbody>
+                {% for row in history %}
+                <tr>
+                    <td>{{ row.when|date:"M j, H:i" }}</td>
+                    <td>{{ row.kind }}</td>
+                    <td>{{ row.game }}</td>
+                    <td>{% if row.paid %}{{ row.paid|amount }} EVR{% else %}Free{% endif %}</td>
+                    <td>{% if row.won %}<strong class="ok">{{ row.result }}</strong>{% else %}{{ row.result }}{% endif %}</td>
+                    <td>{% if row.prize %}{{ row.prize|amount }} {{ row.prize_unit }}{% else %}None{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>Your games appear here once you have played. <a href="{% url 'dec_poker_lobby' %}">Find a table</a></p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
