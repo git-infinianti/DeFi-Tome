@@ -6,11 +6,17 @@ than adding standalone Markdown files at the repository root.
 
 ## Contents
 
+### Operations and Security
+
+- [Operator runbook](OPERATOR_RUNBOOK.md)
+- [Testnet release criteria](TESTNET_RELEASE_CRITERIA.md)
+- [Threat model](THREAT_MODEL.md)
+
 ### Evrmore Assets
 
 - [Asset integration summary](ASSET_INTEGRATION_SUMMARY.md)
 - [Asset type reference](EVRMORE_ASSET_TYPES.md)
-- [Asset integration security summary](SECURITY_SUMMARY.md)
+- [Asset integration security summary](SECURITY_SUMMARY.md) (historical, corrected)
 
 ### NFTs
 

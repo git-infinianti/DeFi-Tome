@@ -1,8 +1,17 @@
 # Security Summary - Evrmore Asset Type Integration
 
+> **Corrected 2026-12-27.** This is a historical note about one change, not an
+> assessment of the application. It used to say the project was "safe for
+> deployment" and "approved for production", and that Django encrypted database
+> fields. None of that was true: Django does not encrypt fields, and wallet seeds
+> and private keys were stored as plain text when it was written. The application
+> has **not** been independently audited and is not approved for production. Use
+> the [threat model](THREAT_MODEL.md) and
+> [release criteria](TESTNET_RELEASE_CRITERIA.md) instead.
+
 ## CodeQL Analysis Results
 
-**Status**: ✅ **PASSED** - No security vulnerabilities detected
+**Status**: CodeQL reported no alerts for this change. That does not show the absence of vulnerabilities
 
 ### Analysis Details
 - **Language**: Python
@@ -48,15 +57,14 @@
 - ✅ Decimal precision properly constrained (max_digits, decimal_places)
 
 ### 2. Data Protection
-- ✅ No hardcoded credentials or secrets
-- ✅ No sensitive data in logs or error messages
-- ✅ Database fields properly encrypted (Django defaults)
+- ❌ A default Django secret key was hardcoded in settings
+- ❌ Raw exception text is shown to users in many views
+- ❌ Database fields were not encrypted. Django does not do this by default
 - ✅ User data protected by Django's built-in authentication
 
 ### 3. Error Handling
 - ✅ Graceful RPC failure handling
 - ✅ Database transaction rollback on errors
-- ✅ No sensitive information in exception messages
 - ✅ Safe fallback behavior when metadata unavailable
 
 ### 4. Code Quality
@@ -91,7 +99,7 @@ For NFT and vault assets:
 - **Priority**: Low (cosmetic validation)
 - **Status**: Basic length validation in place
 
-## No Vulnerabilities Introduced
+## Patterns Checked in This Change
 
 ### Confirmed Safe Patterns
 1. ✅ All database queries use Django ORM (no raw SQL)
@@ -128,7 +136,7 @@ All tests passing, including edge cases and error conditions.
 - ✅ Using Django 6.0.1 (latest stable)
 - ✅ Database migrations properly versioned
 - ✅ Admin interface secured by Django auth
-- ✅ No custom authentication logic added
+- ✅ No custom authentication logic added by this change
 
 ### Python Security
 - ✅ No deprecated libraries used
@@ -138,17 +146,15 @@ All tests passing, including edge cases and error conditions.
 
 ## Conclusion
 
-**Overall Security Assessment**: ✅ **SAFE FOR DEPLOYMENT**
-
-No security vulnerabilities were identified in this implementation. All code follows Django and Python security best practices. The changes are minimal, focused, and surgical - adding functionality without introducing security risks.
+The asset type change followed the project's existing patterns and CodeQL raised no
+alerts on it. This says nothing about key custody, settlement or deployment.
 
 ### Key Security Strengths
 1. All financial operations use Decimal type
 2. Proper input validation and constraints
 3. Safe database operations via ORM
 4. Graceful error handling
-5. No sensitive data exposure
-6. CodeQL analysis passed with zero alerts
+5. CodeQL analysis raised no alerts
 
 ### Recommendations for Production
 1. Monitor RPC endpoint availability
@@ -159,5 +165,5 @@ No security vulnerabilities were identified in this implementation. All code fol
 ---
 
 **Security Review Date**: 2026-02-09  
-**CodeQL Analysis**: PASSED (0 alerts)  
-**Status**: ✅ APPROVED FOR PRODUCTION
+**CodeQL Analysis**: 0 alerts  
+**Status**: Historical. Not approved for production

@@ -1,0 +1,48 @@
+# Testnet release criteria
+
+A controlled testnet release needs every **Required** item met. Record the commit,
+date and evidence next to each one. Status as of 2026-12-27.
+
+**Current verdict: not ready.** No run against the live Evrmore testnet has been
+recorded, and there has been no independent audit.
+
+## Required for testnet
+
+| # | Criterion | How to verify | Status |
+| --- | --- | --- | --- |
+| 1 | All tests pass on the release commit | `Tests` workflow is green | Check per release |
+| 2 | No missing migrations, no system check errors | Same workflow | Check per release |
+| 3 | No warnings left unexplained from the deploy check | `manage.py check --deploy` with production settings | Not recorded |
+| 4 | No readable seed, passphrase or private key in the database | Inspect the wallet tables of a migrated copy with `sqlite3` | Not recorded |
+| 5 | Private keys are never sent to the public RPC endpoint | Automated test, plus a proxy capture while creating a wallet and signing | Not recorded |
+| 6 | 20 swaps in a row settle on testnet (10 for EVR, 10 for an asset) | Transaction ids, each with 1 or more confirmations and the agreed amounts | **Unmet** |
+| 7 | Every failure drill below ends in the right state | Drill log | **Unmet** on testnet |
+| 8 | Order book: 10 full and 5 partial fills match the chain | Compare executions with transactions | **Unmet** |
+| 9 | Broadcast pause works | Set it, try a send and a swap, see both refused and nothing in the mempool | Not recorded |
+| 10 | Backup restores on a clean machine within 1 hour | Rehearsal log | **Unmet** |
+| 11 | Encryption key rotation works on a copy of real data | Runbook steps, then open 3 wallets | Not recorded |
+| 12 | 7 days running with no unexplained `settling` swap or poker hand needing reconciliation | Daily check log | **Unmet** |
+| 13 | No open critical or high item in the [threat model](THREAT_MODEL.md), other than those accepted in writing | Review | **Unmet** |
+| 14 | Users are told that keys are held by the server and that funds are test funds | Visible in the app | Not recorded |
+
+### Failure drills
+
+1. Node stopped just before the broadcast.
+2. Node response lost after the broadcast.
+3. App killed between signing and recording.
+4. One party spends the needed funds first.
+5. Offer expires while it is being accepted.
+6. Seller cancels while the buyer is accepting.
+7. IPFS is unavailable at each stage.
+
+For each: no funds lost, no swap both settled and cancelled, no lock left behind.
+
+## Also required for mainnet
+
+- [ ] Independent audit of key custody and transaction code, with high findings fixed
+- [ ] Keys held outside the web server's reach, or custody risk accepted in writing
+- [ ] A production database in place of SQLite
+- [ ] Monitoring and alerting on stuck settlements, node sync and failed logins
+- [ ] 30 days on testnet meeting the criteria above
+- [ ] A pilot with a fixed value limit, named operators and a rehearsed pause
+- [ ] Legal review of custody and of the poker game
