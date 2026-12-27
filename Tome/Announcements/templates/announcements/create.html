@@ -1,0 +1,49 @@
+{% extends "site/base.html" %}
+
+{% block title %}Post an update{% endblock %}
+
+{% block content %}
+    <div class="container">
+        <div class="page-head">
+            <div>
+                <h1>Post an update</h1>
+                <p class="lead">Tell the people who own your coin or item what is new. They can be sure it comes from you, because only the person who controls the item can post.</p>
+            </div>
+            <div class="page-actions"><a class="btn btn-secondary" href="{% url 'announcements' %}">Updates</a></div>
+        </div>
+
+        {% if assets %}
+        <div class="card">
+            <p class="warning-box">An update is public and permanent. It is written to the blockchain, costs a small network fee in EVR, and cannot be edited or deleted. Do not include private details.</p>
+            <form method="post">
+                {% csrf_token %}
+                {{ form.post_id }}
+                {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{{ form.non_field_errors.0 }}</div>{% endif %}
+                {% for field in form.visible_fields %}
+                {% if field.name != 'understood' %}
+                <div class="form-group">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}<p class="help-text" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+                    {% for error in field.errors %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+                {% endif %}
+                {% endfor %}
+                <div class="form-group">
+                    <label class="announcement-consent">{{ form.understood }} <span>{{ form.understood.label }}</span></label>
+                    {% for error in form.understood.errors %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+                <div class="form-actions"><button type="submit" class="btn">Publish update</button></div>
+            </form>
+        </div>
+        {% else %}
+        <div class="card">
+            <div class="empty-state">
+                <p>You do not control any coin or item yet. The person who creates one gets a control token, shown in the wallet with an exclamation mark at the end of its name.</p>
+                <p>If you have one, open your wallet and choose Refresh balances.</p>
+                <a class="btn" href="{% url 'portfolio' %}">Open wallet</a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+{% endblock %}

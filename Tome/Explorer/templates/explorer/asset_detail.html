@@ -114,5 +114,7 @@
             {% endif %}
         </div>
         {% endif %}
+
+        {% if announcing_asset %}{% include "announcements/asset_section.html" %}{% endif %}
     </div>
 {% endblock %}

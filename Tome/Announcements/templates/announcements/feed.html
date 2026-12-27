@@ -1,0 +1,34 @@
+{% extends "site/base.html" %}
+
+{% block title %}Updates{% endblock %}
+
+{% block content %}
+    <div class="container">
+        <div class="page-head">
+            <div>
+                <h1>Updates</h1>
+                <p class="lead">News from the creators of the coins and items you own or follow.</p>
+            </div>
+            {% if can_post %}<div class="page-actions"><a class="btn" href="{% url 'announcement_create' %}">Post an update</a></div>{% endif %}
+        </div>
+
+        <div class="card">
+            {% if announcements %}
+                <p class="muted">Each one comes from the person who controls the item. DeFi Tome does not check what they say, so be careful with links and never share your recovery phrase.</p>
+                {% include "announcements/list.html" with show_asset=True %}
+            {% else %}
+                <div class="empty-state"><p>Nothing yet. When the creator of something you own or follow posts an update, it appears here.</p></div>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>What you follow</h2>
+            {% if followed %}
+            <p>{% for name in followed %}<a href="{% url 'explorer_asset_detail' asset_name=name %}">{{ name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% else %}
+            <p>Nothing yet. Open an item from your <a href="{% url 'portfolio' %}">wallet</a> and choose Follow.</p>
+            {% endif %}
+            <p class="muted">{% if discord_linked %}Evrmore Bot also sends updates from what you follow to you on Discord.{% else %}<a href="{% url 'companion' %}">Connect Discord</a> to also get updates from what you follow as messages.{% endif %}</p>
+        </div>
+    </div>
+{% endblock %}

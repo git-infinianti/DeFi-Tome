@@ -455,6 +455,44 @@ def scenario_same_block(world):
     return f'{len(events)} events in one block'
 
 
+def scenario_announce(world):
+    """Two announcements in one block, recognized by the node as owner messages"""
+    import uuid
+    from django.core.cache import cache
+    from django.urls import reverse
+    from Announcements.models import Announcement
+    from Wallet.models import TrackedAsset, TrackedAssetHolding
+
+    node, operator, token = world.node, world.operator, f'{ROOT}!'
+    tracked, _created = TrackedAsset.objects.get_or_create(symbol=token, network_mode='testnet')
+    TrackedAssetHolding.objects.update_or_create(asset=tracked, user=operator.user, defaults={'quantity': 1})
+    evr_before = node.evr(operator.address)
+    client = world.client(operator)
+    for title in ('First', 'Second'):
+        client.post(reverse('announcement_create'), {
+            'post_id': str(uuid.uuid4()), 'asset': ROOT, 'title': title, 'message': 'E2E', 'understood': 'on',
+        })
+    posted = list(Announcement.objects.order_by('id'))
+    check([item.status for item in posted] == ['sent', 'sent'], f'{[(i.status, i.error) for i in posted]}')
+    world.mine()
+    log = (node.datadir / 'regtest' / 'debug.log').read_text(errors='replace')
+    for item in posted:
+        check(node.confirmations(item.txid) == 1, f'{item.title} did not confirm')
+        # The node shortens transaction ids in its log.
+        recognized = [line for line in log.splitlines() if 'Got message' in line and item.txid[:10] in line]
+        check(recognized and token in recognized[0], 'the node did not recognize the owner message')
+    check(node.asset(operator.address, token) == 1, 'the owner token was lost')
+
+    cache.clear()
+    page = world.client(world.buyer).get(reverse('explorer_asset_detail', args=[ROOT])).content.decode()
+    check('First' in page and 'Second' in page, 'the asset page does not show the announcements')
+    check(
+        set(Announcement.objects.values_list('status', flat=True)) == {'confirmed'},
+        'the announcements were not marked as confirmed',
+    )
+    return f'fees {evr_before - node.evr(operator.address)} EVR for two'
+
+
 def scenario_replace_wallet(world):
     """Replacing a wallet and moving everything out of the old one"""
     from django.contrib.messages import get_messages
@@ -645,6 +683,7 @@ SCENARIOS = {
     'reply-lost': scenario_reply_lost,
     'restart': scenario_restart,
     'expired': scenario_expired,
+    'announce': scenario_announce,
 }
 
 
