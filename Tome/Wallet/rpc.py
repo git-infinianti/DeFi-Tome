@@ -1,4 +1,5 @@
 import hashlib
+import re
 import struct
 from collections import OrderedDict
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
@@ -23,6 +24,34 @@ LOCKTIME_SEQUENCE = 0xFFFFFFFE
 
 class InsufficientSpendableBalance(Exception):
     """Raised when confirmed, mempool-safe UTXOs cannot fund a raw transaction."""
+
+
+class TransactionRejected(Exception):
+    """The node gave a definite answer that the transaction was not accepted."""
+
+    def __init__(self, message, reason=''):
+        super().__init__(message)
+        self.reason = str(reason or '').strip()
+
+
+class BroadcastUncertain(Exception):
+    """A broadcast was attempted and nobody can yet say whether the network has it."""
+
+    def __init__(self, message, txid=''):
+        super().__init__(message)
+        self.txid = str(txid or '').strip()
+
+
+TRANSACTION_FOUND = 'found'
+TRANSACTION_ABSENT = 'absent'
+TRANSACTION_UNKNOWN = 'unknown'
+
+# The node already holds the transaction, so these are not failures.
+_ALREADY_ACCEPTED_REASONS = {'txn-already-in-mempool', 'txn-already-known'}
+# RPC_DESERIALIZATION_ERROR, RPC_TRANSACTION_ERROR and RPC_TRANSACTION_REJECTED.
+_DEFINITE_SEND_ERROR_CODES = {-22, -25, -26}
+_ALREADY_IN_CHAIN_CODE = -27
+
 
 BURN_ADDRESS_ISSUE_ASSET = 'EXissueAssetXXXXXXXXXXXXXXXXYiYRBD'
 BURN_ADDRESS_ISSUE_SUBASSET = 'EXissueSubAssetXXXXXXXXXXXXXWW1ASo'
@@ -755,8 +784,82 @@ def sign_raw_transaction(raw_tx, wif_keys=None):
     return signed_hex
 
 
+def signed_transaction_id(signed_hex):
+    """Return the txid the network will know a signed transaction by."""
+    try:
+        payload = bytes.fromhex(str(signed_hex or '').strip())
+    except ValueError as exc:
+        raise ValueError('Signed transaction is not valid hexadecimal.') from exc
+    if len(payload) < 10:
+        raise ValueError('Signed transaction is too short.')
+    if payload[4] == 0 and payload[5] != 0:
+        # Witness data is not part of the txid, so let the node strip it.
+        decoded = RPC.decoderawtransaction(signed_hex)
+        txid = str((decoded or {}).get('txid') or '').strip().lower()
+        if len(txid) != 64:
+            raise ValueError('Unable to determine the signed transaction id.')
+        return txid
+    return hashlib.sha256(hashlib.sha256(payload).digest()).digest()[::-1].hex()
+
+
+def lookup_transaction(txid):
+    """Return whether the selected node has a transaction, lacks it, or cannot tell."""
+    normalized = str(txid or '').strip().lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', normalized):
+        return TRANSACTION_UNKNOWN
+    try:
+        transaction_data = RPC.getrawtransaction(normalized, True)
+    except Exception as exc:
+        message = str(exc).lower()
+        if 'no such mempool or blockchain transaction' in message:
+            return TRANSACTION_ABSENT
+        # Without -txindex the node cannot see confirmed transactions.
+        return TRANSACTION_UNKNOWN
+    if (
+        isinstance(transaction_data, dict)
+        and str(transaction_data.get('txid') or '').strip().lower() == normalized
+    ):
+        return TRANSACTION_FOUND
+    return TRANSACTION_UNKNOWN
+
+
+def _rpc_error_code(exc):
+    code = getattr(exc, 'code', None)
+    if isinstance(code, int):
+        return code
+    match = re.search(r"""code['"]?\s*[:=]?\s*(-\d+)""", str(exc))
+    return int(match.group(1)) if match else None
+
+
 def broadcast_signed_transaction(signed_hex):
-    return RPC.sendrawtransaction(signed_hex)
+    """Send a signed transaction, separating definite rejection from an unknown outcome."""
+    try:
+        return RPC.sendrawtransaction(signed_hex)
+    except Exception as exc:
+        try:
+            txid = signed_transaction_id(signed_hex)
+        except Exception:
+            txid = ''
+
+        code = _rpc_error_code(exc)
+        already_accepted = code == _ALREADY_IN_CHAIN_CODE or any(
+            reason in str(exc) for reason in _ALREADY_ACCEPTED_REASONS
+        )
+        if txid and already_accepted:
+            return txid
+
+        presence = lookup_transaction(txid)
+        if presence == TRANSACTION_FOUND:
+            return txid
+        if presence == TRANSACTION_ABSENT and code in _DEFINITE_SEND_ERROR_CODES:
+            raise TransactionRejected(
+                f'Transaction rejected by the node: {exc}',
+                reason=str(exc),
+            ) from exc
+        raise BroadcastUncertain(
+            f'Broadcast outcome is unknown for transaction {txid or "(unidentified)"}: {exc}',
+            txid=txid,
+        ) from exc
 
 
 def test_mempool_accept_signed_transaction(signed_hex):
@@ -767,14 +870,37 @@ def test_mempool_accept_signed_transaction(signed_hex):
     acceptance = result[0]
     if not bool(acceptance.get('allowed')):
         reason = acceptance.get('reject-reason') or acceptance.get('reject_reason') or 'transaction rejected'
-        raise Exception(f'Transaction rejected by testmempoolaccept: {reason}')
+        raise TransactionRejected(
+            f'Transaction rejected by testmempoolaccept: {reason}',
+            reason=reason,
+        )
     return acceptance
+
+
+def is_already_accepted_rejection(exc):
+    """True when a preflight refusal means the node already holds the transaction."""
+    reason = re.sub(r'^\d+:\s*', '', getattr(exc, 'reason', ''))
+    return reason in _ALREADY_ACCEPTED_REASONS
+
+
+def submit_signed_transaction(signed_hex):
+    """Preflight and broadcast a signed transaction, returning its txid.
+
+    BroadcastUncertain is the only exception that leaves the outcome open. Any
+    other exception means this call did not put the transaction on the network.
+    """
+    try:
+        test_mempool_accept_signed_transaction(signed_hex)
+    except TransactionRejected as exc:
+        if is_already_accepted_rejection(exc):
+            return signed_transaction_id(signed_hex)
+        raise
+    return broadcast_signed_transaction(signed_hex)
 
 
 def sign_and_broadcast_raw_transaction(raw_tx, wif_keys=None):
     signed_hex = sign_raw_transaction(raw_tx, wif_keys=wif_keys)
-    test_mempool_accept_signed_transaction(signed_hex)
-    return broadcast_signed_transaction(signed_hex)
+    return submit_signed_transaction(signed_hex)
 
 
 def create_raw_asset_operation_transaction(

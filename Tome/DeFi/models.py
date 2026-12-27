@@ -225,6 +225,9 @@ class SwapOffer(models.Model):
     expires_at = models.DateTimeField()
     settlement_temp_txid = models.CharField(max_length=100, blank=True)
     settlement_txid = models.CharField(max_length=100, blank=True)
+    # Held only while a settlement is unresolved, so the same bytes can be re-sent.
+    settlement_signed_tx = models.TextField(blank=True, editable=False)
+    settlement_offer_was_public = models.BooleanField(default=False, editable=False)
     settlement_error = models.TextField(blank=True)
     settlement_started_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

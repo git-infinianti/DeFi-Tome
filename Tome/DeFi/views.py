@@ -20,12 +20,20 @@ from Wallet.asset_units import normalize_amount_for_asset
 from Wallet.rpc import (
     create_raw_atomic_asset_asset_swap_transaction,
     create_raw_atomic_asset_evr_swap_transaction,
-    sign_and_broadcast_raw_transaction,
+    BroadcastUncertain,
+    sign_raw_transaction,
+    signed_transaction_id,
+    submit_signed_transaction,
 )
 from Tome.rpc_client import RPC, get_current_network_mode
 from .cleanup import purge_expired_swap_offers
+from .settlement_recovery import complete_swap_settlement, release_swap_settlement
 from .message_channels import ATOMIC_SWAP_REQUIRED_STAGES, get_active_atomic_swap_policy, record_atomic_swap_stage_event
+import logging
 import statistics
+
+
+logger = logging.getLogger(__name__)
 
 # Create your views here.
 
@@ -146,22 +154,6 @@ def _release_offer_funding_locks(swap_offer):
         status='locked',
     ).update(status='released', released_at=timezone.now())
 
-
-def _consume_offer_funding_locks(swap_offer):
-    SwapFundingLock.objects.filter(
-        swap_offer=swap_offer,
-        status='locked',
-    ).update(status='consumed', released_at=timezone.now())
-
-
-def _derive_temp_txid(raw_tx):
-    try:
-        decoded = RPC.decoderawtransaction(raw_tx)
-        if isinstance(decoded, dict) and decoded.get('txid'):
-            return str(decoded['txid'])
-    except Exception:
-        pass
-    return f'temp-{uuid.uuid4()}'
 
 def testnet_home(request):
     """Display testnet home page with overview"""
@@ -545,9 +537,14 @@ def accept_swap_offer(request, offer_id):
             swap_offer.settlement_error = ''
             swap_offer.settlement_started_at = timezone.now()
             swap_offer.settlement_temp_txid = ''
+            swap_offer.settlement_signed_tx = ''
+            swap_offer.settlement_offer_was_public = original_counterparty_id is None
+            settlement_started_at = swap_offer.settlement_started_at
             swap_offer.save(update_fields=[
                 'counterparty',
                 'status',
+                'settlement_signed_tx',
+                'settlement_offer_was_public',
                 'settlement_error',
                 'settlement_started_at',
                 'settlement_temp_txid',
@@ -607,98 +604,106 @@ def accept_swap_offer(request, offer_id):
                     buyer_asset_name=swap_offer.request_token,
                     buyer_asset_quantity=normalized_request_amount,
                 )
+            signed_tx = sign_raw_transaction(tx_data['raw_tx'], wif_keys=[seller_wif, buyer_wif])
+            signed_txid = signed_transaction_id(signed_tx)
         except Exception as exc:
-            with transaction.atomic():
-                failed_offer = SwapOffer.objects.select_for_update().get(
-                    id=offer_id,
-                    network_mode=current_network,
+            released_offer = release_swap_settlement(
+                offer_id,
+                error=str(exc),
+                started_at=settlement_started_at,
+            )
+            if released_offer is not None:
+                record_atomic_swap_stage_event(
+                    released_offer,
+                    stage='settlement_build_failed',
+                    actor_username=request.user.username,
+                    actor_user=request.user,
+                    details={'error': str(exc)},
                 )
-                if failed_offer.status == 'settling':
-                    failed_offer.status = 'pending'
-                    failed_offer.counterparty_id = original_counterparty_id
-                    failed_offer.settlement_error = str(exc)
-                    failed_offer.settlement_temp_txid = ''
-                    failed_offer.save(update_fields=['status', 'counterparty', 'settlement_error', 'settlement_temp_txid', 'updated_at'])
-                    _release_offer_funding_locks(failed_offer)
-                    record_atomic_swap_stage_event(
-                        failed_offer,
-                        stage='settlement_build_failed',
-                        actor_username=request.user.username,
-                        actor_user=request.user,
-                        details={'error': str(exc)},
-                    )
             messages.error(request, f'Unable to build the atomic swap transaction: {str(exc)}')
             return redirect('available_swap_offers')
 
-        temp_txid = _derive_temp_txid(tx_data['raw_tx'])
+        # Persist exactly what will be sent before sending it. Whatever happens
+        # next, the settlement can then be found on chain or safely re-sent.
         with transaction.atomic():
             settling_offer = SwapOffer.objects.select_for_update().get(
                 id=offer_id,
                 network_mode=current_network,
             )
-            if settling_offer.status == 'settling':
-                settling_offer.settlement_temp_txid = temp_txid
-                settling_offer.save(update_fields=['settlement_temp_txid', 'updated_at'])
+            still_ours = (
+                settling_offer.status == 'settling'
+                and settling_offer.counterparty_id == request.user.id
+                and settling_offer.settlement_started_at == settlement_started_at
+                and not settling_offer.settlement_signed_tx
+            )
+            if still_ours:
+                settling_offer.settlement_temp_txid = signed_txid
+                settling_offer.settlement_signed_tx = signed_tx
+                settling_offer.save(update_fields=[
+                    'settlement_temp_txid',
+                    'settlement_signed_tx',
+                    'updated_at',
+                ])
+        if not still_ours:
+            messages.error(request, 'This atomic swap changed before settlement, so nothing was sent.')
+            return redirect('available_swap_offers')
 
         try:
-            txid = sign_and_broadcast_raw_transaction(
-                tx_data['raw_tx'],
-                wif_keys=[seller_wif, buyer_wif],
-            )
-        except Exception as exc:
+            txid = submit_signed_transaction(signed_tx)
+        except BroadcastUncertain as exc:
             with transaction.atomic():
-                failed_offer = SwapOffer.objects.select_for_update().get(
+                uncertain_offer = SwapOffer.objects.select_for_update().get(
                     id=offer_id,
                     network_mode=current_network,
                 )
-                if failed_offer.status == 'settling':
-                    failed_offer.settlement_error = (
+                is_uncertain = uncertain_offer.status == 'settling'
+                if is_uncertain:
+                    uncertain_offer.settlement_error = (
                         f'Broadcast outcome requires reconciliation before retrying: {str(exc)}'
                     )
-                    failed_offer.save(update_fields=['settlement_error', 'updated_at'])
-                    record_atomic_swap_stage_event(
-                        failed_offer,
-                        stage='settlement_pending_reconciliation',
-                        actor_username=request.user.username,
-                        actor_user=request.user,
-                        txid=failed_offer.settlement_temp_txid,
-                        details={'error': str(exc)},
-                    )
+                    uncertain_offer.save(update_fields=['settlement_error', 'updated_at'])
+            if is_uncertain:
+                record_atomic_swap_stage_event(
+                    uncertain_offer,
+                    stage='settlement_pending_reconciliation',
+                    actor_username=request.user.username,
+                    actor_user=request.user,
+                    txid=signed_txid,
+                    details={'error': str(exc)},
+                )
             messages.error(request, 'The atomic swap broadcast needs reconciliation before it can be retried.')
             return redirect('available_swap_offers')
+        except Exception as exc:
+            # Nothing reached the network, so the offer can be retried.
+            released_offer = release_swap_settlement(
+                offer_id,
+                error=str(exc),
+                started_at=settlement_started_at,
+            )
+            if released_offer is not None:
+                record_atomic_swap_stage_event(
+                    released_offer,
+                    stage='settlement_build_failed',
+                    actor_username=request.user.username,
+                    actor_user=request.user,
+                    details={'error': str(exc)},
+                )
+            messages.error(request, f'The network did not accept the atomic swap: {str(exc)}')
+            return redirect('available_swap_offers')
 
-        with transaction.atomic():
-            settled_offer = SwapOffer.objects.select_for_update().select_related('initiator').get(
-                id=offer_id,
-                network_mode=current_network,
-            )
-            if settled_offer.status != 'settling' or settled_offer.counterparty != request.user:
-                messages.error(request, 'Atomic swap settlement state changed unexpectedly.')
-                return redirect('available_swap_offers')
-
-            settled_offer.status = 'completed'
-            settled_offer.settlement_txid = txid
-            settled_offer.settlement_error = ''
-            settled_offer.save(update_fields=['status', 'settlement_txid', 'settlement_error', 'updated_at'])
-            _consume_offer_funding_locks(settled_offer)
-            P2PSwapTransaction.objects.create(
-                swap_offer=settled_offer,
-                initiator=settled_offer.initiator,
-                counterparty=request.user,
-                initiator_token=settled_offer.offer_token,
-                initiator_amount=settled_offer.offer_amount,
-                counterparty_token=settled_offer.request_token,
-                counterparty_amount=settled_offer.request_amount,
-                tx_hash=txid,
-            )
-            record_atomic_swap_stage_event(
-                settled_offer,
-                stage='settlement_broadcasted',
-                actor_username=request.user.username,
-                actor_user=request.user,
-                txid=txid,
-                details={'status': 'completed'},
-            )
+        settled_offer = complete_swap_settlement(offer_id, txid)
+        if settled_offer is not None:
+            try:
+                record_atomic_swap_stage_event(
+                    settled_offer,
+                    stage='settlement_broadcasted',
+                    actor_username=request.user.username,
+                    actor_user=request.user,
+                    txid=txid,
+                    details={'status': 'completed'},
+                )
+            except Exception:
+                logger.exception('Unable to record settlement event for swap offer %s', offer_id)
 
         messages.success(
             request,
@@ -735,6 +740,14 @@ def cancel_swap_offer(request, offer_id):
             )
             if swap_offer.status not in removable_statuses:
                 messages.error(request, 'This swap can no longer be removed.')
+                return redirect('my_swap_offers')
+
+            if swap_offer.status == 'settling' and swap_offer.settlement_temp_txid:
+                messages.error(
+                    request,
+                    'This swap has already been signed and may be on the network, '
+                    'so it cannot be removed until its settlement is confirmed.',
+                )
                 return redirect('my_swap_offers')
 
             swap_offer.status = 'cancelled'
