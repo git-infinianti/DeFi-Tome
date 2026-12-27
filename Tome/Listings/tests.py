@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.db import IntegrityError
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
@@ -17,9 +17,34 @@ from Media.models import IPFSUpload
 from Wallet.models import TrackedAsset
 from Wallet.rpc import InsufficientSpendableBalance
 from Settings.models import MembershipPlan, UserMembership
+from .metadata import build_unique_metadata_payload, validate_unique_asset_metadata
 from .models import BalanceLock, LimitOrder, Listing, ListingItem, MarketFavorite, MarketOrder, NFT, OrderExecution, TradingPair, UniqueAssetMintRequest
 from .templatetags.market_tags import asset_tooltip, asset_type_label, market_symbol
 from .views import _match_order, _settle_market_fill, _sync_order_balance_lock
+
+
+class UniqueAssetMetadataTests(SimpleTestCase):
+	def _minted(self):
+		payload, _version = build_unique_metadata_payload(
+			root_name='COLLECTIBLE', asset_tag='001', name='Piece', description='', image='',
+		)
+		return payload
+
+	def test_metadata_minted_by_the_app_can_be_listed(self):
+		normalized, version = validate_unique_asset_metadata('COLLECTIBLE#001', self._minted())
+		self.assertEqual((normalized['name'], version), ('Piece', 1))
+
+	def test_earlier_mints_without_raw_schema_fields_can_be_listed(self):
+		payload = self._minted()
+		for field in ('schema', 'version', 'asset_name'):
+			del payload['raw'][field]
+		validate_unique_asset_metadata('COLLECTIBLE#001', payload)
+
+	def test_conflicting_raw_metadata_is_rejected(self):
+		payload = self._minted()
+		payload['raw']['asset_name'] = 'OTHER#001'
+		with self.assertRaisesRegex(ValueError, 'standardized DeFi Tome schema'):
+			validate_unique_asset_metadata('COLLECTIBLE#001', payload)
 
 
 class AtomicSwapCreationTestCase(TestCase):

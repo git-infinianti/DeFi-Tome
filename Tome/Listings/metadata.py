@@ -95,10 +95,16 @@ def validate_unique_asset_metadata(asset_name, metadata_payload, source_cid=''):
     if not isinstance(raw_metadata, dict):
         raise ValueError('Unique asset metadata must retain the original minted payload.')
 
-    raw_schema = str(raw_metadata.get('schema') or '').strip()
-    raw_version = raw_metadata.get('version')
-    raw_asset_name = str(raw_metadata.get('asset_name') or '').strip().upper()
-    if raw_schema != UNIQUE_METADATA_SCHEMA or str(raw_version) != str(UNIQUE_METADATA_VERSION) or raw_asset_name != expected_asset_name:
+    # Assets minted before the raw payload carried these fields omit them, and
+    # their on-chain metadata cannot be corrected, so only a conflict is refused.
+    raw_schema = str(raw_metadata.get('schema') or UNIQUE_METADATA_SCHEMA).strip()
+    raw_version = str(raw_metadata.get('version') or UNIQUE_METADATA_VERSION)
+    raw_asset_name = str(raw_metadata.get('asset_name') or expected_asset_name).strip().upper()
+    if (
+        raw_schema != UNIQUE_METADATA_SCHEMA
+        or raw_version != str(UNIQUE_METADATA_VERSION)
+        or raw_asset_name != expected_asset_name
+    ):
         raise ValueError('Unique asset metadata was not minted with the standardized DeFi Tome schema.')
 
     return normalize_unique_asset_metadata(expected_asset_name, metadata_payload, source_cid=source_cid)
@@ -108,6 +114,9 @@ def build_unique_metadata_payload(root_name, asset_tag, name, description, image
     """Build a standardized metadata payload for newly minted unique assets."""
     asset_name = f"{str(root_name).strip().upper()}#{str(asset_tag).strip()}"
     draft = {
+        'schema': UNIQUE_METADATA_SCHEMA,
+        'version': UNIQUE_METADATA_VERSION,
+        'asset_name': asset_name,
         'name': str(name or asset_name).strip() or asset_name,
         'description': str(description or '').strip(),
         'image': str(image or '').strip(),

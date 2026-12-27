@@ -1,0 +1,637 @@
+#!/usr/bin/env python3
+"""End-to-end wallet, asset and atomic-swap scenarios on a throwaway regtest node.
+
+The script starts its own evrmored in a temporary data directory, points the
+application at it, and drives the application's own transaction builders and
+views. Only IPFS is stubbed. Results are checked against the node directly, not
+just against the application's database. No existing database, wallet or network
+is touched, and everything is removed on exit.
+
+    python scripts/e2e_regtest.py --evrmored /path/to/evrmored
+    python scripts/e2e_regtest.py --evrmored /path/to/evrmored --only transfer,expired
+
+Evrmore regtest uses the same address and key prefixes as testnet, so the
+application runs in its normal testnet mode.
+"""
+
+import argparse
+import json
+import logging
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from contextlib import contextmanager
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import requests
+
+TOME_DIR = Path(__file__).resolve().parent.parent / 'Tome'
+STUB_CID = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+MAX_FEE = Decimal('0.5')
+ROOT = 'TOMEE2E'
+COIN = 'TOMECOIN'
+CHANNEL = f'{ROOT}~SWAPS'
+REAL_POST = requests.post
+# From CRegTestParams in Evrmore's src/chainparams.cpp. Evrmore Core has no RPC
+# that lists these, and the application only ships the mainnet set.
+REGTEST_BURN_ADDRESSES = {
+    'issue_asset': 'n1issueAssetXXXXXXXXXXXXXXXXWdnemQ',
+    'issue_unique_asset': 'n1issueUniqueAssetXXXXXXXXXXS4695i',
+    'issue_msg_channel_asset': 'n1issueMsgChanneLAssetXXXXXXT2PBdD',
+}
+
+
+class CheckFailed(Exception):
+    """A scenario's expected outcome was not met."""
+
+
+def check(condition, message):
+    if not condition:
+        raise CheckFailed(message)
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+class Node:
+    """A private regtest evrmored, queried independently of the application."""
+
+    def __init__(self, binary, datadir):
+        self.binary = binary
+        self.datadir = datadir
+        self.port = free_port()
+        self.user = 'e2e'
+        self.password = secrets.token_hex(16)
+        self.url = f'http://127.0.0.1:{self.port}/'
+        self.process = None
+
+    def start(self, timeout=120):
+        with open(self.datadir / 'node.out', 'ab') as output:
+            self.process = subprocess.Popen(
+                [
+                    self.binary, '-regtest', '-server', '-listen=0', '-dnsseed=0',
+                    '-disablewallet', '-txindex', '-addressindex', '-assetindex',
+                    '-spentindex', '-timestampindex', f'-datadir={self.datadir}',
+                    f'-rpcport={self.port}', f'-rpcuser={self.user}',
+                    f'-rpcpassword={self.password}', '-rpcallowip=127.0.0.1',
+                ],
+                stdout=output, stderr=subprocess.STDOUT,
+            )
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise RuntimeError(f'evrmored exited with {self.process.returncode}: {self.log_tail()}')
+            try:
+                self.rpc('getblockcount')
+                return
+            except Exception:
+                time.sleep(0.3)
+        raise RuntimeError(f'evrmored did not answer within {timeout}s: {self.log_tail()}')
+
+    def stop(self):
+        if self.process is None or self.process.poll() is not None:
+            return
+        try:
+            self.rpc('stop')
+            self.process.wait(timeout=60)
+        except Exception:
+            self.process.kill()
+            self.process.wait(timeout=30)
+
+    def log_tail(self):
+        path = self.datadir / 'node.out'
+        return path.read_text(errors='replace')[-1500:] if path.exists() else ''
+
+    def rpc(self, method, *params):
+        response = REAL_POST(
+            self.url,
+            json={'jsonrpc': '1.0', 'id': 'e2e', 'method': method, 'params': list(params)},
+            auth=(self.user, self.password),
+            timeout=60,
+        )
+        body = json.loads(response.text, parse_float=Decimal)
+        if body.get('error'):
+            raise RuntimeError(f'{method}: {body["error"]}')
+        return body['result']
+
+    def mine(self, address, blocks=1):
+        while blocks > 0:
+            step = min(blocks, 50)
+            self.rpc('generatetoaddress', step, address)
+            blocks -= step
+
+    def evr(self, address):
+        balance = self.rpc('getaddressbalance', {'addresses': [address]})
+        return Decimal(int(balance['balance'])) / Decimal(10 ** 8)
+
+    def asset(self, address, name):
+        balances = self.rpc('listassetbalancesbyaddress', address) or {}
+        return Decimal(str(balances.get(name, 0)))
+
+    def confirmations(self, txid):
+        return int(self.rpc('getrawtransaction', txid, True).get('confirmations') or 0)
+
+
+class BroadcastFault:
+    """Interfere with one chosen sendrawtransaction call made by the application."""
+
+    def __init__(self, skip, action):
+        self.skip = skip
+        self.action = action
+        self.fired = False
+
+    def __call__(self, url, *args, **kwargs):
+        payload = kwargs.get('json') or {}
+        if payload.get('method') == 'sendrawtransaction' and not self.fired:
+            if self.skip:
+                self.skip -= 1
+            else:
+                self.fired = True
+                return self.action(url, *args, **kwargs)
+        return REAL_POST(url, *args, **kwargs)
+
+
+@contextmanager
+def broadcast_fault(skip, action):
+    fault = BroadcastFault(skip, action)
+    with patch('Tome.rpc_client.requests.post', fault):
+        yield fault
+
+
+def configure_django(node, workdir):
+    os.environ.update({
+        'DJANGO_SETTINGS_MODULE': 'Tome.settings',
+        'DJANGO_SECRET_KEY': secrets.token_hex(32),
+        'DJANGO_DEBUG': 'True',
+        'DEFAULT_EVRMORE_NETWORK': 'testnet',
+        'DEFAULT_EVRMORE_RPC_ENDPOINT_MODE': 'local',
+        'RPC_TESTNET_URL': node.url,
+        'RPC_TESTNET_USER': node.user,
+        'RPC_TESTNET_PASSWORD': node.password,
+        'RPC_TIMEOUT_SECONDS': '60',
+        'EVRMORE_AUTH_DATABASE_PATH': str(workdir / 'auth.sqlite3'),
+        # Nothing in these scenarios may leave the machine.
+        'EVRMORE_PUBLIC_RPC_TESTNET_URL': 'http://127.0.0.1:9/',
+        'EVRMORE_PUBLIC_RPC_MAINNET_URL': 'http://127.0.0.1:9/',
+    })
+    sys.path.insert(0, str(TOME_DIR))
+
+    from django.conf import settings
+    settings.DATABASES['default']['NAME'] = workdir / 'e2e.sqlite3'
+    settings.ALLOWED_HOSTS = ['testserver']
+
+    import django
+    django.setup()
+    logging.disable(logging.CRITICAL)
+
+    from django.core.management import call_command
+    call_command('migrate', verbosity=0)
+
+
+class World:
+    """Users, assets and helpers shared by the scenarios."""
+
+    def __init__(self, node):
+        self.node = node
+        self.metadata = {}
+        self.operator = self.make_user('operator', staff=True)
+        self.seller = self.make_user('seller')
+        self.buyer = self.make_user('buyer')
+        self.other = self.make_user('other')
+        self.miner = self.make_user('miner')
+
+    def make_user(self, name, staff=False):
+        from django.contrib.auth.models import User
+        from hdwallet.entropies import BIP39Entropy
+        from Settings.models import UserProfile
+        from Wallet.models import UserWallet, WalletAddress
+        from Wallet.wallet import Wallet
+
+        user = User.objects.create_user(name, password='e2e-only', is_staff=staff)
+        UserProfile.objects.update_or_create(
+            user=user, defaults={'network_mode': 'testnet', 'rpc_endpoint_mode': 'local'},
+        )
+        stored = UserWallet.objects.create(
+            user=user, name=name, entropy=BIP39Entropy.generate(128), passphrase='',
+        )
+        keys = Wallet(stored.entropy, stored.passphrase, network_mode='testnet')
+        address, wif = keys.get_address(0), keys.get_wif(0)
+        WalletAddress.objects.create(
+            wallet=stored, network_mode='testnet', address=address, wif=wif,
+            account=0, index=0, is_change=False,
+        )
+        return SimpleNamespace(user=user, address=address, wif=wif)
+
+    def mine(self, blocks=1):
+        self.node.mine(self.miner.address, blocks)
+
+    def send_evr(self, sender, receiver, amount):
+        from Wallet.rpc import create_and_send_evr_transaction
+        return create_and_send_evr_transaction(
+            from_address=sender.address, to_address=receiver.address,
+            amount_evr=amount, wif_keys=[sender.wif],
+        )['txid']
+
+    def send_asset(self, sender, receiver, name, quantity):
+        from Wallet.rpc import create_and_send_asset_transfer_transaction
+        return create_and_send_asset_transfer_transaction(
+            from_address=sender.address, to_address=receiver.address,
+            asset_name=name, asset_quantity=quantity, wif_keys=[sender.wif],
+        )['txid']
+
+    def issue(self, kind, name, **parameters):
+        from Wallet.asset_creation import create_asset_for_user
+        result = create_asset_for_user(
+            self.operator.user, self.operator.address, self.operator.wif,
+            kind, name, parameters=parameters, broadcast=True,
+        )
+        self.mine()
+        check(self.node.confirmations(result['txid']) == 1, f'{name} issuance did not confirm')
+        return result['txid']
+
+    def seller_unique(self, tag):
+        """Mint ROOT#tag and hand it to the seller."""
+        from Wallet.models import AssetCreationRequest
+        name = f'{ROOT}#{tag}'
+        self.issue(AssetCreationRequest.KIND_UNIQUE, name, ipfs_hash=STUB_CID)
+        self.send_asset(self.operator, self.seller, name, 1)
+        self.mine()
+        check(self.node.asset(self.seller.address, name) == 1, f'seller did not receive {name}')
+        return name
+
+    def offer(self, asset, token='EVR', amount='10', expires_in=timedelta(days=1)):
+        from django.utils import timezone
+        from DeFi.models import SwapOffer
+        return SwapOffer.objects.create(
+            initiator=self.seller.user, offer_token=asset, offer_amount=Decimal('1'),
+            request_token=token, request_amount=Decimal(amount), network_mode='testnet',
+            expires_at=timezone.now() + expires_in,
+        )
+
+    def client(self, account):
+        from django.test import Client
+        client = Client()
+        client.force_login(account.user)
+        return client
+
+    def accept(self, offer):
+        """Accept as the buyer; return the messages shown to them."""
+        from django.contrib.messages import get_messages
+        from django.urls import reverse
+        response = self.client(self.buyer).post(reverse('accept_swap_offer', args=[offer.pk]))
+        check(response.status_code == 302, f'accept returned HTTP {response.status_code}')
+        return [str(message) for message in get_messages(response.wsgi_request)]
+
+    def reload(self, offer):
+        from DeFi.models import SwapOffer
+        return SwapOffer.objects.filter(pk=offer.pk).first()
+
+    def locks(self, offer, status='locked'):
+        from DeFi.models import SwapFundingLock
+        return SwapFundingLock.objects.filter(swap_offer_id=offer.pk, status=status).count()
+
+    def reconcile(self):
+        from django.core.management import call_command
+        with open(os.devnull, 'w') as devnull:
+            call_command(
+                'reconcile_swap_settlements', '--network', 'testnet',
+                '--min-age-minutes', '0', '--rebroadcast', stdout=devnull,
+            )
+
+    def unpublished_events(self, offer):
+        """Name channel events for this offer that never reached the chain."""
+        from API.models import AtomicSwapTransferMessage
+        messages = AtomicSwapTransferMessage.objects.filter(swap_offer_id=offer.pk).exclude(status='broadcasted')
+        return ''.join(
+            f'\n      note: {message.stage} was not published: {message.error_message}' for message in messages
+        )
+
+    def snapshot(self, asset, token=None):
+        chain = self.node
+        return SimpleNamespace(
+            seller_asset=chain.asset(self.seller.address, asset),
+            buyer_asset=chain.asset(self.buyer.address, asset),
+            seller_evr=chain.evr(self.seller.address),
+            buyer_evr=chain.evr(self.buyer.address),
+            seller_token=chain.asset(self.seller.address, token) if token else None,
+            buyer_token=chain.asset(self.buyer.address, token) if token else None,
+        )
+
+    def check_evr_swap(self, before, after, price):
+        price = Decimal(price)
+        check((before.seller_asset, after.seller_asset) == (1, 0), 'the seller still holds the asset')
+        check((before.buyer_asset, after.buyer_asset) == (0, 1), 'the buyer does not hold the asset')
+        check(after.seller_evr - before.seller_evr == price,
+              f'seller received {after.seller_evr - before.seller_evr} EVR, expected {price}')
+        fee = before.buyer_evr - after.buyer_evr - price
+        check(0 < fee < MAX_FEE, f'buyer paid an unexpected fee of {fee} EVR')
+        return fee
+
+
+def setup_chain(world):
+    """Mine spendable coins, then create the root, token and messaging channel."""
+    from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
+    from API.models import MessageChannelPolicy
+    from API.unified_workflow_policy import (
+        UNIFIED_WORKFLOW_CHANNEL_KEY,
+        UNIFIED_WORKFLOW_POLICY_VERSION,
+    )
+    from Wallet.models import AssetCreationRequest
+
+    # The app does not skip immature coinbase outputs, so no scenario account
+    # mines after its own rewards have matured.
+    world.node.mine(world.operator.address, 5)
+    world.mine(100)
+    world.issue(AssetCreationRequest.KIND_MAIN, ROOT, quantity='1', units=0, reissuable=True)
+    world.issue(AssetCreationRequest.KIND_MAIN, COIN, quantity='1000', units=2, reissuable=False)
+    world.issue(AssetCreationRequest.KIND_MESSAGING, CHANNEL, ipfs_hash=STUB_CID)
+    check(world.node.asset(world.operator.address, CHANNEL) == 1, 'channel asset is not held by the operator')
+    # Chain metadata verification reads IPFS, so the verified state is set here.
+    MessageChannelPolicy.objects.create(
+        channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY, channel_name=CHANNEL, network_mode='testnet',
+        version=UNIFIED_WORKFLOW_POLICY_VERSION, status='active',
+        owner_account=world.operator.user, manager_account=world.operator.user,
+        allowed_stages=list(DEFAULT_ALLOWED_STAGES),
+        chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
+    )
+    for account in (world.seller, world.buyer):
+        world.send_evr(world.operator, account, Decimal('500'))
+        world.mine()
+    world.send_asset(world.operator, world.buyer, COIN, Decimal('100'))
+    world.mine()
+
+
+def scenario_transfer(world):
+    """EVR transfer through the wallet's raw transaction builder"""
+    before = (world.node.evr(world.buyer.address), world.node.evr(world.other.address))
+    txid = world.send_evr(world.buyer, world.other, Decimal('12.5'))
+    world.mine()
+    check(world.node.confirmations(txid) == 1, 'transfer did not confirm')
+    received = world.node.evr(world.other.address) - before[1]
+    check(received == Decimal('12.5'), f'recipient got {received} EVR')
+    fee = before[0] - world.node.evr(world.buyer.address) - Decimal('12.5')
+    check(0 < fee < MAX_FEE, f'unexpected fee {fee}')
+    return f'fee {fee} EVR'
+
+
+def scenario_issue(world):
+    """Root and unique assets issued with owner token kept"""
+    node, operator = world.node, world.operator
+    check(node.asset(operator.address, ROOT) == 1, 'root asset missing')
+    check(node.asset(operator.address, f'{ROOT}!') == 1, 'owner token missing')
+    name = world.seller_unique('MINTED')
+    check(node.asset(operator.address, f'{ROOT}!') == 1, 'owner token was lost while minting a unique asset')
+    data = node.rpc('getassetdata', name)
+    check(data['ipfs_hash'] == STUB_CID, f'on-chain metadata hash is {data.get("ipfs_hash")}')
+    return name
+
+
+def scenario_swap_evr(world):
+    """Unique-for-EVR swap, listed and accepted through the site"""
+    from django.urls import reverse
+    from DeFi.models import SwapOffer
+    from Listings.metadata import build_unique_metadata_payload
+
+    asset = world.seller_unique('EVRSWAP')
+    payload, _version = build_unique_metadata_payload(
+        root_name=ROOT, asset_tag='EVRSWAP', name='E2E', description='E2E', image=f'ipfs://{STUB_CID}',
+    )
+    world.metadata['payload'] = payload
+    response = world.client(world.seller).post(reverse('create_listing'), {
+        'price': '25', 'token_offered': asset, 'preferred_token': 'EVR', 'expiry_days': '7',
+    })
+    offer = SwapOffer.objects.filter(offer_token=asset).first()
+    if offer is None:
+        from django.contrib.messages import get_messages
+        raise CheckFailed(f'listing was not created: {[str(m) for m in get_messages(response.wsgi_request)]}')
+    world.mine()
+
+    before = world.snapshot(asset)
+    shown = world.accept(offer)
+    offer = world.reload(offer)
+    check(offer.status == 'completed', f'offer is {offer.status}: {shown} {offer.settlement_error}')
+    world.mine()
+    check(world.node.confirmations(offer.settlement_txid) == 1, 'recorded settlement did not confirm')
+    fee = world.check_evr_swap(before, world.snapshot(asset), '25')
+    check(world.locks(offer) == 0, 'funding locks were left behind')
+    return f'fee {fee} EVR{world.unpublished_events(offer)}'
+
+
+def scenario_swap_asset(world):
+    """Unique-for-fungible swap with token change"""
+    asset = world.seller_unique('COINSWAP')
+    offer = world.offer(asset, token=COIN, amount='12.34')
+    before = world.snapshot(asset, COIN)
+    shown = world.accept(offer)
+    offer = world.reload(offer)
+    check(offer.status == 'completed', f'offer is {offer.status}: {shown} {offer.settlement_error}')
+    world.mine()
+    after = world.snapshot(asset, COIN)
+    check((after.seller_asset, after.buyer_asset) == (0, 1), 'unique asset did not change hands')
+    check(after.seller_token - before.seller_token == Decimal('12.34'), 'seller token credit is wrong')
+    check(before.buyer_token - after.buyer_token == Decimal('12.34'), 'buyer token debit is wrong')
+    check(world.node.confirmations(offer.settlement_txid) == 1, 'recorded settlement did not confirm')
+
+
+def scenario_double_spend(world):
+    """Double spends refused, by the node and by the swap flow"""
+    from Wallet.rpc import create_raw_asset_transfer_transaction, sign_and_broadcast_raw_transaction
+
+    asset = world.seller_unique('DOUBLE')
+    conflicting = [
+        create_raw_asset_transfer_transaction(
+            from_address=world.seller.address, to_address=receiver.address,
+            asset_name=asset, asset_quantity=1,
+        )['raw_tx']
+        for receiver in (world.other, world.buyer)
+    ]
+    offer = world.offer(asset)
+    buyer_evr = world.node.evr(world.buyer.address)
+    first = sign_and_broadcast_raw_transaction(conflicting[0], wif_keys=[world.seller.wif])
+    try:
+        sign_and_broadcast_raw_transaction(conflicting[1], wif_keys=[world.seller.wif])
+    except Exception as exc:
+        rejection = str(exc)
+    else:
+        raise CheckFailed('a second spend of the same input was accepted')
+
+    world.accept(offer)
+    offer = world.reload(offer)
+    check(offer.status == 'pending', f'offer is {offer.status} after its asset was spent elsewhere')
+    check(world.locks(offer) == 0, 'funding locks were left behind')
+    world.mine()
+    check(world.node.confirmations(first) == 1, 'the first spend did not confirm')
+    check(world.node.asset(world.other.address, asset) == 1, 'the asset is not with the first recipient')
+    check(world.node.evr(world.buyer.address) == buyer_evr, 'the buyer lost EVR on a refused swap')
+    return rejection.splitlines()[0][:80]
+
+
+def recovered_swap(world, offer, asset, before, price):
+    """After an interrupted broadcast, reconcile and check that the swap settled exactly once."""
+    offer = world.reload(offer)
+    check(offer is not None, 'the interrupted offer was deleted')
+    check(offer.status in {'settling', 'completed'}, f'offer is {offer.status} after an uncertain broadcast')
+    if offer.status == 'settling':
+        check(world.locks(offer) == 2, 'funds were unlocked while the outcome was unknown')
+        world.reconcile()
+        offer = world.reload(offer)
+    world.mine()
+    check(offer.status == 'completed', f'offer is {offer.status} after reconciliation: {offer.settlement_error}')
+    world.check_evr_swap(before, world.snapshot(asset), price)
+    check(world.node.confirmations(offer.settlement_txid) >= 1, 'recorded settlement did not confirm')
+    check(world.locks(offer) == 0, 'funding locks were left behind')
+    return 'reconciled to completed'
+
+
+def scenario_node_stopped(world):
+    """Node stops just before the settlement broadcast"""
+    asset = world.seller_unique('STOPPED')
+    offer = world.offer(asset, amount='7')
+    before = world.snapshot(asset)
+
+    def stop_node(url, *args, **kwargs):
+        world.node.stop()
+        return REAL_POST(url, *args, **kwargs)
+
+    # The first broadcast is the settlement_lock_created channel message.
+    with broadcast_fault(1, stop_node) as fault:
+        world.accept(offer)
+    check(fault.fired, 'the settlement broadcast was never attempted')
+    check(world.reload(offer).status != 'completed', 'offer completed although nothing was broadcast')
+    world.node.start()
+    unchanged = world.snapshot(asset)
+    check(unchanged.seller_asset == 1 and unchanged.buyer_asset == 0, 'asset moved without a broadcast')
+    return recovered_swap(world, offer, asset, before, '7')
+
+
+def scenario_reply_lost(world):
+    """Settlement reaches the node but its reply is lost"""
+    asset = world.seller_unique('REPLYLOST')
+    offer = world.offer(asset, amount='6')
+    before = world.snapshot(asset)
+
+    def lose_reply(url, *args, **kwargs):
+        REAL_POST(url, *args, **kwargs)
+        raise requests.exceptions.ReadTimeout('e2e: reply lost')
+
+    with broadcast_fault(1, lose_reply) as fault:
+        world.accept(offer)
+    check(fault.fired, 'the settlement broadcast was never attempted')
+    result = recovered_swap(world, offer, asset, before, '6')
+    world.mine()
+    world.check_evr_swap(before, world.snapshot(asset), '6')
+    return result
+
+
+def scenario_restart(world):
+    """Node restart keeps an unconfirmed transfer and the app reconnects"""
+    before = world.node.evr(world.other.address)
+    txid = world.send_evr(world.seller, world.other, Decimal('3'))
+    world.node.stop()
+    world.node.start()
+    deadline = time.monotonic() + 30
+    while txid not in world.node.rpc('getrawmempool'):
+        check(time.monotonic() < deadline, 'unconfirmed transfer was lost in the restart')
+        time.sleep(0.3)
+    world.mine()
+    second = world.send_evr(world.seller, world.other, Decimal('2'))
+    world.mine()
+    check(world.node.confirmations(txid) == 2 and world.node.confirmations(second) == 1, 'transfers did not confirm')
+    check(world.node.evr(world.other.address) - before == 5, 'recipient balance is wrong')
+
+
+def scenario_expired(world):
+    """Expired offer cannot be accepted"""
+    asset = world.seller_unique('EXPIRED')
+    offer = world.offer(asset, expires_in=timedelta(seconds=-1))
+    before = world.snapshot(asset)
+    world.accept(offer)
+    stored = world.reload(offer)
+    check(stored is None or stored.status == 'expired', f'offer is {stored and stored.status}')
+    check(world.locks(offer) == 0, 'funding locks were created')
+    world.mine()
+    check(world.snapshot(asset) == before, 'balances changed for an expired offer')
+
+
+SCENARIOS = {
+    'transfer': scenario_transfer,
+    'issue': scenario_issue,
+    'swap-evr': scenario_swap_evr,
+    'swap-asset': scenario_swap_asset,
+    'double-spend': scenario_double_spend,
+    'node-stopped': scenario_node_stopped,
+    'reply-lost': scenario_reply_lost,
+    'restart': scenario_restart,
+    'expired': scenario_expired,
+}
+
+
+def run(world, names):
+    failures = 0
+    for name in names:
+        scenario = SCENARIOS[name]
+        try:
+            detail = scenario(world)
+            outcome = 'PASS'
+        except Exception as exc:
+            failures += 1
+            outcome, detail = 'FAIL', f'{type(exc).__name__}: {exc}'
+            if not isinstance(exc, CheckFailed):
+                traceback.print_exc()
+        print(f'{outcome}  {name:<13} {scenario.__doc__}' + (f'\n      {detail}' if detail else ''), flush=True)
+        # Leave the next scenario a running node and an empty mempool.
+        if world.node.process.poll() is not None:
+            world.node.start()
+        world.mine()
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--evrmored', default=shutil.which('evrmored'), help='Path to the evrmored binary.')
+    parser.add_argument('--only', help=f'Comma-separated scenarios from: {", ".join(SCENARIOS)}')
+    options = parser.parse_args()
+    if not options.evrmored or not os.access(options.evrmored, os.X_OK):
+        parser.error('evrmored was not found; pass --evrmored /path/to/evrmored')
+    names = options.only.split(',') if options.only else list(SCENARIOS)
+    unknown = [name for name in names if name not in SCENARIOS]
+    if unknown:
+        parser.error(f'unknown scenario: {", ".join(unknown)}')
+
+    workdir = Path(tempfile.mkdtemp(prefix='tome-e2e-'))
+    node = Node(options.evrmored, workdir)
+    try:
+        node.start()
+        configure_django(node, workdir)
+        from Wallet.rpc import BURN_ADDRESS_FALLBACKS
+        world = None
+        with (
+            patch.dict(BURN_ADDRESS_FALLBACKS, REGTEST_BURN_ADDRESSES),
+            patch('Media.kubo_api.KuboAPIUploader.upload_bytes', return_value=SimpleNamespace(cid=STUB_CID, name='e2e')),
+            patch('Media.kubo_api.KuboAPIUploader.download_json', side_effect=lambda *a, **k: world.metadata['payload']),
+        ):
+            world = World(node)
+            setup_chain(world)
+            failures = run(world, names)
+        print(f'\n{len(names) - failures} of {len(names)} scenarios passed')
+        return 1 if failures else 0
+    finally:
+        node.stop()
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
