@@ -1,0 +1,179 @@
+# Operator runbook
+
+For whoever runs a DeFi Tome server. The server holds its users' wallet keys, so
+treat the host, its database, its backups and its environment as secrets. Scope
+is testnet; see [release criteria](TESTNET_RELEASE_CRITERIA.md) before going further.
+
+Run every command from `Tome/` with the virtual environment active.
+
+## Setup
+
+1. Install Python 3.12, then `pip install -r requirements.txt`.
+2. Copy `.env.example` to `.env` at the repository root and make it readable
+   only by the service account (`chmod 600 .env`).
+3. Fill in the required values below.
+4. `python manage.py migrate`, then `python manage.py check --deploy`.
+5. `python manage.py createsuperuser`, then
+   `python manage.py bootstrap_access_scaffold`.
+
+Do not expose `manage.py runserver`. Use a WSGI server behind an HTTPS proxy.
+
+### Required environment
+
+| Variable | Value |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | Random, unique to this deployment |
+| `DJANGO_DEBUG` | `False` on any shared machine |
+| `DJANGO_ALLOWED_HOSTS` | Exact host names, never `*` |
+| `WALLET_ENCRYPTION_KEYS` | Comma-separated Fernet keys, newest first |
+| `EVRMORE_AUTH_JWT_SECRET` | Random, different from `DJANGO_SECRET_KEY` |
+| `DEFAULT_EVRMORE_NETWORK` | `testnet` |
+| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node |
+| `CHAIN_BROADCAST_PAUSED` | `False` in normal running |
+| `MAINNET_BROADCAST_ENABLED` | `False` until a mainnet pilot is approved |
+
+Generate a Django or JWT secret, then a wallet encryption key:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(50))"
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+**Losing every wallet encryption key makes the stored wallets unrecoverable.**
+Back the key up before the first wallet is created.
+
+## Node
+
+Run your own Evrmore node on testnet, with these set in `evrmore.conf`:
+
+```ini
+testnet=1
+server=1
+txindex=1
+assetindex=1
+addressindex=1
+rpcbind=127.0.0.1
+rpcallowip=127.0.0.1
+rpcuser=<user>
+rpcpassword=<long random password>
+```
+
+Turning on an index for an existing node needs a reindex. Never expose the RPC
+port: private keys are sent over it when a transaction is signed. Each user must
+choose the **local** endpoint in Settings to sign. The public endpoint is for
+reading only.
+
+### Nodes used with older versions
+
+Older versions passed the wallet **seed** to the node as the label of an imported
+address, and could send private keys to the public RPC server. Upgrading does not
+undo that. Treat every wallet created before this release as exposed:
+
+1. Create new wallets after upgrading and move funds and assets into them.
+2. Retire the old node wallet file and its backups; both hold the seeds.
+3. Do not reuse the old addresses.
+
+## Encryption key rotation
+
+1. Pause broadcasts and take a backup.
+2. Put a new key **first** in `WALLET_ENCRYPTION_KEYS`, keep the old one after it,
+   and restart.
+3. `python manage.py rotate_wallet_encryption`
+4. Open a wallet's backup page to confirm it still decrypts.
+5. Remove the old key from the environment and restart. Keep it offline for as
+   long as you keep any backup taken before the rotation.
+
+## Backups
+
+Back up both, daily and before every upgrade, and **store them separately**.
+Either one alone is useless to restore from, and together they give full control
+of user funds.
+
+- The database: `sqlite3 db.sqlite3 ".backup '/secure/path/db-$(date +%F).sqlite3'"`
+- The environment secrets, above all `WALLET_ENCRYPTION_KEYS`.
+
+### Restore
+
+1. Set `CHAIN_BROADCAST_PAUSED=True` and stop the app.
+2. Restore the database and the encryption keys that were in use at that time.
+3. `python manage.py migrate`, then `python manage.py check`.
+4. Start the app and confirm a wallet page opens.
+5. The chain has moved on since the backup. Run
+   `python manage.py reconcile_swap_settlements --network testnet` and compare
+   recent swaps, orders and poker hands with the chain **before** unpausing.
+
+Rehearse this on a separate machine at least once a quarter.
+
+## Scheduled jobs
+
+| Job | How often |
+| --- | --- |
+| `reconcile_swap_settlements --network testnet` | 5 minutes |
+| `reconcile_unique_mint_requests --network testnet` | 5 minutes |
+| `purge_expired_swap_offers --network testnet` | Hourly |
+| `reconcile_channel --channel <key> --network testnet` | 15 minutes |
+| `reconcile_dec_channel --network testnet` | 15 minutes |
+| Backups | Daily |
+
+<!-- ORDER_BOOK_RECONCILE_JOB: add the order book reconcile command here. -->
+
+## Daily checks
+
+- The node is synced: compare `getblockcount` with a public explorer.
+- No swap has been in `settling` for more than 30 minutes.
+- No poker hand is in `reconciliation_required`.
+- Open channel reconciliation issues in the admin have an owner.
+- Last night's backup exists and has a sensible size.
+- The log has no burst of failed logins or `RPC call failed` lines.
+
+## Pausing all broadcasts
+
+Set `CHAIN_BROADCAST_PAUSED=True` and restart every app process and scheduled
+job. Reading, browsing and login keep working; nothing new is sent to the chain.
+Transactions sent before the pause can still confirm. Set it back to `False` and
+restart to resume, after reconciling.
+
+Mainnet has its own switch: `MAINNET_BROADCAST_ENABLED` must be `True` before
+anything is sent there.
+
+## Stuck swaps
+
+A swap stays in `settling` when the server could not tell whether its transaction
+reached the network. Do not edit the row by hand first.
+
+1. Observe. This never broadcasts:
+   `python manage.py reconcile_swap_settlements --network testnet`
+   (`--limit` caps the batch and `--min-age-minutes` skips recent swaps).
+   It completes swaps found on chain and reopens those that can no longer happen.
+2. If a swap is not on the chain, resend its **same** signed transaction, which
+   cannot pay twice: add `--rebroadcast`. Swaps older than
+   `--max-rebroadcast-age-hours` are skipped.
+3. If it still needs an operator, check both parties' addresses in an explorer.
+   Only when you are sure the transaction never happened, release it:
+   `python manage.py reconcile_swap_settlements --release-offer <ID>`
+
+Releasing a swap that did reach the chain lets the assets be offered twice.
+
+## Uncertain orders
+
+If an order's settlement outcome is unknown, look for the transaction in both
+parties' address history before anyone places the order again.
+
+<!-- ORDER_BOOK_RECONCILE_RECOVERY: add the order book reconcile command here. -->
+
+## Poker hands
+
+A hand marked `reconciliation_required` took the wager but may not have paid the
+reward. Check its `reward_txid` and the player's address, pay manually if it is
+owed, and record the transaction id. The app never retries by itself.
+
+## Incidents
+
+1. **Contain.** Pause broadcasts. If keys may have leaked, take the app offline.
+2. **Preserve.** Copy the database, logs and node `debug.log` before changing anything.
+3. **Assess.** Which wallets, which network, which transactions?
+4. **Act.** For leaked wallet keys, move funds to new wallets at once. Rotating the
+   encryption key does not help, because the wallet keys themselves are known.
+   For other leaked secrets, rotate the secret and end all sessions.
+5. **Tell users** what happened, what is at risk and what to do.
+6. **Resume** only after reconciling, then write up the cause and the fix.
