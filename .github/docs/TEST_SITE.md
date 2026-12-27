@@ -92,6 +92,43 @@ administrator, with a wallet that holds at least 610 test EVR:
 
 ## Open it to other people (optional)
 
+Anyone with the address can sign up. The server holds the keys of every wallet on it, so
+tell people it is a test and keep the computer itself secure. The site is offline while the
+computer is off or asleep.
+
+### With your own domain
+
+The domain's DNS must be on [Cloudflare](https://www.cloudflare.com/), whose free plan is
+enough. A tunnel then connects the site from any computer or server, without opening
+anything in the router and without a certificate to manage.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/), go to **Networking >
+   Tunnels**, create a tunnel named `defitome` and choose **Docker**. Copy only the long
+   token at the end of the command it shows. Treat it like a password.
+2. In `deploy/.env`, set these three values. Add a line if it is missing, and keep `bot` in
+   the first one if you use the bot:
+
+   ```ini
+   COMPOSE_PROFILES=domain
+   PUBLIC_HOST=example.com
+   CLOUDFLARE_TUNNEL_TOKEN=the-token
+   ```
+
+3. Start the site again. The tunnel shows as **Healthy** in Cloudflare.
+4. Open your domain in the dashboard and go to **DNS > Records**. Delete the **A**, **AAAA**
+   and **CNAME** records whose name is the bare domain, because they point to the old page.
+   Leave every **MX** and **TXT** record, which your email needs.
+5. Back in the tunnel, add a route of type **Published application**. Leave the subdomain
+   empty, pick your domain, and enter `http://site:8000` as the service URL. Cloudflare
+   creates the DNS record.
+6. Under **SSL/TLS > Edge Certificates**, turn on **Always Use HTTPS**.
+7. To send `www` to the bare domain, keep a proxied `www` record and add the rule template
+   **Redirect from WWW to root** under **Rules**.
+
+If the page does not open, run `./test-site.sh logs domain`.
+
+### With a free address
+
 [Tailscale](https://tailscale.com/) gives the site a free, permanent `https` address
 without a domain or router changes. Its free plan is for non-commercial use.
 
@@ -105,16 +142,13 @@ without a domain or router changes. Its free plan is for non-commercial use.
 4. Copy its full name, such as `defitome.tail1234.ts.net`, into `PUBLIC_HOST` in
    `deploy/.env` and start the site again. The first visit can take a minute.
 
-Anyone with the address can sign up. The server holds the keys of every wallet on it, so
-tell people it is a test and keep the computer itself secure.
-
 ## Discord bot (optional)
 
 1. Create an application and bot in the
    [Discord Developer Portal](https://discord.com/developers/applications). Under **Bot**,
    turn on all three **Privileged Gateway Intents**, or the bot cannot start.
 2. In `deploy/.env`, set `DISCORD_BOT_TOKEN`, and add `bot` to the profiles, for example
-   `COMPOSE_PROFILES=public,bot`. Start the site again.
+   `COMPOSE_PROFILES=domain,bot`. Start the site again.
 
 The link between the bot and the site is already set up. The bot's channel is in
 `configuration.json` in the Evrmore-Bot repository. To run your own copy of the bot, set
@@ -123,7 +157,9 @@ The link between the bot and the site is already set up. The bot's channel is in
 ## Google and Discord sign-in (optional)
 
 Set `PUBLIC_HOST` first, then follow [the steps](SOCIAL_SIGN_IN.md) and put the four
-values in `deploy/.env`. The return addresses start with `https://` and your public host.
+values in `deploy/.env`. The return addresses are
+`https://YOUR_PUBLIC_HOST/user/social/google/callback/` and
+`https://YOUR_PUBLIC_HOST/user/social/discord/callback/`.
 
 ## Where to run it
 
@@ -155,4 +191,4 @@ except files people uploaded, which are in `defitome_ipfs-data`.
 Site, jobs, node, IPFS and backups were run together on Linux with the released Evrmore
 1.1.0 node on a private chain: sign-up, wallet, sending, upload, swap channel, restart.
 The Windows and Mac start files were run on Linux with stand-ins. Not yet tried:
-the live testnet, a real Windows or Mac computer, Tailscale, and real Discord.
+the live testnet, a real Windows or Mac computer, Cloudflare, Tailscale, and real Discord.
