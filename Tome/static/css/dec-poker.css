@@ -1,0 +1,422 @@
+/* Casino pages: lobby, table and hand check. Colours come from app-theme.css;
+   the felt stays dark green in both themes. */
+
+.site-main {
+    --felt: #12402c;
+    --felt-edge: #0b2a1d;
+    --felt-line: rgba(255, 255, 255, 0.16);
+    --felt-text: #f3f8f4;
+    --felt-muted: #b9d0c2;
+    --felt-win: #f2cf7e;
+}
+
+/* ---------- Cards ----------
+   PlayingCards.webp is PlayingCards.svg drawn at 256px per card. The 1.7 MB drawing
+   is slow on phones, and Chromium leaves tilted cards blank when it is used. */
+
+.playing-card {
+    --card-w: 64px;
+    display: inline-block;
+    flex: none;
+    width: var(--card-w);
+    aspect-ratio: 64 / 89;
+    perspective: 700px;
+}
+
+.playing-card-inner,
+.playing-card-face,
+.playing-card-back {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: calc(var(--card-w) * 0.08);
+}
+
+.playing-card-inner {
+    position: relative;
+    transform-style: preserve-3d;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.playing-card-face,
+.playing-card-back {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+}
+
+.playing-card-face {
+    background: #fff url("../images/PlayingCards.webp") no-repeat;
+    background-size: 1300% 400%;
+    background-position: calc(var(--column) * 100% / 12) calc(var(--row) * 100% / 3);
+}
+
+.is-unknown .playing-card-face {
+    background-image: none;
+}
+
+.playing-card-back {
+    transform: rotateY(180deg);
+    border: calc(var(--card-w) * 0.05) solid #fff;
+    background: repeating-linear-gradient(45deg, transparent 0 7px, #3f7d5c 7px 8px),
+        repeating-linear-gradient(-45deg, #14221b 0 7px, #3f7d5c 7px 8px);
+}
+
+.playing-card.is-facedown .playing-card-inner {
+    transform: rotateY(180deg);
+}
+
+.playing-card.is-unused {
+    opacity: 0.45;
+}
+
+.card-row {
+    display: flex;
+    gap: 0.35rem;
+}
+
+.card-row.is-small .playing-card {
+    --card-w: 36px;
+}
+
+/* ---------- Table ---------- */
+
+.poker-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 1.25rem;
+    align-items: stretch;
+    margin-bottom: 1.25rem;
+}
+
+.poker-side {
+    display: grid;
+    gap: 1.25rem;
+    align-content: space-between;
+}
+
+.poker-layout .panel {
+    margin: 0;
+}
+
+.felt {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 1.75rem 1.25rem;
+    border: 8px solid var(--felt-edge);
+    border-radius: 28px;
+    background: var(--felt);
+    color: var(--felt-text);
+    text-align: center;
+}
+
+.felt .playing-card {
+    --card-w: clamp(76px, 12vw, 144px);
+}
+
+.felt .card-row {
+    justify-content: center;
+    gap: 0.75rem;
+}
+
+.seat-name {
+    margin: 0 0 0.6rem;
+    color: var(--felt-muted);
+    font-size: 0.95rem;
+}
+
+.seat-name strong {
+    color: var(--felt-text);
+    font-weight: 600;
+}
+
+.felt-result {
+    min-height: 5.6rem;
+    padding: 0.9rem 0;
+    border-block: 1px solid var(--felt-line);
+}
+
+.felt-result h2 {
+    margin: 0 0 0.25rem;
+    color: var(--felt-text);
+    font-size: 1.5rem;
+}
+
+.felt-result.is-win h2 {
+    color: var(--felt-win);
+}
+
+.felt-result p {
+    margin: 0;
+    color: var(--felt-muted);
+}
+
+/* ---------- Bet panel ---------- */
+
+.bet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.bet-panel h2 {
+    margin: 0;
+}
+
+.bet-facts {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+}
+
+.bet-facts div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.bet-facts dt {
+    color: var(--app-muted);
+}
+
+.bet-facts dd {
+    margin: 0;
+    font-weight: 600;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.bet-form {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.bet-form input[type="text"] {
+    width: 100%;
+}
+
+.bet-form small {
+    display: block;
+    margin-top: 0.3rem;
+}
+
+.bet-form button {
+    width: 100%;
+    min-height: 52px;
+    font-size: 1.05rem;
+}
+
+.bet-options summary {
+    color: var(--app-text-secondary);
+    cursor: pointer;
+}
+
+.bet-options > div {
+    display: grid;
+    gap: 0.9rem;
+    padding-top: 0.9rem;
+}
+
+.bet-wait {
+    margin: 0;
+    color: var(--app-muted);
+    font-size: 0.9rem;
+}
+
+/* ---------- Rules and records ---------- */
+
+.how-to {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding-left: 1.2rem;
+}
+
+.result {
+    font-weight: 600;
+}
+
+.result-win {
+    color: var(--app-accent);
+}
+
+.result-lose {
+    color: var(--app-text-secondary);
+}
+
+.result-open {
+    color: var(--app-warning);
+}
+
+.detail-list {
+    display: grid;
+    gap: 0.9rem;
+    margin: 0 0 1rem;
+}
+
+.detail-list dt {
+    color: var(--app-muted);
+    font-size: 0.9rem;
+}
+
+.detail-list dd {
+    margin: 0.15rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Lobby ---------- */
+
+.open-tables {
+    margin-bottom: 1.5rem;
+}
+
+.table-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: 1.25rem;
+}
+
+.table-tile {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--app-line);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
+}
+
+.table-tile-felt {
+    display: flex;
+    justify-content: center;
+    padding: 1.5rem 1rem 0;
+    overflow: hidden;
+    height: 118px;
+    background: var(--felt);
+}
+
+.table-tile-felt .playing-card {
+    --card-w: 84px;
+}
+
+.table-tile-felt .playing-card:first-child {
+    transform: rotate(-7deg) translateX(10px);
+}
+
+.table-tile-felt .playing-card:last-child {
+    transform: rotate(7deg) translateX(-10px);
+}
+
+.table-tile-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem;
+}
+
+.table-tile-body h3 {
+    margin: 0;
+    font-size: 1.2rem;
+    overflow-wrap: anywhere;
+}
+
+.table-tile-body .play-link {
+    margin-top: auto;
+}
+
+/* ---------- Hand check ---------- */
+
+.check-hands .bet-facts {
+    align-content: start;
+}
+
+.check-hands {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem 3rem;
+}
+
+.check-list {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.check-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--app-line);
+}
+
+.check-list li:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.check-list strong {
+    flex: none;
+}
+
+@media (max-width: 900px) {
+    .poker-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 480px) {
+    .felt {
+        padding: 1.25rem 0.5rem;
+        border-width: 6px;
+        border-radius: 20px;
+    }
+
+    .felt .card-row {
+        gap: 0.5rem;
+    }
+}
+
+/* ---------- The deal ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+    .is-dealing .playing-card {
+        animation: card-arrive 320ms ease-out backwards;
+        animation-delay: calc(var(--order) * 130ms);
+    }
+
+    .is-dealing .playing-card-inner {
+        animation: card-turn 420ms ease-in-out backwards;
+        animation-delay: calc(700ms + var(--order) * 200ms);
+    }
+
+    .is-dealing .seat-hand,
+    .is-dealing .felt-result > * {
+        animation: result-show 260ms ease-out backwards;
+        animation-delay: 2100ms;
+    }
+}
+
+@keyframes card-arrive {
+    from {
+        opacity: 0;
+        transform: translateY(-70px);
+    }
+}
+
+@keyframes card-turn {
+    from {
+        transform: rotateY(180deg);
+    }
+}
+
+@keyframes result-show {
+    from {
+        opacity: 0;
+    }
+}

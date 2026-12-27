@@ -8,6 +8,7 @@ import uuid
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.template import Context, Template
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -30,6 +31,7 @@ from Listings.models import (
     OrderExecution,
     TradingPair,
 )
+from Listings.dec_display import describe_dec_poker_hand
 from Listings.dec_service import (
     DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
     DEC_HOUSE_RULE_LEGACY,
@@ -327,6 +329,71 @@ class DecPokerDisplayTests(TestCase):
         self.assertContains(response, "Payout Policy")
         self.assertContains(response, "7101/20825")
         self.assertContains(response, "Valuation required")
+
+    def test_table_page_explains_the_players_last_hand(self):
+        response = self.client.get(reverse("dec_poker_instance", args=[self.instance.id]))
+
+        self.assertContains(response, "You won 10 VISIBLEDEC")
+        self.assertContains(response, "Your ace and king beat queen and jack.")
+        self.assertContains(response, 'aria-label="ten of spades, not used"')
+        self.assertNotContains(response, "is-dealing")
+
+    def test_table_page_does_not_show_an_unfinished_payment_as_a_win(self):
+        DecPokerHand.objects.filter(pk=self.hand.pk).update(
+            settlement_status=DecPokerHand.SETTLEMENT_STATUS_FAILED,
+        )
+
+        response = self.client.get(reverse("dec_poker_instance", args=[self.instance.id]))
+
+        self.assertNotContains(response, "You won")
+        self.assertContains(response, "Not completed")
+
+    def test_paused_table_does_not_offer_a_deal(self):
+        self.instance.status = DecPokerGameInstance.STATUS_PAUSED
+        self.instance.is_active = False
+        self.instance.save()
+
+        response = self.client.get(reverse("dec_poker_instance", args=[self.instance.id]))
+
+        self.assertNotContains(response, 'id="deal-button"')
+        self.assertContains(response, "taking bets at the moment")
+
+    @patch("Listings.dec_views.play_dec_poker_hand")
+    def test_new_hand_is_dealt_once_on_the_table(self, play_hand):
+        play_hand.return_value = self.hand
+        url = reverse("dec_poker_instance", args=[self.instance.id])
+
+        response = self.client.post(url, {"action": "play_hand", "wager_evr": "0.5"}, follow=True)
+
+        self.assertContains(response, "is-dealing")
+        self.assertNotContains(self.client.get(url), "is-dealing")
+
+    def test_cards_match_their_place_in_the_card_sheet(self):
+        # The sheet's rows are clubs, hearts, spades, diamonds.
+        html = Template(
+            "{% load poker_tags %}{% playing_card card %}"
+        ).render(Context({"card": {"rank": "10", "suit": "D"}}))
+
+        self.assertIn('aria-label="ten of diamonds"', html)
+        self.assertIn("--column: 9; --row: 3;", html)
+
+    def test_verify_page_shows_the_hand(self):
+        response = self.client.get(reverse("dec_poker_hand_verify", args=[self.hand.id]))
+
+        self.assertContains(response, "Something does not match.")
+        self.assertContains(response, "ace and king")
+
+    def test_hand_descriptions_cover_ties_and_pairs(self):
+        self.hand.player_cards = [{"rank": "6", "suit": "S"}, {"rank": "6", "suit": "H"}]
+        self.hand.dealer_cards = [
+            {"rank": "6", "suit": "C"}, {"rank": "9", "suit": "C"}, {"rank": "6", "suit": "D"},
+        ]
+        self.hand.result = DecPokerHand.RESULT_LOSE
+
+        shown = describe_dec_poker_hand(self.hand)
+
+        self.assertEqual(shown["reason"], "You both have a pair of sixes. The dealer wins ties.")
+        self.assertEqual([item["unused"] for item in shown["dealer"]["cards"]], [False, True, False])
 
     def _bind_hand_to_payout_policy(self, idempotency_key):
         policy = ensure_dec_poker_payout_policy(self.instance)

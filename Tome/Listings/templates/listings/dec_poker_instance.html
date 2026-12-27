@@ -1,272 +1,173 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags poker_tags %}
 
-{% block title %}{{ instance.title }} | DEC Poker{% endblock %}
+{% block title %}{{ instance.title }}{% endblock %}
 
-{% block styles %}
-<style>
-    .panel {
-        padding: 1rem;
-        margin-bottom: 1rem;
-    }
-
-    .meta {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-        gap: 0.6rem;
-        color: var(--app-text);
-        margin: 0.8rem 0;
-    }
-
-    .meta div {
-        background: var(--app-surface-raised);
-        border-radius: var(--app-radius-sm);
-        padding: 0.5rem;
-        min-width: 0;
-    }
-
-    .meta .meta-wide {
-        grid-column: 1 / -1;
-    }
-
-    .meta-label {
-        display: block;
-        margin-bottom: 0.2rem;
-        color: var(--app-text-secondary);
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .meta .mono-value {
-        display: block;
-        padding: 0.35rem;
-        overflow-wrap: anywhere;
-        word-break: break-word;
-        white-space: normal;
-        border-radius: var(--app-radius-sm);
-        background: var(--app-surface-raised);
-        color: var(--app-text);
-        font-size: 0.8rem;
-    }
-
-    .cooldown-notice {
-        margin: 0.75rem 0 0;
-        color: var(--app-warning);
-    }
-
-    .cards {
-        display: flex;
-        gap: 0.35rem;
-        flex-wrap: wrap;
-        min-width: 135px;
-    }
-
-    .card-face {
-        width: 64px;
-        height: 89px;
-        border-radius: 6px;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.35);
-        position: relative;
-        overflow: hidden;
-        border: 1px solid rgba(0,0,0,0.18);
-        background-color: white;
-    }
-
-    .card-face::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background-image: url("{% static 'images/PlayingCards.svg' %}");
-        background-size: 832px 356px;
-        background-position: var(--bg-x, 0px) var(--bg-y, 0px);
-        opacity: 0.85;
-    }
-
-    .card-face::after {
-        content: attr(data-label);
-        position: absolute;
-        right: 4px;
-        bottom: 4px;
-        background: rgba(255,255,255,0.86);
-        color: #000;
-        font-size: 0.7rem;
-        border-radius: 4px;
-        padding: 1px 3px;
-        font-weight: 700;
-    }
-
-    .messages .msg {
-        margin: 0.4rem 0;
-        padding: 0.45rem 0.6rem;
-        border-left: 4px solid var(--app-warning);
-        background: var(--app-surface-raised);
-    }
-
-    @media (max-width: 720px) {
-        .card-face {
-            transform: scale(0.92);
-            transform-origin: top left;
-        }
-    }
-</style>
-{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">{% endblock %}
 
 {% block content %}
 <div class="wrap">
     <div class="page-head">
         <div>
             <h1>{{ instance.title }}</h1>
-            <p class="lead">Wager EVR on a hand against the dealer. Win and you receive {{ instance.reward_asset_name }}. Lose and your wager is gone.</p>
+            <p class="lead">Beat the dealer's cards to win {{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}. If you don't, you lose your bet.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">All tables</a></div>
     </div>
+
+    <div class="poker-layout">
+        <section class="felt{% if just_dealt %} is-dealing{% endif %}" aria-label="Card table">
+            {% if last_hand %}
+            <div>
+                <p class="seat-name">Dealer <span class="seat-hand">has <strong>{{ last_hand.dealer.label }}</strong></span></p>
+                <div class="card-row">{% for item in last_hand.dealer.cards %}{% playing_card item.card item.unused forloop.counter|add:"1" %}{% endfor %}</div>
+            </div>
+            <div class="felt-result{% if last_hand.won %} is-win{% endif %}" role="status">
+                <h2>{% if last_hand.won %}You won {{ last_hand.hand.reward_amount|amount }} {{ last_hand.hand.reward_asset_name }}{% else %}The dealer wins{% endif %}</h2>
+                <p>{{ last_hand.reason }}</p>
+            </div>
+            <div>
+                <div class="card-row">{% for item in last_hand.player.cards %}{% playing_card item.card item.unused forloop.counter0 %}{% endfor %}</div>
+                <p class="seat-name" style="margin: 0.6rem 0 0">You <span class="seat-hand">have <strong>{{ last_hand.player.label }}</strong></span></p>
+            </div>
+            {% else %}
+            <div>
+                <p class="seat-name">Dealer</p>
+                <div class="card-row" aria-hidden="true">{% for slot in "123" %}<span class="playing-card is-facedown"><span class="playing-card-inner"><span class="playing-card-face"></span><span class="playing-card-back"></span></span></span>{% endfor %}</div>
+            </div>
+            <div class="felt-result">
+                <h2>{% if table_open %}Ready when you are{% else %}This table is closed{% endif %}</h2>
+                <p>{% if table_open %}Your cards appear here after you press Deal.{% else %}No new hands can be played here right now.{% endif %}</p>
+            </div>
+            <div>
+                <div class="card-row" aria-hidden="true">{% for slot in "12" %}<span class="playing-card is-facedown"><span class="playing-card-inner"><span class="playing-card-face"></span><span class="playing-card-back"></span></span></span>{% endfor %}</div>
+                <p class="seat-name" style="margin: 0.6rem 0 0">You</p>
+            </div>
+            {% endif %}
+        </section>
+
+        <div class="poker-side">
+        <section class="panel bet-panel" aria-label="Your bet">
+            <h2>{% if last_hand %}Play again{% else %}Play a hand{% endif %}</h2>
+            <dl class="bet-facts">
+                <div><dt>Prize for a win</dt><dd>{{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}</dd></div>
+                <div><dt>Smallest bet</dt><dd>{{ instance.entry_fee_evr|amount }} EVR</dd></div>
+                <div><dt>Chance to win</dt><dd>{{ win_percent }}%</dd></div>
+            </dl>
+            {% if table_open %}
+            <form method="post" class="bet-form" id="bet-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="play_hand">
+                <input type="hidden" name="idempotency_key" value="{{ hand_idempotency_key }}">
+                <label>Your bet in EVR
+                    <input type="text" inputmode="decimal" name="wager_evr" value="{{ instance.entry_fee_evr|amount }}" autocomplete="off">
+                    <small>The prize stays the same if you bet more.</small>
+                </label>
+                <details class="bet-options">
+                    <summary>Add your own luck to the shuffle</summary>
+                    <div>
+                        <label>Lucky text
+                            <input type="text" name="client_seed" value="{{ request.user.username }}-seed" maxlength="128" autocomplete="off">
+                            <small>Any words. They change how the cards are shuffled, and anyone can see them afterwards.</small>
+                        </label>
+                    </div>
+                </details>
+                <button type="submit" id="deal-button" data-wait="{{ hand_cooldown_remaining_seconds }}"{% if hand_cooldown_remaining_seconds %} disabled{% endif %}>Deal</button>
+                <p class="bet-wait" id="bet-wait"{% if not hand_cooldown_remaining_seconds %} hidden{% endif %}>Next hand in <span id="bet-wait-seconds">{{ hand_cooldown_remaining_seconds }}</span> seconds. The table is shared, and it pauses while the last hand is recorded.</p>
+            </form>
+            {% else %}
+            <p>This table isn't taking bets at the moment. <a href="{% url 'dec_poker_lobby' %}">See the open tables</a>.</p>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <h2>How to play</h2>
+            <ol class="how-to">
+                <li>Choose your bet and press Deal. You get two cards.</li>
+                <li>{% if dealer_card_count == 3 %}The dealer gets three cards and keeps the best two.{% else %}The dealer gets two cards.{% endif %}</li>
+                <li>Any pair beats two different cards. Otherwise the highest card wins, then the second card. Aces are highest and suits don't matter.</li>
+                <li>If you tie, the dealer wins.</li>
+            </ol>
+        </section>
+        </div>
+    </div>
+
     <details class="explain">
-        <summary>How is the deal kept fair?</summary>
-        <div><p>Before each hand the table publishes a fingerprint of its secret number. After the hand it reveals the number, so you can check that the cards were not changed. Every past hand has a Verify link that runs this check for you.</p></div>
+        <summary>How do I know the deal is fair?</summary>
+        <div>
+            <p>Before each hand, the table picks a secret number and publishes its fingerprint. The secret number and your lucky text decide the shuffle. After the hand, the secret is revealed, so anyone can confirm it was not changed. Press Check next to any past hand to do that.</p>
+            <dl class="detail-list">
+                <div><dt>Fingerprint for the next hand</dt><dd><code class="mono-value">{{ instance.active_server_seed_hash }}</code></dd></div>
+            </dl>
+        </div>
     </details>
 
-    <div class="panel">
-                <div class="meta">
-            <div>Entry fee: {{ instance.entry_fee_evr|amount }} EVR</div>
-            <div>Reward per win: {{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}</div>
-            <div>Vault profile: {{ instance.vault_profile.name }}</div>
-            <div>House rule: {{ house_rule_label }}</div>
-            <div>Wager split: {{ treasury_split_percent }}% treasury / {{ vault_split_percent }}% vault</div>
-            <div>Wait between hands: {{ instance.hand_cooldown_seconds }} seconds</div>
-            <div class="meta-wide"><span class="meta-label">Vault address</span><code class="mono-value">{{ instance.vault_profile.address.address }}</code></div>
-            <div class="meta-wide"><span class="meta-label">Fairness commitment</span><code class="mono-value">{{ instance.active_server_seed_hash }}</code></div>
+    <details class="explain">
+        <summary>Odds, prizes and where your bet goes</summary>
+        <div>
+            <h3>Payout Policy</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Outcome</th><th>Exact odds</th><th>Chance</th><th>Prize</th></tr></thead>
+                    <tbody>
+                    {% for outcome in payout_outcomes %}
+                    <tr>
+                        <td>{{ outcome.result|capfirst }}</td>
+                        <td>{{ outcome.probability_numerator }}/{{ outcome.probability_denominator }}</td>
+                        <td>{% if outcome.probability_percent %}{{ outcome.probability_percent|floatformat:2 }}%{% else %}Unavailable{% endif %}</td>
+                        <td>{{ outcome.payout_amount|amount }} {{ payout_policy.payout_currency }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p>{{ payout_rtp.disclosure }}</p>
+            <dl class="detail-list">
+                <div><dt>House rule</dt><dd>{{ house_rule_label }}</dd></div>
+                <div><dt>Average prize per hand</dt><dd>{{ payout_expected_return.amount_per_wager|amount }} {{ payout_expected_return.currency }}</dd></div>
+                <div><dt>Share of bets returned to players (RTP)</dt><dd>{% if payout_rtp.percent %}{{ payout_rtp.percent }}%{% else %}Valuation required{% endif %}</dd></div>
+                <div><dt>Where each bet goes</dt><dd>{{ treasury_split_percent }}% to the site, {{ vault_split_percent }}% to this table's vault</dd></div>
+                <div><dt>Wait between hands</dt><dd>{{ instance.hand_cooldown_seconds }} seconds</dd></div>
+                <div><dt>Vault address</dt><dd><code class="mono-value">{{ instance.vault_profile.address.address }}</code></dd></div>
+                <div><dt>Rules version {{ payout_policy.version }} ({{ payout_policy.game_rule_version }}), fingerprint</dt><dd><code class="mono-value">{{ payout_policy.policy_hash }}</code></dd></div>
+            </dl>
         </div>
+    </details>
 
-        <form method="post" class="actions">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="play_hand">
-            <input type="hidden" name="idempotency_key" value="{{ hand_idempotency_key }}">
-            <label>Wager EVR (minimum {{ instance.entry_fee_evr|amount }})
-                <input type="text" name="wager_evr" value="{{ instance.entry_fee_evr }}">
-            </label>
-            <label>Your lucky text (any words, used in the shuffle)
-                <input type="text" name="client_seed" value="{{ request.user.username }}-seed">
-            </label>
-            <button type="submit"{% if hand_cooldown_remaining_seconds %} disabled title="Waiting for the previous hand's event reconciliation buffer"{% endif %}>Deal hand</button>
-        </form>
-        {% if hand_cooldown_remaining_seconds %}
-        <p class="cooldown-notice">The next hand is available in {{ hand_cooldown_remaining_seconds }} seconds while the previous hand's channel event reconciles.</p>
-        {% endif %}
-    </div>
-
-    <div class="panel">
-        <h2>Payout Policy</h2>
-        <div class="meta">
-            <div>Policy version: {{ payout_policy.version }}</div>
-            <div>Rule version: {{ payout_policy.game_rule_version }}</div>
-            <div>Win payout cap: {{ payout_policy.payout_cap_amount|amount }} {{ payout_policy.payout_currency }}</div>
-            <div>Expected reward: {{ payout_expected_return.amount_per_wager|amount }} {{ payout_expected_return.currency }} per hand</div>
-            <div>Percentage RTP: {% if payout_rtp.percent %}{{ payout_rtp.percent }}%{% else %}Valuation required{% endif %}</div>
-            <div class="meta-wide"><span class="meta-label">Policy hash</span><code class="mono-value">{{ payout_policy.policy_hash }}</code></div>
-        </div>
-        <table>
-            <thead>
-            <tr>
-                <th>Outcome</th>
-                <th>Exact odds</th>
-                <th>Probability</th>
-                <th>Payout</th>
-            </tr>
-            </thead>
-            <tbody>
-            {% for outcome in payout_outcomes %}
-            <tr>
-                <td>{{ outcome.result|upper }}</td>
-                <td>{{ outcome.probability_numerator }}/{{ outcome.probability_denominator }}</td>
-                <td>{% if outcome.probability_percent %}{{ outcome.probability_percent }}%{% else %}Unavailable{% endif %}</td>
-                <td>{{ outcome.payout_amount|amount }} {{ payout_policy.payout_currency }}</td>
-            </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-        <p>{{ payout_rtp.disclosure }}</p>
-    </div>
-
-    <div class="panel">
+    <section class="panel">
         <h2>Recent Hands</h2>
-        <table>
-            <thead>
-            <tr>
-                <th>Time</th>
-                <th>Player</th>
-                <th>Player cards</th>
-                <th>Dealer cards</th>
-                <th>Result</th>
-                <th>Reward</th>
-                <th>Policy</th>
-                <th>Settlement</th>
-                <th>Fairness</th>
-                <th>Spend Tx</th>
-                <th>Reward Tx</th>
-                <th>Verify</th>
-            </tr>
-            </thead>
-            <tbody>
-            {% for hand in hands %}
-            <tr>
-                <td>{{ hand.created_at|date:"Y-m-d H:i:s" }}</td>
-                <td>{{ hand.player.username }}</td>
-                <td>
-                    <div class="cards">
-                        {% for card in hand.player_cards %}
-                        <div class="card-face" data-card="{{ card.rank }}{{ card.suit }}" data-label="{{ card.rank }}{{ card.suit }}"></div>
-                        {% endfor %}
-                    </div>
-                </td>
-                <td>
-                    <div class="cards">
-                        {% for card in hand.dealer_cards %}
-                        <div class="card-face" data-card="{{ card.rank }}{{ card.suit }}" data-label="{{ card.rank }}{{ card.suit }}"></div>
-                        {% endfor %}
-                    </div>
-                </td>
-                <td>{{ hand.result|upper }}</td>
-                <td>{{ hand.reward_amount|amount }} {{ hand.reward_asset_name }}</td>
-                <td>v{{ hand.payout_policy_version }}</td>
-                <td>{{ hand.settlement_status|upper }}</td>
-                <td style="max-width: 180px; word-break: break-all">
-                    hash={{ hand.server_seed_hash }}<br>
-                    seed={{ hand.server_seed_revealed }}<br>
-                    client={{ hand.client_seed }}<br>
-                    nonce={{ hand.fairness_nonce }}
-                </td>
-                <td style="max-width: 160px; word-break: break-all">{{ hand.spend_txid }}</td>
-                <td style="max-width: 160px; word-break: break-all">{{ hand.reward_txid }}</td>
-                <td><a href="{% url 'dec_poker_hand_verify' hand.id %}">Verify</a></td>
-            </tr>
-            {% empty %}
-            <tr><td colspan="12">No hands played in this instance yet.</td></tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
+        {% include "listings/_poker_hands.html" with rows=hands empty_text="No hands played at this table yet." %}
+    </section>
 </div>
 
 <script>
 (function () {
-    const rankOrder = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
-    const suitOrder = ["C", "D", "H", "S"];
-    const cardW = 64;
-    const cardH = 89;
+    const form = document.getElementById("bet-form");
+    if (!form) return;
+    const button = document.getElementById("deal-button");
+    const wait = document.getElementById("bet-wait");
+    const label = document.getElementById("bet-wait-seconds");
+    const readyAt = Date.now() + Number(button.dataset.wait) * 1000;
 
-    function positionFor(code) {
-        const rank = code.slice(0, -1);
-        const suit = code.slice(-1);
-        const col = Math.max(0, rankOrder.indexOf(rank));
-        const row = Math.max(0, suitOrder.indexOf(suit));
-        return { x: -(col * cardW), y: -(row * cardH) };
+    function tick() {
+        const seconds = Math.ceil((readyAt - Date.now()) / 1000);
+        if (seconds > 0) {
+            label.textContent = seconds;
+            setTimeout(tick, 250);
+            return;
+        }
+        button.disabled = false;
+        wait.hidden = true;
     }
+    if (button.disabled) tick();
 
-    document.querySelectorAll(".card-face[data-card]").forEach((el) => {
-        const code = String(el.getAttribute("data-card") || "").trim();
-        const pos = positionFor(code);
-        el.style.setProperty("--bg-x", `${pos.x}px`);
-        el.style.setProperty("--bg-y", `${pos.y}px`);
+    form.addEventListener("submit", () => {
+        button.disabled = true;
+        button.textContent = "Dealing…";
+    });
+    // Coming back with the browser's Back button restores the page as it was left.
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) window.location.reload();
     });
 })();
 </script>

@@ -1,201 +1,57 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags poker_tags %}
 
-{% block title %}DEC poker lobby{% endblock %}
+{% block title %}Casino{% endblock %}
 
-{% block styles %}
-<style>
-    .panel {
-        padding: 1rem;
-    }
-
-    .live-status,
-    .live-count,
-    .result {
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .live-count {
-        padding: 0.35rem 0.55rem;
-        border-radius: 999px;
-        background: var(--app-surface-raised);
-        color: var(--app-accent);
-        white-space: nowrap;
-    }
-
-    .live-instance-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-        gap: 0.8rem;
-    }
-
-    .live-instance {
-        min-width: 0;
-        border-top: 4px solid var(--app-line);
-        padding: 0.9rem;
-    }
-
-    .live-status {
-        color: var(--app-accent);
-    }
-
-    .live-instance h3 {
-        margin: 0.3rem 0 0.75rem;
-        font-size: 1.05rem;
-    }
-
-    .live-instance h3 a {
-        color: var(--app-accent);
-        text-decoration: none;
-        font-weight: 600;
-    }
-
-    .live-details {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.55rem;
-        margin: 0 0 0.9rem;
-    }
-
-    .live-details div {
-        min-width: 0;
-    }
-
-    .live-details .vault-detail {
-        grid-column: 1 / -1;
-    }
-
-    .live-details dt {
-        color: var(--app-muted);
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .live-details dd {
-        margin: 0.15rem 0 0;
-        color: var(--app-text);
-    }
-
-    .live-details code {
-        display: block;
-        padding: 0.35rem;
-        overflow-wrap: anywhere;
-        word-break: break-word;
-        border-radius: var(--app-radius-sm);
-        background: var(--app-surface-raised);
-        color: var(--app-text);
-        font-size: 0.8rem;
-    }
-
-    .recent-hands-table {
-        min-width: 720px;
-    }
-
-    .result {
-        display: inline-block;
-        padding: 0.25rem 0.4rem;
-        border-radius: var(--app-radius-sm);
-    }
-
-    .result-win {
-        background: var(--app-surface-raised);
-        color: var(--app-accent);
-    }
-
-    .result-lose {
-        background: var(--app-surface-raised);
-        color: var(--app-danger);
-    }
-
-    .cardback {
-        width: 64px;
-        height: 89px;
-        background-image: url("{% static 'images/CardBacks.svg' %}");
-        background-size: 256px 89px;
-        border-radius: var(--app-radius-sm);
-    }
-
-    @media (max-width: 640px) {
-        .live-instance-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-</style>
-{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">{% endblock %}
 
 {% block content %}
 <div class="wrap">
     <div class="page-head">
         <div>
             <h1>Casino</h1>
-            <p class="lead">A simple card game against the dealer. You wager EVR and can win reward tokens. You can also lose your wager.</p>
+            <p class="lead">A quick card game against the dealer. Bet EVR, get two cards, and win reward tokens if your cards are better. If they are not, you lose your bet.</p>
         </div>
         <div class="page-actions">{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Casino admin</a>{% endif %}</div>
     </div>
 
-    <section class="panel">
+    <section class="open-tables">
         <div class="section-heading">
-            <div>
-                <h2>Open tables</h2>
-            </div>
+            <h2>Open tables</h2>
             <span class="live-count">{{ live_instance_count }} live</span>
         </div>
         {% if instances %}
-        <div class="live-instance-grid">
+        <div class="table-list">
             {% for item in instances %}
-            <article class="live-instance">
-                <h3><a href="{% url 'dec_poker_instance' item.id %}">{{ item.title }}</a></h3>
-                <dl class="live-details">
-                    <div><dt>Reward</dt><dd>{{ item.reward_asset_name }}</dd></div>
-                    <div><dt>Entry</dt><dd>{{ item.entry_fee_evr|amount }} EVR</dd></div>
-                    <div class="vault-detail"><dt>House address</dt><dd><code>{{ item.vault_profile.address.address }}</code></dd></div>
-                </dl>
-                <a class="play-link" href="{% url 'dec_poker_instance' item.id %}">Play</a>
+            <article class="table-tile">
+                <div class="table-tile-felt" aria-hidden="true">
+                    {% playing_card ace_of_spades %}{% playing_card king_of_hearts %}
+                </div>
+                <div class="table-tile-body">
+                    <h3>{{ item.title }}</h3>
+                    <dl class="bet-facts">
+                        <div><dt>Prize for a win</dt><dd>{{ item.reward_per_win|amount }} {{ item.reward_asset_name }}</dd></div>
+                        <div><dt>Smallest bet</dt><dd>{{ item.entry_fee_evr|amount }} EVR</dd></div>
+                        <div><dt>Chance to win</dt><dd>{{ item.win_percent }}%</dd></div>
+                    </dl>
+                    <a class="play-link" href="{% url 'dec_poker_instance' item.id %}" aria-label="Sit down at {{ item.title }}">Sit down</a>
+                </div>
             </article>
             {% endfor %}
         </div>
         {% else %}
-        <p>No tables are open on this network right now.</p>
+        <div class="empty-state">
+            <h3>No tables are open right now</h3>
+            <p>A table appears here once its prizes are funded and confirmed on the test network.</p>
+        </div>
         {% endif %}
     </section>
 
     <section class="panel">
         <div class="section-heading">
-            <div>
-                <h2>Recent Hands</h2>
-            </div>
+            <h2>Recent Hands</h2>
         </div>
-        <div class="table-wrap">
-            <table class="recent-hands-table">
-                <thead>
-                <tr>
-                    <th>When</th>
-                    <th>Player</th>
-                    <th>Game</th>
-                    <th>Wager EVR</th>
-                    <th>Result</th>
-                    <th>Reward</th>
-                    <th>Verify</th>
-                </tr>
-                </thead>
-                <tbody>
-                {% for hand in recent_hands %}
-                <tr>
-                    <td>{{ hand.created_at|date:"Y-m-d H:i" }}</td>
-                    <td>{{ hand.player.username }}</td>
-                    <td>{{ hand.game_instance.title }}</td>
-                    <td>{{ hand.wager_evr|amount }}</td>
-                    <td><span class="result result-{{ hand.result }}">{{ hand.result|upper }}</span></td>
-                    <td>{{ hand.reward_amount|amount }} {{ hand.reward_asset_name }}</td>
-                    <td><a href="{% url 'dec_poker_hand_verify' hand.id %}">Verify</a></td>
-                </tr>
-                {% empty %}
-                <tr><td colspan="7">No hands played yet.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
+        {% include "listings/_poker_hands.html" with rows=recent_hands show_table=True empty_text="No hands played yet." %}
     </section>
 </div>
 {% endblock %}

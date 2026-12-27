@@ -14,10 +14,12 @@ from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
 from Tome.rpc_client import using_network_mode
 from User.password_check import password_required
 
+from .dec_display import dec_poker_win_percent, describe_dec_poker_hand
 from .dec_service import (
     DEC_CHANNEL_ALLOWED_STAGES,
     DEC_CHANNEL_KEY,
     DEC_DEFAULT_HAND_COOLDOWN_SECONDS,
+    DEC_HOUSE_RULE_LEGACY,
     DEC_NETWORK_MODE,
     create_dec_poker_valuation_bid,
     create_dec_poker_instance,
@@ -218,6 +220,10 @@ def _dec_poker_idempotency_key(request, instance):
     return session_key, idempotency_key
 
 
+def _dec_poker_dealt_session_key(instance):
+    return f"dec_poker_dealt_hand_{instance.pk}"
+
+
 @login_required
 def dec_poker_lobby(request):
     network_mode = DEC_NETWORK_MODE
@@ -230,11 +236,17 @@ def dec_poker_lobby(request):
         game_instance__network_mode=network_mode,
     ).select_related("game_instance", "player").order_by("-created_at")[:20]
 
+    instances = list(instances)
+    for instance in instances:
+        instance.win_percent = dec_poker_win_percent(instance.active_house_rule)
+
     context = {
         "network_mode": network_mode,
         "instances": instances,
-        "live_instance_count": instances.count(),
-        "recent_hands": recent_hands,
+        "live_instance_count": len(instances),
+        "recent_hands": [describe_dec_poker_hand(hand) for hand in recent_hands],
+        "ace_of_spades": {"rank": "A", "suit": "S"},
+        "king_of_hearts": {"rank": "K", "suit": "H"},
         "show_admin_link": _can_manage_dec_admin(request.user),
     }
     return render(request, "listings/dec_poker_lobby.html", context)
@@ -543,13 +555,8 @@ def dec_poker_instance(request, instance_id):
                     idempotency_key=request.POST.get("idempotency_key") or hand_idempotency_key,
                 )
                 request.session[idempotency_session_key] = secrets.token_urlsafe(24)
-                if hand.result == DecPokerHand.RESULT_WIN:
-                    messages.success(
-                        request,
-                        f"You won {hand.reward_amount} {instance.reward_asset_name}.",
-                    )
-                else:
-                    messages.warning(request, "House wins this hand.")
+                # The table itself shows who won, after the cards are turned over.
+                request.session[_dec_poker_dealt_session_key(instance)] = hand.id
                 if hand.spend_message_status == DecPokerHand.MESSAGE_STATUS_FAILED or (
                     hand.reward_amount > 0
                     and hand.reward_message_status == DecPokerHand.MESSAGE_STATUS_FAILED
@@ -559,14 +566,25 @@ def dec_poker_instance(request, instance_id):
                 messages.error(request, f"Play failed: {exc}")
             return redirect("dec_poker_instance", instance_id=instance.id)
 
-    hands = DecPokerHand.objects.filter(
+    table_hands = DecPokerHand.objects.filter(
         game_instance=instance,
-    ).select_related("player", "payout_policy").order_by("-created_at")[:25]
+    ).select_related("player").order_by("-created_at")
+    # An unfinished payment is not a result, so the table keeps showing the last settled hand.
+    last_hand = table_hands.filter(
+        player=request.user,
+        settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED,
+    ).first()
+    dealt_hand_id = request.session.pop(_dec_poker_dealt_session_key(instance), None)
     hand_cooldown_remaining_seconds = dec_poker_hand_cooldown_remaining_seconds(instance)
 
     context = {
         "instance": instance,
-        "hands": hands,
+        "hands": [describe_dec_poker_hand(hand) for hand in table_hands[:25]],
+        "last_hand": describe_dec_poker_hand(last_hand) if last_hand else None,
+        "just_dealt": bool(last_hand and last_hand.id == dealt_hand_id),
+        "table_open": instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE,
+        "win_percent": dec_poker_win_percent(instance.active_house_rule),
+        "dealer_card_count": 2 if instance.active_house_rule == DEC_HOUSE_RULE_LEGACY else 3,
         "hand_cooldown_remaining_seconds": hand_cooldown_remaining_seconds,
         "house_rule_label": dec_poker_house_rule_label(instance.active_house_rule),
         "treasury_split_percent": f"{(instance.wager_treasury_bps / 100):.2f}",
@@ -599,6 +617,7 @@ def dec_poker_hand_verify(request, hand_id):
         })
     return render(request, "listings/dec_poker_verify.html", {
         "hand": hand,
+        "shown_hand": describe_dec_poker_hand(hand),
         "verification": verification,
         "ledger_verification": ledger_verification,
         "ledger_entries": ledger_entries,
