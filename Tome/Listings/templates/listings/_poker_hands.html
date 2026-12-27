@@ -1,0 +1,37 @@
+{% load site_tags poker_tags %}
+{% if rows %}
+<div class="table-wrap">
+    <table>
+        <thead>
+        <tr>
+            <th>When (UTC)</th>
+            <th>Player</th>
+            {% if show_table %}<th>Table</th>{% endif %}
+            <th>Player's cards</th>
+            <th>Dealer's cards</th>
+            <th>Bet</th>
+            <th>Result</th>
+            <th>Prize</th>
+            <th>Fair deal</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>{{ row.hand.created_at|date:"M j, H:i" }}</td>
+            <td>{{ row.hand.player.username }}</td>
+            {% if show_table %}<td>{{ row.hand.game_instance.title }}</td>{% endif %}
+            <td><div class="card-row is-small">{% for item in row.player.cards %}{% playing_card item.card item.unused %}{% endfor %}</div></td>
+            <td><div class="card-row is-small">{% for item in row.dealer.cards %}{% playing_card item.card item.unused %}{% endfor %}</div></td>
+            <td>{{ row.hand.wager_evr|amount }} EVR</td>
+            <td><span class="result result-{{ row.result_class }}">{{ row.result_label }}</span></td>
+            <td>{% if row.settled and row.won %}{{ row.hand.reward_amount|amount }} {{ row.hand.reward_asset_name }}{% else %}None{% endif %}</td>
+            <td><a href="{% url 'dec_poker_hand_verify' row.hand.id %}" aria-label="Check hand {{ row.hand.id }}">Check</a></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p>{{ empty_text }}</p>
+{% endif %}

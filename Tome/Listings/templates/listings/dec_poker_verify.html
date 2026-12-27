@@ -1,102 +1,105 @@
 {% extends "site/base.html" %}
+{% load static site_tags poker_tags %}
 
-{% block title %}Verify DEC hand{% endblock %}
+{% block title %}Check hand {{ hand.id }}{% endblock %}
 
-{% block styles %}
-<style>
-    .panel {
-        padding: 1rem;
-        margin-bottom: 1rem;
-    }
-</style>
-{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">{% endblock %}
 
 {% block content %}
 <div class="wrap">
     <div class="page-head">
         <div>
             <h1>Check hand #{{ hand.id }}</h1>
-            <p class="lead">We dealt this hand again from its published numbers and compared the result. Outcome: <strong class="{% if verification.is_valid %}ok{% else %}bad{% endif %}">{% if verification.is_valid %}everything matches{% else %}something does not match{% endif %}</strong></p>
+            <p class="lead">We dealt this hand again from its published numbers. <strong class="{% if verification.is_valid %}ok{% else %}bad{% endif %}">{% if verification.is_valid %}Everything matches.{% else %}Something does not match.{% endif %}</strong></p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'dec_poker_instance' hand.game_instance.id %}">Back to the table</a></div>
     </div>
 
-    <div class="panel">
-        <h2>Checks</h2>
-        <div>Commitment hash matches revealed server seed: <strong class="{% if verification.commitment_match %}ok{% else %}bad{% endif %}">{{ verification.commitment_match }}</strong></div>
-        <div>Player cards match recomputation: <strong class="{% if verification.player_cards_match %}ok{% else %}bad{% endif %}">{{ verification.player_cards_match }}</strong></div>
-        <div>Dealer cards match recomputation: <strong class="{% if verification.dealer_cards_match %}ok{% else %}bad{% endif %}">{{ verification.dealer_cards_match }}</strong></div>
-        <div>Result matches recomputation: <strong class="{% if verification.result_match %}ok{% else %}bad{% endif %}">{{ verification.result_match }}</strong></div>
-        <div>Fairness digest matches recomputation: <strong class="{% if verification.digest_match %}ok{% else %}bad{% endif %}">{{ verification.digest_match }}</strong></div>
-    </div>
-
-    <div class="panel">
-        <h2>Seeds</h2>
-        <div>Server seed hash</div>
-        <code>{{ hand.server_seed_hash }}</code>
-        <div>Revealed server seed</div>
-        <code>{{ hand.server_seed_revealed }}</code>
-        <div>Client seed</div>
-        <code>{{ hand.client_seed }}</code>
-        <div>Nonce</div>
-        <code>{{ hand.fairness_nonce }}</code>
-        <div>Stored fairness digest</div>
-        <code>{{ hand.fairness_digest }}</code>
-    </div>
-
-    <div class="panel">
-        <h2>Recomputed outcome</h2>
-        <code>{{ verification.recomputed }}</code>
-    </div>
-
-    <div class="panel">
-        <h2>Applied payout policy</h2>
-        <div>Policy version: {{ hand.payout_policy_version }}</div>
-        <div>Settlement status: {{ hand.settlement_status|upper }}</div>
-        <div>Policy hash</div>
-        <code>{{ hand.payout_policy_hash }}</code>
-        <div>Published payout table</div>
-        <code>{{ hand.payout_policy_snapshot.payout_table }}</code>
-    </div>
-
-    <div class="panel">
-        <h2>Audit ledger</h2>
-        <div>Policy hash matches hand snapshot: <strong class="{% if ledger_verification.policy_hash_matches %}ok{% else %}bad{% endif %}">{{ ledger_verification.policy_hash_matches }}</strong></div>
-        <div>Sequence is contiguous: <strong class="{% if ledger_verification.sequence_matches %}ok{% else %}bad{% endif %}">{{ ledger_verification.sequence_matches }}</strong></div>
-        <div>Hash chain is valid: <strong class="{% if ledger_verification.hash_chain_matches %}ok{% else %}bad{% endif %}">{{ ledger_verification.hash_chain_matches }}</strong></div>
-        <div>Hand entries: {{ ledger_verification.entry_count }} of {{ ledger_verification.chain_entry_count }} table entries</div>
-        <div class="table-wrap">
-            <table>
-                <thead>
-                <tr>
-                    <th>Sequence</th>
-                    <th>Event</th>
-                    <th>Currency</th>
-                    <th>Stake</th>
-                    <th>Payout</th>
-                    <th>Balance delta</th>
-                    <th>External Tx</th>
-                    <th>Entry hash</th>
-                </tr>
-                </thead>
-                <tbody>
-                {% for entry in ledger_entries %}
-                <tr>
-                    <td>{{ entry.sequence }}</td>
-                    <td>{{ entry.event_type }}</td>
-                    <td>{{ entry.currency }}</td>
-                    <td>{{ entry.stake_amount }}</td>
-                    <td>{{ entry.payout_amount }}</td>
-                    <td>{{ entry.balance_delta }}</td>
-                    <td>{{ entry.external_txid }}</td>
-                    <td>{{ entry.entry_hash }}</td>
-                </tr>
-                {% empty %}
-                <tr><td colspan="8">No payout ledger entries exist for this hand.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
+    <section class="panel">
+        <h2>The hand</h2>
+        <div class="check-hands">
+            <div>
+                <p>{{ hand.player.username }}: {{ shown_hand.player.label }}</p>
+                <div class="card-row">{% for item in shown_hand.player.cards %}{% playing_card item.card item.unused %}{% endfor %}</div>
+            </div>
+            <div>
+                <p>Dealer: {{ shown_hand.dealer.label }}</p>
+                <div class="card-row">{% for item in shown_hand.dealer.cards %}{% playing_card item.card item.unused %}{% endfor %}</div>
+            </div>
+            <dl class="bet-facts">
+                <div><dt>Result</dt><dd class="result result-{{ shown_hand.result_class }}">{{ shown_hand.result_label }}</dd></div>
+                <div><dt>Bet</dt><dd>{{ hand.wager_evr|amount }} EVR</dd></div>
+                <div><dt>Prize</dt><dd>{% if shown_hand.settled and shown_hand.won %}{{ hand.reward_amount|amount }} {{ hand.reward_asset_name }}{% else %}None{% endif %}</dd></div>
+            </dl>
         </div>
-    </div>
+        {% if not shown_hand.settled %}<p class="help-text">The payment for this hand did not finish, so the cards above did not pay out.</p>{% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>What we checked</h2>
+        <ul class="check-list">
+            <li>The secret number is the one the table committed to before the deal <strong class="{{ verification.commitment_match|yesno:'ok,bad' }}">{{ verification.commitment_match|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The player's cards come from that shuffle <strong class="{{ verification.player_cards_match|yesno:'ok,bad' }}">{{ verification.player_cards_match|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The dealer's cards come from that shuffle <strong class="{{ verification.dealer_cards_match|yesno:'ok,bad' }}">{{ verification.dealer_cards_match|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The right side won <strong class="{{ verification.result_match|yesno:'ok,bad' }}">{{ verification.result_match|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The shuffle's own fingerprint is unchanged <strong class="{{ verification.digest_match|yesno:'ok,bad' }}">{{ verification.digest_match|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The payment record for this hand has not been altered {% if ledger_verification.entry_count %}<strong class="{{ ledger_verification.is_valid|yesno:'ok,bad' }}">{{ ledger_verification.is_valid|yesno:"Matches,Does not match" }}</strong>{% else %}<strong>No record kept</strong>{% endif %}</li>
+        </ul>
+    </section>
+
+    <details class="explain">
+        <summary>Check it yourself: the numbers behind the shuffle</summary>
+        <div>
+            <dl class="detail-list">
+                <div><dt>Fingerprint published before the deal (SHA-256)</dt><dd><code>{{ hand.server_seed_hash }}</code></dd></div>
+                <div><dt>Secret number, revealed after the deal</dt><dd><code>{{ hand.server_seed_revealed }}</code></dd></div>
+                <div><dt>Player's lucky text</dt><dd><code>{{ hand.client_seed }}</code></dd></div>
+                <div><dt>Hand number at this table</dt><dd><code>{{ hand.fairness_nonce }}</code></dd></div>
+                <div><dt>Shuffle fingerprint</dt><dd><code>{{ hand.fairness_digest }}</code></dd></div>
+                <div><dt>House rule</dt><dd>{{ verification.house_rule_label }}</dd></div>
+            </dl>
+        </div>
+    </details>
+
+    <details class="explain">
+        <summary>Payments and records</summary>
+        <div>
+            <dl class="detail-list">
+                {% if hand.spend_txid %}<div><dt>Bet payment</dt><dd><a href="{% url 'transaction_detail' hand.spend_txid %}"><code>{{ hand.spend_txid }}</code></a></dd></div>{% endif %}
+                {% if hand.reward_txid %}<div><dt>Prize payment</dt><dd><a href="{% url 'transaction_detail' hand.reward_txid %}"><code>{{ hand.reward_txid }}</code></a></dd></div>{% endif %}
+                <div><dt>Payment status</dt><dd>{{ hand.get_settlement_status_display }}</dd></div>
+                <div><dt>Payout policy version {{ hand.payout_policy_version }}, fingerprint</dt><dd><code>{{ hand.payout_policy_hash }}</code></dd></div>
+            </dl>
+            <p>
+                Policy matches the hand: <strong class="{{ ledger_verification.policy_hash_matches|yesno:'ok,bad' }}">{{ ledger_verification.policy_hash_matches|yesno }}</strong>.
+                Entries in order: <strong class="{{ ledger_verification.sequence_matches|yesno:'ok,bad' }}">{{ ledger_verification.sequence_matches|yesno }}</strong>.
+                Entries linked correctly: <strong class="{{ ledger_verification.hash_chain_matches|yesno:'ok,bad' }}">{{ ledger_verification.hash_chain_matches|yesno }}</strong>.
+                {{ ledger_verification.entry_count }} of the table's {{ ledger_verification.chain_entry_count }} entries belong to this hand.
+            </p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr><th>No.</th><th>Event</th><th>Currency</th><th>Stake</th><th>Payout</th><th>Balance change</th><th>Transaction</th><th>Entry fingerprint</th></tr>
+                    </thead>
+                    <tbody>
+                    {% for entry in ledger_entries %}
+                    <tr>
+                        <td>{{ entry.sequence }}</td>
+                        <td>{{ entry.get_event_type_display }}</td>
+                        <td>{{ entry.currency }}</td>
+                        <td>{{ entry.stake_amount|amount }}</td>
+                        <td>{{ entry.payout_amount|amount }}</td>
+                        <td>{{ entry.balance_delta|amount }}</td>
+                        <td><code>{{ entry.external_txid|truncatechars:18 }}</code></td>
+                        <td><code title="{{ entry.entry_hash }}">{{ entry.entry_hash|truncatechars:18 }}</code></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8">No payment records exist for this hand.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </details>
 </div>
 {% endblock %}
