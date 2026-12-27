@@ -213,7 +213,7 @@ python scripts/verify_rpc_cheatsheet.py
 The same checks run on every pull request, except the cheatsheet check, which needs
 a local node.
 
-Run full swaps against a throwaway private node (about 20 seconds, nothing leaves
+Run full swaps against a throwaway private node (about 30 seconds, nothing leaves
 your machine):
 
 ```bash

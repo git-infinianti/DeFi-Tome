@@ -7,6 +7,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
 
+from Wallet.asset_names import normalize_asset_name
+
 # Create your models here.
 ''' 
 The Listings app is where all the logic related to the peer-to-peer DEX will reside. This includes models for items, categories, and transactions.
@@ -393,7 +395,7 @@ class BalanceLock(models.Model):
         from django.db.models import Sum
         total = BalanceLock.objects.filter(
             user=user,
-            asset_symbol=str(asset_symbol or '').strip().upper(),
+            asset_symbol=normalize_asset_name(asset_symbol),
             status='locked'
         ).aggregate(total=Sum('amount'))['total']
         return total or 0

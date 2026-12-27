@@ -6,6 +6,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from django.db import OperationalError, transaction
 from django.urls import reverse
@@ -15,14 +16,25 @@ from datetime import datetime
 import csv
 import hashlib
 import hmac
+import logging
 import time
 import requests
 from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
 from .wallet import Wallet
 from .asset_creation import create_asset_for_user
+from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type, sync_tracked_assets
 from .node_keys import import_key_to_node
-from .rpc import RPC, create_and_send_evr_transaction, create_and_send_asset_transfer_transaction
+from .replacement import (
+    NothingToMove,
+    WalletBusy,
+    move_old_wallets,
+    read_old_wallets,
+    replace_wallet,
+    wallet_commitments,
+    wallet_predates_key_protection,
+)
+from .rpc import BroadcastUncertain, RPC, create_and_send_evr_transaction, create_and_send_asset_transfer_transaction
 from API.models import AtomicSwapTransferMessage, DexMarketEventMessage, MessageChannelPolicy
 from Listings.models import DecPokerHand
 from API.channel_console_service import (
@@ -44,8 +56,11 @@ from hdwallet.entropies import BIP39Entropy
 from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
 from Tome.rpc_client import get_current_network_mode
+from User.password_check import password_required
 from Tome.qr import build_qr_data_uri
 
+
+logger = logging.getLogger(__name__)
 
 SAFETRADE_BASE_URL = 'https://safe.trade/api/v2'
 DEFAULT_CHANNEL_DESCRIPTION = UNIFIED_WORKFLOW_DESCRIPTION
@@ -550,6 +565,7 @@ def _derive_user_wif_for_address(user, address):
 
 
 @login_required
+@password_required('create this item', recent_ok=True)
 def asset_creation_wizard(request):
     if not (request.user.is_staff or request.user.is_superuser):
         messages.error(request, 'Admin privileges are required to create assets.')
@@ -635,7 +651,7 @@ def _get_user_asset_balances(user, sync_tracking=True):
         except (ValueError, InvalidOperation):
             continue
         if amount_decimal > 0:
-            asset_balances[symbol.upper()] = amount_decimal
+            asset_balances[normalize_asset_name(symbol)] = amount_decimal
 
     if sync_tracking:
         try:
@@ -748,7 +764,7 @@ def _step_string_for_units(units):
 
 
 def _get_asset_units(symbol):
-    normalized_symbol = str(symbol or '').strip().upper()
+    normalized_symbol = normalize_asset_name(symbol)
     if normalized_symbol == 'EVR':
         return 8
     if normalized_symbol.endswith('!'):
@@ -779,7 +795,7 @@ def _get_asset_units(symbol):
 
 
 def _get_stored_asset_units(symbol, network_mode=None):
-    normalized_symbol = str(symbol or '').strip().upper()
+    normalized_symbol = normalize_asset_name(symbol)
     if normalized_symbol == 'EVR':
         return 8
     if normalized_symbol.endswith('!'):
@@ -1240,6 +1256,7 @@ def portfolio(request):
 
     context = {
         'user_wallet': user_wallet,
+        'may_be_exposed': bool(user_wallet) and wallet_predates_key_protection(user_wallet),
         'wallet_preferences': wallet_preferences,
         'safe_trade_credentials': safe_trade_credentials,
         'safe_trade_member_info': safe_trade_credentials.member_info if safe_trade_credentials else None,
@@ -1251,7 +1268,18 @@ def portfolio(request):
     return render(request, 'portfolio/wallet.html', context)
 
 
+# Bookkeeping that neither spends anything nor touches the chain.
+_CHANNEL_BOOKKEEPING_ACTIONS = {
+    'subscribe_channel', 'unsubscribe_channel', 'deprecate_policy', 'promote_proposal_to_draft',
+}
+
+
 @login_required
+@password_required(
+    'change message channels',
+    recent_ok=True,
+    when=lambda request: request.POST.get('action') not in _CHANNEL_BOOKKEEPING_ACTIONS,
+)
 def messaging_channel_management(request):
     """Admin panel for creating and reviewing strict messaging channel console assets."""
     if not (request.user.is_staff or request.user.is_superuser):
@@ -1633,7 +1661,9 @@ def wallet_preferences(request):
 
     if request.method == 'POST':
         preferences.default_home_tab = str(request.POST.get('default_home_tab', preferences.default_home_tab) or preferences.default_home_tab).strip()
-        preferences.default_send_currency = str(request.POST.get('default_send_currency', preferences.default_send_currency) or preferences.default_send_currency).strip().upper() or 'EVR'
+        preferences.default_send_currency = normalize_asset_name(
+            request.POST.get('default_send_currency') or preferences.default_send_currency
+        ) or 'EVR'
         preferences.default_transaction_limit = str(request.POST.get('default_transaction_limit', preferences.default_transaction_limit) or preferences.default_transaction_limit).strip().lower()
         preferences.default_confirmation_behavior = str(request.POST.get('default_confirmation_behavior', preferences.default_confirmation_behavior) or preferences.default_confirmation_behavior).strip().lower()
         preferences.default_receive_qr_style = str(request.POST.get('default_receive_qr_style', preferences.default_receive_qr_style) or preferences.default_receive_qr_style).strip().lower()
@@ -1730,6 +1760,8 @@ def sync_balance(request):
     return redirect('portfolio')
 
 @login_required
+@never_cache
+@password_required('see your recovery phrase', on_get=True)
 def backup_wallet(request):
     """Allow user to backup their wallet mnemonic"""
     user_wallet = getattr(request.user, 'user_wallet', None)
@@ -1746,6 +1778,75 @@ def backup_wallet(request):
         'mnemonic': mnemonic,
     }
     return render(request, 'portfolio/backup.html', context)
+
+
+@login_required
+@password_required('replace your wallet')
+def replace_wallet_view(request):
+    """Swap the wallet's keys for new ones and move what the old wallets hold."""
+    user_wallet = getattr(request.user, 'user_wallet', None)
+    if not user_wallet:
+        messages.error(request, 'Create a wallet first.')
+        return redirect('portfolio')
+
+    network_mode = _active_network_mode()
+    if request.method == 'POST':
+        if request.POST.get('action') == 'move':
+            _move_old_wallets(request, network_mode)
+        elif request.POST.get('action') == 'replace':
+            try:
+                replace_wallet(request.user, passphrase=request.POST.get('passphrase', '').strip())
+                messages.success(
+                    request,
+                    'You have a new wallet. Write down its recovery words, then move everything over from the old one.',
+                )
+            except WalletBusy as exc:
+                messages.error(request, f'Your wallet was not replaced. {exc}')
+        return redirect('replace_wallet')
+
+    has_old_wallets = request.user.retired_wallets.exists()
+    old_contents, old_contents_error = None, False
+    if has_old_wallets:
+        try:
+            old_contents = read_old_wallets(request.user, network_mode)
+        except Exception:
+            logger.exception('Unable to read retired wallets for user_id=%s', request.user.pk)
+            old_contents_error = True
+
+    return render(request, 'portfolio/replace_wallet.html', {
+        'user_wallet': user_wallet,
+        'commitments': wallet_commitments(request.user),
+        'has_old_wallets': has_old_wallets,
+        'old_contents': old_contents,
+        'old_contents_error': old_contents_error,
+        'network_mode': network_mode,
+        'may_be_exposed': wallet_predates_key_protection(user_wallet),
+    })
+
+
+def _move_old_wallets(request, network_mode):
+    profile = _get_or_create_main_wallet_profile(request.user)
+    if profile is None:
+        messages.error(request, 'Your new wallet address is not ready. Please try again.')
+        return
+    try:
+        txid, refused = move_old_wallets(
+            request.user, network_mode, profile.address.address, profile.address.wif,
+        )
+    except NothingToMove as exc:
+        messages.info(request, str(exc))
+    except BroadcastUncertain as exc:
+        messages.warning(
+            request,
+            f'The move was sent, but the network has not confirmed receiving it. '
+            f'Check transaction {exc.txid} before trying again.',
+        )
+    except Exception as exc:
+        messages.error(request, f'Nothing was moved: {exc}')
+    else:
+        messages.success(request, f'Your things are on their way to your new wallet. Transaction ID: {txid}')
+        if refused:
+            messages.warning(request, f'The network did not allow moving {", ".join(refused)}.')
 
 
 @login_required
@@ -1836,7 +1937,21 @@ def recieve_funds(request):
     }
     return render(request, 'portfolio/receive.html', context)
 
+def _is_send_submission(request):
+    action = str(request.POST.get('action', 'send_funds') or 'send_funds').strip().lower()
+    return action not in ('create_profile', 'set_main_profile')
+
+
+def _summarize_send(request):
+    amount = request.POST.get('amount', '').strip()
+    recipient = request.POST.get('recipient_address', '').strip()
+    if not amount or not recipient:
+        return ''
+    return f"Send {amount} {normalize_asset_name(request.POST.get('currency', 'EVR'))} to {recipient}"
+
+
 @login_required
+@password_required('send this payment', when=_is_send_submission, summarize=_summarize_send)
 def send_funds(request):
     """Handle sending funds from the user's wallet"""
     user_wallet = getattr(request.user, 'user_wallet', None)
@@ -1875,7 +1990,7 @@ def send_funds(request):
     receive_address_qr_data_uri = build_qr_data_uri(receive_address)
     main_profile = _get_or_create_main_wallet_profile(request.user)
     wallet_profiles = _get_wallet_profiles(request.user)
-    default_send_currency = (preferences.default_send_currency if preferences else 'EVR').upper()
+    default_send_currency = normalize_asset_name(preferences.default_send_currency if preferences else 'EVR')
     default_home_tab = preferences.default_home_tab if preferences else 'send'
 
     if request.method == 'POST':
@@ -1884,7 +1999,7 @@ def send_funds(request):
         if evr_balance_sats is not None:
             evr_balance = evr_balance_sats * Decimal('1e-8')
 
-        currency = request.POST.get('currency', 'EVR').strip().upper()
+        currency = normalize_asset_name(request.POST.get('currency', 'EVR'))
         recipient_address = request.POST.get('recipient_address', '').strip()
         amount = request.POST.get('amount', '').strip()
         amount_units = 8 if currency == 'EVR' else _get_asset_units(currency)

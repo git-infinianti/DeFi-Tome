@@ -23,6 +23,8 @@ from .models import (
 )
 from Wallet.models import TrackedAssetHolding, WalletAddress
 from Wallet.wallet import Wallet
+from User.password_check import password_recently_confirmed, password_required
+from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type, sync_tracked_assets
 from Wallet.models import TrackedAsset
 from Wallet.asset_units import amount_quantum_for_units, get_asset_units, normalize_amount_for_asset
@@ -277,7 +279,7 @@ def _fetch_user_token_balance(user, token_symbol):
         balances = RPC.listassetbalancesbyaddress(address) or {}
         if not isinstance(balances, dict):
             return Decimal('0'), 'invalid_asset_balance_response'
-        return Decimal(str(balances.get(str(token_symbol).upper(), 0))), ''
+        return Decimal(str(balances.get(normalize_asset_name(token_symbol), 0))), ''
     except Exception as exc:
         return Decimal('0'), str(exc)
 
@@ -290,7 +292,7 @@ def _get_user_available_token_balance(user, token_symbol, live_balance=None):
 
 
 def _get_stored_user_token_balance(user, token_symbol, network_mode):
-    normalized_symbol = str(token_symbol or '').strip().upper()
+    normalized_symbol = normalize_asset_name(token_symbol)
     if normalized_symbol == MARKET_QUOTE_TOKEN:
         wallet = getattr(user, 'user_wallet', None)
         if wallet is None:
@@ -307,7 +309,7 @@ def _get_stored_user_token_balance(user, token_symbol, network_mode):
 
 
 def _get_stored_asset_units(token_symbol, network_mode, default_units=8):
-    normalized_symbol = str(token_symbol or '').strip().upper()
+    normalized_symbol = normalize_asset_name(token_symbol)
     if normalized_symbol == MARKET_QUOTE_TOKEN:
         return 8
     units = TrackedAsset.objects.filter(
@@ -520,7 +522,7 @@ def _get_user_asset_balances(user):
         except (ValueError, InvalidOperation):
             continue
         if amount_decimal > 0:
-            asset_balances[symbol.upper()] = amount_decimal
+            asset_balances[normalize_asset_name(symbol)] = amount_decimal
 
     sync_tracked_assets(user, asset_balances)
     return asset_balances, None
@@ -668,6 +670,11 @@ def _sync_markets_from_address(address):
     return created
 
 @login_required
+@password_required(
+    'trade or create items',
+    recent_ok=True,
+    when=lambda request: request.POST.get('action') != 'refresh_mint_statuses',
+)
 def create_listing(request):
     """Create unique-asset-only atomic swap offers with chain-backed metadata."""
     from DeFi.models import SwapOffer
@@ -745,6 +752,7 @@ def create_listing(request):
             'recent_mint_requests': recent_mint_requests,
             'media_upload_options': media_upload_options,
             'mint_detail_fields': _mint_detail_fields(request.POST),
+            'ask_password': not password_recently_confirmed(request),
         }
         if extra_context:
             context.update(extra_context)
@@ -960,7 +968,7 @@ def create_listing(request):
 
     if request.method == 'POST':
         price = request.POST.get('price', '').strip()
-        token_offered = request.POST.get('token_offered', '').strip().upper()
+        token_offered = normalize_asset_name(request.POST.get('token_offered'))
         preferred_token = request.POST.get('preferred_token', 'EVR').strip().upper()
         counterparty_username = request.POST.get('counterparty', '').strip()
         expiry_days = request.POST.get('expiry_days', '7').strip()
@@ -1330,6 +1338,7 @@ def market_pair_balances(request, pair_id):
 
 @login_required
 @require_POST
+@password_required('place this order', recent_ok=True)
 def place_limit_order(request):
     """Place a limit order"""
     if request.method == 'POST':
@@ -1414,6 +1423,7 @@ def place_limit_order(request):
 
 @login_required
 @require_POST
+@password_required('place this order', recent_ok=True)
 def place_market_order(request):
     """Place a market order for instant execution"""
     if request.method == 'POST':
@@ -1469,6 +1479,7 @@ def place_market_order(request):
 
 @login_required
 @require_POST
+@password_required('place this order', recent_ok=True)
 def place_stop_loss_order(request):
     """Place a stop-loss order"""
     if request.method == 'POST':

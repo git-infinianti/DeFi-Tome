@@ -193,6 +193,7 @@
                     </details>
 
                     <div class="form-actions">
+                        {% if ask_password %}{% include "site/password_field.html" %}{% endif %}
                         <button type="submit" class="btn btn-primary">Create item</button>
                     </div>
                 </form>

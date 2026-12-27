@@ -8,6 +8,7 @@ from base58 import b58decode, b58decode_check, b58encode_check
 from django.conf import settings
 
 from Tome.rpc_client import NETWORK_MAINNET, RPC, PublicRpcClient, get_active_network_mode
+from Wallet.asset_names import normalize_asset_name
 
 SATOSHIS_PER_EVR = Decimal('100000000')
 DEFAULT_FEE_EVR = Decimal('0.0001')  # 0.0001 EVR as a default fee fallback
@@ -422,6 +423,37 @@ def _get_address_utxos(address, asset_name=None):
     return utxos
 
 
+def _own_unconfirmed_utxos(address):
+    """Outputs still in the mempool that this address created by spending its own coins.
+
+    Payments from other people are left out, because their sender can still replace them.
+    """
+    try:
+        deltas = RPC.getaddressmempool({'addresses': [address]}, True)
+    except Exception:
+        return []
+    if not isinstance(deltas, list):
+        return []
+
+    # Evrmore 1.1 reports new asset outputs with a negative amount and an all-zero
+    # prevtxid, so only a real prevtxid marks an entry as a spend.
+    def is_spend(item):
+        return bool(str(item.get('prevtxid') or '').strip('0'))
+
+    own_txids = {item.get('txid') for item in deltas if is_spend(item)}
+    return [
+        {
+            'address': address,
+            'assetName': _asset_name_from_utxo(item) or 'EVR',
+            'txid': item.get('txid'),
+            'outputIndex': int(item.get('index', -1)),
+            'satoshis': abs(int(item.get('satoshis', 0))),
+        }
+        for item in deltas
+        if not is_spend(item) and item.get('txid') in own_txids
+    ]
+
+
 def _build_input_entry(utxo_item, sequence=None):
     txid = utxo_item.get('txid')
     vout = utxo_item.get('outputIndex', utxo_item.get('vout'))
@@ -518,14 +550,14 @@ def _find_authorization_input(utxos, authorization_asset_name, sequence=None, ad
     if not authorization_asset_name:
         return None
 
-    auth_name = str(authorization_asset_name).upper()
+    auth_name = normalize_asset_name(authorization_asset_name)
     excluded = set(excluded_keys or set())
     for utxo_item in utxos:
         utxo_asset = _asset_name_from_utxo(utxo_item)
         if not utxo_asset:
             continue
 
-        if str(utxo_asset).upper() != auth_name:
+        if normalize_asset_name(utxo_asset) != auth_name:
             continue
 
         if Decimal(str(_amount_from_utxo(utxo_item))) <= 0:
@@ -540,7 +572,7 @@ def _find_authorization_input(utxos, authorization_asset_name, sequence=None, ad
         filtered_utxos = _get_address_utxos(address, authorization_asset_name)
         for utxo_item in filtered_utxos:
             utxo_asset = _asset_name_from_utxo(utxo_item)
-            if str(utxo_asset or '').upper() != auth_name:
+            if normalize_asset_name(utxo_asset) != auth_name:
                 continue
             if Decimal(str(_amount_from_utxo(utxo_item))) <= 0:
                 continue
@@ -621,12 +653,13 @@ def _select_evr_inputs(address, required_satoshis, locktime=0, replaceable=False
     return selected_inputs, total_selected
 
 
-def _select_asset_inputs(address, asset_name, required_quantity, locktime=0, replaceable=False):
+def _select_asset_inputs(address, asset_name, required_quantity, locktime=0, replaceable=False,
+                         extra_utxos=()):
     required_quantity = Decimal(str(required_quantity))
     if required_quantity <= 0:
         raise Exception('Asset quantity must be greater than zero.')
 
-    normalized_asset_name = str(asset_name).upper()
+    normalized_asset_name = normalize_asset_name(asset_name)
     sequence = _sequence_for_input(locktime=locktime, replaceable=replaceable)
     include_sequence = sequence != MAX_SEQUENCE
     selected_inputs = []
@@ -634,9 +667,9 @@ def _select_asset_inputs(address, asset_name, required_quantity, locktime=0, rep
     selected_coin_satoshis = 0
     excluded = _mempool_spent_outpoints()
 
-    for utxo_item in _get_address_utxos(address, asset_name=normalized_asset_name):
+    for utxo_item in [*_get_address_utxos(address, asset_name=normalized_asset_name), *extra_utxos]:
         utxo_asset_name = _asset_name_from_utxo(utxo_item)
-        if not utxo_asset_name or str(utxo_asset_name).upper() != normalized_asset_name:
+        if not utxo_asset_name or normalize_asset_name(utxo_asset_name) != normalized_asset_name:
             continue
 
         try:
@@ -1215,9 +1248,12 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
                                           fee_estimate_mode=DEFAULT_FEE_ESTIMATE_MODE,
                                           locktime=0, replaceable=False,
                                           asset_change_address=None, message=None,
-                                          expire_time=0):
+                                          expire_time=0, chain_unconfirmed=False):
     """
     Create a raw asset transfer transaction without signing or broadcasting it.
+
+    chain_unconfirmed also spends the address's own change that is still in the
+    mempool, so several transfers of one token fit into the same block.
     """
     try:
         asset_quantity_decimal = Decimal(str(asset_quantity))
@@ -1230,6 +1266,8 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
     sequence = _sequence_for_input(locktime=locktime, replaceable=replaceable)
     include_sequence = sequence != MAX_SEQUENCE
 
+    unconfirmed_utxos = _own_unconfirmed_utxos(from_address) if chain_unconfirmed else []
+
     # Select the asset-bearing inputs first, then add EVR inputs for fees.
     asset_inputs, selected_asset_quantity, _asset_input_coin_satoshis = _select_asset_inputs(
         address=from_address,
@@ -1237,11 +1275,12 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
         required_quantity=asset_quantity_decimal,
         locktime=locktime,
         replaceable=replaceable,
+        extra_utxos=unconfirmed_utxos,
     )
 
     selected_asset_change = selected_asset_quantity - asset_quantity_decimal
 
-    utxos = _get_address_utxos(from_address)
+    utxos = [*_get_address_utxos(from_address), *unconfirmed_utxos]
     selected_keys = {(item['txid'], item['vout']) for item in asset_inputs}
     mempool_spent = _mempool_spent_outpoints()
 
@@ -1378,7 +1417,7 @@ def create_and_send_asset_transfer_transaction(from_address, to_address, asset_n
                                                fee_estimate_mode=DEFAULT_FEE_ESTIMATE_MODE,
                                                locktime=0, replaceable=False, wif_keys=None,
                                                asset_change_address=None, message=None,
-                                               expire_time=0):
+                                               expire_time=0, chain_unconfirmed=False):
     """
     Create, sign, and broadcast an asset transfer transaction.
     """
@@ -1396,6 +1435,7 @@ def create_and_send_asset_transfer_transaction(from_address, to_address, asset_n
         asset_change_address=asset_change_address,
         message=message,
         expire_time=expire_time,
+        chain_unconfirmed=chain_unconfirmed,
     )
     txid = sign_and_broadcast_raw_transaction(tx_data['raw_tx'], wif_keys=wif_keys)
 
@@ -1780,6 +1820,7 @@ def create_and_send_transfer_with_message_transaction(
     replaceable=False,
     wif_keys=None,
 ):
+    """Send a message by passing a channel token on, reusing its unconfirmed change."""
     return create_and_send_asset_transfer_transaction(
         from_address=from_address,
         to_address=to_address,
@@ -1793,6 +1834,7 @@ def create_and_send_transfer_with_message_transaction(
         locktime=locktime,
         replaceable=replaceable,
         wif_keys=wif_keys,
+        chain_unconfirmed=True,
     )
 
 

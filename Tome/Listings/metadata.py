@@ -1,6 +1,7 @@
 from copy import deepcopy
 
 from Media.asset_metadata import build_asset_metadata, extract_ipfs_cid, read_asset_metadata
+from Wallet.asset_names import normalize_asset_name
 
 UNIQUE_METADATA_SCHEMA = 'defitome.unique-asset-metadata'
 UNIQUE_METADATA_VERSION = 1
@@ -42,7 +43,7 @@ def validate_unique_asset_metadata(asset_name, metadata_payload, source_cid=''):
     if not isinstance(metadata_payload, dict):
         raise ValueError('Unique asset metadata must be a JSON object.')
 
-    expected_asset_name = str(asset_name or '').strip().upper()
+    expected_asset_name = normalize_asset_name(asset_name)
     names = [metadata_payload.get('symbol')]
     if metadata_payload.get('schema') == UNIQUE_METADATA_SCHEMA:
         if str(metadata_payload.get('version')) != str(UNIQUE_METADATA_VERSION):
@@ -50,7 +51,7 @@ def validate_unique_asset_metadata(asset_name, metadata_payload, source_cid=''):
         names.append(metadata_payload.get('asset_name'))
 
     for name in names:
-        if name and str(name).strip().upper() != expected_asset_name:
+        if name and normalize_asset_name(name) != expected_asset_name:
             raise ValueError('Unique asset metadata does not match the selected asset.')
 
     return normalize_unique_asset_metadata(expected_asset_name, metadata_payload, source_cid=source_cid)

@@ -54,6 +54,7 @@ from Listings.dec_service import (
     verify_dec_poker_hand,
     verify_dec_poker_payout_ledger,
 )
+from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
 
 
@@ -96,6 +97,7 @@ class DecPokerAdminControlTests(TestCase):
             chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
         )
         self.client.force_login(user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse("dec_poker_admin"))
 
@@ -127,6 +129,7 @@ class DecPokerAdminControlTests(TestCase):
             is_staff=True,
         )
         self.client.force_login(user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(
             reverse("dec_poker_admin"),
@@ -302,6 +305,7 @@ class DecPokerDisplayTests(TestCase):
             spend_txid="c" * 64,
         )
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
     def test_lobby_renders_live_tables_and_recent_hands(self):
         response = self.client.get(reverse("dec_poker_lobby"))
@@ -532,6 +536,7 @@ class DecPokerDisplayTests(TestCase):
             authority_address=manager_address.address,
         )
         self.client.force_login(operator)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse("dec_poker_admin"))
 
@@ -1188,6 +1193,7 @@ class DecPokerSettlementTests(TestCase):
             asset_quantity=Decimal("1"),
             message="QmDecEvent",
             expire_time=0,
+            chain_unconfirmed=True,
         )
         mock_sign_and_broadcast.assert_called_once_with("raw-message", wif_keys=["signer-wif"])
 

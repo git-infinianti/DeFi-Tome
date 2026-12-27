@@ -16,6 +16,7 @@ from API.models import (
     ChannelSubscription,
     ChannelSubscriptionCursor,
 )
+from Wallet.asset_names import normalize_asset_name
 
 from .models import SwapOffer
 
@@ -94,9 +95,9 @@ def _event_terms_match_offer(event, offer):
     except (InvalidOperation, TypeError, ValueError):
         return False
     return (
-        str(offer_terms.get('token') or '').strip().upper() == str(offer.offer_token or '').strip().upper()
+        normalize_asset_name(offer_terms.get('token')) == normalize_asset_name(offer.offer_token)
         and offer_amount_matches
-        and str(request_terms.get('token') or '').strip().upper() == str(offer.request_token or '').strip().upper()
+        and normalize_asset_name(request_terms.get('token')) == normalize_asset_name(offer.request_token)
         and request_amount_matches
     )
 

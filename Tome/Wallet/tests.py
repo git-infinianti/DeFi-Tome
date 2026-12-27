@@ -6,6 +6,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.messages import get_messages
 
+from User.testing import confirm_password_recently
 from Tome.rpc_client import using_network_mode
 from Wallet import rpc, views
 from Wallet.context_processors import wallet_balance
@@ -279,6 +280,7 @@ class AssetCreationWizardTests(TestCase):
     @patch('Wallet.views._active_network_mode', return_value='testnet')
     def test_admin_can_open_asset_creation_wizard(self, _mock_network):
         self.client.force_login(self.admin_user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse('asset_creation_wizard'))
 
@@ -288,6 +290,7 @@ class AssetCreationWizardTests(TestCase):
 
     def test_non_admin_is_redirected_from_asset_creation_wizard(self):
         self.client.force_login(self.regular_user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse('asset_creation_wizard'))
 
@@ -308,6 +311,7 @@ class AssetCreationWizardTests(TestCase):
         _mock_network,
     ):
         self.client.force_login(self.admin_user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('asset_creation_wizard'), {
             'asset_kind': 'main',
@@ -1070,6 +1074,7 @@ class MessagingChannelManagementViewTests(TestCase):
     @patch('Wallet.views.scan_channel_console_assets', return_value={'valid_channels': [], 'invalid_channels': []})
     def test_admin_can_open_messaging_channel_management_page(self, _mock_scan, _mock_admin_assets):
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse('messaging_channel_management'))
 
@@ -1144,6 +1149,7 @@ class MessagingChannelManagementViewTests(TestCase):
             },
         )
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(
             reverse('messaging_channel_management') + '?event_type=dec&event_status=failed'
@@ -1165,6 +1171,7 @@ class MessagingChannelManagementViewTests(TestCase):
         _mock_admin_assets,
     ):
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'action': 'subscribe_channel',
@@ -1184,6 +1191,7 @@ class MessagingChannelManagementViewTests(TestCase):
         _mock_admin_assets,
     ):
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'action': 'burn_channel_revision',
@@ -1210,6 +1218,7 @@ class MessagingChannelManagementViewTests(TestCase):
             'owned_addresses': ['EAddr1'],
         }
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'admin_asset': 'ROOT!',
@@ -1245,6 +1254,7 @@ class MessagingChannelManagementViewTests(TestCase):
             'issuance_pending': True,
         }
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'admin_asset': 'TOME0808!',
@@ -1283,6 +1293,7 @@ class MessagingChannelManagementViewTests(TestCase):
             is_locked=True,
         )
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'action': 'deprecate_policy',
@@ -1296,6 +1307,7 @@ class MessagingChannelManagementViewTests(TestCase):
     @patch('Wallet.views.scan_channel_console_assets', return_value={'valid_channels': [{'asset_name': 'ROOT~OPS'}], 'invalid_channels': []})
     def test_scan_json_export_returns_management_scan_payload(self, _mock_scan):
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse('messaging_channel_management') + '?export=scan_json')
 
@@ -1309,6 +1321,7 @@ class MessagingChannelManagementViewTests(TestCase):
     @patch('Wallet.views.create_channel_console_asset_for_user')
     def test_channel_creation_rejects_unowned_admin_asset_selection(self, mock_create_channel, _mock_scan, _mock_admin_assets):
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'action': 'create_channel',
@@ -1325,6 +1338,7 @@ class MessagingChannelManagementViewTests(TestCase):
     @patch('Wallet.views.scan_channel_console_assets', return_value={'valid_channels': [{'asset_name': 'ROOT~OPS', 'channel_key': 'root_ops_console', 'ipfs_cid': 'QmCid', 'allowed_stages': ['offer_created'], 'console_type': 'atomic_swap_transfer'}], 'invalid_channels': []})
     def test_scan_csv_export_returns_csv(self, _mock_scan):
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse('messaging_channel_management') + '?export=scan_csv')
 
@@ -1352,6 +1366,7 @@ class MessagingChannelManagementViewTests(TestCase):
             is_locked=True,
         )
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.get(reverse('messaging_channel_management') + f'?policy_id={policy.id}')
 
@@ -1378,6 +1393,7 @@ class MessagingChannelManagementViewTests(TestCase):
             is_locked=True,
         )
         self.client.force_login(self.user)
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('messaging_channel_management'), {
             'action': 'promote_proposal_to_draft',
@@ -1586,6 +1602,7 @@ class SendFundsViewTests(TestCase):
                 'currency': 'WHOLE',
                 'recipient_address': 'ERecipient123',
                 'amount': '1.5',
+                'confirm_password': 'testpass123',
             },
             follow=True,
         )
@@ -1625,6 +1642,7 @@ class SendFundsViewTests(TestCase):
                 'currency': 'WHOLE',
                 'recipient_address': 'ERecipient123',
                 'amount': '1',
+                'confirm_password': 'testpass123',
             },
             follow=True,
         )

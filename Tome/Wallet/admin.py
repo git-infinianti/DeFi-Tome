@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import AssetCreationRequest, UserWallet, WalletProfile, WalletPreferences, TrackedAsset, TrackedAssetHolding, SafeTradeCredentials
+from .models import AssetCreationRequest, RetiredWallet, UserWallet, WalletProfile, WalletPreferences, TrackedAsset, TrackedAssetHolding, SafeTradeCredentials
 
 # Register your models here.
 class SecretBearingAdmin(admin.ModelAdmin):
@@ -11,6 +11,11 @@ class SecretBearingAdmin(admin.ModelAdmin):
 
 @admin.register(UserWallet)
 class UserWalletAdmin(SecretBearingAdmin):
+	exclude = ('entropy', 'passphrase')
+
+
+@admin.register(RetiredWallet)
+class RetiredWalletAdmin(SecretBearingAdmin):
 	exclude = ('entropy', 'passphrase')
 
 

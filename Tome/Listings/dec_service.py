@@ -1632,6 +1632,7 @@ def broadcast_dec_stage(instance, stage, actor_user, details):
                     asset_quantity=Decimal("1"),
                     message=upload.cid,
                     expire_time=0,
+                    chain_unconfirmed=True,
                 ),
                 [signer_wif],
             )

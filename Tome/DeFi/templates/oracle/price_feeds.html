@@ -122,7 +122,7 @@
                 <h1>Price feeds</h1>
                 <p class="lead">Token prices reported by several sources and combined into one. These are practice figures, not live market prices.</p>
             </div>
-            <div class="page-actions"><a class="btn" href="{% url 'submit_price' %}">Report a price</a><a class="btn" href="{% url 'manage_oracle' %}">Manage sources</a></div>
+            {% if can_report_prices %}<div class="page-actions"><a class="btn" href="{% url 'submit_price' %}">Report a price</a><a class="btn" href="{% url 'manage_oracle' %}">Manage sources</a></div>{% endif %}
         </div>
         <details class="explain">
             <summary>Why does an app need price feeds?</summary>

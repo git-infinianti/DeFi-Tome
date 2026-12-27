@@ -47,6 +47,33 @@ class WalletAddress(models.Model):
         return f"WalletAddress(address={self.address}, network={self.network_mode}, index={self.index})"
 
 
+class RetiredWallet(models.Model):
+    """A wallet its owner replaced. Its keys are kept so what it holds can be moved out."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='retired_wallets')
+    name = models.CharField(max_length=256)
+    entropy = EncryptedTextField()
+    passphrase = EncryptedTextField(blank=True)
+    wallet_created_at = models.DateTimeField()
+    retired_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"RetiredWallet(name={self.name}, user_id={self.user_id})"
+
+
+class RetiredWalletAddress(models.Model):
+    wallet = models.ForeignKey(RetiredWallet, on_delete=models.CASCADE, related_name='addresses')
+    network_mode = models.CharField(max_length=10, choices=WalletAddress.NETWORK_MODE_CHOICES)
+    address = models.CharField(max_length=256)
+    wif = EncryptedTextField()
+
+    class Meta:
+        unique_together = ('wallet', 'network_mode', 'address')
+
+    def __str__(self):
+        return f"RetiredWalletAddress(address={self.address}, network={self.network_mode})"
+
+
 class WalletProfile(models.Model):
     wallet = models.ForeignKey(UserWallet, on_delete=models.CASCADE, related_name='profiles')
     address = models.OneToOneField(WalletAddress, on_delete=models.CASCADE, related_name='wallet_profile')

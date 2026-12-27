@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from Tome.rpc_client import get_active_rpc_endpoint_mode, get_current_network_mode, using_network_mode
+from Wallet.asset_names import normalize_asset_name
 from Wallet.models import WalletAddress
 from Wallet.rpc import (
     RPC,
@@ -99,7 +100,7 @@ def get_user_asset_balances(user, network_mode=None):
             if value <= 0:
                 continue
 
-            normalized_symbol = str(symbol or '').strip().upper()
+            normalized_symbol = normalize_asset_name(symbol)
             if not normalized_symbol:
                 continue
             balances[normalized_symbol] = balances.get(normalized_symbol, Decimal('0')) + value

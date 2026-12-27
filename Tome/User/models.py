@@ -22,3 +22,14 @@ class EvrmoreAuthenticationAddress(models.Model):
 
     def __str__(self):
         return f"EvrmoreAuthenticationAddress(address={self.address}, user={self.user.username})"
+
+
+class PasswordCheckState(models.Model):
+    """Wrong-password count for actions that ask for the password again."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='password_check_state')
+    failed_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"PasswordCheckState(user_id={self.user_id}, failed_attempts={self.failed_attempts})"

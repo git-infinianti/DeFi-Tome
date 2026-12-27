@@ -276,6 +276,11 @@
         </div>
 
         {% if user_wallet %}
+        {% if may_be_exposed %}
+        <div class="alert alert-warning">
+            This wallet was made with an older version of DeFi Tome that did not protect its keys well enough. <a href="{% url 'replace_wallet' %}">Replace it and move your things</a>.
+        </div>
+        {% endif %}
         <div class="card wallet-summary">
             <div>
                 <span class="muted">{{ user_wallet.name }}</span>
@@ -363,6 +368,12 @@
                     <div class="management-card">
                         <h3>Back up wallet</h3>
                         <p>See the twelve words that restore this wallet</p>
+                    </div>
+                </a>
+                <a href="{% url 'replace_wallet' %}" class="management-card-link">
+                    <div class="management-card">
+                        <h3>Replace wallet</h3>
+                        <p>Start a new wallet if someone may have seen the old one</p>
                     </div>
                 </a>
                 <a href="{% url 'wallet_transactions' %}" class="management-card-link">

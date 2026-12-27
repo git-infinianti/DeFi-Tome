@@ -14,6 +14,7 @@ from Listings.dec_service import _build_reward_metadata
 from Listings.models import NFT
 from Listings.metadata import build_unique_metadata_payload, validate_unique_asset_metadata
 from Media.asset_metadata import SPEC_FIELDS, build_asset_metadata, extract_ipfs_cid, read_asset_metadata
+from User.testing import confirm_password_recently
 from Wallet.asset_creation import check_attached_metadata
 
 
@@ -213,6 +214,7 @@ class ThirdPartyListingTests(TestCase):
     ):
         mock_event.return_value.status = 'broadcasted'
         self.client.force_login(User.objects.create_user('seller'))
+        confirm_password_recently(self.client)
         self.client.post(reverse('create_listing'), {'price': '2', 'token_offered': 'ART#001', 'expiry_days': '7'})
 
         nft = NFT.objects.get(token_id='ART#001')

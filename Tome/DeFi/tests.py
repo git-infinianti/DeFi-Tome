@@ -9,6 +9,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.utils import timezone
 from DeFi.cleanup import purge_expired_swap_offers
+from User.testing import confirm_password_recently
 from Wallet.models import TrackedAsset
 from Wallet.models import UserWallet, WalletAddress
 from API.channel_event_protocol import add_payload_checksum
@@ -223,6 +224,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         mock_broadcast,
     ):
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]))
 
@@ -262,6 +264,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         mock_broadcast,
     ):
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]))
 
@@ -276,6 +279,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
     @patch('DeFi.views._get_available_token_amount', side_effect=[Decimal('1'), Decimal('0')])
     def test_unfunded_counterparty_is_blocked_before_settlement(self, mock_available):
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]))
 
@@ -294,6 +298,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.mock_view_record_event.return_value.status = 'failed'
         self.mock_view_record_event.return_value.error_message = 'Messaging channel is not postable.'
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
 
         response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]))
 
@@ -323,6 +328,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         )
 
         self.client.login(username='seller', password='testpass123')
+        confirm_password_recently(self.client)
         response = self.client.post(reverse('cancel_swap_offer', args=[self.swap_offer.id]))
 
         self.assertRedirects(response, reverse('my_swap_offers'))
@@ -374,6 +380,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.swap_offer.save(update_fields=['request_token', 'request_amount', 'updated_at'])
 
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
         response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]))
 
         self.assertRedirects(response, reverse('my_swap_history'))
@@ -408,6 +415,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.swap_offer.save(update_fields=['offer_token', 'updated_at'])
 
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
         response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]))
 
         self.assertRedirects(response, reverse('available_swap_offers'))
@@ -681,7 +689,7 @@ class PriceFeedOracleTestCase(TestCase):
     def setUp(self):
         """Set up test data"""
         # Create test user
-        self.user = User.objects.create_user(username='oracle_user', password='testpass123')
+        self.user = User.objects.create_user(username='oracle_user', password='testpass123', is_staff=True)
         
         # Create oracle sources
         self.oracle1 = PriceFeedSource.objects.create(
@@ -814,6 +822,26 @@ class PriceFeedOracleTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'BTC')
     
+    def test_ordinary_users_cannot_change_price_data(self):
+        User.objects.create_user(username='visitor', password='testpass123')
+        self.client.login(username='visitor', password='testpass123')
+
+        self.client.post('/defi/oracle/submit-price/', {
+            'oracle_address': self.oracle1.oracle_address, 'token_symbol': 'EVR', 'price_usd': '999',
+        })
+        self.client.post('/defi/oracle/manage/', {
+            'action': 'toggle', 'oracle_address': self.oracle1.oracle_address,
+        })
+        self.client.post('/defi/oracle/manage/', {
+            'action': 'register', 'oracle_address': 'mine', 'name': 'Mine',
+        })
+
+        self.assertFalse(PriceFeedData.objects.exists())
+        self.assertFalse(PriceFeedSource.objects.filter(oracle_address='mine').exists())
+        self.oracle1.refresh_from_db()
+        self.assertTrue(self.oracle1.is_active)
+        self.assertNotContains(self.client.get('/defi/oracle/price-feeds/'), 'Report a price')
+
     def test_manage_oracle_registration(self):
         """Test oracle registration through manage view"""
         self.client.login(username='oracle_user', password='testpass123')

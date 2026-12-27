@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 
 from django.core.cache import cache
 
+from Wallet.asset_names import normalize_asset_name
+
 from .kubo_api import KuboAPIUploader, PublicIPFSGatewayResolver
 
 
@@ -154,7 +156,7 @@ def _field_problem(key: str, value: Any, asset_name: str) -> str:
         return '' if isinstance(value, bool) else 'must be true or false'
     if not isinstance(value, str):
         return 'must be text'
-    if key == 'symbol' and asset_name and value.upper() != asset_name.upper():
+    if key == 'symbol' and asset_name and normalize_asset_name(value) != normalize_asset_name(asset_name):
         return f'does not match the issued asset {asset_name}'
     if key in URL_FIELDS and not _is_supported_url(value):
         return 'must be an http, https or ipfs URL'
