@@ -127,7 +127,9 @@ Rehearse this on a separate machine at least once a quarter.
 - No poker hand is in `reconciliation_required`.
 - Open channel reconciliation issues in the admin have an owner.
 - Last night's backup exists and has a sensible size.
-- The log has no burst of failed logins or `RPC call failed` lines.
+- The log has no burst of `Sign-in attempt limit reached` or `RPC call failed` lines.
+  Each sign-in line names an account someone is guessing at. The lock lifts by
+  itself after 15 minutes, and signing in with a linked wallet still works.
 
 ## Pausing all broadcasts
 

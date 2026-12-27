@@ -39,22 +39,36 @@ _ERRORS = {
 _STATUS_CODES = {PASSWORD_WRONG: 403, PASSWORD_LOCKED: 429}
 
 
-@sensitive_variables('raw_password')
-def check_account_password(user, raw_password):
-    """Check a password, locking further checks after repeated failures."""
-    PasswordCheckState.objects.get_or_create(user=user)
-    row = PasswordCheckState.objects.filter(user=user)
+def count_attempt(row):
+    """Count a password attempt before it is checked, so parallel guesses cannot slip past.
+
+    row: a queryset holding one attempt state. The caller clears it when the
+    password turns out to be right.
+
+    Returns PASSWORD_LOCKED or None, and whether this is the last attempt before
+    the lock.
+    """
     now = timezone.now()
-    # Count the attempt before checking it, so parallel guesses cannot slip past.
     with transaction.atomic():
         row.update(failed_attempts=F('failed_attempts') + 1)
         state = row.get()
         if state.locked_until and state.locked_until > now:
             row.update(failed_attempts=0)
-            return PASSWORD_LOCKED
+            return PASSWORD_LOCKED, False
         is_last_attempt = state.failed_attempts >= MAX_FAILED_ATTEMPTS
         if is_last_attempt:
             row.update(failed_attempts=0, locked_until=now + timedelta(minutes=LOCK_MINUTES))
+    return None, is_last_attempt
+
+
+@sensitive_variables('raw_password')
+def check_account_password(user, raw_password):
+    """Check a password, locking further checks after repeated failures."""
+    PasswordCheckState.objects.get_or_create(user=user)
+    row = PasswordCheckState.objects.filter(user=user)
+    result, is_last_attempt = count_attempt(row)
+    if result == PASSWORD_LOCKED:
+        return PASSWORD_LOCKED
 
     if user.check_password(raw_password):
         row.update(failed_attempts=0, locked_until=None)

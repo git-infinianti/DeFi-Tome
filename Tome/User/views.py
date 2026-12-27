@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from .models import EmailVerification, EvrmoreAuthenticationAddress
+from .sign_in_limit import LOCKED_MESSAGE, is_sign_in_locked
 from .evrmore_auth import (
     EvrmoreAuthenticationUnavailable,
     create_evrmore_challenge,
@@ -148,9 +149,14 @@ def login(request):
             messages.success(request, 'Login successful!')
             return redirect(_post_login_redirect(request))
         else:
-            # Wrong password
-            messages.error(request, 'Invalid password. Please try again.')
-            return render(request, 'login/index.html')
+            locked = is_sign_in_locked(request, username)
+            messages.error(request, LOCKED_MESSAGE if locked else 'Invalid password. Please try again.')
+            return render(
+                request,
+                'login/index.html',
+                {'next_url': _requested_next_url(request)},
+                status=429 if locked else 200,
+            )
     
     return render(request, 'login/index.html', {'next_url': _requested_next_url(request)})
 
