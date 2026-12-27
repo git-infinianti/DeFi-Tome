@@ -22,3 +22,31 @@ class EvrmoreAuthenticationAddress(models.Model):
 
     def __str__(self):
         return f"EvrmoreAuthenticationAddress(address={self.address}, user={self.user.username})"
+
+
+class PasswordCheckState(models.Model):
+    """Wrong-password count for actions that ask for the password again."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='password_check_state')
+    failed_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"PasswordCheckState(user_id={self.user_id}, failed_attempts={self.failed_attempts})"
+
+
+class SignInAttemptState(models.Model):
+    """Wrong-password count for signing in, kept apart for browsers the account has used."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sign_in_attempt_states')
+    known_browser = models.BooleanField()
+    failed_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'known_browser'], name='unique_sign_in_attempt_state'),
+        ]
+
+    def __str__(self):
+        return f"SignInAttemptState(user_id={self.user_id}, known_browser={self.known_browser})"

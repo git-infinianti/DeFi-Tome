@@ -6,6 +6,7 @@ from django.db.models import F, Q, Sum
 from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 import uuid
 from .models import (
     TestnetConfig, LiquidityPool, LiquidityPosition, SwapTransaction, 
@@ -13,6 +14,10 @@ from .models import (
     PriceFeedData, PriceFeedAggregation, CollateralAsset, InterestRateConfig,
     LendingPool, Deposit, Loan, LoanRepayment, Liquidation
 )
+from Settings.access import FEATURE_PRICE_REPORTING, user_has_feature_access
+from User.password_check import password_required
+from Wallet.addresses import store_wallet_address
+from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type
 from Wallet.models import TrackedAsset, WalletAddress
 from Wallet.wallet import Wallet
@@ -53,26 +58,7 @@ def _get_user_primary_address(user):
         return address_record.address
 
     try:
-        wallet_instance = Wallet(
-            user_wallet.entropy,
-            user_wallet.passphrase,
-            network_mode=get_current_network_mode(),
-        )
-        wallet = wallet_instance.get_wallet()
-        address = wallet.address()
-
-        WalletAddress.objects.get_or_create(
-            wallet=user_wallet,
-            network_mode=get_current_network_mode(),
-            account=0,
-            index=0,
-            is_change=False,
-            defaults={
-                'address': address,
-                'wif': wallet.wif(),
-            },
-        )
-        return address
+        return store_wallet_address(user_wallet, get_current_network_mode()).address
     except Exception:
         return None
 
@@ -110,7 +96,7 @@ def _get_onchain_token_balance(user, token_symbol):
     if not address:
         return Decimal('0')
 
-    normalized = str(token_symbol or '').strip().upper()
+    normalized = normalize_asset_name(token_symbol)
     try:
         if normalized == 'EVR':
             balance_data = RPC.getaddressbalance({'addresses': [address]})
@@ -128,7 +114,7 @@ def _get_onchain_token_balance(user, token_symbol):
 def _get_locked_token_amount(user, token_symbol, network_mode, exclude_offer_id=None):
     queryset = SwapFundingLock.objects.filter(
         user=user,
-        token_symbol=str(token_symbol or '').strip().upper(),
+        token_symbol=normalize_asset_name(token_symbol),
         status='locked',
         swap_offer__network_mode=network_mode,
     )
@@ -431,6 +417,7 @@ def create_swap_offer(request, listing_id=None):
     return redirect('create_listing')
 
 @login_required
+@password_required('make this swap', recent_ok=True)
 def accept_swap_offer(request, offer_id):
     """Accept and settle an atomic asset-for-EVR swap offer."""
     current_network = get_current_network_mode()
@@ -521,14 +508,14 @@ def accept_swap_offer(request, offer_id):
             SwapFundingLock.objects.create(
                 swap_offer=swap_offer,
                 user=swap_offer.initiator,
-                token_symbol=swap_offer.offer_token.upper(),
+                token_symbol=normalize_asset_name(swap_offer.offer_token),
                 amount=normalized_offer_amount,
                 status='locked',
             )
             SwapFundingLock.objects.create(
                 swap_offer=swap_offer,
                 user=request.user,
-                token_symbol=swap_offer.request_token.upper(),
+                token_symbol=normalize_asset_name(swap_offer.request_token),
                 amount=normalized_request_amount,
                 status='locked',
             )
@@ -896,6 +883,17 @@ def claim_fees(request):
     }
     return render(request, 'defi/claim_fees.html', context)
 
+def price_reporter_required(view):
+    """Only trusted people may change price data, because others act on it."""
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not user_has_feature_access(request.user, FEATURE_PRICE_REPORTING):
+            messages.error(request, 'Only site staff can report prices or manage price sources.')
+            return redirect('price_feeds')
+        return view(request, *args, **kwargs)
+    return wrapped
+
+
 def price_feeds(request):
     """Display current price feeds from oracle network"""
     # Get latest aggregated prices for each token
@@ -913,10 +911,12 @@ def price_feeds(request):
     context = {
         'latest_prices': latest_prices,
         'oracle_sources': oracle_sources,
+        'can_report_prices': user_has_feature_access(request.user, FEATURE_PRICE_REPORTING),
     }
     return render(request, 'oracle/price_feeds.html', context)
 
 @login_required
+@price_reporter_required
 def submit_price(request):
     """Submit price data to oracle network (oracle node functionality)"""
     if request.method == 'POST':
@@ -1000,6 +1000,7 @@ def price_history(request, token_symbol):
     return render(request, 'oracle/price_history.html', context)
 
 @login_required
+@price_reporter_required
 def manage_oracle(request):
     """Manage oracle source settings"""
     if request.method == 'POST':

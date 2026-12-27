@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import get_current_network_mode
 
+from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type
 from .models import AssetCreationRequest, TrackedAsset
 from .rpc import (
@@ -17,6 +18,8 @@ from .rpc import (
 
 
 ASSET_NAME_PATTERN = re.compile(r'^[A-Z0-9._$/#~]+$')
+# Unlike every other name, a unique asset's tag may use lower case and symbols.
+UNIQUE_NAME_PATTERN = re.compile(r'^[A-Z0-9._/]+#[-A-Za-z0-9@$%&*()\[\]{}_.?:]+$')
 
 
 def _positive_decimal(value, field_name, default=None):
@@ -31,8 +34,11 @@ def _positive_decimal(value, field_name, default=None):
 
 
 def _normalized_asset_name(asset_kind, value):
-    name = str(value or '').strip().upper()
-    if not name or not ASSET_NAME_PATTERN.fullmatch(name):
+    if asset_kind == AssetCreationRequest.KIND_UNIQUE:
+        name, pattern = normalize_asset_name(value), UNIQUE_NAME_PATTERN
+    else:
+        name, pattern = str(value or '').strip().upper(), ASSET_NAME_PATTERN
+    if not name or not pattern.fullmatch(name):
         raise ValueError('Asset name contains unsupported characters.')
 
     rules = {

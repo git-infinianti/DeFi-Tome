@@ -7,6 +7,7 @@ from django.conf import settings as django_settings
 from django.urls import reverse
 from django.http import JsonResponse
 from User.models import EmailVerification
+from User.password_check import password_required
 from .models import UserProfile
 from API.models import APIKey
 
@@ -162,6 +163,7 @@ def change_rpc_endpoint_mode(request):
 
 @login_required
 @require_http_methods(["POST"])
+@password_required('create an API key', recent_ok=True)
 def create_api_key(request):
     """Create a new API key for the user"""
     name = request.POST.get('name', '').strip()

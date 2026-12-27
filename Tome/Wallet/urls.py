@@ -5,6 +5,7 @@ urlpatterns = [
     path('portfolio/', views.portfolio, name='portfolio'),
     path('portfolio/preferences/', views.wallet_preferences, name='wallet_preferences'),
     path('portfolio/backup/', views.backup_wallet, name='backup_wallet'),
+    path('portfolio/replace/', views.replace_wallet_view, name='replace_wallet'),
     path('portfolio/transactions/', views.wallet_transactions, name='wallet_transactions'),
     path('portfolio/send/', views.send_funds, name='send_funds'),
     path('portfolio/receive/', views.recieve_funds, name='recieve_funds'),

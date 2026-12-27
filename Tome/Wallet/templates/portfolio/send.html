@@ -130,6 +130,8 @@
                         Check the address carefully. A payment can't be undone or called back.
                     </div>
 
+                    {% include "site/password_field.html" %}
+
                     <div class="action-buttons">
                         <button type="submit" class="btn">Send funds</button>
                         <a href="{% url 'portfolio' %}" class="btn btn-secondary">Cancel</a>

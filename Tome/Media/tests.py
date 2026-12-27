@@ -12,6 +12,7 @@ from Media.address_metadata import (
 )
 from Media.kubo_api import KuboAPIUploader
 from Media.models import AddressMetadataTag
+from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 from Wallet.rip10 import build_address_name_tag, build_signed_metadata
 
@@ -191,6 +192,7 @@ class AddressMetadataTagViewTests(TestCase):
 			passphrase='',
 		)
 		self.client.force_login(self.user)
+		confirm_password_recently(self.client)
 
 	@patch('Media.views.issue_address_metadata_tag')
 	@patch('Media.views.list_controlled_addresses', return_value=[address])

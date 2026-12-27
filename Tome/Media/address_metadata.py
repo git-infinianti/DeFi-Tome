@@ -12,6 +12,7 @@ from django.utils import timezone
 from Media.kubo_api import KuboAPIUploader
 from Media.models import AddressMetadataTag
 from Wallet.models import WalletAddress
+from Wallet.asset_names import normalize_asset_name
 from Wallet.node_keys import import_key_to_node
 from Wallet.rip10 import (
     MetadataValidationResult,
@@ -371,7 +372,7 @@ def _find_funding_address(user, main_asset: str) -> tuple[str, str]:
 def _asset_balance(balances: Any, asset_name: str) -> Decimal:
     if isinstance(balances, Mapping):
         for candidate_name, amount in balances.items():
-            if str(candidate_name).upper() == asset_name.upper():
+            if normalize_asset_name(candidate_name) == normalize_asset_name(asset_name):
                 return _as_decimal(amount)
         return Decimal("0")
 
@@ -380,7 +381,7 @@ def _asset_balance(balances: Any, asset_name: str) -> Decimal:
             if not isinstance(item, Mapping):
                 continue
             candidate_name = item.get("assetName", item.get("assetname", item.get("asset")))
-            if candidate_name and str(candidate_name).upper() == asset_name.upper():
+            if candidate_name and normalize_asset_name(candidate_name) == normalize_asset_name(asset_name):
                 return _as_decimal(item.get("balance", item.get("amount", 0)))
     return Decimal("0")
 

@@ -4,6 +4,7 @@ from django.utils import timezone
 FEATURE_MARKET_MANAGEMENT = 'market_management'
 FEATURE_PREMIUM_SWAP_TOOLS = 'premium_swap_tools'
 FEATURE_DEC_GAME_INSTANCE = 'dec_game_instance'
+FEATURE_PRICE_REPORTING = 'price_reporting'
 
 MARKET_MANAGERS_GROUP = 'market_managers'
 DEC_GAME_MANAGERS_GROUP = 'dec_game_managers'
@@ -29,6 +30,10 @@ def user_has_feature_access(user, feature_code):
             return True
         if user.groups.filter(name=DEC_GAME_MANAGERS_GROUP).exists():
             return True
+
+    if feature_code == FEATURE_PRICE_REPORTING:
+        # Never part of a paid plan: whoever reports prices can move them.
+        return user.has_perm('DeFi.add_pricefeeddata') and user.has_perm('DeFi.change_pricefeedsource')
 
     membership = getattr(user, 'membership', None)
     if not membership:

@@ -69,7 +69,11 @@ Older versions passed the wallet **seed** to the node as the label of an importe
 address, and could send private keys to the public RPC server. Upgrading does not
 undo that. Treat every wallet created before this release as exposed:
 
-1. Create new wallets after upgrading and move funds and assets into them.
+1. Open **Wallet > Replace wallet**, replace the wallet, write down the new recovery
+   words, then choose **Move everything**. Repeat on each network you used. Users
+   with an affected wallet see a notice on their wallet page. Moving needs the
+   Local RPC endpoint. If your wallet holds the message channel token, swaps stop
+   until the move confirms.
 2. Retire the old node wallet file and its backups; both hold the seeds.
 3. Do not reuse the old addresses.
 
@@ -123,7 +127,9 @@ Rehearse this on a separate machine at least once a quarter.
 - No poker hand is in `reconciliation_required`.
 - Open channel reconciliation issues in the admin have an owner.
 - Last night's backup exists and has a sensible size.
-- The log has no burst of failed logins or `RPC call failed` lines.
+- The log has no burst of `Sign-in attempt limit reached` or `RPC call failed` lines.
+  Each sign-in line names an account someone is guessing at. The lock lifts by
+  itself after 15 minutes, and signing in with a linked wallet still works.
 
 ## Pausing all broadcasts
 
@@ -171,9 +177,11 @@ The affected quantity stays reserved, so it cannot be filled twice.
 
 ## Swap events missing from the message channel
 
-Each event spends the single channel token, so two events cannot be published in
-the same block. The swap itself completes; the closing event is saved with status
-`failed`. A second swap accepted before the next block is refused and can be retried.
+Each event passes on the single channel token. Events in the same block reuse the
+token's unconfirmed change, and the network allows a chain of about 25 of those per
+block. Beyond that, or when IPFS or the node is down, a swap already sent still
+completes and its closing event is saved with status `failed`. A swap that cannot
+publish its opening event is refused and can be retried.
 
 ## Poker hands
 

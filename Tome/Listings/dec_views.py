@@ -12,6 +12,7 @@ from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
 from Tome.rpc_client import using_network_mode
+from User.password_check import password_required
 
 from .dec_service import (
     DEC_CHANNEL_ALLOWED_STAGES,
@@ -240,6 +241,7 @@ def dec_poker_lobby(request):
 
 
 @login_required
+@password_required('manage poker games', recent_ok=True)
 def dec_poker_admin(request):
     if not _can_manage_dec_admin(request.user):
         messages.error(request, "Admin privileges are required to manage DEC games.")
@@ -510,6 +512,7 @@ def dec_poker_admin(request):
 
 
 @login_required
+@password_required('play this hand', recent_ok=True)
 def dec_poker_instance(request, instance_id):
     instance = get_object_or_404(
         DecPokerGameInstance.objects.select_related("vault_profile__address"),

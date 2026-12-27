@@ -4,7 +4,7 @@ A controlled testnet release needs every **Required** item met. Record the commi
 date and evidence next to each one. Status as of 2026-12-27.
 
 **Current verdict: not ready.** No run against the live Evrmore testnet has been
-recorded, and there has been no independent audit. Nine swap scenarios pass on a
+recorded, and there has been no independent audit. Twelve scenarios pass on a
 private Evrmore 1.1.0 regtest node (`scripts/e2e_regtest.py`), which shows the
 transactions are valid but does not replace a testnet run.
 

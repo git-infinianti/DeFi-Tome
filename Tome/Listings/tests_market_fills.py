@@ -10,6 +10,7 @@ from django.test import TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from User.testing import confirm_password_recently
 from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance, TransactionRejected
 
 from .models import (
@@ -73,6 +74,7 @@ class MarketFillTestCase(TransactionTestCase):
 
     def post_market_order(self, side='buy', quantity='2'):
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
         return self.client.post(
             reverse('place_market_order'),
             {'pair_id': self.pair.pk, 'side': side, 'quantity': quantity},
@@ -130,6 +132,7 @@ class FillIsolationTests(MarketFillTestCase):
     def test_limit_order_stays_placed_when_its_fill_fails(self):
         self.order(self.seller, 'sell', '1', '1')
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
 
         with patch(SETTLE, side_effect=TransactionRejected('mempool rejected')):
             response = self.client.post(
@@ -173,6 +176,7 @@ class UncertainFillTests(MarketFillTestCase):
     def test_cancelling_an_order_keeps_its_uncertain_quantity_reserved(self):
         _maker, taker, settlement = self.uncertain_limit_fill()
         self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
 
         self.client.post(reverse('cancel_order', args=[taker.pk]))
 
@@ -357,6 +361,7 @@ class StopLossExecutionTests(MarketFillTestCase):
         self.assertEqual(stop.status, 'triggered')
         self.assertIn('No orders available', stop.last_error)
         self.client.login(username='other', password='testpass123')
+        confirm_password_recently(self.client)
         self.client.post(reverse('cancel_stop_loss', args=[stop.pk]))
         stop.refresh_from_db()
         self.assertEqual(stop.status, 'cancelled')

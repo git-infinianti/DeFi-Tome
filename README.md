@@ -214,7 +214,7 @@ python scripts/verify_rpc_cheatsheet.py
 Run these before merging a change. They do not run automatically on GitHub. The
 cheatsheet check needs a local node.
 
-Run full swaps against a throwaway private node (about 20 seconds, nothing leaves
+Run full swaps against a throwaway private node (about 30 seconds, nothing leaves
 your machine):
 
 ```bash

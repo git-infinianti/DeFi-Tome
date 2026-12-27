@@ -35,6 +35,7 @@ from Media.asset_metadata import build_asset_metadata
 from Media.kubo_api import KuboAPIUploader
 from Tome.rpc_client import using_network_mode
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
+from Wallet.addresses import store_wallet_address
 from Wallet.node_keys import import_key_to_node
 from Wallet.rpc import (
     RPC,
@@ -1079,21 +1080,8 @@ def _ensure_external_address(user_wallet, network_mode, index):
     if record:
         return record
 
-    wallet_instance = _wallet_for(user_wallet, network_mode)
-    address = wallet_instance.get_address(index=index)
-    wif = wallet_instance.get_wif(index=index)
-    import_key_to_node(wif, address)
-    record, _created = WalletAddress.objects.get_or_create(
-        wallet=user_wallet,
-        network_mode=network_mode,
-        account=0,
-        index=index,
-        is_change=False,
-        defaults={
-            "address": address,
-            "wif": wif,
-        },
-    )
+    record = store_wallet_address(user_wallet, network_mode, index)
+    import_key_to_node(record.wif, record.address)
     return record
 
 
@@ -1632,6 +1620,7 @@ def broadcast_dec_stage(instance, stage, actor_user, details):
                     asset_quantity=Decimal("1"),
                     message=upload.cid,
                     expire_time=0,
+                    chain_unconfirmed=True,
                 ),
                 [signer_wif],
             )

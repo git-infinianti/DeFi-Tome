@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.contrib.auth.models import User
-from Wallet.models import UserWallet, WalletAddress
-from Wallet.wallet import Wallet
+from Wallet.addresses import store_wallet_address
+from Wallet.models import UserWallet
 from hdwallet.entropies import BIP39Entropy
 import os
 
@@ -93,31 +93,8 @@ class Command(BaseCommand):
                 self.style.WARNING('Sign in as this user and open the wallet backup page to record the recovery phrase.')
             )
 
-        # Generate addresses
-        wallet = Wallet(user_wallet.entropy, user_wallet.passphrase)
-        addresses_list = list(wallet.get_addresses(num_addresses))[0]
-
-        for idx, address_str in enumerate(addresses_list):
-            wallet_obj = wallet.get_wallet().from_derivation(
-                __import__('hdwallet.derivations', fromlist=['BIP44Derivation']).BIP44Derivation(
-                    __import__('hdwallet', fromlist=['cryptocurrencies']).cryptocurrencies.Evrmore.COIN_TYPE,
-                    user_wallet.id or 0,
-                    __import__('hdwallet.derivations', fromlist=['CHANGES']).CHANGES.EXTERNAL_CHAIN,
-                    idx
-                )
-            )
-            
-            WalletAddress.objects.get_or_create(
-                wallet=user_wallet,
-                network_mode='mainnet',
-                account=user_wallet.id or 0,
-                index=idx,
-                is_change=False,
-                defaults={
-                    'address': address_str,
-                    'wif': wallet_obj.wif(),
-                }
-            )
+        for index in range(num_addresses):
+            store_wallet_address(user_wallet, 'mainnet', index)
 
         self.stdout.write(
             self.style.SUCCESS(f'✓ Generated {num_addresses} wallet addresses')

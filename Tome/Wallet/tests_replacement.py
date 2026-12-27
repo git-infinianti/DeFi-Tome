@@ -1,0 +1,235 @@
+from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from DeFi.models import SwapOffer
+from User.models import EvrmoreAuthenticationAddress
+from Wallet.addresses import WalletReplaced, store_wallet_address
+from Wallet.asset_creation import _normalized_asset_name
+from Wallet.asset_names import normalize_asset_name
+from Wallet.models import AssetCreationRequest, RetiredWallet, UserWallet, WalletAddress
+from Wallet.replacement import (
+    NothingToMove,
+    WalletBusy,
+    _asset_outputs,
+    move_old_wallets,
+    replace_wallet,
+    wallet_predates_key_protection,
+)
+from Wallet.rpc import TransactionRejected, _own_unconfirmed_utxos, _select_asset_inputs
+from Wallet.views import _set_stored_network_balance
+from Wallet.wallet import Wallet
+
+
+OLD_ENTROPY = '11' * 16
+
+
+def utxo(txid, satoshis, name='EVR'):
+    return {'txid': txid, 'outputIndex': 0, 'satoshis': satoshis, 'assetName': name}
+
+
+def fake_node(utxos):
+    """Answer like Evrmore: EVR by default, and every asset except EVR for '*'."""
+    return lambda address, asset_name=None: [
+        item for item in utxos.get(address, []) if (item['assetName'] == 'EVR') == (asset_name is None)
+    ]
+
+
+class ReplaceWalletTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('holder', password='pw')
+        self.wallet = UserWallet.objects.create(
+            user=self.user, name='Mine', entropy=OLD_ENTROPY, evr_liquidity_testnet=Decimal('5'),
+        )
+        keys = Wallet(OLD_ENTROPY, network_mode='testnet')
+        self.old_address = keys.get_address(0)
+        WalletAddress.objects.create(
+            wallet=self.wallet, network_mode='testnet', address=self.old_address,
+            wif=keys.get_wif(0), account=0, index=0,
+        )
+
+    def test_new_keys_are_used_and_old_keys_are_kept(self):
+        mainnet_address = Wallet(OLD_ENTROPY).get_address(0)
+        EvrmoreAuthenticationAddress.objects.create(user=self.user, address=mainnet_address)
+        EvrmoreAuthenticationAddress.objects.create(user=self.user, address='EUnrelated')
+
+        retired = replace_wallet(self.user)
+
+        self.wallet.refresh_from_db()
+        self.assertNotEqual(self.wallet.entropy, OLD_ENTROPY)
+        self.assertEqual(self.wallet.evr_liquidity_testnet, 0)
+        self.assertFalse(self.wallet.addresses.exists())
+        self.assertEqual(RetiredWallet.objects.get().entropy, OLD_ENTROPY)
+        self.assertEqual(
+            set(retired.addresses.values_list('address', flat=True)), {self.old_address, mainnet_address},
+        )
+        self.assertEqual(
+            list(EvrmoreAuthenticationAddress.objects.values_list('address', flat=True)), ['EUnrelated'],
+        )
+
+    def test_open_offer_blocks_replacement(self):
+        SwapOffer.objects.create(
+            initiator=self.user, offer_token='ROOT#a', offer_amount=1, request_token='EVR',
+            request_amount=1, expires_at=timezone.now() + timedelta(days=1),
+        )
+        with self.assertRaises(WalletBusy):
+            replace_wallet(self.user)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.entropy, OLD_ENTROPY)
+
+    def test_a_slow_balance_refresh_cannot_restore_the_old_keys(self):
+        stale = UserWallet.objects.get(pk=self.wallet.pk)
+        replace_wallet(self.user)
+
+        _set_stored_network_balance(stale, Decimal('5'))
+        with self.assertRaises(WalletReplaced):
+            store_wallet_address(stale, 'testnet')
+
+        self.wallet.refresh_from_db()
+        self.assertNotEqual(self.wallet.entropy, OLD_ENTROPY)
+        self.assertEqual(self.wallet.evr_liquidity_testnet, 0)
+        self.assertFalse(self.wallet.addresses.exists())
+
+    def test_a_wrong_stored_key_is_replaced_by_the_right_one(self):
+        keys = Wallet(OLD_ENTROPY, network_mode='testnet')
+        self.wallet.addresses.update(wif=keys.get_wif(3))
+        retired = replace_wallet(self.user)
+        self.assertEqual(retired.addresses.get(address=self.old_address).wif, keys.get_wif(0))
+
+    def test_admin_cannot_hand_a_wallet_to_someone_else(self):
+        retired = replace_wallet(self.user)
+        admin = User.objects.create_superuser('root', password='pw')
+        self.client.force_login(admin)
+        for name, record in (('userwallet', self.wallet), ('retiredwallet', retired)):
+            response = self.client.post(
+                reverse(f'admin:Wallet_{name}_change', args=[record.pk]), {'user': admin.pk, 'name': 'x'},
+            )
+            self.assertEqual(response.status_code, 403)
+
+    def test_only_wallets_from_before_the_key_fix_are_flagged(self):
+        self.assertFalse(wallet_predates_key_protection(self.wallet))
+        self.wallet.created_at = timezone.now() - timedelta(days=30)
+        self.assertTrue(wallet_predates_key_protection(self.wallet))
+
+    @patch('Wallet.replacement._mempool_spent_outpoints', return_value=set())
+    @patch('Wallet.replacement._get_address_utxos')
+    def test_page_replaces_with_the_password_and_lists_what_is_left(self, mock_utxos, _spent):
+        mock_utxos.side_effect = fake_node(
+            {self.old_address: [utxo('a', 3 * 10 ** 8), utxo('b', 10 ** 8, 'ROOT#gold')]}
+        )
+        self.client.force_login(self.user)
+        url = reverse('replace_wallet')
+        self.client.post(url, {'action': 'replace'})
+        self.assertFalse(RetiredWallet.objects.exists())
+
+        page = self.client.post(url, {'action': 'replace', 'confirm_password': 'pw'}, follow=True)
+        self.assertTrue(RetiredWallet.objects.exists())
+        self.assertContains(page, '3 EVR')
+        self.assertContains(page, 'gold')
+
+    def move(self, utxos, accept=lambda outputs: True):
+        """Run a move against a fake node; return (result, outputs that were sent)."""
+        replace_wallet(self.user)
+        sent = []
+
+        def preflight(outputs):
+            if not accept(outputs):
+                raise TransactionRejected('refused', reason='refused')
+
+        with (
+            patch('Wallet.replacement._mempool_spent_outpoints', return_value=set()),
+            patch('Wallet.replacement._get_address_utxos', side_effect=fake_node(utxos)),
+            patch('Wallet.replacement._resolve_fee_satoshis', return_value=1000),
+            patch('Wallet.replacement._estimate_signed_tx_size_bytes', return_value=1),
+            patch('Wallet.replacement.create_raw_transaction', side_effect=lambda inputs, outputs: outputs),
+            patch('Wallet.replacement.sign_raw_transaction', side_effect=lambda raw, wif_keys: raw),
+            patch('Wallet.replacement.test_mempool_accept_signed_transaction', side_effect=preflight),
+            patch('Wallet.replacement.submit_signed_transaction',
+                  side_effect=lambda signed: sent.append(signed) or 'txid'),
+        ):
+            result = move_old_wallets(self.user, 'testnet', 'ENew', 'new-wif')
+        return result, sent[0]
+
+    def test_everything_moves_in_one_transaction(self):
+        result, outputs = self.move({self.old_address: [
+            utxo('a', 10 ** 8), utxo('b', 10 ** 8, 'ROOT#gold'), utxo('c', 250 * 10 ** 6, 'COIN'),
+        ]})
+        self.assertEqual(result, ('txid', []))
+        self.assertCountEqual(outputs, [
+            {'ENew': {'transfer': {'ROOT#gold': 1.0}}},
+            {'ENew': {'transfer': {'COIN': 2.5}}},
+            {'ENew': '0.99999000'},
+        ])
+
+    def test_new_wallet_pays_the_fee_when_the_old_one_has_no_coins(self):
+        _result, outputs = self.move({
+            self.old_address: [utxo('b', 10 ** 8, 'ROOT#gold')], 'ENew': [utxo('n', 5000 + 1000)],
+        })
+        self.assertIn({'ENew': '0.00005000'}, outputs)
+
+    def test_one_refused_asset_does_not_hold_back_the_rest(self):
+        result, outputs = self.move(
+            {self.old_address: [utxo('a', 10 ** 8), utxo('b', 10 ** 8, '$LOCKED'), utxo('c', 10 ** 8, 'COIN')]},
+            accept=lambda outputs: '$LOCKED' not in str(outputs),
+        )
+        self.assertEqual(result, ('txid', ['$LOCKED']))
+        self.assertNotIn('$LOCKED', str(outputs))
+        self.assertIn('COIN', str(outputs))
+
+    def test_coins_worth_less_than_their_fee_stay_behind(self):
+        _result, outputs = self.move({self.old_address: [utxo('a', 10 ** 8), utxo('dust', 900)]})
+        self.assertEqual(outputs, [{'ENew': '0.99999000'}])
+
+    def test_empty_old_wallet_says_so(self):
+        with self.assertRaises(NothingToMove):
+            self.move({})
+
+    def test_large_amounts_keep_every_decimal(self):
+        total = 12_345_678_901 * 10 ** 8 + 12_345_678
+        outputs = _asset_outputs('ENew', 'COIN', [utxo('a', total, 'COIN')])
+        amounts = [Decimal(repr(output['ENew']['transfer']['COIN'])) for output in outputs]
+        self.assertEqual(sum(amounts) * 10 ** 8, total)
+
+
+class AssetNameTests(SimpleTestCase):
+    def test_only_the_tag_keeps_its_case(self):
+        for given, expected in {
+            'root#Gold.one': 'ROOT#Gold.one', 'root/sub#a': 'ROOT/SUB#a', 'root~Chat': 'ROOT~Chat',
+            ' evr ': 'EVR', '#kyc/#eu': '#KYC/#EU', '$bond': '$BOND', 'root!': 'ROOT!', None: '',
+        }.items():
+            self.assertEqual(normalize_asset_name(given), expected)
+
+    def test_unique_names_with_lower_case_tags_can_be_created(self):
+        kind = AssetCreationRequest.KIND_UNIQUE
+        self.assertEqual(_normalized_asset_name(kind, 'root#gold-1'), 'ROOT#gold-1')
+        with self.assertRaises(ValueError):
+            _normalized_asset_name(kind, 'ROOT#gold bar')
+
+    @patch('Wallet.rpc._mempool_spent_outpoints', return_value=set())
+    @patch('Wallet.rpc._get_address_utxos')
+    def test_tags_that_differ_only_in_case_are_different_assets(self, mock_utxos, _spent):
+        mock_utxos.return_value = [utxo('upper', 10 ** 8, 'ROOT#GOLD'), utxo('lower', 10 ** 8, 'ROOT#gold')]
+        inputs, _quantity, _satoshis = _select_asset_inputs('EAddress', 'ROOT#gold', 1)
+        self.assertEqual([item['txid'] for item in inputs], ['lower'])
+
+
+class UnconfirmedChangeTests(SimpleTestCase):
+    @patch('Wallet.rpc.RPC')
+    def test_only_change_from_own_transactions_is_reused(self, mock_rpc):
+        mock_rpc.getaddressmempool.return_value = [
+            {'assetName': 'EVR', 'txid': 'own', 'index': 0, 'satoshis': -500, 'prevtxid': 'x', 'prevout': 0},
+            # This is how Evrmore 1.1 reports a new asset output.
+            {'assetName': 'ROOT~SWAPS', 'txid': 'own', 'index': 0, 'satoshis': -10 ** 8,
+             'prevtxid': '0' * 64, 'prevout': 0},
+            {'assetName': 'EVR', 'txid': 'own', 'index': 1, 'satoshis': 400},
+            {'assetName': 'EVR', 'txid': 'stranger', 'index': 0, 'satoshis': 900},
+        ]
+        self.assertEqual(
+            [(item['outputIndex'], item['assetName'], item['satoshis']) for item in _own_unconfirmed_utxos('EA')],
+            [(0, 'ROOT~SWAPS', 10 ** 8), (1, 'EVR', 400)],
+        )

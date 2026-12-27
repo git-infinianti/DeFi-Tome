@@ -15,6 +15,7 @@ from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.models import DexMarketEventMessage, MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_CHANNEL_KEY, UNIFIED_WORKFLOW_POLICY_VERSION
 from Media.models import IPFSUpload
+from User.testing import confirm_password_recently
 from Wallet.models import TrackedAsset
 from Wallet.rpc import InsufficientSpendableBalance
 from Settings.models import MembershipPlan, UserMembership
@@ -91,6 +92,7 @@ class AtomicSwapCreationTestCase(TestCase):
 	def test_unique_asset_creates_an_nft_atomic_swap(self, _mock_download_json, _mock_getassetdata, mock_record_event, _mock_asset_balances):
 		mock_record_event.return_value.status = 'broadcasted'
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('create_listing'),
@@ -163,6 +165,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		mock_record_event.return_value.status = 'failed'
 		mock_record_event.return_value.error_message = 'No channel holder is available.'
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('create_listing'),
@@ -188,6 +191,7 @@ class AtomicSwapCreationTestCase(TestCase):
 	@patch('Listings.views.KuboAPIUploader.download_json', return_value={'symbol': 'COLLECTIBLE#999', 'name': 'Someone else\'s NFT'})
 	def test_unique_metadata_for_another_asset_is_rejected(self, _mock_download_json, _mock_getassetdata, _mock_asset_balances):
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('create_listing'),
@@ -210,6 +214,7 @@ class AtomicSwapCreationTestCase(TestCase):
 	)
 	def test_non_unique_asset_rejected_for_atomic_swap_creation(self, _mock_asset_balances):
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('create_listing'),
@@ -234,6 +239,7 @@ class AtomicSwapCreationTestCase(TestCase):
 	def test_atomic_swap_creation_requires_verified_messaging_channel(self, _mock_asset_balances):
 		MessageChannelPolicy.objects.all().delete()
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('create_listing'),
@@ -257,6 +263,7 @@ class AtomicSwapCreationTestCase(TestCase):
 	)
 	def test_atomic_swap_creation_rejects_untracked_settlement_asset(self, _mock_asset_balances):
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('create_listing'),
@@ -311,6 +318,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		)
 
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 		response = self.client.post(
 			reverse('create_listing'),
 			{
@@ -373,6 +381,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		)
 
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 		response = self.client.post(
 			reverse('create_listing'),
 			{
@@ -418,6 +427,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		)
 
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 		response = self.client.post(
 			reverse('create_listing'),
 			{
@@ -461,6 +471,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		image_file = SimpleUploadedFile('photo.png', b'image-bytes', content_type='image/png')
 
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 		response = self.client.post(
 			reverse('create_listing'),
 			{
@@ -489,6 +500,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		TrackedAsset.objects.create(symbol='ADMIN!', network_mode='testnet', asset_type=TrackedAsset.ASSET_TYPE_ADMIN)
 
 		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
 		response = self.client.get(reverse('create_listing'))
 
 		self.assertEqual(response.status_code, 200)
@@ -839,6 +851,7 @@ class MarketSettlementRoutingTests(TestCase):
 	def test_limit_order_rejects_fractional_quantity_for_indivisible_asset(self, _mock_asset_data):
 		pair = TradingPair.objects.create(base_token='WHOLE', quote_token='EVR', network_mode='testnet')
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('place_limit_order'),
@@ -860,6 +873,7 @@ class MarketSettlementRoutingTests(TestCase):
 		TrackedAsset.objects.create(symbol='CENTS', network_mode='testnet', units=2)
 		pair = TradingPair.objects.create(base_token='WHOLE', quote_token='CENTS', network_mode='testnet')
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
 
@@ -903,6 +917,7 @@ class MarketSettlementRoutingTests(TestCase):
 			status='locked',
 		)
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.get(reverse('market_pair_balances', args=[pair.pk]))
 
@@ -921,6 +936,7 @@ class MarketSettlementRoutingTests(TestCase):
 	def test_pair_balance_endpoint_marks_rpc_failure_as_not_live(self, _mock_units, _mock_balance):
 		pair = TradingPair.objects.create(base_token='TOKEN', quote_token='EVR', network_mode='testnet')
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.get(reverse('market_pair_balances', args=[pair.pk]))
 
@@ -940,6 +956,7 @@ class MarketSettlementRoutingTests(TestCase):
 	):
 		pair = TradingPair.objects.create(base_token='TOKEN', quote_token='EVR', network_mode='testnet')
 		self.client.login(username='market-seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		first = self.client.post(
 			reverse('place_limit_order'),
@@ -971,6 +988,7 @@ class MarketSettlementRoutingTests(TestCase):
 	):
 		pair = TradingPair.objects.create(base_token='TOKEN', quote_token='CASH', network_mode='testnet')
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		self.client.post(
 			reverse('place_limit_order'),
@@ -1009,6 +1027,7 @@ class MarketSettlementRoutingTests(TestCase):
 			quantity=Decimal('3'),
 		)
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
 
@@ -1036,6 +1055,7 @@ class MarketSettlementRoutingTests(TestCase):
 			quantity=Decimal('1'),
 		)
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.get(reverse('dex_orderbook', args=[selected_pair.pair_slug]))
 
@@ -1047,6 +1067,7 @@ class MarketSettlementRoutingTests(TestCase):
 	def test_market_and_stop_loss_redirects_preserve_selected_pair(self):
 		pair = TradingPair.objects.create(base_token='TOKEN', quote_token='EVR', network_mode='testnet')
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		market_response = self.client.post(
 			reverse('place_market_order'),
@@ -1095,6 +1116,7 @@ class MarketSettlementRoutingTests(TestCase):
 			expires_at=timezone.now() + timedelta(days=1),
 		)
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
 
@@ -1113,6 +1135,7 @@ class MarketSettlementRoutingTests(TestCase):
 			quantity=Decimal('1'),
 		)
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('place_market_order'),
@@ -1130,6 +1153,7 @@ class MarketSettlementRoutingTests(TestCase):
 	def test_limit_order_creation_records_channel_event(self, _mock_units, _mock_balance, _mock_match):
 		pair = TradingPair.objects.create(base_token='TOKEN', quote_token='EVR', network_mode='testnet')
 		self.client.login(username='market-seller', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('place_limit_order'),
@@ -1296,6 +1320,7 @@ class MarketSettlementRoutingTests(TestCase):
 			quantity=Decimal('1'),
 		)
 		self.client.login(username='market-buyer', password='testpass123')
+		confirm_password_recently(self.client)
 
 		response = self.client.post(
 			reverse('place_market_order'),

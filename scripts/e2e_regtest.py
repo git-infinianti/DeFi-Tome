@@ -274,8 +274,10 @@ class World:
 
     def client(self, account):
         from django.test import Client
+        from User.testing import confirm_password_recently
         client = Client()
         client.force_login(account.user)
+        confirm_password_recently(client)
         return client
 
     def accept(self, offer):
@@ -390,15 +392,15 @@ def scenario_issue(world):
     return name
 
 
-def scenario_swap_evr(world):
-    """Unique-for-EVR swap, listed and accepted through the site"""
+def listed_swap(world, tag):
+    """List ROOT#tag on the site, accept it as the buyer, and check both sides."""
     from django.urls import reverse
     from DeFi.models import SwapOffer
     from Listings.metadata import build_unique_metadata_payload
 
-    asset = world.seller_unique('EVRSWAP')
+    asset = world.seller_unique(tag)
     payload, _version = build_unique_metadata_payload(
-        root_name=ROOT, asset_tag='EVRSWAP', name='E2E', description='E2E', image=f'ipfs://{STUB_CID}',
+        root_name=ROOT, asset_tag=tag, name='E2E', description='E2E', image=f'ipfs://{STUB_CID}',
     )
     world.metadata['payload'] = payload
     response = world.client(world.seller).post(reverse('create_listing'), {
@@ -419,6 +421,79 @@ def scenario_swap_evr(world):
     fee = world.check_evr_swap(before, world.snapshot(asset), '25')
     check(world.locks(offer) == 0, 'funding locks were left behind')
     return f'fee {fee} EVR{world.unpublished_events(offer)}'
+
+
+def scenario_swap_evr(world):
+    """Unique-for-EVR swap, listed and accepted through the site"""
+    return listed_swap(world, 'EVRSWAP')
+
+
+def scenario_lowercase_tag(world):
+    """Listing and swapping an item whose tag has lower-case letters"""
+    return listed_swap(world, 'gold-Bar.1')
+
+
+def scenario_same_block(world):
+    """Two swaps before the next block, with every event published"""
+    from API.models import AtomicSwapTransferMessage
+
+    offers = [world.offer(world.seller_unique(tag)) for tag in ('BLOCK1', 'BLOCK2')]
+    world.send_evr(world.operator, world.buyer, Decimal('50'))
+    world.mine()
+    height = world.node.rpc('getblockcount')
+    for offer in offers:
+        shown = world.accept(offer)
+        stored = world.reload(offer)
+        check(stored.status == 'completed', f'offer is {stored.status}: {shown} {stored.settlement_error}')
+        check(not world.unpublished_events(offer), world.unpublished_events(offer))
+    check(world.node.rpc('getblockcount') == height, 'a block was mined between the swaps')
+    world.mine()
+    events = AtomicSwapTransferMessage.objects.filter(swap_offer__in=offers)
+    for event in events:
+        check(world.node.confirmations(event.broadcast_result) == 1, f'{event.stage} did not confirm')
+    check(world.node.asset(world.operator.address, CHANNEL) == 1, 'the channel token was lost')
+    return f'{len(events)} events in one block'
+
+
+def scenario_replace_wallet(world):
+    """Replacing a wallet and moving everything out of the old one"""
+    from django.contrib.messages import get_messages
+    from django.urls import reverse
+    from Wallet.models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile
+    from Wallet.wallet import Wallet
+
+    node, account, url = world.node, world.make_user('mover'), reverse('replace_wallet')
+    stored = UserWallet.objects.get(user=account.user)
+    second = Wallet(stored.entropy, '', network_mode='testnet')
+    second_address = second.get_address(1)
+    WalletAddress.objects.create(
+        wallet=stored, network_mode='testnet', address=second_address, wif=second.get_wif(1),
+        account=0, index=1, is_change=False,
+    )
+    item = f'{ROOT}#moved'
+    world.issue(AssetCreationRequest.KIND_UNIQUE, item, ipfs_hash=STUB_CID)
+    world.send_asset(world.operator, account, item, 1)
+    world.mine()
+    world.send_asset(world.operator, SimpleNamespace(address=second_address), COIN, Decimal('7.25'))
+    world.mine()
+    world.send_evr(world.operator, account, Decimal('20'))
+    world.mine()
+
+    client = world.client(account)
+    client.post(url, {'action': 'replace', 'confirm_password': 'e2e-only'})
+    response = client.post(url, {'action': 'move', 'confirm_password': 'e2e-only'})
+    shown = [str(message) for message in get_messages(response.wsgi_request)]
+    world.mine()
+
+    new = WalletProfile.objects.get(wallet__user=account.user, is_main=True).address.address
+    check(new not in (account.address, second_address), 'the wallet kept its old address')
+    for old in (account.address, second_address):
+        check(node.evr(old) == 0 and not node.rpc('listassetbalancesbyaddress', old), f'{old} is not empty: {shown}')
+    check(node.asset(new, item) == 1, f'the item did not arrive: {shown}')
+    check(node.asset(new, COIN) == Decimal('7.25'), f'the coins did not arrive: {shown}')
+    fee = Decimal('20') - node.evr(new)
+    check(0 < fee < MAX_FEE, f'unexpected fee {fee}')
+    return f'fee {fee} EVR'
 
 
 def scenario_swap_asset(world):
@@ -562,6 +637,9 @@ SCENARIOS = {
     'issue': scenario_issue,
     'swap-evr': scenario_swap_evr,
     'swap-asset': scenario_swap_asset,
+    'lowercase-tag': scenario_lowercase_tag,
+    'same-block': scenario_same_block,
+    'replace-wallet': scenario_replace_wallet,
     'double-spend': scenario_double_spend,
     'node-stopped': scenario_node_stopped,
     'reply-lost': scenario_reply_lost,

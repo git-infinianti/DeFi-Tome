@@ -1,0 +1,78 @@
+{% extends "site/base.html" %}
+{% load market_tags site_tags %}
+
+{% block title %}Replace wallet{% endblock %}
+
+{% block content %}
+    <div class="container">
+        <div class="page-head">
+            <div>
+                <h1>Replace your wallet</h1>
+                <p class="lead">Do this if someone may have seen your recovery words. You get a new wallet, then move everything into it.</p>
+            </div>
+            <div class="page-actions"><a class="btn" href="{% url 'portfolio' %}">Wallet</a></div>
+        </div>
+
+        {% if has_old_wallets %}
+        <div class="card">
+            <h2>Left in your old wallet</h2>
+            {% if old_contents_error %}
+            <p>We could not check your old wallet just now. Reload this page to try again.</p>
+            {% elif old_contents.is_empty %}
+            <p>{% if old_contents.waiting %}Your things are on their way. This usually takes a few minutes.{% else %}Nothing is left on {{ network_mode|title }}. If you also used the other network, switch to it in Settings and check here again.{% endif %}</p>
+            {% else %}
+            <ul>
+                {% if old_contents.coins %}<li>{{ old_contents.evr|amount }} EVR</li>{% endif %}
+                {% for name, quantity in old_contents.asset_totals.items %}
+                <li title="{{ name|asset_tooltip }}">{{ quantity|amount }} {{ name|market_symbol }}</li>
+                {% endfor %}
+            </ul>
+            <p>First <a href="{% url 'backup_wallet' %}">write down your new recovery words</a>. A small network fee is taken from your EVR. If you own a lot, you may need to do this more than once.</p>
+            <form method="post" action="{% url 'replace_wallet' %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="move">
+                {% include "site/password_field.html" %}
+                <button type="submit" class="btn">Move everything to my new wallet</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if has_old_wallets and not old_contents.is_empty %}<details class="explain"><summary>Replace it again</summary>{% endif %}
+        <div class="card">
+            <h2>Start a new wallet</h2>
+            {% if may_be_exposed %}
+            <div class="alert alert-warning">
+                Your wallet was made with an older version of DeFi Tome that did not protect its secret codes well enough, so someone else could take what is in it. We recommend replacing it.
+            </div>
+            {% endif %}
+            {% if commitments %}
+            <p>Before you can replace this wallet:</p>
+            <ul>{% for commitment in commitments %}<li>{{ commitment }}</li>{% endfor %}</ul>
+            {% else %}
+            <ul>
+                <li>Your address and your recovery words change. Tell anyone who sends you things.</li>
+                <li>Wallet profiles are removed, and you can make new ones.</li>
+                <li>If you sign in with this wallet, that stops working. Your password still does.</li>
+                {% for effect in side_effects %}<li><strong>{{ effect }}</strong></li>{% endfor %}
+                <li>Nothing moves by itself. You move it here in the next step.</li>
+            </ul>
+            <form method="post" action="{% url 'replace_wallet' %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="replace">
+                <div class="form-group">
+                    <label for="passphrase">Passphrase for the new wallet (optional)</label>
+                    <input type="password" id="passphrase" name="passphrase" maxlength="256" autocomplete="new-password">
+                    <small>An extra secret on top of the twelve recovery words. If you set one, you need it to restore the wallet, so write it down.</small>
+                </div>
+                <div class="form-group">
+                    <label for="replace_password">Your DeFi Tome password</label>
+                    <input type="password" id="replace_password" name="confirm_password" autocomplete="current-password" required>
+                </div>
+                <button type="submit" class="btn btn-secondary">Replace my wallet</button>
+            </form>
+            {% endif %}
+        </div>
+        {% if has_old_wallets and not old_contents.is_empty %}</details>{% endif %}
+    </div>
+{% endblock %}

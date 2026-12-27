@@ -2,12 +2,20 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
 from Wallet.encryption import SecretDecryptionError
-from Wallet.models import SafeTradeCredentials, UserWallet, WalletAddress
+from Wallet.models import (
+    RetiredWallet,
+    RetiredWalletAddress,
+    SafeTradeCredentials,
+    UserWallet,
+    WalletAddress,
+)
 
 
 ENCRYPTED_FIELDS = (
     (UserWallet, ('entropy', 'passphrase')),
     (WalletAddress, ('wif',)),
+    (RetiredWallet, ('entropy', 'passphrase')),
+    (RetiredWalletAddress, ('wif',)),
     (SafeTradeCredentials, ('api_key', 'api_secret')),
 )
 

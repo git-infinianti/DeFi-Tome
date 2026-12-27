@@ -16,6 +16,7 @@ from .address_metadata import (
 from .models import AddressMetadataTag, IPFSUpload
 from .kubo_api import KuboAPIUploader
 from Tome.qr import build_qr_data_uri
+from User.password_check import password_required
 from Wallet.rip10 import (
     RIP10ValidationError,
     build_address_name_tag,
@@ -213,6 +214,7 @@ def address_metadata_tag_list(request):
 
 @login_required
 @require_http_methods(["GET", "POST"])
+@password_required('publish this address profile', recent_ok=True)
 def address_metadata_tag_create(request):
     """Create and broadcast a signed RIP-0010 address metadata tag."""
     try:

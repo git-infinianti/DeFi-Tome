@@ -78,12 +78,12 @@
         }
 
         .mnemonic-word {
-            background: var(--app-surface-raised);
+            background: #fff;
             border: 1px solid var(--app-line);
         }
 
         .mnemonic-word .word {
-            color: var(--app-accent-ink);
+            color: #000;
         }
     }
 </style>
@@ -103,6 +103,10 @@
                 <span class="alert-icon"></span>
                 <strong>Make sure nobody can see your screen.</strong> Anyone with these words can take everything in this wallet.
             </div>
+
+            {% if has_passphrase %}
+            <div class="alert">You also set a passphrase for this wallet. To restore it you need the twelve words <strong>and</strong> that passphrase.</div>
+            {% endif %}
 
             <div class="instructions">
                 <h3>How to keep them safe</h3>

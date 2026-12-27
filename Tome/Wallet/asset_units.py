@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from Tome.rpc_client import get_current_network_mode
 
 from API.rpc import evrmore_rpc as rpc_client
+from .asset_names import normalize_asset_name
 from .models import TrackedAsset
 
 
@@ -12,7 +13,7 @@ def amount_quantum_for_units(units):
 
 
 def get_asset_units(symbol, network_mode=None, default_units=8):
-    normalized_symbol = str(symbol or '').strip().upper()
+    normalized_symbol = normalize_asset_name(symbol)
     if normalized_symbol == 'EVR':
         return 8
 

@@ -14,6 +14,7 @@ from django.utils import timezone
 from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.models import AtomicSwapTransferMessage, MessageChannelPolicy
 from DeFi.models import P2PSwapTransaction, SwapFundingLock, SwapOffer
+from User.testing import confirm_password_recently
 from Tome.rpc_client import RPC
 from Wallet import rpc
 
@@ -151,6 +152,7 @@ class SettlementFailureTests(SettlementTestCase):
             self.addCleanup(patcher.stop)
         self.mock_record_atomic_swap_stage_event.return_value.status = 'broadcasted'
         self.client.force_login(self.buyer)
+        confirm_password_recently(self.client)
 
     def accept(self, node):
         with node.use():
@@ -196,6 +198,7 @@ class SettlementFailureTests(SettlementTestCase):
     def test_seller_cannot_cancel_after_signing(self):
         self.accept(FakeNode(sendrawtransaction=TimeoutError('timed out')))
         self.client.force_login(self.seller)
+        confirm_password_recently(self.client)
         self.client.post(reverse('cancel_swap_offer', args=[self.offer.id]))
 
         self.offer.refresh_from_db()
