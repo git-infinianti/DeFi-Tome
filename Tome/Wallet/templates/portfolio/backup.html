@@ -1,392 +1,120 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Backup Wallet</title>
-    <style>
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --accent-purple: #a78bfa;
-            --input-bg: rgba(15, 23, 42, 0.5);
-            --input-focus-bg: rgba(15, 23, 42, 0.7);
-            --error-bg: rgba(239, 68, 68, 0.1);
-            --error-text: #fca5a5;
-            --alert-border: rgba(59, 130, 246, 0.3);
-            --warning-bg: rgba(245, 158, 11, 0.1);
-            --warning-border: rgba(245, 158, 11, 0.3);
-            --warning-text: #fcd34d;
-        }
-        
-        .theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --accent-purple: #9333ea;
-            --input-bg: rgba(255, 255, 255, 0.7);
-            --input-focus-bg: rgba(255, 255, 255, 0.9);
-            --error-bg: rgba(239, 68, 68, 0.1);
-            --error-text: #dc2626;
-            --alert-border: rgba(59, 130, 246, 0.3);
-            --warning-bg: rgba(245, 158, 11, 0.1);
-            --warning-border: rgba(245, 158, 11, 0.3);
-            --warning-text: #d97706;
-        }
-        
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 900px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .header-right {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .wallet-balance-display {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            background: rgba(59, 130, 246, 0.1);
-            padding: 0.5rem 1rem;
-            border-radius: 8px;
-            border: 1px solid rgba(59, 130, 246, 0.3);
-        }
-        
-        .balance-label {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-        
-        .balance-amount {
-            color: var(--accent-primary);
-            font-weight: 600;
-            font-size: 1.1rem;
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-            background: linear-gradient(135deg, var(--accent-light), var(--accent-purple));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .page-subtitle {
-            font-size: 1.1rem;
-            color: var(--text-muted);
-            margin-bottom: 3rem;
-        }
-        
-        .card {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2rem;
-            margin-bottom: 2rem;
-        }
-        
-        .card h2 {
-            color: var(--accent-light);
-            margin-bottom: 1.5rem;
-            font-size: 1.5rem;
-        }
-        
-        .alert {
-            background: var(--error-bg);
-            border: 1px solid rgba(239, 68, 68, 0.3);
-            border-radius: 8px;
-            padding: 1rem;
-            margin-bottom: 1.5rem;
-            color: var(--error-text);
-        }
-        
-        .alert-warning {
-            background: var(--warning-bg);
-            border-color: var(--warning-border);
-            color: var(--warning-text);
-        }
-        
-        .alert-icon {
-            margin-right: 0.5rem;
-            font-size: 1.2rem;
-        }
-        
-        .mnemonic-container {
-            background: var(--input-focus-bg);
-            border: 2px solid var(--alert-border);
-            border-radius: 12px;
-            padding: 2rem;
-            margin: 2rem 0;
-        }
-        
+{% extends "site/base.html" %}
+
+{% block title %}Backup wallet{% endblock %}
+
+{% block styles %}
+<style>
+    .card {
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
+
+    .mnemonic-container {
+        padding: 2rem;
+        margin: 2rem 0;
+    }
+
+    .mnemonic-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .mnemonic-word {
+        background: var(--app-surface);
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        padding: 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .mnemonic-word .number {
+        background: var(--app-input);
+        color: var(--app-accent);
+        font-weight: 600;
+        font-size: 0.85rem;
+        padding: 0.25rem 0.5rem;
+        border-radius: var(--app-radius-sm);
+        min-width: 2rem;
+        text-align: center;
+    }
+
+    .mnemonic-word .word {
+        color: var(--app-text);
+        font-family: var(--app-mono);
+        font-size: 1.1rem;
+        font-weight: 500;
+    }
+
+    .action-buttons {
+        display: flex;
+        gap: 1rem;
+        margin-top: 2rem;
+        flex-wrap: wrap;
+    }
+
+    @media (max-width: 768px) {
         .mnemonic-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 1rem;
-            margin-bottom: 1.5rem;
+            grid-template-columns: repeat(2, 1fr);
         }
-        
-        .mnemonic-word {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            padding: 1rem;
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-        }
-        
-        .mnemonic-word .number {
-            background: rgba(59, 130, 246, 0.2);
-            color: var(--accent-light);
-            font-weight: 600;
-            font-size: 0.85rem;
-            padding: 0.25rem 0.5rem;
-            border-radius: 4px;
-            min-width: 2rem;
-            text-align: center;
-        }
-        
-        .mnemonic-word .word {
-            color: var(--text-primary);
-            font-family: 'Courier New', monospace;
-            font-size: 1.1rem;
-            font-weight: 500;
-        }
-        
-        .btn {
-            display: inline-block;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-            padding: 0.75rem 2rem;
-            border-radius: 8px;
-            text-decoration: none;
-            transition: all 0.3s;
-            border: none;
-            cursor: pointer;
-            font-size: 1rem;
-            font-weight: 500;
-        }
-        
-        .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(59, 130, 246, 0.3);
-        }
-        
-        .btn-secondary {
-            background: rgba(59, 130, 246, 0.2);
-            border: 1px solid rgba(59, 130, 246, 0.5);
-        }
-        
-        .btn-secondary:hover {
-            background: rgba(59, 130, 246, 0.3);
-            transform: translateY(-2px);
-        }
-        
+
         .action-buttons {
-            display: flex;
-            gap: 1rem;
-            margin-top: 2rem;
-            flex-wrap: wrap;
+            flex-direction: column;
         }
-        
-        .instructions {
-            background: rgba(59, 130, 246, 0.1);
-            border: 1px solid rgba(59, 130, 246, 0.2);
-            border-radius: 8px;
-            padding: 1.5rem;
-            margin-bottom: 2rem;
+    }
+
+    @media (max-width: 480px) {
+        .mnemonic-grid {
+            grid-template-columns: 1fr;
         }
-        
-        .instructions h3 {
-            color: var(--accent-light);
-            margin-bottom: 1rem;
-            font-size: 1.2rem;
+    }
+
+    @media print {
+        .action-buttons {
+            display: none;
         }
-        
-        .instructions ol {
-            margin-left: 1.5rem;
-            color: var(--text-secondary);
+
+        .mnemonic-word {
+            background: var(--app-surface-raised);
+            border: 1px solid var(--app-line);
         }
-        
-        .instructions li {
-            margin-bottom: 0.5rem;
-            line-height: 1.6;
+
+        .mnemonic-word .word {
+            color: var(--app-accent-ink);
         }
-        
-        @media (max-width: 768px) {
-            .mnemonic-grid {
-                grid-template-columns: repeat(2, 1fr);
-            }
-            
-            .page-title {
-                font-size: 2rem;
-            }
-            
-            .action-buttons {
-                flex-direction: column;
-            }
-            
-            .btn {
-                width: 100%;
-                text-align: center;
-            }
-        }
-        
-        @media (max-width: 480px) {
-            .mnemonic-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-        
-        @media print {
-            header, nav {
-                display: none;
-            }
-            
-            .page-subtitle {
-                margin-bottom: 1rem;
-            }
-            
-            .action-buttons {
-                display: none;
-            }
-            
-            .card {
-                border: none;
-                box-shadow: none;
-            }
-            
-            body {
-                background: white;
-                color: black;
-            }
-            
-            .mnemonic-word {
-                background: white;
-                border: 1px solid #000;
-            }
-            
-            .mnemonic-word .word {
-                color: black;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="header-left">
-                <div class="logo">DeFi Tome</div>
+        <div class="page-head">
+            <div>
+                <h1>Back up your wallet</h1>
+                <p class="lead">These twelve words can restore your wallet if you lose access. Write them on paper and keep them somewhere safe.</p>
             </div>
-            <div class="header-right">
-                <nav>
-                    <a href="{% url 'home' %}">Home</a>
-                    <a href="{% url 'explorer' %}">Explorer</a>
-                    <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-                    <a href="{% url 'portfolio' %}">Portfolio</a>
-                    <a href="{% url 'api_docs' %}">Docs</a>
-                    <a href="{% url 'settings' %}">Settings</a>
-                </nav>
-                {% if has_wallet and user_wallet_balance is not None %}
-                <div class="wallet-balance-display">
-                    <span class="balance-label">Balance:</span>
-                    <span class="balance-amount">{{ user_wallet_balance|floatformat:8 }} EVR</span>
-                </div>
-                {% endif %}
-            </div>
-        </header>
-        
-        <h1 class="page-title">🔑 Backup Your Wallet</h1>
-        <p class="page-subtitle">Securely store your 12-word recovery phrase</p>
-        
+        </div>
+
         <div class="card">
             <div class="alert alert-warning">
-                <span class="alert-icon">⚠️</span>
-                <strong>Important:</strong> Write down these 12 words in order and store them in a safe place. Anyone with this phrase can access your wallet and funds.
+                <span class="alert-icon"></span>
+                <strong>Make sure nobody can see your screen.</strong> Anyone with these words can take everything in this wallet.
             </div>
-            
+
             <div class="instructions">
-                <h3>Security Guidelines</h3>
+                <h3>How to keep them safe</h3>
                 <ol>
-                    <li>Write down these words on paper (never store digitally)</li>
-                    <li>Keep multiple copies in secure, separate locations</li>
-                    <li>Never share this phrase with anyone</li>
-                    <li>Verify you've written the words correctly</li>
-                    <li>Store offline in a safe or secure location</li>
+                    <li>Write the words on paper, in order. Don't photograph them or save them in a file.</li>
+                    <li>Keep a second copy somewhere else.</li>
+                    <li>Never share them, even with someone who says they are from DeFi Tome.</li>
+                    <li>Read them back once to check the spelling.</li>
                 </ol>
             </div>
-            
-            <h2>Your Recovery Phrase</h2>
+
+            <h2>Your recovery phrase</h2>
             <div class="mnemonic-container">
                 <div class="mnemonic-grid">
                     {% for word in mnemonic.split %}
@@ -397,17 +125,11 @@
                     {% endfor %}
                 </div>
             </div>
-            
-            <div class="alert">
-                <span class="alert-icon">🔒</span>
-                <strong>Never share your recovery phrase!</strong> DeFi Tome will never ask for your recovery phrase. Beware of phishing attempts.
-            </div>
-            
+
             <div class="action-buttons">
-                <a href="{% url 'portfolio' %}" class="btn">Back to Portfolio</a>
-                <button onclick="window.print()" class="btn btn-secondary">Print Recovery Phrase</button>
+                <a href="{% url 'portfolio' %}" class="btn">Back to wallet</a>
+                <button onclick="window.print()" class="btn btn-secondary">Print</button>
             </div>
         </div>
     </div>
-</body>
-</html>
+{% endblock %}

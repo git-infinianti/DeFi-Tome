@@ -251,13 +251,13 @@ class HomePageAuthTestCase(TestCase):
             password='testpass123'
         )
     
-    def test_home_page_requires_login(self):
-        """Test that home page redirects unauthenticated users to login"""
+    def test_home_page_shows_welcome_page_without_login(self):
+        """Test that visitors get the public welcome page, with no account data"""
         response = self.client.get(self.home_url)
         
-        # Should redirect to login page
-        self.assertEqual(response.status_code, 302)
-        self.assertIn('/user/login/', response.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'site/landing.html')
+        self.assertTemplateNotUsed(response, 'home/index.html')
     
     def test_home_page_accessible_when_logged_in(self):
         """Test that home page is accessible to logged-in users"""
@@ -269,14 +269,14 @@ class HomePageAuthTestCase(TestCase):
         # Should successfully load the home page
         self.assertEqual(response.status_code, 200)
     
-    def test_home_page_redirect_preserves_next_parameter(self):
-        """Test that redirect to login includes next parameter"""
-        response = self.client.get(self.home_url)
+    def test_private_page_redirect_preserves_next_parameter(self):
+        """Test that private pages still send visitors to login, then back"""
+        portfolio_url = reverse('portfolio')
+        response = self.client.get(portfolio_url)
         
-        # Should redirect to login with next parameter
         self.assertEqual(response.status_code, 302)
-        self.assertIn('next=', response.url)
-        self.assertIn('next=/', response.url)
+        self.assertIn('/user/login/', response.url)
+        self.assertIn(f'next={portfolio_url}', response.url)
 
 
 class CanonicalRouteFlowTestCase(TestCase):

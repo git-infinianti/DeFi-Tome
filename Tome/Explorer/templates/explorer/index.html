@@ -1,415 +1,106 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Blockchain Explorer</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        /* Theme variables */
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --success-color: #10b981;
-            --error-color: #ef4444;
-        }
-        
-        body.theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(148, 163, 184, 0.3);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --success-color: #059669;
-            --error-color: #dc2626;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 2rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
+{% extends "site/base.html" %}
+{% load site_tags %}
 
-        .env-chip {
-            margin-left: 1.5rem;
-            padding: 0.45rem 0.75rem;
-            border-radius: 999px;
-            border: 1px solid var(--border-color);
-            background: var(--card-bg);
-            color: var(--text-secondary);
-            font-size: 0.78rem;
-            letter-spacing: 0.2px;
-            white-space: nowrap;
-        }
+{% block title %}Blockchain Explorer{% endblock %}
 
-        .env-chip strong {
-            color: var(--accent-light);
-            font-weight: 700;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-header {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-        
-        .page-header h1 {
-            font-size: 2.5rem;
-            margin-bottom: 0.5rem;
-            background: linear-gradient(135deg, var(--accent-light), #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .page-header p {
-            font-size: 1.1rem;
-            color: var(--text-muted);
-        }
-        
-        /* Search Bar */
-        .search-container {
-            max-width: 800px;
-            margin: 0 auto 2rem;
-        }
-        
-        .search-form {
-            position: relative;
-        }
-        
-        .search-input {
-            width: 100%;
-            padding: 1rem 3.5rem 1rem 1.5rem;
-            font-size: 1rem;
-            background: var(--card-bg);
-            border: 2px solid var(--border-color);
-            border-radius: 12px;
-            color: var(--text-primary);
-            transition: all 0.3s;
-        }
-        
-        .search-input:focus {
-            outline: none;
-            border-color: var(--accent-primary);
-            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
-        }
-        
-        .search-input::placeholder {
-            color: var(--text-muted);
-        }
-        
-        .search-button {
-            position: absolute;
-            right: 0.5rem;
-            top: 50%;
-            transform: translateY(-50%);
-            padding: 0.6rem 1.5rem;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            border: none;
-            border-radius: 8px;
-            color: white;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-        
-        .search-button:hover {
-            transform: translateY(-50%) scale(1.05);
-            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-        }
-        
-        /* Network Stats Grid */
+{% block styles %}
+<style>
+    .search-container {
+        margin-bottom: 1.5rem;
+    }
+
+    .search-form {
+        display: flex;
+        gap: 0.6rem;
+    }
+
+    .search-input {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 3rem;
+    }
+
+    .stat-card {
+        padding: 1.5rem;
+    }
+
+    .stat-label {
+        font-size: 0.875rem;
+        color: var(--app-muted);
+        margin-bottom: 0.5rem;
+    }
+
+    .stat-value {
+        font-size: 1.5rem;
+        font-weight: 600;
+    }
+
+    .stat-value.large {
+        font-size: 1.25rem;
+        word-break: break-all;
+        font-family: var(--app-mono);
+    }
+
+    .blocks-table {
+        overflow: hidden;
+        margin-bottom: 2rem;
+    }
+
+    .block-link {
+        color: var(--app-accent);
+        text-decoration: none;
+        font-weight: 600;
+    }
+
+    .hash-value {
+        font-family: var(--app-mono);
+        font-size: 0.875rem;
+        color: var(--app-muted);
+        max-width: 200px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    @media (max-width: 768px) {
         .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 1.5rem;
-            margin-bottom: 3rem;
+            grid-template-columns: 1fr;
         }
-        
-        .stat-card {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 1.5rem;
-            transition: all 0.3s;
-        }
-        
-        .stat-card:hover {
-            border-color: var(--accent-primary);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
-        }
-        
-        .stat-label {
-            font-size: 0.875rem;
-            color: var(--text-muted);
-            margin-bottom: 0.5rem;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        
-        .stat-value {
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: var(--accent-light);
-        }
-        
-        .stat-value.large {
-            font-size: 1.25rem;
-            word-break: break-all;
-            font-family: monospace;
-        }
-        
-        /* Error Message */
-        .error-message {
-            background: rgba(239, 68, 68, 0.1);
-            border: 1px solid var(--error-color);
-            border-radius: 8px;
-            padding: 1rem;
-            margin-bottom: 2rem;
-            color: var(--error-color);
-        }
-        
-        /* Blocks Section */
-        .section-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 1.5rem;
-        }
-        
-        .section-title {
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: var(--text-primary);
-        }
-        
-        .blocks-table {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            overflow: hidden;
-            margin-bottom: 2rem;
-        }
-        
-        .blocks-table table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        
-        .blocks-table th {
-            background: rgba(59, 130, 246, 0.1);
-            padding: 1rem;
-            text-align: left;
-            font-size: 0.875rem;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .blocks-table td {
-            padding: 1rem;
-            border-bottom: 1px solid var(--border-color);
-            color: var(--text-secondary);
-        }
-        
-        .blocks-table tr:last-child td {
-            border-bottom: none;
-        }
-        
-        .blocks-table tr:hover {
-            background: var(--card-bg-hover);
-        }
-        
-        .block-link {
-            color: var(--accent-light);
-            text-decoration: none;
-            font-weight: 600;
-            transition: color 0.3s;
-        }
-        
-        .block-link:hover {
-            color: var(--accent-primary);
-            text-decoration: underline;
-        }
-        
-        .hash-value {
-            font-family: monospace;
-            font-size: 0.875rem;
-            color: var(--text-muted);
-            max-width: 200px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        
-        .badge {
-            display: inline-block;
-            padding: 0.25rem 0.75rem;
-            border-radius: 12px;
-            font-size: 0.875rem;
-            font-weight: 600;
-        }
-        
-        .badge-success {
-            background: rgba(16, 185, 129, 0.2);
-            color: var(--success-color);
-        }
-        
-        .badge-primary {
-            background: rgba(59, 130, 246, 0.2);
-            color: var(--accent-light);
-        }
-        
-        .no-blocks {
-            text-align: center;
-            padding: 3rem;
-            color: var(--text-muted);
-        }
-        
-        /* Pagination */
-        .pagination-controls {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 2rem;
-            margin-top: 2rem;
-            padding: 1.5rem;
-        }
-        
-        .pagination-arrow {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 50px;
-            height: 50px;
-            background: var(--card-bg);
-            border: 2px solid var(--accent-primary);
-            border-radius: 50%;
-            color: var(--accent-primary);
-            text-decoration: none;
-            font-size: 1.5rem;
-            transition: all 0.3s;
-            cursor: pointer;
-        }
-        
-        .pagination-arrow:hover:not(.disabled) {
-            background: var(--accent-primary);
-            color: white;
-            transform: scale(1.1);
-        }
-        
-        .pagination-arrow.disabled {
-            opacity: 0.3;
-            cursor: not-allowed;
-            border-color: var(--border-color);
-            color: var(--text-muted);
-        }
-        
-        .pagination-info {
-            font-size: 1rem;
-            color: var(--text-secondary);
-        }
-        
-        @media (max-width: 768px) {
-            .stats-grid {
-                grid-template-columns: 1fr;
-            }
-            
-            .blocks-table {
-                overflow-x: auto;
-            }
-            
-            .page-header h1 {
-                font-size: 2rem;
-            }
-            
-            .hash-value {
-                max-width: 100px;
-            }
 
-            .env-chip {
-                display: none;
-            }
+        .blocks-table {
+            overflow-x: auto;
         }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+
+        .hash-value {
+            max-width: 100px;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="logo">DeFi Tome</div>
-            <nav>
-                <a href="{% url 'home' %}">Home</a>
-                <a href="{% url 'explorer' %}">Explorer</a>
-                <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-                <a href="{% url 'portfolio' %}">Portfolio</a>
-                <a href="{% url 'api_docs' %}">Docs</a>
-                <a href="{% url 'settings' %}">Settings</a>
-                <span class="env-chip">Network: <strong>{{ user_network_display }}</strong> | RPC: <strong>{{ user_rpc_endpoint_display }}</strong></span>
-            </nav>
-        </header>
-        
-        <div class="page-header">
-            <h1>Blockchain Explorer</h1>
-            <p>View recent blocks on the blockchain</p>
-            <p style="font-size: 0.95rem; margin-top: 0.45rem;">Active network: {{ user_network_display }}</p>
+        <div class="page-head">
+            <div>
+                <h1>Blockchain Explorer</h1>
+                <p class="lead">View recent blocks on the blockchain, or look up a payment to check that it went through.</p>
+            </div>
         </div>
-        
+        <details class="explain">
+            <summary>What am I looking at?</summary>
+            <div><p>The blockchain is a public record of every payment and trade on the {{ user_network_display }} network. New entries are grouped into blocks, and a new block is added about once a minute. The more confirmations a block has, the more blocks have been added after it, and the harder it is to change.</p></div>
+        </details>
+
+        {% if not is_live %}
+        <div class="alert alert-warning"><strong>Sample data.</strong> Live data from {{ user_network_display }} hasn't loaded, so the blocks and numbers below are made up to show what this page looks like. The page updates by itself if live data arrives.</div>
+        {% endif %}
+
         <!-- Search Bar -->
         <div class="search-container">
             <form class="search-form" method="get" action="{% url 'explorer' %}">
@@ -417,55 +108,55 @@
                     type="text" 
                     name="search" 
                     class="search-input" 
-                    placeholder="Search by block height, block hash, or transaction ID..."
+                    placeholder="Block number or transaction ID" aria-label="Search by block number or transaction ID"
                     autocomplete="off"
                 />
                 <button type="submit" class="search-button">Search</button>
             </form>
         </div>
-        
+
         {% if error_message %}
         <div class="error-message">
             {{ error_message }}
         </div>
         {% endif %}
-        
+
         {% if network_stats %}
         <!-- Network Statistics -->
         <div class="stats-grid">
             <div class="stat-card">
-                <div class="stat-label">Block Height</div>
+                <div class="stat-label">Blocks so far</div>
                 <div class="stat-value">{{ network_stats.block_height|default:"N/A" }}</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Network Hashrate</div>
+                <div class="stat-label">Network computing power</div>
                 <div class="stat-value">{{ network_stats.hashrate|floatformat:2|default:"N/A" }} H/s</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Difficulty</div>
+                <div class="stat-label">Mining difficulty</div>
                 <div class="stat-value">{{ network_stats.difficulty|floatformat:2|default:"N/A" }}</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Active Network</div>
+                <div class="stat-label">Network</div>
                 <div class="stat-value">{{ user_network_display }}</div>
             </div>
         </div>
         {% endif %}
-        
+
         <!-- Recent Blocks -->
         {% if blocks %}
         <div class="section-header">
-            <h2 class="section-title">Recent Blocks</h2>
+            <h2 class="section-title">Recent blocks</h2>
             <span class="badge badge-primary">Page {{ page }}</span>
         </div>
-        
+
         <div class="blocks-table">
             <table>
                 <thead>
                     <tr>
                         <th>Height</th>
-                        <th>Hash</th>
-                        <th>Age</th>
+                        <th>Fingerprint (hash)</th>
+                        <th>Time (UTC)</th>
                         <th>Transactions</th>
                         <th>Size</th>
                         <th>Confirmations</th>
@@ -484,7 +175,7 @@
                                 {{ block.hash }}
                             </a>
                         </td>
-                        <td>{{ block.time|date:"M d, Y H:i:s" }}</td>
+                        <td>{{ block.time|unix_time|date:"M j, Y H:i" }}</td>
                         <td>
                             <span class="badge badge-success">{{ block.tx_count }}</span>
                         </td>
@@ -495,7 +186,7 @@
                 </tbody>
             </table>
         </div>
-        
+
         <!-- Pagination Controls -->
         <div class="pagination-controls">
             {% if has_prev %}
@@ -503,9 +194,9 @@
             {% else %}
                 <span class="pagination-arrow disabled" role="button" aria-disabled="true" aria-label="No previous page available">↑</span>
             {% endif %}
-            
+
             <span class="pagination-info">Page {{ page }}</span>
-            
+
             {% if has_next %}
                 <a href="?page={{ page|add:'1' }}" class="pagination-arrow" title="Next Page (Older Blocks)" aria-label="Go to next page with older blocks">↓</a>
             {% else %}
@@ -534,5 +225,4 @@
         })();
     </script>
     {% endif %}
-</body>
-</html>
+{% endblock %}

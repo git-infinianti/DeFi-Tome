@@ -1,306 +1,107 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Edit Media</title>
-    <style>
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-            --accent-purple: #a78bfa;
-        }
-        
-        .theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-            --accent-purple: #9333ea;
-        }
-        
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .header-left {
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .back-link {
-            color: var(--text-secondary);
-            text-decoration: none;
-            font-size: 0.9rem;
-            transition: color 0.3s;
-        }
-        
-        .back-link:hover {
-            color: var(--accent-primary);
-        }
-        
-        .page-title {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-        
-        .page-title h1 {
-            font-size: 2.5rem;
-            background: linear-gradient(135deg, var(--accent-light), var(--accent-purple));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 0.5rem;
-        }
-        
-        .page-title p {
-            color: var(--text-muted);
-            font-size: 1rem;
-        }
-        
-        .messages {
-            margin-bottom: 2rem;
-        }
-        
-        .message {
-            padding: 1rem;
-            border-radius: 8px;
-            margin-bottom: 1rem;
-            border-left: 4px solid;
-        }
-        
-        .message.error {
-            background: rgba(239, 68, 68, 0.1);
-            border-color: #fca5a5;
-            color: #fca5a5;
-        }
-        
-        .message.success {
-            background: rgba(74, 222, 128, 0.1);
-            border-color: #4ade80;
-            color: #4ade80;
-        }
-        
-        .message.warning {
-            background: rgba(245, 158, 11, 0.1);
-            border-color: #fcd34d;
-            color: #fcd34d;
-        }
-        
-        .edit-form {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2.5rem;
-        }
-        
-        .info-section {
-            margin-bottom: 2rem;
-        }
-        
-        .info-item {
-            padding: 1rem;
-            background: rgba(59, 130, 246, 0.05);
-            border-radius: 8px;
-            margin-bottom: 1rem;
-        }
-        
-        .info-label {
-            color: var(--text-muted);
-            font-size: 0.85rem;
-            margin-bottom: 0.25rem;
-        }
-        
-        .info-value {
-            color: var(--text-primary);
-            font-weight: 500;
-            word-break: break-all;
-        }
-        
-        .info-value.monospace {
-            font-family: monospace;
-            font-size: 0.9rem;
-        }
+{% extends "site/base.html" %}
 
-        .uri-hover-trigger {
-            position: relative;
-            display: inline-block;
-            color: var(--accent-light);
-            cursor: help;
-            text-decoration: underline dotted;
-            text-underline-offset: 0.15rem;
-            outline: none;
-        }
+{% block title %}Edit media{% endblock %}
 
-        .uri-hover-value {
-            position: absolute;
-            left: 0;
-            top: calc(100% + 0.45rem);
-            min-width: 280px;
-            max-width: min(90vw, 560px);
-            padding: 0.7rem;
-            border-radius: 8px;
-            border: 1px solid var(--border-color);
-            background: var(--card-bg);
-            color: var(--text-primary);
-            word-break: break-all;
-            z-index: 10;
-            opacity: 0;
-            visibility: hidden;
-            pointer-events: none;
-            transition: opacity 0.2s ease;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
-        }
+{% block styles %}
+<style>
+    .edit-form {
+        padding: 2.5rem;
+    }
 
-        .uri-hover-trigger:hover .uri-hover-value,
-        .uri-hover-trigger:focus .uri-hover-value,
-        .uri-hover-trigger:focus-visible .uri-hover-value {
-            opacity: 1;
-            visibility: visible;
-        }
+    .info-section {
+        margin-bottom: 2rem;
+    }
 
-        .uri-copy-status {
-            margin-left: 0.4rem;
-            color: #4ade80;
-            font-size: 0.8rem;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-        
-        .button-group {
-            display: flex;
-            gap: 1rem;
-            margin-top: 2rem;
-        }
-        
-        .btn {
-            padding: 0.75rem 1.5rem;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            cursor: pointer;
-            text-decoration: none;
-            display: inline-block;
-            transition: all 0.3s;
-            flex: 1;
-            text-align: center;
-        }
-        
-        .btn-primary {
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-        }
-        
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-        }
-        
-        .btn-secondary {
-            background: rgba(59, 130, 246, 0.1);
-            color: var(--accent-light);
-            border: 1px solid var(--accent-primary);
-        }
-        
-        .btn-secondary:hover {
-            background: rgba(59, 130, 246, 0.2);
-        }
-        
-        @media (max-width: 768px) {
-            .page-title h1 {
-                font-size: 2rem;
-            }
-            
-            .button-group {
-                flex-direction: column;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+    .info-item {
+        padding: 1rem;
+        background: var(--app-input);
+        border-radius: var(--app-radius-sm);
+        margin-bottom: 1rem;
+    }
+
+    .info-label {
+        color: var(--app-muted);
+        font-size: 0.85rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .info-value {
+        color: var(--app-text);
+        font-weight: 500;
+        word-break: break-all;
+    }
+
+    .info-value.monospace {
+        font-family: var(--app-mono);
+        font-size: 0.9rem;
+    }
+
+    .uri-hover-trigger {
+        position: relative;
+        display: inline-block;
+        color: var(--app-accent);
+        cursor: help;
+        text-decoration: underline dotted;
+        text-underline-offset: 0.15rem;
+        outline: none;
+    }
+
+    .uri-hover-value {
+        position: absolute;
+        left: 0;
+        top: calc(100% + 0.45rem);
+        min-width: 280px;
+        max-width: min(90vw, 560px);
+        padding: 0.7rem;
+        border-radius: var(--app-radius-sm);
+        border: 1px solid var(--app-line);
+        background: var(--app-surface);
+        color: var(--app-text);
+        word-break: break-all;
+        z-index: 10;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .uri-hover-trigger:hover .uri-hover-value,
+    .uri-hover-trigger:focus .uri-hover-value,
+    .uri-hover-trigger:focus-visible .uri-hover-value {
+        opacity: 1;
+        visibility: visible;
+    }
+
+    .uri-copy-status {
+        margin-left: 0.4rem;
+        color: var(--app-accent);
+        font-size: 0.8rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="header-left">
-                <div class="logo">DeFi Tome</div>
-                <a href="{% url 'media_list' %}" class="back-link">← Back to Media</a>
+        <div class="page-head">
+            <div>
+                <h1>File details</h1>
+                <p class="lead">Where this file is stored and how to link to it.</p>
             </div>
-        </header>
-        
-        <div class="page-title">
-            <h1>Edit Media</h1>
-            <p>View IPFS metadata</p>
         </div>
-        
-        {% if messages %}
-        <div class="messages">
-            {% for message in messages %}
-            <div class="message {{ message.tags }}">
-                {{ message }}
-            </div>
-            {% endfor %}
-        </div>
-        {% endif %}
-        
+
         <form method="post" class="edit-form">
             {% csrf_token %}
-            
+
             <div class="info-section">
-                <h3 style="margin-bottom: 1rem; color: var(--accent-light);">File Information</h3>
-                
+                <h3 style="margin-bottom: 1rem">File information</h3>
+
                 <div class="info-item">
-                    <div class="info-label">📁 File Name</div>
+                    <div class="info-label">File name</div>
                     <div class="info-value">{{ upload.display_filename }}</div>
                 </div>
-                
+
                 {% if upload.ipfs_hash %}
                 <div class="info-item">
-                    <div class="info-label">🔗 IPFS Hash</div>
+                    <div class="info-label">IPFS hash</div>
                     <div class="info-value monospace">
                         <span class="uri-hover-trigger uri-copy-trigger" tabindex="0" role="button" data-uri="{{ upload.ipfs_hash }}">CID (hover to reveal, click to copy)
                             <span class="uri-copy-status" aria-live="polite"></span>
@@ -309,7 +110,7 @@
                     </div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">🌐 IPFS URI</div>
+                    <div class="info-label">IPFS URI</div>
                     <div class="info-value monospace">
                         <span class="uri-hover-trigger uri-copy-trigger" tabindex="0" role="button" data-uri="{{ upload.ipfs_uri }}">URI (hover to reveal, click to copy)
                             <span class="uri-copy-status" aria-live="polite"></span>
@@ -318,21 +119,21 @@
                     </div>
                 </div>
                 {% else %}
-                <div class="info-item" style="background: rgba(245, 158, 11, 0.1);">
-                    <div class="info-label">⚠️ IPFS Status</div>
-                    <div class="info-value" style="color: #fcd34d;">Not uploaded to IPFS yet</div>
+                <div class="info-item" style="background: var(--app-warning-soft)">
+                    <div class="info-label">IPFS status</div>
+                    <div class="info-value" style="color: var(--app-warning)">Not uploaded to IPFS yet</div>
                 </div>
                 {% endif %}
-                
+
                 <div class="info-item">
-                    <div class="info-label">📅 Upload Date</div>
+                    <div class="info-label">Upload date</div>
                     <div class="info-value">{{ upload.created_at|date:"F d, Y - g:i A" }}</div>
                 </div>
             </div>
-            
+
             <div class="button-group">
                 <a href="{% url 'media_list' %}" class="btn btn-secondary">Cancel</a>
-                <button type="submit" class="btn btn-primary">ℹ️ Refresh Notice</button>
+                <button type="submit" class="btn btn-primary">Refresh notice</button>
             </div>
         </form>
     </div>
@@ -394,5 +195,4 @@
             });
         })();
     </script>
-</body>
-</html>
+{% endblock %}

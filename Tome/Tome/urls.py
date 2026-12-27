@@ -20,6 +20,7 @@ from User import views as user_views
 
 urlpatterns = [
     path('', user_views.home, name='home'),
+    path('learn/', user_views.learn, name='learn'),
     path('admin/', admin.site.urls),
     path('user/', include('User.urls')),
     path('wallet/', include('Wallet.urls')),

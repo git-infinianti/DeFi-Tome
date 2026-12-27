@@ -1,202 +1,88 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome - Messaging Channel Management</title>
-    <style>
-        :root {
-            --bg: #0f172a;
-            --card: #111827;
-            --muted: #94a3b8;
-            --text: #e2e8f0;
-            --accent: #0ea5e9;
-            --ok: #10b981;
-            --error: #ef4444;
-            --border: #1f2937;
-        }
+{% extends "site/base.html" %}
 
-        * { box-sizing: border-box; }
+{% block title %}Messaging channel management{% endblock %}
 
-        body {
-            margin: 0;
-            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-            color: var(--text);
-            background: radial-gradient(circle at top right, #172554, var(--bg));
-        }
+{% block styles %}
+<style>
+    .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1rem;
+    }
 
-        .container {
-            max-width: 1120px;
-            margin: 0 auto;
-            padding: 1.25rem;
-        }
+    .grid {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: minmax(0, 1fr);
+    }
 
+    .card {
+        padding: 1rem;
+    }
+
+    .row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .checkboxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        margin: 0.4rem 0 1rem;
+    }
+
+    .checkboxes label {
+        color: var(--app-muted);
+        font-size: 0.92rem;
+    }
+
+    .breakable {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    details summary {
+        cursor: pointer;
+        color: var(--app-accent);
+    }
+
+    details pre {
+        max-width: 42rem;
+        overflow: auto;
+        white-space: pre-wrap;
+        color: var(--app-text);
+        background: var(--app-input);
+        border: 1px solid var(--app-line);
+        padding: 0.65rem;
+    }
+
+    @media (max-width: 768px) {
         .top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 1rem;
-            margin-bottom: 1rem;
+            align-items: flex-start;
+            flex-direction: column;
         }
+    }
+</style>
+{% endblock %}
 
-        .btn {
-            display: inline-block;
-            padding: 0.65rem 1rem;
-            border-radius: 10px;
-            border: 1px solid var(--border);
-            text-decoration: none;
-            color: var(--text);
-            background: #0b1220;
-        }
-
-        .btn:hover { border-color: var(--accent); }
-        .btn-danger { border-color: rgba(239, 68, 68, 0.5); color: #fecaca; }
-        .btn-danger:hover { border-color: var(--error); }
-
-        .grid {
-            display: grid;
-            gap: 1rem;
-            grid-template-columns: 1fr;
-        }
-
-        .actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-        }
-
-        .card {
-            background: linear-gradient(180deg, rgba(17,24,39,0.95), rgba(17,24,39,0.82));
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            padding: 1rem;
-        }
-
-        h1, h2 { margin: 0 0 0.75rem 0; }
-
-        .muted { color: var(--muted); }
-
-        .row {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            gap: 0.75rem;
-            margin-bottom: 0.75rem;
-        }
-
-        .field label {
-            display: block;
-            font-size: 0.9rem;
-            margin-bottom: 0.3rem;
-            color: var(--muted);
-        }
-
-        .field input, .field textarea, .field select {
-            width: 100%;
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 0.6rem 0.7rem;
-            color: var(--text);
-            background: #0b1220;
-        }
-
-        .field textarea { min-height: 96px; resize: vertical; }
-
-        .checkboxes {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 1rem;
-            margin: 0.4rem 0 1rem;
-        }
-
-        .checkboxes label {
-            color: var(--muted);
-            font-size: 0.92rem;
-        }
-
-        .submit {
-            background: var(--accent);
-            color: #001018;
-            border: none;
-            border-radius: 10px;
-            font-weight: 600;
-            padding: 0.72rem 1rem;
-            cursor: pointer;
-        }
-
-        .alert {
-            border-radius: 10px;
-            padding: 0.7rem 0.9rem;
-            margin-bottom: 0.6rem;
-            border: 1px solid var(--border);
-        }
-
-        .alert.success { border-color: rgba(16,185,129,0.55); background: rgba(16,185,129,0.14); }
-        .alert.error { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.12); }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .table-scroll { overflow-x: auto; }
-
-        th, td {
-            text-align: left;
-            border-bottom: 1px solid var(--border);
-            padding: 0.5rem 0.4rem;
-            font-size: 0.92rem;
-            vertical-align: top;
-        }
-
-        code {
-            background: #0b1220;
-            border: 1px solid var(--border);
-            padding: 0.05rem 0.28rem;
-            border-radius: 6px;
-        }
-
-        .breakable { overflow-wrap: anywhere; word-break: break-word; }
-        .status { font-weight: 600; }
-        .status-verified, .status-broadcasted { color: var(--ok); }
-        .status-failed, .status-invalid, .status-metadata_missing { color: #fca5a5; }
-        .status-pending, .status-recorded, .status-skipped { color: #fbbf24; }
-        details summary { cursor: pointer; color: var(--accent); }
-        details pre {
-            max-width: 42rem;
-            overflow: auto;
-            white-space: pre-wrap;
-            color: var(--text);
-            background: #0b1220;
-            border: 1px solid var(--border);
-            padding: 0.65rem;
-        }
-
-        @media (max-width: 768px) {
-            .container { padding: 0.8rem; }
-            .top { align-items: flex-start; flex-direction: column; }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+{% block content %}
     <div class="container">
-        <div class="top">
+        <div class="page-head">
             <div>
-                <h1>Messaging Channel Management</h1>
-                <div class="muted">Create strict console channels under admin assets and verify chain-linked metadata.</div>
+                <h1>Message channels</h1>
+                <p class="lead">Staff tool. Create the channels the app uses to record events on the blockchain, and check their details.</p>
             </div>
-            <a class="btn" href="{% url 'portfolio' %}">Back to Portfolio</a>
+            <div class="page-actions"><a class="btn" href="{% url 'portfolio' %}">Wallet</a></div>
         </div>
-
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert {% if message.tags == 'error' %}error{% else %}success{% endif %}">{{ message }}</div>
-            {% endfor %}
-        {% endif %}
 
         <div class="grid">
             <section class="card">
-                <h2>Create Channel Console Asset</h2>
+                <h2>Create channel console asset</h2>
                 <p class="muted">Active network: {{ active_network_mode }}</p>
                 {% if not is_testnet %}
                 <div class="alert error">Policy loading and proposal workflows are restricted to testnet. Mainnet creation stays explicit and conservative.</div>
@@ -206,7 +92,7 @@
                     <input type="hidden" name="action" value="create_channel">
                     <div class="row">
                         <div class="field">
-                            <label for="admin_asset">Admin Asset (owned)</label>
+                            <label for="admin_asset">Admin asset (owned)</label>
                             <select id="admin_asset" name="admin_asset" required>
                                 <option value="">Select an owned admin asset</option>
                                 {% for admin_asset in owned_admin_assets %}
@@ -218,47 +104,47 @@
                             {% endif %}
                         </div>
                         <div class="field">
-                            <label for="channel_tag">Channel Tag</label>
+                            <label for="channel_tag">Channel tag</label>
                             <input id="channel_tag" name="channel_tag" placeholder="SWAPFLOW" value="{{ selected_channel_tag }}" required>
                         </div>
                         <div class="field">
-                            <label for="channel_key">Channel Key</label>
+                            <label for="channel_key">Channel key</label>
                             <input id="channel_key" name="channel_key" placeholder="root_swapflow_console" value="{{ selected_channel_key }}">
                         </div>
                     </div>
 
                     <div class="row">
                         <div class="field">
-                            <label for="channel_name">Display Channel Name (optional)</label>
+                            <label for="channel_name">Display channel name (optional)</label>
                             <input id="channel_name" name="channel_name" placeholder="ROOT~SWAPFLOW" value="{{ selected_channel_name }}">
                         </div>
                         <div class="field">
-                            <label for="channel_version">Policy Version (optional)</label>
+                            <label for="channel_version">Policy version (optional)</label>
                             <input id="channel_version" name="channel_version" type="number" min="1" step="1" placeholder="auto" value="{{ selected_channel_version }}" autocomplete="off">
                         </div>
                     </div>
 
                     <div class="row">
                         <div class="field">
-                            <label for="network_mode">Network Mode</label>
+                            <label for="network_mode">Network mode</label>
                             <input id="network_mode" name="network_mode" value="{{ active_network_mode }}" required>
                         </div>
                         <div class="field">
-                            <label for="to_address">To Address (optional)</label>
+                            <label for="to_address">To address (optional)</label>
                             <input id="to_address" name="to_address" placeholder="destination address">
                         </div>
                         <div class="field">
-                            <label for="change_address">Change Address (optional)</label>
+                            <label for="change_address">Change address (optional)</label>
                             <input id="change_address" name="change_address" placeholder="change address">
                         </div>
                     </div>
 
                     <div class="field">
-                        <label for="description">Metadata Description</label>
+                        <label for="description">Metadata description</label>
                         <textarea id="description" name="description" placeholder="Describe channel purpose and operator policy.">{{ selected_description }}</textarea>
                     </div>
                     <div class="field">
-                        <label for="allowed_stages">Allowed Stages (comma-separated)</label>
+                        <label for="allowed_stages">Allowed stages (comma-separated)</label>
                         <input id="allowed_stages" name="allowed_stages" value="{{ selected_allowed_stages|default:default_allowed_stages }}">
                     </div>
 
@@ -268,11 +154,11 @@
                         <label><input type="checkbox" name="auto_broadcast" {% if selected_strict_rules.auto_broadcast %}checked{% endif %}> Auto broadcast</label>
                     </div>
 
-                    <button class="submit" type="submit" {% if not owned_admin_assets %}disabled{% endif %}>Create Messaging Channel</button>
+                    <button class="submit" type="submit" {% if not owned_admin_assets %}disabled{% endif %}>Create messaging channel</button>
                 </form>
 
                 {% if creation_result %}
-                <div class="alert success" style="margin-top: 0.8rem;">
+                <div class="alert success" style="margin-top: 0.8rem">
                     Created <code>{{ creation_result.channel_asset_name }}</code> with CID <code>{{ creation_result.metadata_ipfs_cid }}</code> and TXID <code>{{ creation_result.txid }}</code>.
                 </div>
                 {% endif %}
@@ -286,7 +172,7 @@
                     <thead>
                         <tr>
                             <th>Name</th>
-                            <th>Target Version</th>
+                            <th>Target version</th>
                             <th>Summary</th>
                             <th>Changes</th>
                             <th>Action</th>
@@ -306,7 +192,7 @@
                                     <input type="hidden" name="action" value="promote_proposal_to_draft">
                                     <input type="hidden" name="policy_id" value="{{ selected_policy.id }}">
                                     <input type="hidden" name="proposal_version" value="{{ proposal.target_version }}">
-                                    <button type="submit" class="btn">Promote To Draft</button>
+                                    <button type="submit" class="btn">Promote to draft</button>
                                 </form>
                                 {% else %}
                                 <span class="muted">Load a policy first</span>
@@ -321,9 +207,9 @@
 
             {% if is_testnet and selected_policy %}
             <section class="card">
-                <h2>Policy Diff Preview</h2>
+                <h2>Policy diff preview</h2>
                 <p class="muted">Current loaded policy versus the default next-version proposal loaded into the form.</p>
-                <table>
+                <div class="table-scroll"><table>
                     <thead>
                         <tr>
                             <th>Field</th>
@@ -358,14 +244,14 @@
                             <td>{{ selected_strict_rules }}</td>
                         </tr>
                     </tbody>
-                </table>
+                </table></div>
             </section>
             {% endif %}
 
             <section class="card">
-                <h2>Managed Channel Policies</h2>
+                <h2>Managed channel policies</h2>
                 <p class="muted">Use load to prefill a new version, or deprecate active policies.</p>
-                <table>
+                <div class="table-scroll"><table>
                     <thead>
                         <tr>
                             <th>Key</th>
@@ -373,9 +259,9 @@
                             <th>Network</th>
                             <th>Version</th>
                             <th>Status</th>
-                            <th>Chain Metadata</th>
+                            <th>Chain metadata</th>
                             <th>Issuance</th>
-                            <th>Revision Burn</th>
+                            <th>Revision burn</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -419,7 +305,7 @@
                                         <input type="hidden" name="action" value="burn_channel_revision">
                                         <input type="hidden" name="asset_name" value="{{ policy.channel_name }}">
                                         <input type="hidden" name="confirm_revision_burn" value="1">
-                                        <button type="submit" class="btn btn-danger">Burn for Revision</button>
+                                        <button type="submit" class="btn btn-danger">Burn for revision</button>
                                     </form>
                                     {% endif %}
                                     {% endif %}
@@ -430,28 +316,28 @@
                         <tr><td colspan="9" class="muted">No managed policies found.</td></tr>
                         {% endfor %}
                     </tbody>
-                </table></div>
+                </table></div></div>
             </section>
 
             <section class="card">
-                <h2>Channel Console Scan</h2>
+                <h2>Channel console scan</h2>
                 <p class="muted" id="scan-summary">Loading {{ active_network_mode }} channel scan...</p>
                 <div id="scan-error"></div>
                 {% if scan_result.scan_error %}
                 <div class="alert alert-error">Channel scan RPC error: {{ scan_result.scan_error }}</div>
                 {% endif %}
-                <div style="margin-bottom: 0.8rem;">
-                    <a class="btn" href="{% url 'messaging_channel_management' %}?export=scan_json">Export Scan JSON</a>
-                    <a class="btn" href="{% url 'messaging_channel_management' %}?export=scan_csv">Export Scan CSV</a>
+                <div style="margin-bottom: 0.8rem">
+                    <a class="btn" href="{% url 'messaging_channel_management' %}?export=scan_json">Export scan JSON</a>
+                    <a class="btn" href="{% url 'messaging_channel_management' %}?export=scan_csv">Export scan CSV</a>
                     {% if scan_result.has_more %}
-                    <a class="btn" href="{% url 'messaging_channel_management' %}?start={{ scan_result.next_start }}">Scan Next Page</a>
+                    <a class="btn" href="{% url 'messaging_channel_management' %}?start={{ scan_result.next_start }}">Scan next page</a>
                     {% endif %}
                 </div>
-                <table>
+                <div class="table-scroll"><table>
                     <thead>
                         <tr>
                             <th>Asset</th>
-                            <th>Channel Key</th>
+                            <th>Channel key</th>
                             <th>CID</th>
                             <th>Stages</th>
                             <th>Subscription</th>
@@ -502,12 +388,12 @@
                         <tr><td colspan="5" class="muted">No valid channel consoles found in this scan.</td></tr>
                         {% endfor %}
                     </tbody>
-                </table>
+                </table></div>
 
                 <div id="pending-channel-section" hidden>
-                <h3 style="margin-top: 1rem;">Pending Confirmation</h3>
+                <h3 style="margin-top: 1rem">Pending confirmation</h3>
                 <div class="table-scroll"><table>
-                    <thead><tr><th>Asset</th><th>Intended CID</th><th>Issuance Transaction</th></tr></thead>
+                    <thead><tr><th>Asset</th><th>Intended CID</th><th>Issuance transaction</th></tr></thead>
                     <tbody id="pending-channel-rows">
                         {% for row in scan_result.pending_channels %}
                         <tr>
@@ -520,13 +406,13 @@
                 </table></div></div>
 
                 <div id="invalid-channel-section" hidden>
-                <h3 style="margin-top: 1rem;">Invalid Channels</h3>
-                <table>
+                <h3 style="margin-top: 1rem">Invalid channels</h3>
+                <div class="table-scroll"><table>
                     <thead>
                         <tr>
                             <th>Asset</th>
                             <th>Intended CID</th>
-                            <th>Issuance Transaction</th>
+                            <th>Issuance transaction</th>
                             <th>Error</th>
                         </tr>
                     </thead>
@@ -540,11 +426,11 @@
                         </tr>
                         {% endfor %}
                     </tbody>
-                </table></div>
+                </table></div></div>
             </section>
 
             <section class="card">
-                <h2>Message Channel Console</h2>
+                <h2>Message channel console</h2>
                 <p class="muted">Cross-user swap, market, and DEC broadcast activity on {{ active_network_mode }}. Most recent 200 matching events.</p>
                 <form method="get" action="{% url 'messaging_channel_management' %}">
                     <div class="row">
@@ -558,7 +444,7 @@
                             </select>
                         </div>
                         <div class="field">
-                            <label for="event_type">Event Type</label>
+                            <label for="event_type">Event type</label>
                             <select id="event_type" name="event_type">
                                 <option value="" {% if not event_filters.event_type %}selected{% endif %}>All events</option>
                                 <option value="swap" {% if event_filters.event_type == "swap" %}selected{% endif %}>Swap</option>
@@ -582,12 +468,12 @@
                         </div>
                     </div>
                     <div class="actions">
-                        <button class="submit" type="submit">Apply Filters</button>
+                        <button class="submit" type="submit">Apply filters</button>
                         <a class="btn" href="{% url 'messaging_channel_management' %}">Clear</a>
                     </div>
                 </form>
 
-                <div class="table-scroll" style="margin-top: 1rem;"><table>
+                <div class="table-scroll" style="margin-top: 1rem"><table>
                     <thead>
                         <tr>
                             <th>Time</th><th>Channel</th><th>Event</th><th>Stage</th><th>Status</th>
@@ -679,5 +565,4 @@
                 });
         })();
     </script>
-</body>
-</html>
+{% endblock %}

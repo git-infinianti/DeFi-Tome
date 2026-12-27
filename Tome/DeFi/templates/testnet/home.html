@@ -1,327 +1,93 @@
-{% load market_tags %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DeFi Tome Testnet</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        /* Theme variables */
-        :root, .theme-dark, .theme- {
-            --bg-gradient-start: #0f172a;
-            --bg-gradient-end: #1e293b;
-            --text-primary: #e2e8f0;
-            --text-secondary: #cbd5e1;
-            --text-muted: #94a3b8;
-            --border-color: rgba(148, 163, 184, 0.2);
-            --card-bg: rgba(30, 41, 59, 0.8);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #60a5fa;
-        }
-        
-        body.theme-light {
-            --bg-gradient-start: #f8fafc;
-            --bg-gradient-end: #e2e8f0;
-            --text-primary: #0f172a;
-            --text-secondary: #334155;
-            --text-muted: #64748b;
-            --border-color: rgba(15, 23, 42, 0.2);
-            --card-bg: rgba(255, 255, 255, 0.9);
-            --card-bg-hover: rgba(59, 130, 246, 0.05);
-            --accent-primary: #3b82f6;
-            --accent-secondary: #8b5cf6;
-            --accent-light: #2563eb;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
-            color: var(--text-primary);
-            min-height: 100vh;
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 3rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-        
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        nav a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            margin-left: 2rem;
-            transition: color 0.3s;
-        }
-        
-        nav a:hover {
-            color: var(--accent-primary);
-        }
-        
-        .header-section {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2rem;
-            margin-bottom: 2rem;
-        }
-        
-        .header-section h1 {
-            font-size: 2.5rem;
-            margin-bottom: 0.5rem;
-            background: linear-gradient(135deg, var(--accent-light), #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .header-section p {
-            font-size: 1.1rem;
-            color: var(--text-muted);
-        }
-        
-        .status {
-            display: inline-block;
-            padding: 0.5rem 1rem;
-            background: rgba(34, 197, 94, 0.2);
-            color: #4ade80;
-            border: 1px solid rgba(34, 197, 94, 0.3);
-            border-radius: 20px;
-            font-size: 0.9rem;
-            margin-top: 1rem;
-        }
-        
-        .status.inactive {
-            background: rgba(239, 68, 68, 0.2);
-            color: #fca5a5;
-            border-color: rgba(239, 68, 68, 0.3);
-        }
-        
-        .network-id {
-            margin-top: 0.75rem;
-            color: var(--text-muted);
-        }
-        
-        .nav-links {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 1.5rem;
-            margin-bottom: 2rem;
-        }
-        
-        .nav-card {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2rem;
-            text-align: center;
-            text-decoration: none;
-            color: inherit;
-            transition: all 0.3s;
-        }
-        
-        .nav-card:hover {
-            border-color: var(--accent-primary);
-            background: var(--card-bg-hover);
-            transform: translateY(-4px);
-        }
-        
-        .nav-card h2 {
-            color: var(--accent-light);
-            font-size: 1.5rem;
-            margin-bottom: 0.5rem;
-        }
-        
-        .nav-card p {
-            color: var(--text-muted);
-            font-size: 0.95rem;
-        }
-        
-        .pools-section {
-            background: var(--card-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 2rem;
-        }
-        
-        .pools-section h2 {
-            color: var(--accent-light);
-            font-size: 1.8rem;
-            margin-bottom: 1.5rem;
-        }
-        
-        .pool-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 1.5rem;
-        }
-        
-        .pool-card {
-            background: rgba(15, 23, 42, 0.5);
-            border-radius: 10px;
-            padding: 1.5rem;
-            border: 1px solid var(--border-color);
-        }
-        
-        .pool-card h3 {
-            color: var(--accent-light);
-            font-size: 1.3rem;
-            margin-bottom: 1rem;
-        }
-        
-        .pool-info {
-            display: flex;
-            justify-content: space-between;
-            margin-bottom: 0.75rem;
-            padding: 0.75rem;
-            background: rgba(30, 41, 59, 0.5);
-            border-radius: 6px;
-        }
-        
-        .pool-info label {
-            font-weight: 500;
-            color: var(--text-muted);
-        }
-        
-        .pool-info span {
-            color: var(--text-primary);
-        }
-        
-        .no-pools {
-            text-align: center;
-            padding: 3rem;
-            color: var(--text-muted);
-        }
-        
-        .messages {
-            margin-bottom: 1.5rem;
-        }
-        
-        .alert {
-            padding: 1rem;
-            border-radius: 8px;
-            margin-bottom: 1rem;
-        }
-        
-        .alert-success {
-            background: rgba(34, 197, 94, 0.1);
-            color: #4ade80;
-            border: 1px solid rgba(34, 197, 94, 0.3);
-        }
-        
-        .alert-error {
-            background: rgba(239, 68, 68, 0.1);
-            color: #fca5a5;
-            border: 1px solid rgba(239, 68, 68, 0.3);
-        }
-        
-        .back-link {
-            display: inline-block;
-            margin-top: 1.5rem;
-            padding: 0.75rem 1.5rem;
-            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-            color: white;
-            text-decoration: none;
-            border-radius: 8px;
-            transition: all 0.3s;
-        }
-        
-        .back-link:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(59, 130, 246, 0.3);
-        }
-        
-        @media (max-width: 768px) {
-            .header-section h1 {
-                font-size: 2rem;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="/static/css/app-theme.css">
-</head>
-<body class="theme-{{ user_theme }}">
+{% extends "site/base.html" %}
+{% load market_tags site_tags %}
+
+{% block title %}DeFi Tome testnet{% endblock %}
+
+{% block styles %}
+<style>
+    .network-id {
+        margin-top: 0.75rem;
+        color: var(--app-muted);
+    }
+
+    .nav-links {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+
+    .pools-section {
+        padding: 2rem;
+    }
+
+    .pool-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+        gap: 1.5rem;
+    }
+
+    .pool-card {
+        padding: 1.5rem;
+    }
+
+    .pool-info {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 0.75rem;
+        padding: 0.75rem;
+        background: var(--app-surface-raised);
+        border-radius: var(--app-radius-sm);
+    }
+
+    .pool-info label {
+        font-weight: 500;
+        color: var(--app-muted);
+    }
+
+    .pool-info span {
+        color: var(--app-text);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
     <div class="container">
-        <header>
-            <div class="logo">DeFi Tome</div>
-            <nav>
-                <a href="{% url 'home' %}">Home</a>
-                <a href="{% url 'testnet_home' %}">DeFi</a>
-                <a href="{% url 'explorer' %}">Explorer</a>
-                <a href="{% url 'available_swap_offers' %}">Atomic Swaps</a>
-                <a href="{% url 'portfolio' %}">Portfolio</a>
-                <a href="{% url 'api_docs' %}">Docs</a>
-                <a href="{% url 'settings' %}">Settings</a>
-            </nav>
-        </header>
-        
-        {% if messages %}
-        <div class="messages">
-            {% for message in messages %}
-            <div class="alert alert-{{ message.tags }}">
-                {{ message }}
+        <div class="page-head">
+            <div>
+                <h1>Practice area</h1>
+                <p class="lead">Try out ideas from decentralized finance, which means financial tools that run without a bank. The practice area is a simulation. The numbers are made up, and no coins leave your wallet.</p>
             </div>
-            {% endfor %}
         </div>
-        {% endif %}
-        
-        <div class="header-section">
-            <h1>🚀 DeFi Tome Testnet</h1>
-            <p>Welcome to the DeFi Tome testnet! Experiment with decentralized finance features on Evrmore.</p>
-            {% if testnet_config %}
-            <span class="status {% if not testnet_config.is_active %}inactive{% endif %}">
-                {% if testnet_config.is_active %}✓ Active{% else %}✗ Inactive{% endif %}
-            </span>
-            <p class="network-id">Network ID: {{ testnet_config.network_id }}</p>
-            {% endif %}
-        </div>
-        
+        <details class="explain">
+            <summary>What is a token pool?</summary>
+            <div><p>A pool is a shared pot of two tokens. Traders swap one for the other against the pot, and pay a small fee. The people who filled the pot share the fees.</p></div>
+        </details>
+
         <div class="nav-links">
             <a href="{% url 'swap' %}" class="nav-card">
-                <h2>🔄 Swap</h2>
-                <p>Exchange tokens instantly using our automated market maker</p>
+                <h2>Swap</h2>
+                <p>Exchange one token for another through a shared pool</p>
             </a>
-            
+
             <a href="{% url 'liquidity' %}" class="nav-card">
-                <h2>💧 Liquidity</h2>
+                <h2>Add to a pool</h2>
                 <p>Add or remove liquidity from pools and earn fees</p>
             </a>
-            
+
             <a href="{% url 'lending_home' %}" class="nav-card">
-                <h2>💰 Lending</h2>
+                <h2>Lending</h2>
                 <p>Earn interest on deposits or borrow against collateral</p>
             </a>
-            
+
             <a href="{% url 'transactions' %}" class="nav-card">
-                <h2>📊 Transactions</h2>
+                <h2>Transactions</h2>
                 <p>View your transaction history and activity</p>
             </a>
         </div>
-        
+
         <div class="pools-section">
-            <h2>Active Liquidity Pools</h2>
+            <h2>Open pools</h2>
             {% if pools %}
             <div class="pool-grid">
                 {% for pool in pools %}
@@ -329,19 +95,19 @@
                     <h3><span title="{{ pool.token_a_symbol|asset_tooltip }}">{{ pool.token_a_symbol|market_symbol }}</span>/<span title="{{ pool.token_b_symbol|asset_tooltip }}">{{ pool.token_b_symbol|market_symbol }}</span></h3>
                     <div class="pool-info">
                         <label><span title="{{ pool.token_a_symbol|asset_tooltip }}">{{ pool.token_a_symbol|market_symbol }}</span> Reserve:</label>
-                        <span>{{ pool.token_a_reserve }}</span>
+                        <span>{{ pool.token_a_reserve|amount }}</span>
                     </div>
                     <div class="pool-info">
                         <label><span title="{{ pool.token_b_symbol|asset_tooltip }}">{{ pool.token_b_symbol|market_symbol }}</span> Reserve:</label>
-                        <span>{{ pool.token_b_reserve }}</span>
+                        <span>{{ pool.token_b_reserve|amount }}</span>
                     </div>
                     <div class="pool-info">
                         <label>Fee:</label>
                         <span>{{ pool.fee_percentage }}%</span>
                     </div>
                     <div class="pool-info">
-                        <label>Total Liquidity:</label>
-                        <span>{{ pool.total_liquidity_tokens }}</span>
+                        <label>Total liquidity:</label>
+                        <span>{{ pool.total_liquidity_tokens|amount }}</span>
                     </div>
                 </div>
                 {% endfor %}
@@ -352,8 +118,7 @@
             </div>
             {% endif %}
         </div>
-        
-        <a href="{% url 'home' %}" class="back-link">← Back to Dashboard</a>
+
+        <a href="{% url 'home' %}" class="back-link">← Back to Home</a>
     </div>
-</body>
-</html>
+{% endblock %}
