@@ -1,5 +1,6 @@
 # DeFi Tome test site: the site, its scheduled jobs, a testnet node and IPFS.
 # Optional parts, switched on with COMPOSE_PROFILES in deploy/.env:
+#   domain  your own domain through Cloudflare
 #   public  a free public https address through Tailscale
 #   bot     the Discord bot
 # Guide: .github/docs/TEST_SITE.md
@@ -44,7 +45,7 @@ x-site: &site
 services:
   site:
     <<: *site
-    # Only this computer can open the port. Visitors come in through "public".
+    # Only this computer can open the port. Visitors come in through "domain" or "public".
     ports: ["127.0.0.1:8000:8000"]
     volumes: [site-data:/data]
     healthcheck:
@@ -81,6 +82,16 @@ services:
     environment:
       IPFS_PROFILE: lowpower
     volumes: [ipfs-data:/data/ipfs]
+
+  domain:
+    <<: *common
+    profiles: [domain]
+    image: cloudflare/cloudflared:2026.12.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      site: {condition: service_healthy}
 
   public:
     <<: *common
