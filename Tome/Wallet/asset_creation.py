@@ -1,6 +1,7 @@
 import re
 from decimal import Decimal, InvalidOperation
 
+from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import get_current_network_mode
 
 from .asset_tracking import classify_asset_type
@@ -178,6 +179,24 @@ def build_asset_operation(asset_kind, asset_name, parameters):
     }
 
 
+def check_attached_metadata(asset_name, ipfs_hash):
+    """Refuse metadata that breaks the Evrmore spec, which cannot be corrected once issued.
+
+    Returns a note for the user when the file could not be checked, since an asset
+    may also point at an image or at a file this server cannot reach.
+    """
+    if not ipfs_hash:
+        return ''
+    try:
+        payload = fetch_metadata_json(ipfs_hash)
+    except ValueError as exc:
+        return f'Metadata was not checked against the Evrmore spec. {exc}'
+    problems = read_asset_metadata(payload, asset_name).problems
+    if problems:
+        raise ValueError(f'The attached metadata does not follow the Evrmore spec: {" ".join(problems)}')
+    return ''
+
+
 def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_name,
                           parameters=None, broadcast=False):
     network_mode = get_current_network_mode()
@@ -199,6 +218,7 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
     try:
         operation = build_asset_operation(asset_kind, asset_name, parameters)
         request_record.asset_name = operation['asset_name']
+        metadata_note = check_attached_metadata(operation['asset_name'], operation['ipfs_hash'])
         request_record.parameters = {
             **parameters,
             'quantity': str(operation['quantity']),
@@ -245,6 +265,7 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
             'accepted_txid': request_record.mempool_txid,
             'txid': txid,
             'broadcast': bool(broadcast),
+            'metadata_note': metadata_note,
         }
     except Exception as exc:
         request_record.status = AssetCreationRequest.STATUS_FAILED

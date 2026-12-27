@@ -1,6 +1,8 @@
 from django.shortcuts import render, redirect
 from django.core.cache import cache
 from django.http import Http404, JsonResponse
+from API.channel_console_service import extract_asset_ipfs_hash
+from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
@@ -318,11 +320,41 @@ def handle_search(request, query):
                 # Not a valid transaction hash
                 pass
         
+        elif _rpc_call('getassetdata', query):
+            return redirect('explorer_asset_detail', asset_name=query)
+
         # If nothing found, return to explorer with error
         return redirect('explorer')
         
     except Exception as e:
         return redirect('explorer')
+
+
+def asset_detail(request, asset_name):
+    """Show an asset's on-chain settings and every metadata field the app recognizes."""
+    context = {'asset_name': asset_name}
+    status = 200
+    try:
+        asset = _rpc_call('getassetdata', asset_name)
+    except Exception:
+        asset = None
+        context['error_message'] = 'The network could not be reached. Try again in a moment.'
+        status = 503
+    else:
+        if not isinstance(asset, dict) or not asset:
+            asset = None
+            context['error_message'] = f'No asset named {asset_name} exists on this network.'
+            status = 404
+
+    if asset:
+        cid = extract_asset_ipfs_hash(asset)
+        context.update({'asset': asset, 'metadata_cid': cid})
+        if cid:
+            try:
+                context['asset_metadata'] = read_asset_metadata(fetch_metadata_json(cid), asset_name)
+            except ValueError as exc:
+                context['metadata_error'] = str(exc)
+    return render(request, 'explorer/asset_detail.html', context, status=status)
 
 
 def block_detail(request, height):
