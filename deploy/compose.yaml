@@ -1,0 +1,124 @@
+# DeFi Tome test site: the site, its scheduled jobs, a testnet node and IPFS.
+# Optional parts, switched on with COMPOSE_PROFILES in deploy/.env:
+#   public  a free public https address through Tailscale
+#   bot     the Discord bot
+# Guide: .github/docs/TEST_SITE.md
+name: defitome
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-site: &site
+  <<: *common
+  build: ..
+  image: defitome-site
+  environment: &site-environment
+    DJANGO_DEBUG: "False"
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Start with test-site.cmd or test-site.sh, which creates deploy/.env}
+    EVRMORE_AUTH_JWT_SECRET: ${EVRMORE_AUTH_JWT_SECRET:?missing from deploy/.env}
+    WALLET_ENCRYPTION_KEYS: ${WALLET_ENCRYPTION_KEYS:?missing from deploy/.env}
+    DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,site${PUBLIC_HOST:+,${PUBLIC_HOST}}
+    DJANGO_CSRF_TRUSTED_ORIGINS: ${PUBLIC_HOST:+https://${PUBLIC_HOST}}
+    DJANGO_SECURE_COOKIES: ${PUBLIC_HOST:+True}
+    DJANGO_TRUST_PROXY_SSL_HEADER: ${PUBLIC_HOST:+True}
+    DEFAULT_EVRMORE_NETWORK: testnet
+    DEFAULT_EVRMORE_RPC_ENDPOINT_MODE: local
+    CHAIN_BROADCAST_PAUSED: ${CHAIN_BROADCAST_PAUSED:-False}
+    MAINNET_BROADCAST_ENABLED: "False"
+    RPC_TESTNET_HOST: node
+    RPC_TESTNET_PORT: "18819"
+    RPC_TESTNET_USER: defitome
+    RPC_TESTNET_PASSWORD: ${RPC_PASSWORD:?missing from deploy/.env}
+    IPFS_STORAGE_API_URL: http://ipfs:5001/api/v0/
+    IPFS_GATEWAY_API_URL: http://ipfs:8080/ipfs/
+    COMPANION_BOT_KEY: ${COMPANION_BOT_KEY:-}
+    COMPANION_BOT_INVITE_URL: ${COMPANION_BOT_INVITE_URL:-}
+    GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+    GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+    DISCORD_OAUTH_CLIENT_ID: ${DISCORD_OAUTH_CLIENT_ID:-}
+    DISCORD_OAUTH_CLIENT_SECRET: ${DISCORD_OAUTH_CLIENT_SECRET:-}
+
+services:
+  site:
+    <<: *site
+    # Only this computer can open the port. Visitors come in through "public".
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [site-data:/data]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/learn/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 2m
+      start_interval: 3s
+
+  jobs:
+    <<: *site
+    command: [python, /app/deploy/jobs.py]
+    volumes:
+      - site-data:/data
+      - bot-data:/bot-data
+      - ./backups:/backups
+    depends_on:
+      site: {condition: service_healthy}
+
+  node:
+    <<: *common
+    build: ./node
+    image: defitome-node
+    environment:
+      RPC_USER: defitome
+      RPC_PASSWORD: ${RPC_PASSWORD}
+    volumes: [node-data:/data]
+    # The node writes its index to disk when it stops; cutting that short can corrupt it.
+    stop_grace_period: 5m
+
+  ipfs:
+    <<: *common
+    image: ipfs/kubo:v0.43.2
+    environment:
+      IPFS_PROFILE: lowpower
+    volumes: [ipfs-data:/data/ipfs]
+
+  public:
+    <<: *common
+    profiles: [public]
+    image: tailscale/tailscale:v1.104.7
+    hostname: defitome
+    environment:
+      TS_HOSTNAME: defitome
+      TS_AUTHKEY: ${TAILSCALE_AUTH_KEY:-}
+      TS_AUTH_ONCE: "true"
+      # Time to open the sign-in link the log shows on the first start.
+      TS_BOOT_TIMEOUT: 15m
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-data:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+  bot:
+    <<: *common
+    profiles: [bot]
+    build: ${BOT_SOURCE:-https://github.com/git-infinianti/Evrmore-Bot.git#main}
+    image: defitome-bot
+    environment:
+      TOKEN: ${DISCORD_BOT_TOKEN:-}
+      RPC_URL: http://node:18819
+      RPC_USER: defitome
+      PASSWORD: ${RPC_PASSWORD}
+      DEFITOME_URL: http${PUBLIC_HOST:+s}://${PUBLIC_HOST:-localhost:8000}
+      DEFITOME_API_URL: http://site:8000
+      DEFITOME_BOT_KEY: ${COMPANION_BOT_KEY:-}
+    volumes: [bot-data:/data]
+    depends_on:
+      site: {condition: service_healthy}
+
+volumes:
+  site-data:
+  node-data:
+  ipfs-data:
+  tailscale-data:
+  bot-data:

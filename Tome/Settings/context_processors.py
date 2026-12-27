@@ -1,3 +1,5 @@
+from Tome.rpc_client import get_default_rpc_endpoint_mode
+
 from .models import UserProfile
 
 
@@ -15,10 +17,11 @@ def theme_context(request):
             'user_network_display': 'Mainnet' if network_mode == 'mainnet' else 'Testnet',
             'user_rpc_endpoint_display': 'Local' if rpc_endpoint_mode == 'local' else 'Public',
         }
+    rpc_endpoint_mode = get_default_rpc_endpoint_mode()
     return {
         'user_theme': 'default',
         'user_network_mode': 'testnet',
-        'user_rpc_endpoint_mode': 'public',
+        'user_rpc_endpoint_mode': rpc_endpoint_mode,
         'user_network_display': 'Testnet',
-        'user_rpc_endpoint_display': 'Public',
+        'user_rpc_endpoint_display': 'Local' if rpc_endpoint_mode == 'local' else 'Public',
     }

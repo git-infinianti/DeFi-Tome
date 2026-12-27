@@ -1,0 +1,10 @@
+**/.env
+**/*.sqlite3
+**/*.db
+**/__pycache__
+**/staticfiles
+.git
+.github
+.venv
+.vscode
+deploy/backups

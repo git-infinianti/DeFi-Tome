@@ -2,6 +2,7 @@ from .models import UserProfile
 from Tome.rpc_client import (
     clear_active_network_mode,
     clear_active_rpc_endpoint_mode,
+    get_default_rpc_endpoint_mode,
     set_active_network_mode,
     set_active_rpc_endpoint_mode,
 )
@@ -15,7 +16,7 @@ class UserNetworkModeMiddleware:
 
     def __call__(self, request):
         selected_mode = 'testnet'
-        selected_rpc_endpoint_mode = 'public'
+        selected_rpc_endpoint_mode = get_default_rpc_endpoint_mode()
 
         try:
             if request.user.is_authenticated:
@@ -27,7 +28,7 @@ class UserNetworkModeMiddleware:
         except Exception:
             # Keep request handling resilient; RPC routing will fall back to testnet.
             selected_mode = 'testnet'
-            selected_rpc_endpoint_mode = 'public'
+            selected_rpc_endpoint_mode = get_default_rpc_endpoint_mode()
 
         set_active_network_mode(selected_mode)
         set_active_rpc_endpoint_mode(selected_rpc_endpoint_mode)
