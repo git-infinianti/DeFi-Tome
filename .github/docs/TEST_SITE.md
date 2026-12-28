@@ -127,6 +127,24 @@ anything in the router and without a certificate to manage.
 
 If the page does not open, run `./test-site.sh logs domain`.
 
+#### Without Docker
+
+A copy you run with Python can use the same tunnel, but the node, IPFS, scheduled jobs and
+daily backups are then yours to run. Without your own node, the site can show the
+blockchain but cannot send coins, so swaps and paid card games do not work.
+
+1. Run `pip install -r requirements.txt`, then, in place of `manage.py runserver`:
+
+   ```bash
+   python scripts/public_site.py example.com
+   ```
+
+   `runserver` with debug on must not be public. The script switches debug off and creates
+   real secrets in `.env`, after a backup. Existing wallets stay readable.
+2. On the same computer, install `cloudflared` and run the command that your tunnel's page
+   in Cloudflare shows for your system.
+3. Set the service URL of the tunnel's route to `http://localhost:8000`.
+
 ### With a free address
 
 [Tailscale](https://tailscale.com/) gives the site a free, permanent `https` address
