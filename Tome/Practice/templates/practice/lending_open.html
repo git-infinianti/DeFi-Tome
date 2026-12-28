@@ -1,0 +1,32 @@
+{% extends "practice/base.html" %}
+{% load site_tags %}
+{% block title %}Start lending a coin{% endblock %}
+{% block heading %}Start lending a coin{% endblock %}
+{% block lead %}Make a shared pot for one coin, with the rates and limits that everyone gets.{% endblock %}
+{% block practice %}
+{% if is_ready and not node_problem %}
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="confirm">
+        <div class="form-group">
+            <label for="coin">Coin</label>
+            <input type="text" name="coin" id="coin" value="{{ coin }}" maxlength="31" placeholder="EVR" required>
+            <small>EVR, or the exact name of a coin on the test network. Each coin has one pot.</small>
+        </div>
+        <div class="form-row">
+            {% for setting, value in settings %}
+            <div class="form-group">
+                <label for="{{ setting.name }}">{{ setting.label }}</label>
+                <input type="number" name="{{ setting.name }}" id="{{ setting.name }}" value="{{ value|stringformat:'s' }}" min="{{ setting.minimum }}" max="{{ setting.maximum }}" step="0.01" required>
+                <small>{{ setting.help }}</small>
+            </div>
+            {% endfor %}
+        </div>
+        <p>These can't be changed later. They are stored with the receipt coin, so anyone can read them. Evrmore charges 100 EVR to create it, from your own test wallet, plus a small network fee.</p>
+        <button type="submit" class="btn">Create it for 100 test EVR</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'lending_home' %}" class="back-link">← Back to Lending</a>{% endblock %}

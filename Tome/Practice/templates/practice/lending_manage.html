@@ -1,0 +1,94 @@
+{% extends "practice/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}My lending{% endblock %}
+{% block heading %}My lending{% endblock %}
+{% block lead %}The coins you lent, and the loans you can pay back.{% endblock %}
+{% block practice %}
+{% if not node_problem %}
+<h2>Coins you lent</h2>
+{% if deposits %}
+<div class="practice-grid">
+    {% for state in deposits %}
+    <section class="panel">
+        <h3 title="{{ state.market.coin|asset_tooltip }}">{{ state.market.coin|market_symbol }}</h3>
+        <dl>
+            <div><dt>Worth now, with interest</dt><dd>{{ state.user_value|amount }}</dd></div>
+            <div><dt>Receipt coins</dt><dd>{{ state.user_receipts|amount }}</dd></div>
+            <div><dt>One receipt coin is worth</dt><dd>{{ state.share_price|amount }}</dd></div>
+            <div><dt>Savers earn about</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
+            <div><dt>In the pot to take out now</dt><dd>{{ state.cash|amount }}</dd></div>
+        </dl>
+        <form method="post" action="{% url 'withdraw_deposit' %}">
+            {% csrf_token %}
+            <input type="hidden" name="market" value="{{ state.market.pk }}">
+            <div class="form-group">
+                <label for="withdraw_{{ state.market.pk }}">Amount to take out</label>
+                <input type="text" inputmode="decimal" name="amount" id="withdraw_{{ state.market.pk }}" required>
+            </div>
+            <button type="submit" class="btn">Take out</button>
+            <button type="submit" class="btn btn-secondary" name="everything" value="1" formnovalidate>Take out everything</button>
+        </form>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<div class="panel no-data"><p>You have no coins lent out. <a href="{% url 'deposit_funds' %}">Lend some</a> to earn interest.</p></div>
+{% endif %}
+
+<h2>Loans you can pay back</h2>
+{% if loans %}
+<div class="practice-grid">
+    {% for state in loans %}
+    <section class="panel">
+        <h3>{{ state.loan.principal|amount }} <span title="{{ state.loan.market.coin|asset_tooltip }}">{{ state.loan.market.coin|market_symbol }}</span></h3>
+        {% if state.is_unsafe %}
+        <div class="warning-box"><h3>Unsafe</h3><p>Anyone can pay off this loan now and take locked coins as a reward. Pay some of it back to keep them.</p></div>
+        {% endif %}
+        <dl>
+            <div><dt>To pay back now</dt><dd>{{ state.debt|amount }}</dd></div>
+            <div><dt>Of that, interest</dt><dd>{{ state.interest|amount }}</dd></div>
+            <div><dt>Yearly rate</dt><dd>{{ state.loan.rate }}%</dd></div>
+            <div><dt>You get back</dt><dd>{{ state.loan.collateral_amount|amount }} <span title="{{ state.loan.collateral_coin|asset_tooltip }}">{{ state.loan.collateral_coin|market_symbol }}</span></dd></div>
+            <div><dt>Safety, unsafe below 1</dt><dd>{% if state.health is None %}No current price{% else %}{{ state.health|floatformat:2 }}{% endif %}</dd></div>
+            <div><dt>Loan ticket</dt><dd><a href="{% url 'explorer_asset_detail' state.loan.ticket_asset %}">{{ state.loan.ticket_asset }}</a></dd></div>
+        </dl>
+        <form method="post" action="{% url 'repay_loan' %}">
+            {% csrf_token %}
+            <input type="hidden" name="loan" value="{{ state.loan.pk }}">
+            <div class="form-group">
+                <label for="repay_{{ state.loan.pk }}">Amount to pay back</label>
+                <input type="text" inputmode="decimal" name="amount" id="repay_{{ state.loan.pk }}" required>
+                <small>Interest is paid first. The locked coins come back when everything is paid.</small>
+            </div>
+            <button type="submit" class="btn">Pay back</button>
+            <button type="submit" class="btn btn-secondary" name="everything" value="1" formnovalidate>Pay back everything</button>
+        </form>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<div class="panel no-data"><p>There is no loan ticket in your wallet. <a href="{% url 'borrow_funds' %}">Borrow some coins</a> to get one. A new ticket shows up after the next block.</p></div>
+{% endif %}
+
+{% if ended_loans %}
+<section class="panel">
+    <h2>Loans you took that ended</h2>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Loan ticket</th><th>Was locked up</th><th>How it ended</th></tr></thead>
+            <tbody>
+            {% for loan in ended_loans %}
+                <tr>
+                    <td><a href="{% url 'transaction_detail' loan.close_action.txid %}?network=testnet">{{ loan.ticket_asset }}</a></td>
+                    <td>{{ loan.collateral_amount|amount }} {{ loan.collateral_coin|market_symbol }}</td>
+                    <td>{% if loan.status == 'liquidated' %}Unsafe, paid off by someone else{% else %}Paid back{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'lending_home' %}" class="back-link">← Back to Lending</a>{% endblock %}

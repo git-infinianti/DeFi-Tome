@@ -28,7 +28,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_regtest import CheckFailed, Node, World, check, configure_django  # noqa: E402
 
-SCENARIOS = ('core', 'tolls', 'pools', 'prices', 'lending', 'savings')
+SCENARIOS = ('core', 'pools', 'prices', 'lending', 'savings', 'together')
 ROOT = 'PRACTICE'
 # A plain coin with 2 decimal places and one that only comes whole.
 COIN, WHOLE = 'APPLES', 'TICKETS'
@@ -133,7 +133,7 @@ def main():
         parser.error(f'unknown scenario: {", ".join(set(names) - set(SCENARIOS))}')
 
     workdir = Path(tempfile.mkdtemp(prefix='tome-practice-'))
-    node, ipfs, failures = Node(options.evrmored, workdir), MemoryIPFS(), 0
+    node, ipfs, failures = Node(options.evrmored, workdir, wallet=True), MemoryIPFS(), 0
     try:
         node.start()
         version = node.rpc('getnetworkinfo')['subversion']

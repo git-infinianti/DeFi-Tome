@@ -2,7 +2,9 @@
 import logging
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import CharField, Value
+from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 from Tome.rpc_client import assert_broadcast_allowed
@@ -52,13 +54,25 @@ def perform(user, kind, summary, build, *, details=None, record=None):
         logger.info('Practice %s was not built: %s', kind, exc)
         raise PracticeError(explain(exc)) from exc
 
-    with transaction.atomic():
-        action = ChainAction.objects.create(
-            user=user, kind=kind, summary=summary[:255], details=details or {},
-            txid=built['txid'], signed_tx=built['signed'], fee_evr=built['fee'],
-        )
-        if record:
-            record(action)
+    try:
+        with transaction.atomic():
+            # Trying again after a refusal can sign the very same transaction. The refused
+            # one never happened, so it gives up its id.
+            ChainAction.objects.filter(txid=built['txid'], status=ChainAction.STATUS_FAILED).update(
+                txid=Concat(Value('failed-'), Cast('pk', CharField())),
+            )
+            if ChainAction.objects.filter(txid=built['txid']).exists():
+                raise PracticeError('This was already sent. Look at your history before trying again.')
+            action = ChainAction.objects.create(
+                user=user, kind=kind, summary=summary[:255], details=details or {},
+                txid=built['txid'], signed_tx=built['signed'], fee_evr=built['fee'],
+            )
+            if record:
+                record(action)
+    except IntegrityError as exc:
+        # Two identical submissions at the same moment, or a name that was just taken.
+        logger.info('Practice %s was not saved: %s', kind, exc)
+        raise PracticeError('Someone was just ahead of you. Look again and retry.') from exc
 
     try:
         submit_signed_transaction(built['signed'])

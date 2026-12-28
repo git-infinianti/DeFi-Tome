@@ -11,4 +11,6 @@
 .practice dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .practice-quote { border-color: var(--app-accent, var(--app-line)); }
 .practice .table-wrap { overflow-x: auto; }
+.practice .table-wrap + p { margin-top: 1rem; }
+.practice td { white-space: nowrap; }
 .practice .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 1rem; }

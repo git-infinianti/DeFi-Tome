@@ -1,0 +1,67 @@
+{% extends "practice/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Savings desks{% endblock %}
+{% block heading %}Savings desks{% endblock %}
+{% block lead %}Choose which coins people can save at a fixed rate, and what they earn.{% endblock %}
+{% block practice %}
+{% if not node_problem %}
+<div class="practice-grid">
+    {% for state in desks %}
+    {% with desk=state.desk coin=state.desk.coin %}
+    <section class="panel">
+        <h2 title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</h2>
+        {% if state.problem %}
+        <p role="alert">{{ state.problem }}</p>
+        {% else %}
+        <dl>
+            <div><dt>Still to pay out on certificates</dt><dd>{{ state.promised|amount }} {{ coin|market_symbol }}</dd></div>
+            <div><dt>Interest still available</dt><dd>{{ state.interest_left|amount }} {{ coin|market_symbol }}</dd></div>
+            <div><dt>Address</dt><dd class="hash-value">{{ desk.vault.address }}</dd></div>
+        </dl>
+        {% endif %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="desk" value="{{ desk.id }}">
+            <div class="form-row">
+                {% for term in state.terms %}
+                <div class="form-group">
+                    <label for="rate-{{ desk.id }}-{{ term.days }}">{{ term.label }}, % a year</label>
+                    <input type="number" id="rate-{{ desk.id }}-{{ term.days }}" name="rate_{{ term.days }}" value="{{ term.rate }}" min="0.01" max="100" step="0.01" inputmode="decimal" required>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" name="is_open"{% if desk.is_open %} checked{% endif %}> Sell new certificates</label>
+                <small>Certificates already sold keep their rate and are always paid out.</small>
+            </div>
+            <button type="submit" class="btn">Save changes</button>
+        </form>
+    </section>
+    {% endwith %}
+    {% endfor %}
+    {% if is_ready %}
+    <section class="panel">
+        <h2>Open a new desk</h2>
+        <p>This costs nothing. The desk can only promise interest once someone has added coins to its interest fund.</p>
+        <form method="post">
+            {% csrf_token %}
+            <div class="form-group">
+                <label for="coin">Coin</label>
+                <input type="text" id="coin" name="coin" maxlength="31" placeholder="EVR" autocapitalize="characters" required>
+            </div>
+            <div class="form-row">
+                {% for term in default_terms %}
+                <div class="form-group">
+                    <label for="rate-new-{{ term.days }}">{{ term.label }}, % a year</label>
+                    <input type="number" id="rate-new-{{ term.days }}" name="rate_{{ term.days }}" value="{{ term.rate }}" min="0.01" max="100" step="0.01" inputmode="decimal" required>
+                </div>
+                {% endfor %}
+            </div>
+            <button type="submit" class="btn">Open the desk</button>
+        </form>
+    </section>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'rates_marketplace' %}" class="back-link">← Back to Savings rates</a>{% endblock %}
