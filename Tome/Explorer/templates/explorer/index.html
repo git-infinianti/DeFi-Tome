@@ -98,7 +98,7 @@
         </details>
 
         {% if not is_live %}
-        <div class="alert alert-warning"><strong>Sample data.</strong> Live data from {{ user_network_display }} hasn't loaded, so the blocks and numbers below are made up to show what this page looks like. The page updates by itself if live data arrives.</div>
+        <div class="alert alert-warning"><strong>Sample data.</strong> The blocks and numbers below are made up to show what this page looks like. <span id="live-status" role="status">Loading live data from {{ user_network_display }}. The page updates by itself when it arrives.</span></div>
         {% endif %}
 
         <!-- Search Bar -->
@@ -212,16 +212,22 @@
     {% if not is_live %}
     <script>
         (() => {
-            const refreshKey = `explorer-refresh:${location.pathname}:${location.search}`;
-            if (sessionStorage.getItem(refreshKey) === 'complete') return;
-            fetch('{{ refresh_url|escapejs }}', {headers: {'Accept': 'application/json'}})
+            // A reload normally finds the data that was just loaded. If it does not, wait
+            // before the next reload, so that the page never reloads in a loop.
+            const reloadKey = 'explorer-reload:{{ user_network_mode }}:{{ user_rpc_endpoint_mode }}:{{ page }}';
+            const wait = Number(sessionStorage.getItem(reloadKey)) + 15000 - Date.now();
+            const load = () => fetch('{{ refresh_url|escapejs }}', {headers: {'Accept': 'application/json'}})
                 .then((response) => response.ok ? response.json() : Promise.reject())
                 .then((data) => {
-                    if (!data.success) return;
-                    sessionStorage.setItem(refreshKey, 'complete');
+                    if (!data.success) return Promise.reject();
+                    sessionStorage.setItem(reloadKey, Date.now());
                     location.reload();
                 })
-                .catch(() => sessionStorage.setItem(refreshKey, 'failed'));
+                .catch(() => {
+                    document.getElementById('live-status').textContent =
+                        "{% if user_rpc_endpoint_mode == 'local' %}This site's own {{ user_network_display }} node{% else %}The public {{ user_network_display }} server{% endif %} did not answer. Reload the page to try again{% if user.is_authenticated %}, or change Connection in Settings{% endif %}.";
+                });
+            setTimeout(load, Math.max(0, wait));
         })();
     </script>
     {% endif %}

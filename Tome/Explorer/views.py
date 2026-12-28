@@ -284,13 +284,14 @@ def explorer(request):
     except ValueError:
         page = 1
     
-    cache_key = f'explorer:{selected_network_mode}:{page}'
+    endpoint_mode = get_active_rpc_endpoint_mode()
+    cache_key = f'explorer:{selected_network_mode}:{endpoint_mode}:{page}'
     if request.GET.get('refresh') == '1':
         try:
             context = _load_live_explorer_data(
                 page,
                 selected_network_mode,
-                get_active_rpc_endpoint_mode(),
+                endpoint_mode,
                 blocks_per_page=blocks_per_page,
             )
             cache.set(cache_key, context, timeout=30)
