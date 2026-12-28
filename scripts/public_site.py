@@ -10,6 +10,7 @@ the site on http://localhost:8000 for a tunnel on the same computer. Run it agai
 The public settings apply only while it runs, so `manage.py runserver` still works afterwards.
 """
 
+import importlib.util
 import os
 import re
 import secrets
@@ -146,6 +147,10 @@ def serve(host):
     run(application, listen='127.0.0.1:8000', threads=8, clear_untrusted_proxy_headers=False)
 
 
+def missing_packages():
+    return [name for name in ('django', 'cryptography', 'waitress', 'whitenoise') if not importlib.util.find_spec(name)]
+
+
 def port_is_taken():
     with socket.socket() as probe:
         return probe.connect_ex(('127.0.0.1', 8000)) == 0
@@ -155,6 +160,12 @@ def main():
     host = sys.argv[1].strip().lower() if len(sys.argv) == 2 else ''
     if not HOST_PATTERN.fullmatch(host):
         sys.exit('Use: python scripts/public_site.py example.com (without https://)')
+    # Check everything first, so that a failed start leaves .env and the wallets as they were.
+    if missing := missing_packages():
+        sys.exit(
+            f'Nothing was changed. These packages are missing: {", ".join(missing)}.\n'
+            f'Run this, then try again: "{sys.executable}" -m pip install -r requirements.txt'
+        )
     if port_is_taken():
         sys.exit('Something already uses port 8000. Stop runserver first, then run this again.')
     prepare(host)
