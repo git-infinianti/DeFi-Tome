@@ -874,16 +874,37 @@ class DecPokerHand(models.Model):
     ]
 
     SETTLEMENT_STATUS_ACCEPTED = 'accepted'
+    SETTLEMENT_STATUS_AWAITING_CHOICE = 'awaiting_choice'
     SETTLEMENT_STATUS_SETTLING = 'settling'
     SETTLEMENT_STATUS_SETTLED = 'settled'
     SETTLEMENT_STATUS_RECONCILIATION_REQUIRED = 'reconciliation_required'
     SETTLEMENT_STATUS_FAILED = 'failed'
     SETTLEMENT_STATUS_CHOICES = [
         (SETTLEMENT_STATUS_ACCEPTED, 'Accepted'),
+        (SETTLEMENT_STATUS_AWAITING_CHOICE, 'Waiting for the player to choose'),
         (SETTLEMENT_STATUS_SETTLING, 'Settling'),
         (SETTLEMENT_STATUS_SETTLED, 'Settled'),
         (SETTLEMENT_STATUS_RECONCILIATION_REQUIRED, 'Reconciliation required'),
         (SETTLEMENT_STATUS_FAILED, 'Failed'),
+    ]
+
+    CHOICE_CHOICES = [
+        ('stand', 'Stand'),
+        ('swap', 'Swap a card'),
+        ('double', 'Double'),
+    ]
+
+    PAYMENT_DUE = 'due'
+    PAYMENT_SENDING = 'sending'
+    PAYMENT_SENT = 'sent'
+    PAYMENT_FAILED = 'failed'
+    PAYMENT_UNCERTAIN = 'uncertain'
+    PAYMENT_CHOICES = [
+        (PAYMENT_DUE, 'Waiting to be sent'),
+        (PAYMENT_SENDING, 'Being sent'),
+        (PAYMENT_SENT, 'Sent'),
+        (PAYMENT_FAILED, 'Not sent'),
+        (PAYMENT_UNCERTAIN, 'Outcome unknown'),
     ]
 
     game_instance = models.ForeignKey(DecPokerGameInstance, on_delete=models.CASCADE, related_name='hands')
@@ -907,18 +928,37 @@ class DecPokerHand(models.Model):
     )
     settlement_error = models.TextField(blank=True, default='')
     settled_at = models.DateTimeField(null=True, blank=True)
+    # Everything the player staked, including the second bet of a double.
     wager_evr = models.DecimalField(max_digits=20, decimal_places=8)
+    opening_wager_evr = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     reward_amount = models.DecimalField(max_digits=30, decimal_places=8, default=0)
     reward_asset_name = models.CharField(max_length=30, blank=True, default='')
-    result = models.CharField(max_length=10, choices=RESULT_CHOICES)
+    # Empty until the hand is over.
+    result = models.CharField(max_length=10, choices=RESULT_CHOICES, blank=True, default='')
+    # The two cards dealt at first. player_cards holds the two that counted in the end.
+    dealt_cards = models.JSONField(default=list, blank=True)
     player_cards = models.JSONField(default=list)
     dealer_cards = models.JSONField(default=list)
     outcome_detail = models.JSONField(default=dict)
     client_seed = models.CharField(max_length=128, blank=True, default='')
     server_seed_hash = models.CharField(max_length=64, blank=True, default='')
+    # Decides the cards nobody may see yet. Emptied when server_seed_revealed is filled.
+    server_seed_secret = models.CharField(max_length=128, blank=True, default='')
     server_seed_revealed = models.CharField(max_length=128, blank=True, default='')
     fairness_nonce = models.PositiveIntegerField(default=1)
     fairness_digest = models.CharField(max_length=64, blank=True, default='')
+
+    choice = models.CharField(max_length=10, choices=CHOICE_CHOICES, blank=True, default='')
+    swapped_index = models.PositiveSmallIntegerField(null=True, blank=True)
+    # True when the player ran out of time and the hand stood by itself.
+    chosen_automatically = models.BooleanField(default=False)
+    choose_by = models.DateTimeField(null=True, blank=True)
+    last_step_at = models.DateTimeField(null=True, blank=True)
+    double_status = models.CharField(max_length=10, choices=PAYMENT_CHOICES, blank=True, default='')
+    double_txid = models.CharField(max_length=100, blank=True, default='')
+    reward_status = models.CharField(max_length=10, choices=PAYMENT_CHOICES, blank=True, default='')
+    # Reward tokens kept aside in the vault for this hand.
+    reserved_reward = models.DecimalField(max_digits=30, decimal_places=8, default=0)
 
     reconciliation_status = models.CharField(
         max_length=16,
@@ -944,7 +984,17 @@ class DecPokerHand(models.Model):
                 condition=~models.Q(idempotency_key=''),
                 name='dec_poker_hand_idempotency_key_unique',
             ),
+            models.UniqueConstraint(
+                fields=('game_instance', 'player'),
+                condition=~models.Q(server_seed_secret=''),
+                name='dec_poker_one_open_hand_per_player',
+            ),
         ]
+
+    @property
+    def is_revealed(self):
+        """False while the dealer's cards and the seed must stay secret."""
+        return bool(self.server_seed_revealed)
 
     def __str__(self):
         return f"DecPokerHand(game={self.game_instance_id}, player={self.player_id}, result={self.result})"
@@ -953,12 +1003,18 @@ class DecPokerHand(models.Model):
 class DecPokerPayoutLedgerEntry(models.Model):
     EVENT_WAGER_ACCEPTED = 'wager_accepted'
     EVENT_WAGER_SPEND_SETTLED = 'wager_spend_settled'
+    EVENT_CHOICE_MADE = 'choice_made'
+    EVENT_DOUBLE_SPEND_SETTLED = 'double_spend_settled'
+    EVENT_DOUBLE_NOT_PAID = 'double_not_paid'
     EVENT_HAND_RESOLVED = 'hand_resolved'
     EVENT_REWARD_PAYOUT_SETTLED = 'reward_payout_settled'
     EVENT_RECONCILIATION_REQUIRED = 'reconciliation_required'
     EVENT_TYPE_CHOICES = [
         (EVENT_WAGER_ACCEPTED, 'Wager accepted'),
         (EVENT_WAGER_SPEND_SETTLED, 'Wager spend settled'),
+        (EVENT_CHOICE_MADE, 'Choice made'),
+        (EVENT_DOUBLE_SPEND_SETTLED, 'Second bet settled'),
+        (EVENT_DOUBLE_NOT_PAID, 'Second bet not paid'),
         (EVENT_HAND_RESOLVED, 'Hand resolved'),
         (EVENT_REWARD_PAYOUT_SETTLED, 'Reward payout settled'),
         (EVENT_RECONCILIATION_REQUIRED, 'Reconciliation required'),
@@ -1023,3 +1079,51 @@ class DecPokerPayoutLedgerEntry(models.Model):
 
     def __str__(self):
         return f"DecPokerPayoutLedgerEntry(hand={self.hand_id}, event={self.event_type}, sequence={self.sequence})"
+
+
+class PracticeBankroll(models.Model):
+    """Pretend chips for the practice table. They are never worth anything."""
+
+    STARTING_CHIPS = 1000
+
+    player = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='practice_bankroll',
+    )
+    chips = models.PositiveIntegerField(default=STARTING_CHIPS)
+
+    def __str__(self):
+        return f'{self.player_id}: {self.chips} practice chips'
+
+
+class PracticeHand(models.Model):
+    """A hand against the dealer for pretend chips. Kept apart from DecPokerHand on purpose."""
+
+    player = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='practice_hands',
+    )
+    opening_bet = models.PositiveIntegerField()
+    # Includes the second bet of a double.
+    bet = models.PositiveIntegerField()
+    prize = models.PositiveIntegerField(default=0)
+    # Hidden cards follow from the seed, so it must not leave the server while is_open.
+    server_seed = models.CharField(max_length=128)
+    is_open = models.BooleanField(default=True)
+    choice = models.CharField(max_length=10, choices=DecPokerHand.CHOICE_CHOICES, blank=True)
+    swapped_index = models.PositiveSmallIntegerField(null=True, blank=True)
+    result = models.CharField(max_length=10, choices=DecPokerHand.RESULT_CHOICES, blank=True)
+    bonus = models.CharField(max_length=20, blank=True)
+    dealt_cards = models.JSONField(default=list)
+    player_cards = models.JSONField(default=list)
+    dealer_cards = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-id',)
+        constraints = [
+            models.UniqueConstraint(
+                fields=('player',), condition=models.Q(is_open=True), name='practice_one_open_hand',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Practice hand {self.pk} by {self.player_id}'

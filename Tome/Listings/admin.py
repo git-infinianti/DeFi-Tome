@@ -48,7 +48,11 @@ class DecPokerHandAdmin(admin.ModelAdmin):
         'id', 'game_instance', 'player', 'result', 'wager_evr',
         'reward_amount', 'settlement_status', 'created_at',
     )
-    readonly_fields = tuple(field.name for field in DecPokerHand._meta.fields)
+    # Staff could otherwise read the dealer's hidden cards from the seed of an open hand.
+    exclude = ('server_seed_secret',)
+    readonly_fields = tuple(
+        field.name for field in DecPokerHand._meta.fields if field.name != 'server_seed_secret'
+    )
 
     def has_add_permission(self, request):
         return False

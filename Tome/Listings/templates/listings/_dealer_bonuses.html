@@ -1,0 +1,15 @@
+<section class="panel" id="bonus-table">
+    <h2>Win with a special hand, win more</h2>
+    <p>These count only when your two final cards beat the dealer. If more than one fits, you get the biggest one, not both.</p>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Your winning cards</th><th>Prize</th><th>For your bet</th></tr></thead>
+            <tbody>
+                <tr><td>Any other win</td><td>× 1</td><td data-prize-multiple="1"></td></tr>
+                {% for bonus in bonuses %}
+                <tr><td>{{ bonus.name }} <small>{{ bonus.rule }}</small></td><td>× {{ bonus.multiple }}</td><td data-prize-multiple="{{ bonus.multiple }}"></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
