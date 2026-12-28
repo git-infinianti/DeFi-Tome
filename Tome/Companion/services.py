@@ -13,6 +13,7 @@ from Announcements.services import (
     pending_deliveries,
     visible_announcements,
 )
+from Casino.leaderboard import dealer_board, holdem_board, period_bounds
 from DeFi.models import SwapOffer
 from Listings.models import LimitOrder, TradingPair
 from Wallet.models import TrackedAssetHolding, WalletAddress, WalletProfile
@@ -161,4 +162,24 @@ def announcement_deliveries(network):
             {'discord_user_id': discord_user_id, 'announcement': _announcement_payload(item)}
             for discord_user_id, item in pending_deliveries(network)
         ],
+    }
+
+
+def leaderboard(network, period):
+    """Public card game rankings. Players who hid themselves are already left out."""
+    starts_at, ends_at = period_bounds(period)
+    return {
+        'network': network,
+        'period': period,
+        'starts_at': starts_at.isoformat() if starts_at else None,
+        'ends_at': ends_at.isoformat() if ends_at else None,
+        'dealer': [
+            {key: row[key] for key in ('place', 'name', 'won', 'played')}
+            for row in dealer_board(period, network, LIST_LIMIT)
+        ],
+        'holdem': [
+            {key: row[key] for key in ('place', 'name', 'won', 'paid_won', 'played')}
+            for row in holdem_board(period, network, LIST_LIMIT)
+        ],
+        'path': reverse('casino_leaderboard'),
     }
