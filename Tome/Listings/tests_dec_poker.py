@@ -32,6 +32,7 @@ from Listings.models import (
     TradingPair,
 )
 from Listings.dec_display import describe_dec_poker_hand
+from Listings.dec_hands import deal_dec_poker_hand
 from Listings.dec_service import (
     DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
     DEC_HOUSE_RULE_LEGACY,
@@ -49,7 +50,6 @@ from Listings.dec_service import (
     create_dec_poker_instance,
     ensure_shared_dec_channel,
     ensure_dec_poker_payout_policy,
-    play_dec_poker_hand,
     publish_dec_poker_market_valuation,
     resume_dec_poker_instance,
     update_dec_instance_admin,
@@ -327,7 +327,7 @@ class DecPokerDisplayTests(TestCase):
         self.assertContains(response, self.instance.active_server_seed_hash)
         self.assertContains(response, "Dealer selects the best two of three cards and wins ties.")
         self.assertContains(response, "Payout Policy")
-        self.assertContains(response, "7101/20825")
+        self.assertContains(response, "4588643/10179260")
         self.assertContains(response, "Valuation required")
 
     def test_table_page_explains_the_players_last_hand(self):
@@ -336,7 +336,7 @@ class DecPokerDisplayTests(TestCase):
         self.assertContains(response, "You won 10 VISIBLEDEC")
         self.assertContains(response, "Your ace and king beat queen and jack.")
         self.assertContains(response, 'aria-label="ten of spades, not used"')
-        self.assertNotContains(response, "is-dealing")
+        self.assertNotContains(response, "is-reveal")
 
     def test_table_page_does_not_show_an_unfinished_payment_as_a_win(self):
         DecPokerHand.objects.filter(pk=self.hand.pk).update(
@@ -357,16 +357,6 @@ class DecPokerDisplayTests(TestCase):
 
         self.assertNotContains(response, 'id="deal-button"')
         self.assertContains(response, "taking bets at the moment")
-
-    @patch("Listings.dec_views.play_dec_poker_hand")
-    def test_new_hand_is_dealt_once_on_the_table(self, play_hand):
-        play_hand.return_value = self.hand
-        url = reverse("dec_poker_instance", args=[self.instance.id])
-
-        response = self.client.post(url, {"action": "play_hand", "wager_evr": "0.5"}, follow=True)
-
-        self.assertContains(response, "is-dealing")
-        self.assertNotContains(self.client.get(url), "is-dealing")
 
     def test_cards_match_their_place_in_the_card_sheet(self):
         # The sheet's rows are clubs, hearts, spades, diamonds.
@@ -470,13 +460,13 @@ class DecPokerDisplayTests(TestCase):
         policy = ensure_dec_poker_payout_policy(self.instance)
 
         self.assertEqual(policy.version, 1)
-        self.assertEqual(policy.win_probability_numerator, 7101)
-        self.assertEqual(policy.win_probability_denominator, 20825)
+        self.assertEqual(policy.win_probability_numerator, 4588643)
+        self.assertEqual(policy.win_probability_denominator, 10179260)
         self.assertEqual(policy.rtp_status, policy.RTP_STATUS_VALUATION_REQUIRED)
         self.assertIsNone(policy.rtp_percent)
         self.assertEqual(
             policy.payout_table["expected_return"]["amount_per_wager"],
-            "3.40984394",
+            "6.45327912",
         )
         with self.assertRaises(ValidationError):
             policy.save()
@@ -866,8 +856,8 @@ class DecPokerDisplayTests(TestCase):
 
         self.assertTrue(DecPokerGameInstance.objects.filter(pk=self.instance.pk).exists())
 
-    @patch("Listings.dec_service._claim_dec_poker_hand_slot")
-    @patch("Listings.dec_service._active_dec_policy", return_value=SimpleNamespace(id=7))
+    @patch("Listings.dec_hands._claim_dec_poker_hand_slot")
+    @patch("Listings.dec_hands._active_dec_policy", return_value=SimpleNamespace(id=7))
     def test_settled_idempotency_key_returns_existing_hand_without_new_settlement(
         self,
         _mock_policy,
@@ -875,7 +865,7 @@ class DecPokerDisplayTests(TestCase):
     ):
         self._bind_hand_to_payout_policy("repeatable-hand")
 
-        result = play_dec_poker_hand(
+        result = deal_dec_poker_hand(
             self.user,
             self.instance,
             wager_evr=Decimal("0.5"),
@@ -1019,8 +1009,12 @@ class DecPokerSettlementTests(TestCase):
             update_fields=["updated_at", "hand_cooldown_seconds"]
         )
 
-    @patch("Listings.dec_service._claim_dec_poker_hand_slot")
-    @patch("Listings.dec_service._active_dec_policy")
+    @patch(
+        "Listings.dec_hands._pause_instance_for_insufficient_reward_reserve",
+        new=MagicMock(return_value=Decimal("1000")),
+    )
+    @patch("Listings.dec_hands._claim_dec_poker_hand_slot")
+    @patch("Listings.dec_hands._active_dec_policy")
     def test_play_binds_a_legacy_instance_to_the_verified_v4_policy(
         self,
         mock_policy,
@@ -1082,7 +1076,7 @@ class DecPokerSettlementTests(TestCase):
         mock_claim_hand_slot.side_effect = ValueError("stop after policy binding")
 
         with self.assertRaisesRegex(ValueError, "stop after policy binding"):
-            play_dec_poker_hand(user, instance, Decimal("0.5"), "client-seed")
+            deal_dec_poker_hand(user, instance, Decimal("0.5"), "client-seed")
 
         instance.refresh_from_db()
         self.assertEqual(instance.channel_policy, policy)
@@ -1129,33 +1123,6 @@ class DecPokerSettlementTests(TestCase):
         locked_instance.save.assert_called_once_with(
             update_fields=["hand_cooldown_until", "updated_at"]
         )
-
-    @patch("Listings.dec_service.create_raw_evr_transaction")
-    @patch(
-        "Listings.dec_service._claim_dec_poker_hand_slot",
-        side_effect=ValueError("The previous hand is still in its channel-event reconciliation buffer."),
-    )
-    @patch("Listings.dec_service._active_dec_policy", return_value=SimpleNamespace(id=7))
-    def test_hand_buffer_blocks_play_before_raw_transaction_building(
-        self,
-        _mock_policy,
-        _mock_claim_hand_slot,
-        mock_raw_evr_transaction,
-    ):
-        instance = SimpleNamespace(
-            is_active=True,
-            reconciliation_status=DecPokerGameInstance.RECONCILIATION_STATUS_SYNCED,
-            status="active",
-            profile_tag_asset_name="DECWIN#ANT",
-            profile_tag_txid="profile-tag-txid",
-            entry_fee_evr=Decimal("0.5"),
-            network_mode="testnet",
-        )
-
-        with self.assertRaisesRegex(ValueError, "reconciliation buffer"):
-            play_dec_poker_hand(object(), instance, Decimal("0.5"), "client-seed")
-
-        mock_raw_evr_transaction.assert_not_called()
 
     @patch("Listings.dec_service.RPC.getassetdata", return_value={})
     @patch("Listings.dec_service._active_dec_policy", return_value=SimpleNamespace(id=7, channel_name="ROOT~DEC"))
@@ -1305,134 +1272,3 @@ class DecPokerSettlementTests(TestCase):
         self.assertEqual(result["txid"], "")
         self.assertEqual(result["payload_cid"], "")
         self.assertIn("IPFS upload unavailable", result["reason"])
-
-    @patch("Listings.dec_service._append_dec_poker_ledger_entry")
-    @patch("Listings.dec_service.ensure_dec_poker_payout_policy")
-    @patch("Listings.dec_service._claim_dec_poker_hand_slot")
-    @patch("Listings.dec_service.DecPokerHand.objects.create")
-    @patch(
-        "Listings.dec_service.broadcast_dec_stage",
-    )
-    @patch("Listings.dec_service.sign_and_broadcast_raw_transaction", side_effect=["spend-txid", "reward-txid"])
-    @patch(
-        "Listings.dec_service.create_raw_asset_transfer_transaction",
-        return_value={"raw_tx": "raw-reward", "inputs": [], "outputs": []},
-    )
-    @patch(
-        "Listings.dec_service.create_raw_evr_transaction",
-        return_value={"raw_tx": "raw-spend", "inputs": [], "outputs": []},
-    )
-    @patch("Listings.dec_service._require_vault_reward_reserve", return_value=Decimal("100"))
-    @patch("Listings.dec_service._primary_address_and_wif", return_value=("player-address", "player-wif"))
-    @patch(
-        "Listings.dec_service._draw_simple_poker_hand",
-        return_value={
-            "result": DecPokerHand.RESULT_WIN,
-            "player_cards": [],
-            "dealer_cards": [],
-            "player_score": (1, 14, 13),
-            "dealer_score": (1, 12, 11),
-            "house_rule": DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
-            "fairness_digest": "fairness-digest",
-        },
-    )
-    @patch("Listings.dec_service._active_dec_policy", return_value=SimpleNamespace(id=7, channel_name="ROOT~DEC"))
-    def test_winning_hand_builds_raw_spend_and_reward_transactions(
-        self,
-        mock_policy,
-        mock_draw,
-        mock_primary_address,
-        mock_reward_reserve,
-        mock_raw_evr,
-        mock_raw_asset,
-        mock_sign_and_broadcast,
-        mock_stage_event,
-        mock_hand_create,
-        mock_claim_hand_slot,
-        mock_ensure_payout_policy,
-        mock_append_ledger_entry,
-    ):
-        vault_address = SimpleNamespace(address="vault-address", wif="vault-wif")
-        instance = SimpleNamespace(
-            id=3,
-            is_active=True,
-            reconciliation_status=DecPokerGameInstance.RECONCILIATION_STATUS_SYNCED,
-            status="active",
-            profile_tag_asset_name="DECWIN#ANT",
-            profile_tag_txid="profile-tag-txid",
-            entry_fee_evr=Decimal("0.5"),
-            network_mode="testnet",
-            active_server_seed_hash="seed-hash",
-            active_server_seed_secret="server-seed",
-            active_house_rule=DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
-            next_hand_nonce=1,
-            wager_treasury_bps=5000,
-            vault_profile=SimpleNamespace(address=vault_address, wallet=object()),
-            system_fee_address="vault-address",
-            reward_per_win=Decimal("10"),
-            reward_asset_name="DECWIN",
-            save=MagicMock(),
-        )
-        recorded_hand = SimpleNamespace(
-            result=DecPokerHand.RESULT_WIN,
-            settlement_id=uuid.uuid4(),
-            save=MagicMock(),
-        )
-        mock_hand_create.return_value = recorded_hand
-        mock_claim_hand_slot.return_value = instance
-        mock_ensure_payout_policy.return_value = SimpleNamespace(
-            version=1,
-            policy_hash="p" * 64,
-            payout_currency="DECWIN",
-            payout_table={"schema_version": 1},
-        )
-        mock_append_ledger_entry.side_effect = [
-            SimpleNamespace(entry_hash="accepted-ledger-hash"),
-            SimpleNamespace(entry_hash="spend-ledger-hash"),
-            SimpleNamespace(entry_hash="resolution-ledger-hash"),
-            SimpleNamespace(entry_hash="reward-ledger-hash"),
-        ]
-
-        def failed_stage_event(*_args, **_kwargs):
-            self.assertTrue(mock_hand_create.called)
-            return {"status": "failed", "reason": "IPFS upload unavailable", "txid": ""}
-
-        mock_stage_event.side_effect = failed_stage_event
-
-        def spend_after_rotation(*_args, **_kwargs):
-            # A failed payment still reveals the seed, so it must already be replaced.
-            self.assertNotEqual(instance.active_server_seed_secret, "server-seed")
-            return txids.pop(0)
-
-        txids = ["spend-txid", "reward-txid"]
-        mock_sign_and_broadcast.side_effect = spend_after_rotation
-
-        result = play_dec_poker_hand(object(), instance, Decimal("1"), "client-seed")
-
-        self.assertNotEqual(instance.active_server_seed_secret, "server-seed")
-        self.assertIs(result, recorded_hand)
-        mock_claim_hand_slot.assert_called_once_with(instance)
-        mock_ensure_payout_policy.assert_called_once_with(instance)
-        mock_reward_reserve.assert_called_once_with(instance, Decimal("10"))
-        mock_raw_evr.assert_called_once_with(
-            from_address="player-address",
-            to_address="vault-address",
-            amount_evr=Decimal("1"),
-            extra_coin_outputs={},
-        )
-        mock_raw_asset.assert_called_once_with(
-            from_address="vault-address",
-            to_address="player-address",
-            asset_name="DECWIN",
-            asset_quantity=Decimal("10"),
-        )
-        self.assertEqual(mock_sign_and_broadcast.call_count, 2)
-        mock_sign_and_broadcast.assert_any_call("raw-spend", wif_keys=["player-wif"])
-        mock_sign_and_broadcast.assert_any_call("raw-reward", wif_keys=["vault-wif"])
-        self.assertEqual(recorded_hand.spend_message_status, DecPokerHand.MESSAGE_STATUS_FAILED)
-        self.assertEqual(recorded_hand.reward_message_status, DecPokerHand.MESSAGE_STATUS_FAILED)
-        self.assertEqual(
-            recorded_hand.outcome_detail["message_events"]["spend"]["reason"],
-            "IPFS upload unavailable",
-        )
-        self.assertEqual(mock_append_ledger_entry.call_count, 4)

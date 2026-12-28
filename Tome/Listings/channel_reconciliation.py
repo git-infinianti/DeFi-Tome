@@ -193,6 +193,7 @@ def _hand_mismatches(hand, event, context):
         comparisons.update({
             'wager_evr': _decimal_equal(context.get('wager_evr'), hand.wager_evr),
             'spend_txid': str(context.get('spend_txid') or '') == hand.spend_txid,
+            'double_txid': str(context.get('double_txid') or '') == hand.double_txid,
             'client_seed': str(context.get('client_seed') or '') == hand.client_seed,
             'treasury_amount_evr': _decimal_equal(
                 context.get('treasury_amount_evr'), ledger.event_data.get('treasury_amount_evr')

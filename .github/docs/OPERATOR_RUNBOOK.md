@@ -117,6 +117,7 @@ Rehearse this on a separate machine at least once a quarter.
 | Job | How often |
 | --- | --- |
 | `run_poker_tables --network testnet` | 2 minutes |
+| `finish_dealer_hands --network testnet` | 2 minutes |
 | `reconcile_swap_settlements --network testnet` | 5 minutes |
 | `reconcile_market_fills --network testnet` | 5 minutes |
 | `reconcile_unique_mint_requests --network testnet` | 5 minutes |
@@ -190,9 +191,35 @@ publish its opening event is refused and can be retried.
 
 ## Poker hands
 
-A hand marked `reconciliation_required` took the wager but may not have paid the
-reward. Check its `reward_txid` and the player's address, pay manually if it is
-owed, and record the transaction id. The app never retries by itself.
+A dealer hand has two steps: the bet is paid when the cards are dealt, then the
+player stands, swaps a card or doubles.
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `awaiting_choice` | The bet is paid and the player has 5 minutes to choose | Nothing. The hand then stands by itself |
+| `settling` | The choice is made and a payment is moving | Nothing. A prize the node refused is tried again |
+| `settled` | Final | Nothing |
+| `reconciliation_required` | The outcome of a payment is unknown, or it could not be recorded | Check it by hand, see below |
+
+`finish_dealer_hands` stands for players who ran out of time and sends prizes that
+are still due. Opening a table does the same for that table. A payment that was cut
+off for more than 10 minutes is held for you, never sent again.
+
+For a hand marked `reconciliation_required`, read `settlement_error`, then look for
+its payments on the network:
+
+- `spend_txid` is the bet. If it was never paid, no prize is owed.
+- `double_status` `uncertain` means the second bet of a double. `reward_amount` is the
+  doubled prize. It is owed in full only if `double_txid`, or a second payment of the
+  same size from the player, is confirmed. If the second bet was not paid, the hand
+  counts as Stand and a win owes half, rounded down to the asset's smallest unit.
+- `reward_txid` is the prize. Check the player's address before paying anything.
+
+Pay by hand what is owed and record the transaction id. The app never pays an
+uncertain payment again. A held hand keeps its prize reserved in the vault.
+
+Never show the `server_seed_secret` of an open hand or table to anyone. It reveals
+the hidden cards.
 
 ## Player-against-player tables
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -9,10 +8,9 @@ import uuid
 from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, localcontext
-from itertools import combinations
 
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.conf import settings
 
@@ -59,6 +57,13 @@ from Wallet.rip10 import (
 )
 from Wallet.wallet import Wallet
 
+from . import dec_rules
+from .dec_rules import (
+    best_two_card_score as _best_two_card_score,
+    sha256_hex as _sha256_hex,
+    shuffled_deck as _deterministic_shuffled_deck,
+    two_card_score as _two_card_score,
+)
 from .models import (
     DecPokerAuditAuthority,
     DecPokerGameInstance,
@@ -88,14 +93,15 @@ DEC_MIN_HAND_COOLDOWN_SECONDS = 30
 DEC_MAX_HAND_COOLDOWN_SECONDS = 3600
 DEC_HOUSE_RULE_LEGACY = "dealer_wins_ties"
 DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE = "dealer_best_two_of_three_wins_ties"
-DEC_PAYOUT_POLICY_SCHEMA_VERSION = 1
-DEC_PAYOUT_RULE_VERSION = "dec_poker_payout_v1"
-DEC_PAYOUT_WIN_PROBABILITY_NUMERATOR = 7101
-DEC_PAYOUT_WIN_PROBABILITY_DENOMINATOR = 20825
-DEC_PAYOUT_LOSS_PROBABILITY_NUMERATOR = 13724
-DEC_LEGACY_PAYOUT_WIN_PROBABILITY_NUMERATOR = 2068
-DEC_LEGACY_PAYOUT_WIN_PROBABILITY_DENOMINATOR = 4165
-DEC_LEGACY_PAYOUT_LOSS_PROBABILITY_NUMERATOR = 2097
+DEC_PAYOUT_POLICY_SCHEMA_VERSION = 2
+DEC_PAYOUT_RULE_VERSION = dec_rules.RULE_VERSION_2
+# How long a player may think before the hand stands by itself.
+DEC_CHOICE_SECONDS = 300
+# A payment step that has not finished after this long was interrupted.
+DEC_INTERRUPTED_AFTER = timedelta(minutes=10)
+DEC_PRIZE_RETRY_AFTER = timedelta(minutes=1)
+# Sent prizes may still be counted in the vault's confirmed balance for this long.
+DEC_PRIZE_CONFIRMATION_TIME = timedelta(minutes=10)
 DEC_PAYOUT_RTP_DISCLOSURE = (
     "Wagers settle in EVR and wins settle in a separate DEC reward asset. "
     "A percentage RTP is not stated without a versioned, independently auditable "
@@ -132,81 +138,103 @@ def _canonical_json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
-def _payout_odds_for_house_rule(house_rule):
-    if _normalize_dec_house_rule(house_rule) == DEC_HOUSE_RULE_LEGACY:
-        return (
-            DEC_LEGACY_PAYOUT_WIN_PROBABILITY_NUMERATOR,
-            DEC_LEGACY_PAYOUT_WIN_PROBABILITY_DENOMINATOR,
-            DEC_LEGACY_PAYOUT_LOSS_PROBABILITY_NUMERATOR,
-        )
-    return (
-        DEC_PAYOUT_WIN_PROBABILITY_NUMERATOR,
-        DEC_PAYOUT_WIN_PROBABILITY_DENOMINATOR,
-        DEC_PAYOUT_LOSS_PROBABILITY_NUMERATOR,
+def _fraction_string(value):
+    return _decimal_string(Decimal(value.numerator) / Decimal(value.denominator))
+
+
+def _table_odds(instance):
+    """Exact odds of the current rules for this table's prize and token precision."""
+    return dec_rules.best_play_report(
+        _decimal_string(instance.reward_per_win),
+        int(instance.reward_asset_units),
     )
 
 
-def _expected_reward_per_wager(reward_per_win, win_probability_numerator, win_probability_denominator):
+def _expected_reward_per_wager(instance):
+    """Average prize for every smallest bet staked by a player who chooses best."""
+    average = _table_odds(instance)["average_prize_per_bet"]
     with localcontext() as context:
         context.prec = 50
-        expected = (
-            _to_decimal(reward_per_win)
-            * Decimal(win_probability_numerator)
-            / Decimal(win_probability_denominator)
-        )
-    return expected.quantize(Decimal("0.00000001"))
+        return (Decimal(average.numerator) / Decimal(average.denominator)).quantize(Decimal("0.00000001"))
+
+
+def dec_poker_maximum_wager(instance):
+    return _to_decimal(instance.entry_fee_evr) * dec_rules.MAXIMUM_BET_MULTIPLE
 
 
 def _build_dec_poker_payout_table(instance, version, market_valuation=None):
     reward_per_win = _to_decimal(instance.reward_per_win)
     minimum_wager = _to_decimal(instance.entry_fee_evr)
+    units = int(instance.reward_asset_units)
     if reward_per_win <= 0:
         raise ValueError("DEC payout policy requires a positive reward per win.")
     if minimum_wager <= 0:
         raise ValueError("DEC payout policy requires a positive minimum wager.")
 
-    house_rule = _normalize_dec_house_rule(instance.active_house_rule)
-    (
-        win_probability_numerator,
-        win_probability_denominator,
-        loss_probability_numerator,
-    ) = _payout_odds_for_house_rule(house_rule)
-    expected_reward = _expected_reward_per_wager(
-        reward_per_win,
-        win_probability_numerator,
-        win_probability_denominator,
-    )
+    def prize(**options):
+        return dec_rules.prize_amount(reward_per_win, minimum_wager, minimum_wager, units, **options)
+
+    if prize() <= 0:
+        raise ValueError("The reward per win is smaller than the smallest unit of the reward asset.")
+
+    maximum_wager = dec_poker_maximum_wager(instance)
+    odds = _table_odds(instance)
+    win = odds["win_probability"]
     payout_table = {
         "schema_version": DEC_PAYOUT_POLICY_SCHEMA_VERSION,
         "policy_version": int(version),
         "game_rule_version": DEC_PAYOUT_RULE_VERSION,
-        "house_rule": house_rule,
+        "house_rule": DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
         "wager": {
             "currency": "EVR",
             "minimum_amount": _decimal_string(minimum_wager),
+            "maximum_amount": _decimal_string(maximum_wager),
         },
         "payout": {
             "currency": str(instance.reward_asset_name),
+            "units": units,
             "win_amount": _decimal_string(reward_per_win),
-            "cap_amount": _decimal_string(reward_per_win),
+            "scales_with_wager": True,
+            "rounding": "down",
+            "cap_amount": _decimal_string(
+                dec_rules.largest_prize(reward_per_win, minimum_wager, maximum_wager, units)
+            ),
         },
+        "choices": {
+            "seconds": DEC_CHOICE_SECONDS,
+            "when_time_runs_out": dec_rules.CHOICE_STAND,
+            "double": {"extra_wager_multiple": "1", "prize_multiple": "2"},
+            "swap": {"cards": 1, "replacement_position_in_shuffle": 6},
+        },
+        "bonuses": [
+            {
+                "bonus": bonus,
+                "prize_multiple": format(Decimal(multiple.numerator) / Decimal(multiple.denominator), "f"),
+                "payout_amount": _decimal_string(prize(bonus=bonus)),
+            }
+            for bonus, multiple in dec_rules.BONUSES
+        ],
+        "bonuses_stack": False,
         "outcomes": [
             {
                 "result": DecPokerHand.RESULT_WIN,
-                "probability_numerator": win_probability_numerator,
-                "probability_denominator": win_probability_denominator,
-                "payout_amount": _decimal_string(reward_per_win),
+                "probability_numerator": win.numerator,
+                "probability_denominator": win.denominator,
+                "payout_amount": _decimal_string(prize()),
             },
             {
                 "result": DecPokerHand.RESULT_LOSE,
-                "probability_numerator": loss_probability_numerator,
-                "probability_denominator": win_probability_denominator,
+                "probability_numerator": win.denominator - win.numerator,
+                "probability_denominator": win.denominator,
                 "payout_amount": "0",
             },
         ],
+        "strategy": dec_rules.published_strategy(odds),
         "expected_return": {
             "currency": str(instance.reward_asset_name),
-            "amount_per_wager": _decimal_string(expected_reward),
+            "amount_per_wager": _decimal_string(_expected_reward_per_wager(instance)),
+            "amount_per_hand": _fraction_string(odds["average_prize_per_hand"]),
+            "average_wagers_per_hand": _fraction_string(odds["average_bets_per_hand"]),
         },
         "rtp": {
             "status": DecPokerPayoutPolicy.RTP_STATUS_VALUATION_REQUIRED,
@@ -255,14 +283,24 @@ def _payout_policy_snapshot(policy):
 
 
 def _payout_policy_matches_instance(policy, instance):
+    """True when the policy states this table's current terms under the current rules."""
+    if not _payout_policy_matches_terms(policy, instance):
+        return False
+    table = policy.payout_table or {}
+    return (
+        table.get("game_rule_version") == DEC_PAYOUT_RULE_VERSION
+        and (table.get("payout") or {}).get("units") == int(instance.reward_asset_units)
+    )
+
+
+def _payout_policy_matches_terms(policy, instance):
     if policy is None:
         return False
     table = policy.payout_table or {}
     payout = table.get("payout") or {}
     wager = table.get("wager") or {}
     return (
-        str(table.get("house_rule") or "") == _normalize_dec_house_rule(instance.active_house_rule)
-        and str(payout.get("currency") or "") == str(instance.reward_asset_name)
+        str(payout.get("currency") or "") == str(instance.reward_asset_name)
         and _to_decimal(payout.get("win_amount")) == _to_decimal(instance.reward_per_win)
         and _to_decimal(wager.get("minimum_amount")) == _to_decimal(instance.entry_fee_evr)
     )
@@ -367,14 +405,27 @@ def publish_dec_poker_payout_policy(instance, *, market_valuation=None, actor_us
 
 def ensure_dec_poker_payout_policy(instance):
     active_policy = getattr(instance, "active_payout_policy", None)
-    if active_policy is None:
-        return publish_dec_poker_payout_policy(instance)
-    if not _payout_policy_matches_instance(active_policy, instance):
-        raise ValueError(
-            "The active DEC payout policy does not match this game's current terms. "
-            "Publish a new payout-policy version before accepting wagers."
-        )
-    return active_policy
+    if _payout_policy_matches_instance(active_policy, instance):
+        return active_policy
+    # Someone else may have published while this copy of the table was in memory.
+    current = DecPokerGameInstance.objects.select_related("active_payout_policy").get(pk=instance.pk)
+    if not _payout_policy_matches_instance(current.active_payout_policy, instance):
+        old_policy = current.active_payout_policy
+        if old_policy is not None and not _payout_policy_matches_terms(old_policy, instance):
+            raise ValueError(
+                "The active DEC payout policy does not match this game's current terms. "
+                "Publish a new payout-policy version before accepting wagers."
+            )
+        # The table still runs on older rules, so it moves to the current ones here.
+        try:
+            instance.active_payout_policy = publish_dec_poker_payout_policy(instance)
+            return instance.active_payout_policy
+        except IntegrityError:
+            current.refresh_from_db()
+            if not _payout_policy_matches_instance(current.active_payout_policy, instance):
+                raise
+    instance.active_payout_policy = current.active_payout_policy
+    return instance.active_payout_policy
 
 
 def _normalize_positive_amount(value, *, field_label, decimal_places):
@@ -690,10 +741,7 @@ def publish_dec_poker_market_valuation(actor_user, instance, *, now=None):
         if source_volume <= 0 or quoted_evr_volume <= 0:
             raise ValueError("DEX valuation executions must have positive price and reward-asset volume.")
         price = (quoted_evr_volume / source_volume).quantize(Decimal("0.00000001"))
-        expected_reward = _expected_reward_per_wager(
-            instance.reward_per_win,
-            *_payout_odds_for_house_rule(instance.active_house_rule)[:2],
-        )
+        expected_reward = _expected_reward_per_wager(instance)
         expected_return_evr = (expected_reward * price).quantize(Decimal("0.00000001"))
         rtp_percent = (
             expected_return_evr
@@ -703,6 +751,7 @@ def publish_dec_poker_market_valuation(actor_user, instance, *, now=None):
 
     market_evidence = {
         "schema_version": 1,
+        "game_rule_version": DEC_PAYOUT_RULE_VERSION,
         "source": DEC_MARKET_VALUATION_SOURCE,
         "network_mode": instance.network_mode,
         "trading_pair": {
@@ -1187,10 +1236,6 @@ def _upload_json(payload, file_name):
     )
 
 
-def _sha256_hex(value):
-    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
-
-
 def _new_server_seed():
     return secrets.token_hex(32)
 
@@ -1359,10 +1404,66 @@ def preview_dec_poker_instance_plan(user, payload):
     }
 
 
+def _hand_prize(hand, outcome, *, doubled=None):
+    """The prize for a won hand, from the terms recorded with that hand."""
+    table = (hand.payout_policy_snapshot or {})["payout_table"]
+    return dec_rules.prize_amount(
+        table["payout"]["win_amount"],
+        table["wager"]["minimum_amount"],
+        hand.opening_wager_evr,
+        table["payout"]["units"],
+        bonus=outcome["bonus"],
+        doubled=hand.choice == dec_rules.CHOICE_DOUBLE if doubled is None else doubled,
+    )
+
+
+class HandStillOpen(ValueError):
+    """The hand cannot be checked yet, because that would show hidden cards."""
+
+
+def _verify_two_step_hand(hand):
+    recomputed = dec_rules.play_out(
+        hand.server_seed_revealed,
+        hand.client_seed,
+        hand.fairness_nonce,
+        hand.choice,
+        hand.swapped_index,
+    )
+    result = DecPokerHand.RESULT_WIN if recomputed["won"] else DecPokerHand.RESULT_LOSE
+    expected_prize = _hand_prize(hand, recomputed) if recomputed["won"] else Decimal("0")
+    matches = {
+        "player_cards_match": (
+            recomputed["player_cards"] == hand.player_cards
+            and recomputed["dealt_cards"] == hand.dealt_cards
+        ),
+        "dealer_cards_match": recomputed["dealer_cards"] == hand.dealer_cards,
+        "result_match": result == hand.result,
+        "digest_match": recomputed["fairness_digest"] == hand.fairness_digest,
+        "commitment_match": _sha256_hex(hand.server_seed_revealed) == hand.server_seed_hash,
+        # A hand whose payments did not finish owes no prize until someone has checked it.
+        "prize_match": (
+            hand.settlement_status != DecPokerHand.SETTLEMENT_STATUS_SETTLED
+            or expected_prize == hand.reward_amount
+        ),
+    }
+    return {
+        **matches,
+        "rule_version": dec_rules.RULE_VERSION_2,
+        "house_rule": DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
+        "house_rule_label": dec_poker_house_rule_label(DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE),
+        "is_valid": all(matches.values()),
+        "recomputed": {**recomputed, "result": result},
+    }
+
+
 def verify_dec_poker_hand(hand):
     if hand is None:
         raise ValueError("A hand record is required.")
+    if not hand.server_seed_revealed:
+        raise HandStillOpen("This hand is still being played. It can be checked once it is over.")
     outcome_detail = hand.outcome_detail or {}
+    if outcome_detail.get("rule_version") == dec_rules.RULE_VERSION_2:
+        return _verify_two_step_hand(hand)
     recomputed = _draw_simple_poker_hand(
         hand.server_seed_revealed,
         hand.client_seed,
@@ -2149,45 +2250,6 @@ def resume_dec_poker_instance(instance):
     return instance
 
 
-def _card_deck():
-    suits = ["C", "D", "H", "S"]
-    ranks = ["A", "K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2"]
-    return [{"rank": rank, "suit": suit} for suit in suits for rank in ranks]
-
-
-def _rank_value(rank):
-    values = {
-        "2": 2,
-        "3": 3,
-        "4": 4,
-        "5": 5,
-        "6": 6,
-        "7": 7,
-        "8": 8,
-        "9": 9,
-        "10": 10,
-        "J": 11,
-        "Q": 12,
-        "K": 13,
-        "A": 14,
-    }
-    return values.get(str(rank), 0)
-
-
-def _two_card_score(cards):
-    values = sorted([_rank_value(card.get("rank")) for card in cards], reverse=True)
-    is_pair = len(values) == 2 and values[0] == values[1]
-    if is_pair:
-        return (2, values[0], values[1])
-    return (1, values[0], values[1])
-
-
-def _best_two_card_score(cards):
-    if len(cards) < 2:
-        raise ValueError("At least two cards are required to calculate a poker score.")
-    return max(_two_card_score(pair) for pair in combinations(cards, 2))
-
-
 def _normalize_dec_house_rule(house_rule):
     normalized_rule = str(house_rule or "").strip().lower()
     if normalized_rule == DEC_HOUSE_RULE_LEGACY:
@@ -2200,17 +2262,6 @@ def dec_poker_house_rule_label(house_rule):
     if normalized_rule == DEC_HOUSE_RULE_LEGACY:
         return "Dealer plays two cards and wins ties."
     return "Dealer selects the best two of three cards and wins ties."
-
-
-def _deterministic_shuffled_deck(server_seed, client_seed, nonce):
-    deck = _card_deck()
-    decorated = []
-    for card in deck:
-        card_code = f"{card['rank']}{card['suit']}"
-        digest = _sha256_hex(f"{server_seed}:{client_seed}:{nonce}:{card_code}")
-        decorated.append((digest, card))
-    decorated.sort(key=lambda item: item[0])
-    return [item[1] for item in decorated]
 
 
 def _draw_simple_poker_hand(
@@ -2252,319 +2303,3 @@ def _normalize_dec_poker_idempotency_key(idempotency_key):
     if len(normalized_key) > 64 or not re.fullmatch(r"[A-Za-z0-9_-]+", normalized_key):
         raise ValueError("The DEC hand idempotency key is invalid.")
     return normalized_key
-
-
-def play_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idempotency_key=None):
-    if instance.reconciliation_status == DecPokerGameInstance.RECONCILIATION_STATUS_REJECTED:
-        raise ValueError("This game instance was rejected during channel reconciliation.")
-    if not instance.is_active or instance.status != DecPokerGameInstance.STATUS_ACTIVE:
-        raise ValueError("This game instance is not active.")
-    if not instance.profile_tag_asset_name or not instance.profile_tag_txid:
-        raise ValueError("This game instance is missing a verified RIP10 vault profile and cannot accept play.")
-
-    wager = _to_decimal(wager_evr, default=instance.entry_fee_evr)
-    if wager < instance.entry_fee_evr:
-        raise ValueError(f"Minimum wager is {instance.entry_fee_evr} EVR for this game.")
-
-    network_mode = _normalize_network_mode(instance.network_mode)
-    policy = _active_dec_policy(network_mode, required_stages=DEC_REQUIRED_STAGES)
-    if policy is None:
-        raise ValueError("A verified shared DEC messaging channel is required before playing.")
-    if (
-        isinstance(instance, DecPokerGameInstance)
-        and isinstance(policy, MessageChannelPolicy)
-        and instance.channel_policy_id != policy.id
-    ):
-        instance.channel_policy = policy
-        instance.save(update_fields=["channel_policy", "updated_at"])
-
-    normalized_idempotency_key = _normalize_dec_poker_idempotency_key(idempotency_key)
-    if getattr(instance, "pk", None):
-        existing_hand = DecPokerHand.objects.filter(
-            game_instance=instance,
-            player=player,
-            idempotency_key=normalized_idempotency_key,
-        ).first()
-        if existing_hand is not None:
-            if existing_hand.settlement_status == DecPokerHand.SETTLEMENT_STATUS_SETTLED:
-                return existing_hand
-            raise ValueError(
-                "This wager request already exists and requires settlement reconciliation before it can be retried."
-            )
-
-    instance = _claim_dec_poker_hand_slot(instance)
-    payout_policy = ensure_dec_poker_payout_policy(instance)
-
-    _ensure_instance_fairness_material(instance)
-    normalized_client_seed = _normalize_client_seed(client_seed)
-    committed_server_seed_hash = str(instance.active_server_seed_hash or "")
-    revealed_server_seed = str(instance.active_server_seed_secret or "")
-    fairness_nonce = int(instance.next_hand_nonce or 1)
-    hand_data = _draw_simple_poker_hand(
-        revealed_server_seed,
-        normalized_client_seed,
-        fairness_nonce,
-        house_rule=instance.active_house_rule,
-    )
-
-    treasury_ratio = Decimal(instance.wager_treasury_bps) / Decimal("10000")
-    treasury_amount = (wager * treasury_ratio).quantize(Decimal("0.00000001"))
-    vault_amount = (wager - treasury_amount).quantize(Decimal("0.00000001"))
-    if treasury_amount <= 0:
-        treasury_amount = wager
-        vault_amount = Decimal("0")
-
-    vault_address = instance.vault_profile.address.address
-    spend_amount = treasury_amount
-    extra_coin_outputs = {}
-    if vault_amount > 0:
-        if instance.system_fee_address == vault_address:
-            spend_amount = wager
-        else:
-            extra_coin_outputs[vault_address] = format(vault_amount, 'f')
-
-    reward_amount = Decimal("0")
-    reward_transaction_data = None
-    vault_wif = ""
-    with _using_dec_testnet_rpc():
-        _pause_instance_for_insufficient_reward_reserve(instance, instance.reward_per_win)
-        player_address, player_wif = _primary_address_and_wif(player, network_mode)
-        if hand_data["result"] == DecPokerHand.RESULT_WIN:
-            reward_amount = Decimal(str(instance.reward_per_win))
-            system_wallet = instance.vault_profile.wallet
-            vault_wif = str(instance.vault_profile.address.wif or "").strip()
-            if not vault_wif:
-                vault_wif = _wallet_for(system_wallet, network_mode).get_wif_for_address(vault_address)
-            reward_transaction_data = create_raw_asset_transfer_transaction(
-                from_address=vault_address,
-                to_address=player_address,
-                asset_name=instance.reward_asset_name,
-                asset_quantity=reward_amount,
-            )
-
-        spend_transaction_data = create_raw_evr_transaction(
-            from_address=player_address,
-            to_address=instance.system_fee_address,
-            amount_evr=spend_amount,
-            extra_coin_outputs=extra_coin_outputs,
-        )
-
-    outcome_detail = {
-        "player_score": list(hand_data["player_score"]),
-        "dealer_score": list(hand_data["dealer_score"]),
-        "house_rule": hand_data["house_rule"],
-        "payout_policy": _payout_policy_snapshot(payout_policy),
-        "message_events": {
-            "spend": {
-                "status": DecPokerHand.MESSAGE_STATUS_SKIPPED,
-                "txid": "",
-            },
-            "reward": {
-                "status": DecPokerHand.MESSAGE_STATUS_SKIPPED,
-                "txid": "",
-            },
-        },
-    }
-    with transaction.atomic():
-        # The hand record reveals this seed, so it must never decide another hand,
-        # even if settlement fails below.
-        instance.active_server_seed_secret = _new_server_seed()
-        instance.active_server_seed_hash = _sha256_hex(instance.active_server_seed_secret)
-        instance.active_house_rule = DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE
-        instance.next_hand_nonce = fairness_nonce + 1
-        instance.save(update_fields=[
-            "active_server_seed_secret",
-            "active_server_seed_hash",
-            "active_house_rule",
-            "next_hand_nonce",
-            "updated_at",
-        ])
-
-        hand = DecPokerHand.objects.create(
-            game_instance=instance,
-            player=player,
-            payout_policy=payout_policy,
-            payout_policy_version=payout_policy.version,
-            payout_policy_hash=payout_policy.policy_hash,
-            payout_policy_snapshot=_payout_policy_snapshot(payout_policy),
-            idempotency_key=normalized_idempotency_key,
-            settlement_status=DecPokerHand.SETTLEMENT_STATUS_ACCEPTED,
-            wager_evr=wager,
-            reward_amount=reward_amount,
-            reward_asset_name=instance.reward_asset_name if reward_amount > 0 else "",
-            result=hand_data["result"],
-            player_cards=hand_data["player_cards"],
-            dealer_cards=hand_data["dealer_cards"],
-            outcome_detail=outcome_detail,
-            client_seed=normalized_client_seed,
-            server_seed_hash=committed_server_seed_hash,
-            server_seed_revealed=revealed_server_seed,
-            fairness_nonce=fairness_nonce,
-            fairness_digest=hand_data["fairness_digest"],
-            spend_txid="",
-            reward_txid="",
-            spend_message_txid="",
-            reward_message_txid="",
-            spend_message_status=DecPokerHand.MESSAGE_STATUS_SKIPPED,
-            reward_message_status=DecPokerHand.MESSAGE_STATUS_SKIPPED,
-        )
-        _append_dec_poker_ledger_entry(
-            hand,
-            payout_policy,
-            DecPokerPayoutLedgerEntry.EVENT_WAGER_ACCEPTED,
-            currency="EVR",
-            stake_amount=wager,
-            event_data={
-                "treasury_amount_evr": _decimal_string(treasury_amount),
-                "vault_amount_evr": _decimal_string(vault_amount),
-            },
-        )
-
-    spend_result = None
-    reward_txid = ""
-    try:
-        with _using_dec_testnet_rpc():
-            spend_result = _broadcast_raw_transaction(spend_transaction_data, [player_wif])
-        hand.spend_txid = str(spend_result.get("txid") or "")
-        hand.settlement_status = DecPokerHand.SETTLEMENT_STATUS_SETTLING
-        hand.save(update_fields=["spend_txid", "settlement_status"])
-        spend_ledger_entry = _append_dec_poker_ledger_entry(
-            hand,
-            payout_policy,
-            DecPokerPayoutLedgerEntry.EVENT_WAGER_SPEND_SETTLED,
-            currency="EVR",
-            stake_amount=wager,
-            balance_delta=-wager,
-            external_txid=hand.spend_txid,
-            event_data={
-                "treasury_amount_evr": _decimal_string(treasury_amount),
-                "vault_amount_evr": _decimal_string(vault_amount),
-            },
-        )
-        if reward_transaction_data is not None:
-            with _using_dec_testnet_rpc():
-                reward_result = _broadcast_raw_transaction(reward_transaction_data, [vault_wif])
-            reward_txid = str(reward_result.get("txid") or "")
-
-        with transaction.atomic():
-            hand.reward_txid = reward_txid
-            hand.settlement_status = DecPokerHand.SETTLEMENT_STATUS_SETTLED
-            hand.settlement_error = ""
-            hand.settled_at = timezone.now()
-            hand.save(update_fields=[
-                "reward_txid",
-                "settlement_status",
-                "settlement_error",
-                "settled_at",
-            ])
-            resolution_ledger_entry = _append_dec_poker_ledger_entry(
-                hand,
-                payout_policy,
-                DecPokerPayoutLedgerEntry.EVENT_HAND_RESOLVED,
-                currency=payout_policy.payout_currency,
-                stake_amount=wager,
-                payout_amount=reward_amount,
-                event_data={
-                    "spend_ledger_hash": spend_ledger_entry.entry_hash,
-                    "result": hand.result,
-                },
-            )
-            reward_ledger_entry = None
-            if reward_amount > 0:
-                reward_ledger_entry = _append_dec_poker_ledger_entry(
-                    hand,
-                    payout_policy,
-                    DecPokerPayoutLedgerEntry.EVENT_REWARD_PAYOUT_SETTLED,
-                    currency=payout_policy.payout_currency,
-                    payout_amount=reward_amount,
-                    balance_delta=reward_amount,
-                    external_txid=reward_txid,
-                    event_data={
-                        "resolution_ledger_hash": resolution_ledger_entry.entry_hash,
-                    },
-                )
-    except Exception as exc:
-        hand.settlement_status = (
-            DecPokerHand.SETTLEMENT_STATUS_RECONCILIATION_REQUIRED
-            if hand.spend_txid
-            else DecPokerHand.SETTLEMENT_STATUS_FAILED
-        )
-        hand.settlement_error = str(exc)
-        hand.save(update_fields=["settlement_status", "settlement_error"])
-        if hand.spend_txid:
-            _append_dec_poker_ledger_entry(
-                hand,
-                payout_policy,
-                DecPokerPayoutLedgerEntry.EVENT_RECONCILIATION_REQUIRED,
-                currency=payout_policy.payout_currency,
-                stake_amount=wager,
-                payout_amount=reward_amount,
-                external_txid=hand.spend_txid,
-                event_data={"reason": str(exc)},
-            )
-        raise ValueError(
-            "DEC wager settlement did not complete. The recorded request will not be broadcast again automatically."
-        ) from exc
-
-    spend_message = broadcast_dec_stage(
-        instance,
-        "game_spend_recorded",
-        player,
-        {
-            "wager_evr": str(wager),
-            "treasury_amount_evr": str(treasury_amount),
-            "vault_amount_evr": str(vault_amount),
-            "spend_txid": str(spend_result.get("txid") or ""),
-            "server_seed_hash": committed_server_seed_hash,
-            "client_seed": normalized_client_seed,
-            "fairness_nonce": fairness_nonce,
-            "payout_policy_version": payout_policy.version,
-            "payout_policy_hash": payout_policy.policy_hash,
-            "ledger_entry_hash": spend_ledger_entry.entry_hash,
-            "settlement_id": str(hand.settlement_id),
-        },
-    )
-    reward_message = {
-        "status": DecPokerHand.MESSAGE_STATUS_SKIPPED,
-        "txid": "",
-    }
-    if reward_amount > 0:
-        reward_message = broadcast_dec_stage(
-            instance,
-            "game_reward_distributed",
-            player,
-            {
-                "reward_asset_name": instance.reward_asset_name,
-                "reward_amount": str(reward_amount),
-                "reward_txid": reward_txid,
-                "server_seed_hash": committed_server_seed_hash,
-                "fairness_nonce": fairness_nonce,
-                "payout_policy_version": payout_policy.version,
-                "payout_policy_hash": payout_policy.policy_hash,
-                "ledger_entry_hash": reward_ledger_entry.entry_hash,
-                "settlement_id": str(hand.settlement_id),
-            },
-        )
-
-    outcome_detail["message_events"] = {
-        "spend": spend_message,
-        "reward": reward_message,
-    }
-    hand.outcome_detail = outcome_detail
-    hand.spend_message_txid = str(spend_message.get("txid") or "")
-    hand.reward_message_txid = str(reward_message.get("txid") or "")
-    hand.spend_message_status = str(
-        spend_message.get("status") or DecPokerHand.MESSAGE_STATUS_SKIPPED
-    )
-    hand.reward_message_status = str(
-        reward_message.get("status") or DecPokerHand.MESSAGE_STATUS_SKIPPED
-    )
-    hand.save(update_fields=[
-        "outcome_detail",
-        "spend_message_txid",
-        "reward_message_txid",
-        "spend_message_status",
-        "reward_message_status",
-    ])
-
-    return hand
