@@ -506,6 +506,55 @@ class AtomicSwapCreationTestCase(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.context['settlement_token_options'], ['EVR', 'MAINCOIN', 'TOKEN/SUB'])
 
+	@patch('Wallet.asset_units.rpc_client.get_asset_data')
+	@patch(
+		'Listings.views._get_user_asset_balances',
+		return_value=({'COLLECTIBLE#001': Decimal('1')}, None),
+	)
+	def test_opening_the_swap_form_does_not_ask_the_node_about_each_coin(self, _mock_asset_balances, mock_get_asset_data):
+		TrackedAsset.objects.bulk_create(
+			TrackedAsset(symbol=f'COIN{number}', network_mode='testnet') for number in range(30)
+		)
+		self.client.login(username='seller', password='testpass123')
+
+		response = self.client.get(reverse('create_listing'))
+
+		self.assertEqual(len(response.context['settlement_token_options']), 31)
+		mock_get_asset_data.assert_not_called()
+
+	@patch('Wallet.asset_units.rpc_client.get_asset_data', return_value={'units': 2})
+	def test_settlement_step_looks_up_only_the_chosen_coin(self, mock_get_asset_data):
+		TrackedAsset.objects.create(symbol='CENTS', network_mode='testnet')
+		TrackedAsset.objects.create(symbol='OTHER', network_mode='testnet')
+		self.client.login(username='seller', password='testpass123')
+
+		response = self.client.get(reverse('settlement_token_step'), {'symbol': 'CENTS'})
+		unknown = self.client.get(reverse('settlement_token_step'), {'symbol': 'MISSING'})
+
+		self.assertEqual(response.json(), {'step': '0.01'})
+		self.assertEqual(unknown.status_code, 404)
+		mock_get_asset_data.assert_called_once_with('CENTS')
+
+	@patch('Wallet.asset_units.rpc_client.get_asset_data', return_value={'units': 0})
+	@patch(
+		'Listings.views._get_user_asset_balances',
+		return_value=({'COLLECTIBLE#001': Decimal('1')}, None),
+	)
+	def test_swap_price_too_fine_for_the_coin_is_rejected_not_rounded(self, _mock_asset_balances, _mock_get_asset_data):
+		TrackedAsset.objects.create(symbol='WHOLE', network_mode='testnet')
+		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
+
+		response = self.client.post(reverse('create_listing'), {
+			'price': '1.5',
+			'token_offered': 'COLLECTIBLE#001',
+			'preferred_token': 'WHOLE',
+			'expiry_days': '7',
+		})
+
+		self.assertContains(response, 'WHOLE is indivisible and must be sent as a whole number.')
+		self.assertFalse(SwapOffer.objects.exists())
+
 
 class MarketAuthorizationAndNetworkIsolationTests(TestCase):
 	def setUp(self):
