@@ -1,0 +1,73 @@
+/* Buy with Bitcoin pages. Colors and controls come from app-theme.css. */
+.lightning .card { margin-bottom: 1.5rem; padding: clamp(1.1rem, 2.6vw, 1.75rem); }
+.lightning-note { margin: 0 0 1.75rem; color: var(--app-muted); }
+.lightning .page-actions:empty { display: none; }
+.lightning-section { margin-top: 2.75rem; }
+.lightning .section-heading p { max-width: 78ch; }
+
+/* How it works */
+.lightning-how { margin-bottom: 2.75rem; padding: 1.75rem 0; border-top: 1px solid var(--app-line); border-bottom: 1px solid var(--app-line); }
+.lightning-how ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2rem; margin: 1.25rem 0; padding: 0; list-style: none; counter-reset: how; }
+.lightning-how li { counter-increment: how; }
+.lightning-how li::before { display: block; margin-bottom: 0.4rem; color: var(--app-accent); font: 600 1.1rem var(--app-display); content: counter(how); }
+.lightning-how li p, .lightning-how details p { margin: 0; color: var(--app-text-secondary); }
+.lightning-how summary { padding: 0.4rem 0; color: var(--app-accent); cursor: pointer; }
+.lightning-how details p { max-width: 74ch; }
+
+/* Items for sale */
+.lightning-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 1rem; }
+.lightning-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; border: 1px solid var(--app-line); border-radius: var(--app-radius); background: var(--app-surface); }
+.lightning-card h3 { margin: 0; overflow-wrap: anywhere; }
+.lightning-price, .action-card .lightning-price { margin: 0; color: var(--app-text-secondary); }
+.lightning-price strong { color: var(--app-text); font: 600 1.45rem/1.3 var(--app-display); font-variant-numeric: tabular-nums; }
+.lightning-price.is-large { margin-bottom: 1.25rem; }
+.lightning-price.is-large strong { font-size: 2.2rem; }
+
+/* One offer, and forms with an explanation beside them */
+.lightning-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.lightning-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 0 1rem; }
+.lightning .alert { margin: 0.75rem 0 1rem; }
+.lightning-total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 1.25rem; padding: 1rem 0; border-top: 1px solid var(--app-line); border-bottom: 1px solid var(--app-line); color: var(--app-muted); }
+.lightning-total strong { color: var(--app-text); font: 600 1.35rem var(--app-display); font-variant-numeric: tabular-nums; }
+.lightning-split form > .btn { width: 100%; }
+.lightning-share { text-align: center; }
+.lightning-share .qr-image { display: block; margin: 0 auto 1rem; }
+.lightning-facts { margin: 0 0 1rem; }
+.lightning-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--app-line); }
+.lightning-facts dt { flex: none; color: var(--app-muted); }
+.lightning-facts dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
+.lightning-seller-note { overflow-wrap: anywhere; }
+.lightning-seller-note span { display: block; color: var(--app-muted); font-size: 0.9rem; }
+.lightning-list { margin: 0 0 1rem; padding-left: 1.2rem; color: var(--app-text-secondary); }
+.lightning-list li { margin: 0.4rem 0; }
+.lightning pre { margin-bottom: 1rem; white-space: pre-wrap; }
+
+/* A purchase */
+.lightning-purchase, .lightning-under { max-width: 720px; margin-inline: auto; }
+.lightning-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0 0 2rem; padding: 0; list-style: none; }
+.lightning-steps li { padding-top: 0.7rem; border-top: 3px solid var(--app-line); color: var(--app-muted); font-size: 0.9rem; line-height: 1.35; }
+.lightning-steps .is-done { border-color: var(--app-accent); color: var(--app-text-secondary); }
+.lightning-steps .is-now { border-color: var(--app-warning); color: var(--app-text); font-weight: 500; }
+.lightning-now { text-align: center; }
+.lightning-now > p { max-width: 54ch; margin-inline: auto; color: var(--app-text-secondary); }
+.lightning-now h2 { font-size: 1.5rem; }
+.lightning-now.is-done h2 { color: var(--app-accent); }
+.lightning-now .qr-image { display: block; width: min(300px, 100%); height: auto; margin: 0.5rem auto 1.25rem; }
+.lightning-now .button-row { justify-content: center; margin-bottom: 1rem; }
+.lightning-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.5rem; margin-top: 1.25rem; font-size: 0.95rem; }
+.lightning-purchase [data-problem] { margin-top: 1rem; text-align: center; }
+.lightning-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.lightning-under p { flex: 1 1 320px; margin: 0; }
+
+/* Lists of listings, sales and purchases */
+.lightning-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 1rem 0; border-top: 1px solid var(--app-line); }
+.lightning-row > div:first-child { flex: 1 1 260px; min-width: 0; }
+.lightning-row h3 { margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+.lightning-row p { margin: 0; }
+.lightning-row .lightning-error { margin-top: 0.3rem; color: var(--app-warning); font-size: 0.95rem; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+    .lightning-how ol, .lightning-split { grid-template-columns: minmax(0, 1fr); }
+    .lightning-split { gap: 0; }
+    .lightning-steps li { font-size: 0.8rem; }
+}

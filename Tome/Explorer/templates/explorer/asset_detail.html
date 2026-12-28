@@ -115,6 +115,21 @@
         </div>
         {% endif %}
 
+        {% if lightning_listing or lightning_can_sell %}
+        <div class="card">
+            <h2 class="card-title">Buy with Bitcoin</h2>
+            {% if lightning_listing %}
+            <p>For sale here from <strong>{{ lightning_listing.price_sats|amount }} sats</strong> each. A sat is a tiny part of a bitcoin. These are test coins, without real value.</p>
+            {% else %}
+            <p>You have this, and nobody is selling it for Bitcoin yet. These are test coins, without real value.</p>
+            {% endif %}
+            <div class="actions">
+                {% if lightning_listing %}<a class="btn btn-primary" href="{% url 'lightning_offer' lightning_listing.token %}">Buy with Bitcoin</a>{% endif %}
+                {% if lightning_can_sell %}<a class="btn btn-secondary" href="{% url 'lightning_sell' %}?asset={{ lightning_asset|urlencode:"" }}">Sell for Bitcoin</a>{% endif %}
+            </div>
+        </div>
+        {% endif %}
+
         {% if announcing_asset %}{% include "announcements/asset_section.html" %}{% endif %}
     </div>
 {% endblock %}

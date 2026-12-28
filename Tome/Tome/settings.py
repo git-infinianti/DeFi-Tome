@@ -76,6 +76,7 @@ INSTALLED_APPS = [
     'Companion',
     'DeFi',
     'Explorer',
+    'Lightning',
     'Listings',
     'Media',
     'Poker',
@@ -274,6 +275,15 @@ DEC_SYSTEM_FEE_ADDRESS = config('DEC_SYSTEM_FEE_ADDRESS', default='')
 DEC_SYSTEM_FEE_ADDRESS_MAINNET = config('DEC_SYSTEM_FEE_ADDRESS_MAINNET', default='')
 DEC_SYSTEM_FEE_ADDRESS_TESTNET = config('DEC_SYSTEM_FEE_ADDRESS_TESTNET', default='')
 DEC_PLAYER_WAGER_TREASURY_BPS = config('DEC_PLAYER_WAGER_TREASURY_BPS', default=5000, cast=int)
+
+# Lightning sales (EvrLight). Your own LND node; the site's staff accounts sell through it.
+# scripts/setup_lightning.py installs one and fills these in.
+LIGHTNING_LND_URL = config('LIGHTNING_LND_URL', default='')
+# A file, or the value in hex. Only invoices:read invoices:write info:read is needed.
+LIGHTNING_LND_MACAROON = config('LIGHTNING_LND_MACAROON', default='')
+LIGHTNING_LND_CERT = config('LIGHTNING_LND_CERT', default='')
+# Relays that carry offers between EvrLight apps, comma-separated wss:// addresses. Empty = this site only.
+EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS')
 
 # Discord companion (Evrmore Bot). The API stays off until a key is set; the bot
 # must send the same value.

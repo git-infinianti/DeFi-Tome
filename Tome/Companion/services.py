@@ -15,6 +15,7 @@ from Announcements.services import (
 )
 from Casino.leaderboard import dealer_board, holdem_board, period_bounds
 from DeFi.models import SwapOffer
+from Lightning.models import LightningListing
 from Listings.models import LimitOrder, TradingPair
 from Wallet.models import TrackedAssetHolding, WalletAddress, WalletProfile
 
@@ -128,6 +129,30 @@ def active_markets(network):
             for market in markets.order_by('-volume_24h', 'base_token')[:LIST_LIMIT]
         ],
         'path': reverse('markets'),
+    }
+
+
+def bitcoin_offers(network):
+    """Items for sale for bitcoin, newest first. These sales run on the test network only."""
+    listings = LightningListing.objects.none()
+    if network == 'testnet':
+        listings = LightningListing.objects.select_related('seller').filter(status=LightningListing.STATUS_ACTIVE)
+    return {
+        'network': network,
+        'total': listings.count(),
+        'offers': [
+            {
+                'asset': listing.asset_name,
+                'price_sats': listing.price_sats,
+                'min_quantity': listing.min_quantity,
+                'max_quantity': listing.max_quantity,
+                'seller': listing.seller.username,
+                'note': listing.note,
+                'path': reverse('lightning_offer', args=[listing.token]),
+            }
+            for listing in listings.order_by('-created_at', '-id')[:LIST_LIMIT]
+        ],
+        'path': reverse('lightning_home'),
     }
 
 

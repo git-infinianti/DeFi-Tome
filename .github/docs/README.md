@@ -31,6 +31,7 @@ than adding standalone Markdown files at the repository root.
 
 - [RIP-0010 address metadata tags](RIP-0010_ADDRESS_METADATA_TAGS.md)
 - [Discord companion setup and API](DISCORD_COMPANION.md)
+- [Selling for bitcoin over Lightning (EvrLight)](LIGHTNING.md)
 
 ### RPC Operations
 

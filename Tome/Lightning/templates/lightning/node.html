@@ -1,0 +1,67 @@
+{% extends "lightning/base.html" %}
+{% block title %}Your Lightning node{% endblock %}
+{% block heading %}Your Lightning node{% endblock %}
+{% block lead %}Where the bitcoin from your sales arrives. Only sellers need one.{% endblock %}
+{% block lightning %}
+{% if node or uses_site_node %}
+<section class="card">
+    <h2>{% if info %}Connected{% elif problem %}Not answering{% else %}Saved{% endif %}</h2>
+    {% if uses_site_node %}<p>This site has its own Lightning node, and staff accounts sell through it. You don't have to connect one.</p>{% endif %}
+    {% if problem %}<p class="alert alert-warning" role="alert">{{ problem }}</p>{% endif %}
+    <dl class="lightning-facts">
+        {% if info %}
+        <div><dt>Name</dt><dd>{{ info.name|default:"No name" }}</dd></div>
+        <div><dt>Bitcoin network</dt><dd>{{ info.network }}, a test network</dd></div>
+        {% elif node.name %}
+        <div><dt>Name</dt><dd>{{ node.name }}</dd></div>
+        {% endif %}
+        {% if node and not uses_site_node %}
+        <div><dt>Web address</dt><dd>{{ node.url }}</dd></div>
+        <div><dt>Access key</dt><dd>Saved, and never shown again</dd></div>
+        {% endif %}
+    </dl>
+    {% if node %}
+    <form method="post" action="{% url 'lightning_node_remove' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Remove {% if uses_site_node %}my own node{% else %}this node{% endif %}</button>
+    </form>
+    {% endif %}
+</section>
+{% endif %}
+
+{% if not uses_site_node %}
+<div class="lightning-split">
+    <section class="card">
+        <h2>{% if node %}Change the connection{% else %}Connect your LND node{% endif %}</h2>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% include "lightning/_field.html" with field=form.url %}
+            {# What was typed is not filled in again: the access key should never be on a page. #}
+            <div class="form-group">
+                <label for="id_macaroon">{{ form.macaroon.label }}</label>
+                <textarea name="macaroon" id="id_macaroon" rows="3" maxlength="8000" autocomplete="off" spellcheck="false"></textarea>
+                <small>{{ form.macaroon.help_text }}</small>
+                {% for error in form.macaroon.errors %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endfor %}
+            </div>
+            {% include "lightning/_field.html" with field=form.macaroon_file %}
+            {% include "lightning/_field.html" with field=form.certificate %}
+            {% include "lightning/_field.html" with field=form.certificate_file %}
+            {% if ask_password %}{% include "site/password_field.html" %}{% endif %}
+            <button type="submit" class="btn">Check and save</button>
+        </form>
+    </section>
+    <section class="card">
+        <h2>What this site may do with it</h2>
+        <p>LND is a widely used Lightning program. It can hand out access keys, called macaroons, that only allow certain things. Make one just for this site, on the computer where LND runs:</p>
+        <pre tabindex="0">lncli bakemacaroon invoices:read invoices:write info:read</pre>
+        <ul class="lightning-list">
+            <li>With it, this site can make payment requests and see whether they are paid.</li>
+            <li>It can't send your bitcoin anywhere.</li>
+            <li>Never paste the admin macaroon, because that one can spend.</li>
+        </ul>
+        <p class="muted">The node has to run on a Bitcoin test network. We check that, and that it answers, before anything is saved. The key is stored encrypted.</p>
+    </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'lightning_sell' %}" class="back-link">← Back to Sell for Bitcoin</a>{% endblock %}

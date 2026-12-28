@@ -19,6 +19,7 @@ from .services import (
     active_markets,
     announcement_deliveries,
     available_offers,
+    bitcoin_offers as bitcoin_offers_payload,
     latest_announcements,
     leaderboard as leaderboard_payload,
 )
@@ -129,6 +130,13 @@ def offers(request, network):
 @network_required
 def markets(request, network):
     return _ok(active_markets(network))
+
+
+@bot_key_required
+@require_GET
+@network_required
+def bitcoin_offers(request, network):
+    return _ok(bitcoin_offers_payload(network))
 
 
 @bot_key_required

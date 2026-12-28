@@ -323,6 +323,9 @@
                         {% if asset.is_administrator %}
                         <a href="{% url 'announcement_create' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Post an update</a>
                         {% endif %}
+                        {% if user_network_mode == 'testnet' %}{% if asset.asset_type == 'main' or asset.asset_type == 'sub' or asset.asset_type == 'unique' %}
+                        <a href="{% url 'lightning_sell' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Sell for Bitcoin</a>
+                        {% endif %}{% endif %}
                         {% if asset.is_messaging and request.user.is_staff %}
                         <a href="{% url 'messaging_channel_management' %}" class="asset-action">Manage channel</a>
                         {% elif asset.is_administrator and request.user.is_staff %}

@@ -1,0 +1,19 @@
+{% extends "site/base.html" %}
+{% load static %}
+{# Every Lightning page extends this. Fill in: title, heading, lead, page_actions and lightning. #}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lightning.css' %}">
+<script src="{% static 'js/lightning.js' %}" defer></script>{% block meta %}{% endblock %}{% endblock %}
+{% block content %}
+<div class="container lightning">
+    <div class="page-head">
+        <div>
+            <h1>{% block heading %}{% endblock %}</h1>
+            <p class="lead">{% block lead %}{% endblock %}</p>
+        </div>
+        <div class="page-actions">{% block page_actions %}{% endblock %}</div>
+    </div>
+    {% block test_note %}<p class="lightning-note">Only test coins are used here, on the Bitcoin and Evrmore test networks. They have no value.</p>{% endblock %}
+    {% block lightning %}{% endblock %}
+    {% block back %}<a href="{% url 'lightning_home' %}" class="back-link">← Back to Buy with Bitcoin</a>{% endblock %}
+</div>
+{% endblock %}

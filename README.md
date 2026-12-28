@@ -78,6 +78,14 @@ collection of disconnected protocol demos. The near-term priorities are:
 - No access to keys: the bot cannot spend from a DeFi Tome wallet or accept trades.
 - See the [companion setup guide](.github/docs/DISCORD_COMPANION.md).
 
+### Selling for Bitcoin over Lightning
+
+- Assets sold for test bitcoin with [EvrLight](https://github.com/EvrmoreOrg/EvrLight): either
+  both sides are exchanged, or both go back.
+- Sales on this site, and optionally in other EvrLight apps through a public relay.
+- Sellers connect their own Lightning node with a key that cannot spend.
+- Test networks only. See [how it works](.github/docs/LIGHTNING.md).
+
 ### Explorer, Media, API, and Interface
 
 - Block, transaction, asset, output, and address-oriented explorer views.
@@ -112,6 +120,7 @@ DeFiTome/
 │   ├── DeFi/       # Atomic swaps and experimental protocol modules
 │   ├── Explorer/   # Chain explorer views and normalized chain data
 │   ├── Media/      # IPFS files and RIP-0010 address metadata
+│   ├── Lightning/  # Sales for bitcoin over Lightning (EvrLight)
 │   ├── Companion/  # Discord account linking and the Evrmore Bot API
 │   ├── API/        # API keys, RPC catalog, messaging channel policies
 │   ├── Settings/   # User, network, RPC, and appearance preferences
@@ -211,6 +220,9 @@ EVRMORE_AUTH_CHALLENGE_EXPIRY_MINUTES=10
 
 To offer Google and Discord sign-in, follow
 [the setup steps](.github/docs/SOCIAL_SIGN_IN.md).
+
+To sell for test bitcoin, run `python scripts/setup_lightning.py`, which installs a Lightning
+node; see [the guide](.github/docs/LIGHTNING.md).
 
 Network-specific RPC URL, scheme, path, datadir, and timeout settings are also
 available in `Tome/Tome/settings.py`.

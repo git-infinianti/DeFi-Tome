@@ -180,6 +180,11 @@ values in `deploy/.env`. The return addresses are
 `https://YOUR_PUBLIC_HOST/user/social/google/callback/` and
 `https://YOUR_PUBLIC_HOST/user/social/discord/callback/`.
 
+## Selling for test bitcoin (optional)
+
+Add `lightning` to the profiles and set `LIGHTNING_NETWORK=signet` in `deploy/.env`, then follow
+[the steps](LIGHTNING.md#with-docker).
+
 ## Where to run it
 
 Prices checked on 27 December 2026, before tax. All of them run the same setup.
