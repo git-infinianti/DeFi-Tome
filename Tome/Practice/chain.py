@@ -456,6 +456,9 @@ class AtomicTransaction:
         }
         if issue['cid']:
             payload['ipfs_hash'] = issue['cid']
+        # Evrmore 2.0 refuses 'issue' for one-of-a-kind assets and channels ("remintable must be 0"),
+        # and 'issue_unique' would hand the owner token to the buyer. For those two the output
+        # is written here, in the format that both versions accept.
         return {'issue' if issue['kind'] in ('main', 'sub') else '_issue_new_asset': payload}
 
     def _verify(self, raw, spent, transfers):

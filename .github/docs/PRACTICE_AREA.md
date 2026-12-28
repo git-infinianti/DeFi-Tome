@@ -69,6 +69,9 @@ network does not count coins that go to an address which spends at least as many
 same transaction, so putting coins into a pool is often free. An asset without a toll
 works the same on both.
 
+Version 2.0 refuses the `issue` output of `createrawtransaction` for one-of-a-kind assets
+and channels ("remintable must be 0"), so for those the site writes that output itself.
+
 ## Unfinished transactions
 
 An action is saved before it is sent. If the node's answer is lost, `refresh_practice`
@@ -82,4 +85,6 @@ that belong to it are taken back. A payment that spends the same coins can never
     python scripts/e2e_practice.py --evrmored /path/to/evrmored
 
 The second one starts a private chain, uses every page the way a visitor would, and compares
-the results with the node. Run it with both versions of Evrmore.
+the results with the node. Run it with both versions of Evrmore. Its `tampering` part follows
+Evrmore's own [raw transaction test](https://github.com/EvrmoreOrg/Evrmore/blob/maintenance/test/functional/feature_rawassettransactions.py)
+and shows that the network refuses a practice transaction that someone changed.
