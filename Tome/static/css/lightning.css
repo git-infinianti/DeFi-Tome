@@ -42,6 +42,12 @@
 .lightning-list li { margin: 0.4rem 0; }
 .lightning pre { margin-bottom: 1rem; white-space: pre-wrap; }
 
+/* Test bitcoin */
+.bitcoin-faucets { margin-top: 2rem; }
+.lightning-address { display: flex; flex-wrap: wrap; align-items: center; justify-content: inherit; gap: 0.5rem 0.75rem; }
+.lightning-address code { min-width: 0; overflow-wrap: anywhere; }
+.lightning-share .lightning-address { justify-content: center; }
+
 /* A purchase */
 .lightning-purchase, .lightning-under { max-width: 720px; margin-inline: auto; }
 .lightning-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0 0 2rem; padding: 0; list-style: none; }

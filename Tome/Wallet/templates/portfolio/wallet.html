@@ -1,5 +1,8 @@
 {% extends "site/base.html" %}
-{% load market_tags site_tags %}
+{% load market_tags site_tags static %}
+
+{% block head %}{% if has_bitcoin %}<link rel="stylesheet" href="{% static 'css/lightning.css' %}">
+<script src="{% static 'js/lightning.js' %}" defer></script>{% endif %}{% endblock %}
 
 {% block title %}Portfolio{% endblock %}
 
@@ -288,6 +291,24 @@
             </div>
             <span class="muted">Created {{ user_wallet.created_at|date:"F j, Y" }}</span>
         </div>
+
+        {% if has_bitcoin %}
+        <section class="card" aria-labelledby="bitcoin-title" data-bitcoin-card="{% url 'lightning_bitcoin_card' %}">
+            <div class="section-heading">
+                <div>
+                    <h2 id="bitcoin-title">Test bitcoin</h2>
+                    <p>For trying out sales in bitcoin. It has no value.</p>
+                </div>
+                <div class="actions"><a class="asset-action" href="{% url 'lightning_bitcoin' %}">Send, receive and history</a></div>
+            </div>
+            <div data-bitcoin-state aria-live="polite"><p class="muted">Looking up your balance...</p></div>
+        </section>
+        {% elif request.user.is_staff %}
+        <section class="card" aria-labelledby="bitcoin-title">
+            <h2 id="bitcoin-title">Test bitcoin</h2>
+            <p>To have a bitcoin address in this wallet, run <code>python scripts/setup_lightning.py</code> in the project folder and restart the site. Only staff see this note.</p>
+        </section>
+        {% endif %}
 
         <section class="asset-collection" aria-labelledby="asset-collection-title">
             <div class="section-heading">

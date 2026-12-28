@@ -22,13 +22,31 @@ If the buyer never collects, the asset goes back to the seller and the payment t
 
 | | |
 | --- | --- |
-| This site | The Evrmore keys of its users, for buyers here the secret, and a key to the seller's node that can make and accept payments but not spend |
+| This site | The wallets of its users, with their Evrmore and test bitcoin, for buyers here the secret, and a key to the seller's node that can make and accept payments but not spend |
 | The seller's Lightning node | The bitcoin from sales |
 | The buyer's Lightning wallet | The buyer's bitcoin, until the payment is accepted |
 
 Buyer and seller need not trust each other. Both trust this site while they use it: whoever
 runs it holds the keys and the secrets. The site and the seller's node must also stay on during
 a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the wallets.
+
+## Test bitcoin in every wallet
+
+Once the site's Lightning node runs, the **Wallet** page shows each account its own test bitcoin
+address, with the balance, past payments and a form to send. This is ordinary bitcoin on the test
+network, not Lightning: coins are ready after one block, about ten minutes on signet.
+
+- The address comes from the account's 12 or 24 wallet words, made with
+  [hdwallet](https://github.com/hdwallet-io/python-hdwallet) on the usual path for test bitcoin
+  (`m/84'/1'/0'/0/0`). Another wallet app with the same words, and the same extra passphrase if
+  there is one, finds the same coins.
+- The site signs payments itself. The Lightning node only watches the address and passes signed
+  payments on. It cannot spend the coins.
+- Staff also see **Move bitcoin to the node**, because the node needs coins of its own to open channels.
+- The node sees only payments that arrive after an address was first shown. A node restored from
+  its 24 words starts with an empty list, so it can miss coins that arrived before. The coins are
+  still safe, and the wallet words still reach them.
+- Replacing a wallet gives a new address. Send the test bitcoin away first.
 
 ## Set up
 
@@ -49,6 +67,11 @@ after checking its checksum. It shows **24 words once: write them down on paper*
 the `LIGHTNING_` lines to `.env` and keeps the old file in `backups/`. Restart the site
 afterwards. Sales on a staff account use this node.
 
+The site gets two keys to the node: one for sales, and one to watch the bitcoin addresses on the
+Wallet page. Neither can spend the node's coins. **If you set Lightning up before the Wallet page
+showed test bitcoin, run the script once more** and restart the site. That adds the second key and
+leaves the wallet alone.
+
 No Bitcoin node is needed. LND follows the network with a built-in light client, and accepts
 connections only from this computer. Running the script again never replaces the wallet.
 
@@ -56,7 +79,7 @@ connections only from this computer. Running the script again never replaces the
 | --- | --- |
 | `start`, `stop` | Runs or stops the node. **Run `start` after every restart of the computer** |
 | `status` | Up to date? Channels? How much can be received? |
-| `address` | Where to send test bitcoin |
+| `address` | An address of the node itself, made by LND. The one on the Wallet page is easier |
 | `connect`, `open` | Connects to another node, or opens a channel after asking |
 | `check` | Tests each part and names what is wrong |
 
@@ -82,10 +105,12 @@ This is the hardest part. Lightning payments travel through **channels**: sums o
 between two nodes. You can receive only as much as the *other* side of your channels holds, so a
 new node cannot be paid at all.
 
-1. Run `address` and send test bitcoin there from one of the faucets it lists. They often give only
-   1,000 to 10,000 sats (a sat is a tiny part of a bitcoin) at a time, have limits per day, and
-   are sometimes empty. The coins show after the next block.
-2. Collect at least 50,000 sats. Fees and reserves take a large share of a smaller channel.
+1. Open **Wallet** on the site with a staff account, copy the test bitcoin address, and paste it into
+   one of the faucets listed on the test bitcoin page. They often give only 1,000 to 10,000 sats
+   (a sat is a tiny part of a bitcoin) at a time, have limits per day, and are sometimes empty.
+   The coins show after the next block.
+2. Collect at least 50,000 sats, since fees and reserves take a large share of a smaller channel.
+   Then use **Move bitcoin to the node** on the same page, and wait for the next block.
 3. Choose a node with a public address at
    [mempool.space/signet/lightning](https://mempool.space/signet/lightning) and open a channel.
    `--give` hands part of it to that node for good, which is your room to receive:
@@ -184,5 +209,6 @@ Whole sales, with real Lightning payments on private networks, on Evrmore 1.1.0 
 build: normal ones, ones that stop halfway, and attempts to cheat either side.
 
 On Linux: download, wallet, keys, `.env`, restart, and the Docker node; and on a private Bitcoin
-network, with the same light client, funding, opening a channel and being paid. Not yet tried: the
+network, with the same light client, funding, opening a channel and being paid. There too, test bitcoin was
+received in a site wallet, sent on, and moved to the node to open a channel. Not yet tried: the
 setup on Mac and Windows, and the public test networks and their faucets.

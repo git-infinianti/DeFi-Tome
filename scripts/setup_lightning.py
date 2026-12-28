@@ -103,6 +103,13 @@ PACKAGES = (
 )
 # Enough to be paid. A program with this key cannot spend anything from the node.
 PERMISSIONS = (('invoices', 'read'), ('invoices', 'write'), ('info', 'read'))
+# For the test bitcoin on the Wallet page: watch people's addresses and pass on what they signed.
+# Single calls instead of whole groups, because the group for watching could also spend.
+WALLET_CALLS = (
+    '/walletrpc.WalletKit/ImportPublicKey', '/walletrpc.WalletKit/ListUnspent',
+    '/walletrpc.WalletKit/PublishTransaction', '/lnrpc.Lightning/GetTransactions', '/lnrpc.Lightning/GetInfo',
+    '/lnrpc.Lightning/NewAddress', '/lnrpc.Lightning/WalletBalance', '/lnrpc.Lightning/ListChannels',
+)
 READY = ('RPC_ACTIVE', 'SERVER_ACTIVE')
 PEER = re.compile(r'(0[23][0-9a-fA-F]{64})@([A-Za-z0-9.\-]+|\[[0-9a-fA-F:]+\]):(\d{1,5})')
 # Sats per virtual byte. Without this, the light client guesses 50, which a faucet cannot pay for.
@@ -386,6 +393,7 @@ class Node:
         self.data = self.folder / 'data' / 'chain' / 'bitcoin' / network
         self.admin = self.data / 'admin.macaroon'
         self.invoices = self.folder / 'invoices.macaroon'
+        self.wallet = self.folder / 'wallet.macaroon'
         self.pid_file = self.folder / 'lnd.pid'
         self.process = None
 
@@ -597,14 +605,17 @@ class Node:
         }, timeout=120)
         print('The wallet is created.')
 
-    def bake_macaroon(self):
-        """Save a key for the site that allows invoices only."""
-        if self.invoices.exists():
-            return
-        answer = self.call('POST', '/v1/macaroon', {
-            'permissions': [{'entity': entity, 'action': action} for entity, action in PERMISSIONS],
-        }, self.admin)
-        write_private(self.invoices, bytes.fromhex(answer['macaroon']))
+    def bake_macaroons(self):
+        """Save the site's two keys: one for invoices only, one for the bitcoin in people's wallets."""
+        for path, permissions in (
+            (self.invoices, PERMISSIONS), (self.wallet, [('uri', call) for call in WALLET_CALLS]),
+        ):
+            if path.exists():
+                continue
+            answer = self.call('POST', '/v1/macaroon', {
+                'permissions': [{'entity': entity, 'action': action} for entity, action in permissions],
+            }, self.admin)
+            write_private(path, bytes.fromhex(answer['macaroon']))
 
     # Peers and channels
 
@@ -695,6 +706,7 @@ def own_settings(node):
         'LIGHTNING_LND_URL': node.url,
         'LIGHTNING_LND_MACAROON': node.invoices.as_posix(),
         'LIGHTNING_LND_CERT': node.certificate.as_posix(),
+        'LIGHTNING_LND_WALLET_MACAROON': node.wallet.as_posix(),
     }
 
 
@@ -716,7 +728,7 @@ def run_setup(node, args):
     install_packages()
     current = current_env()
     used = current.get('LIGHTNING_LND_URL', '')
-    if used and not (node.exists() and own_settings(node).items() <= current.items()):
+    if used and not (node.exists() and used == node.url):
         print(f'.env already uses another Lightning node: {used}')
         print('Sales that are still open there need it to finish.')
         if not agreed(f'Use the one on this computer, on Bitcoin {node.network}, instead?', args.yes):
@@ -732,7 +744,7 @@ def run_setup(node, args):
     else:
         print('The wallet exists and was left alone.')
     node.wait_ready()
-    node.bake_macaroon()
+    node.bake_macaroons()
     changes = own_settings(node)
     if relays is not None:
         changes['EVRLIGHT_RELAYS'] = relays
@@ -744,7 +756,7 @@ def run_setup(node, args):
     node.find_others(wait_for_sync(node, args.wait))
     print(
         '\nLightning is set up. Restart the site to use it. Next:\n'
-        '    python scripts/setup_lightning.py address    get test bitcoin\n'
+        '    Open Wallet on the site                      your test bitcoin address is there\n'
         '    python scripts/setup_lightning.py status     see what is still missing\n'
         'You cannot be paid before the node has a channel with room to receive.\n'
         'The steps are in .github/docs/LIGHTNING.md. After a computer restart, run "start".'
@@ -877,7 +889,7 @@ def run_check(node, args):
     def private():
         if os.name != 'nt':
             # LND's own files sit inside the first two folders, which nobody else can open.
-            for path in (home(), node.folder, node.password, node.invoices, ENV_FILE):
+            for path in (home(), node.folder, node.password, node.invoices, node.wallet, ENV_FILE):
                 if path.exists() and path.stat().st_mode & 0o077:
                     raise SetupError(f'other accounts on this computer can read {path}. Run: chmod go= "{path}"')
 
@@ -898,6 +910,18 @@ def run_check(node, args):
             return 'can create invoices and cannot spend'
         raise SetupError(f'the key in {node.invoices} allows too much. Delete it and run the setup again')
 
+    def watching():
+        node.call('GET', '/v1/balance/blockchain', macaroon=node.wallet)
+        try:
+            # Without an amount this would be refused anyway, but by the wallet and with other words.
+            node.call('POST', '/v1/transactions', {}, macaroon=node.wallet)
+        except NodeDown:
+            raise
+        except SetupError as exc:
+            if 'permission denied' in str(exc):
+                return "can watch bitcoin addresses and cannot spend the node's coins"
+        raise SetupError(f'the key in {node.wallet} allows too much. Delete it and run the setup again')
+
     def settings():
         current = current_env()
         wrong = [name for name, value in own_settings(node).items() if current.get(name) != value]
@@ -913,7 +937,7 @@ def run_check(node, args):
     for name, test in (
         ('Python packages', packages), ('LND program', program), ('Settings of the node', config),
         ('Private files', private), ('Node', running), ('Up to date', synced),
-        ('Key for the site', limited), ('.env', settings), ('Room to receive', room),
+        ('Key for sales', limited), ('Key for wallets', watching), ('.env', settings), ('Room to receive', room),
     ):
         check(name, test)
     if problems:

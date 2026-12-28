@@ -36,6 +36,19 @@ class LightningNode(models.Model):
         return f'Lightning node of {self.user}'
 
 
+class BitcoinAddress(models.Model):
+    """A person's test bitcoin address. Its key comes from their wallet's words and is never stored."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='bitcoin_address')
+    address = models.CharField(max_length=90)
+    # What was on it when the node was last asked.
+    sats = models.PositiveBigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.address
+
+
 class LightningListing(models.Model):
     """An asset for sale at a fixed price in satoshis."""
 

@@ -1,7 +1,8 @@
 """Talk to a Lightning node (LND) about held payments, over its REST interface.
 
 A held payment arrives at the node but is only kept once the secret behind it is known.
-Only invoices are ever made, looked up, accepted and cancelled. Nothing here can spend.
+Only invoices are ever made, looked up, accepted and cancelled. The site's own node also watches
+people's bitcoin addresses and passes on transactions. Nothing here can spend the node's money.
 """
 import base64
 import hashlib
@@ -26,6 +27,10 @@ TIMEOUT = 10
 CONNECT_TIMEOUT = 4
 MAX_ADDRESSES = 3
 MAX_ANSWER = 1_000_000
+# The list of transactions holds each one in full.
+MAX_TRANSACTIONS_ANSWER = 20_000_000
+# Passing on a transaction can take a while.
+PUBLISH_TIMEOUT = 40
 TEST_NETWORKS = ('testnet', 'testnet4', 'signet', 'regtest')
 STATES = ('OPEN', 'ACCEPTED', 'SETTLED', 'CANCELED')
 # gRPC codes for a caller who is not allowed in, and for trouble that passes.
@@ -60,6 +65,16 @@ class NodeInfo:
 
 
 @dataclass(frozen=True)
+class Coin:
+    """An unspent output on a bitcoin address."""
+
+    txid: str
+    index: int
+    sats: int
+    confirmations: int
+
+
+@dataclass(frozen=True)
 class InvoiceState:
     """An invoice as the node sees it. The two heights are 0 unless a payment is held."""
 
@@ -88,13 +103,13 @@ def _is_public(address):
 class _Connection(http.client.HTTPSConnection):
     """One request to one checked address. The certificate is checked before anything is sent."""
 
-    def __init__(self, host, port, address, certificate, connect_timeout):
+    def __init__(self, host, port, address, certificate, connect_timeout, timeout):
         context = ssl.create_default_context()
         if certificate:
             # Trust exactly this certificate, which is compared below, and no authority.
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
-        super().__init__(host, port, timeout=TIMEOUT, context=context)
+        super().__init__(host, port, timeout=timeout, context=context)
         self.address = address
         self.connect_timeout = connect_timeout
         self.certificate = certificate
@@ -185,16 +200,17 @@ class LndClient:
             raise LndUnavailable('The Lightning node must have an address on the public internet.')
         return addresses
 
-    def _call(self, method, path, body=None):
+    def _call(self, method, path, body=None, timeout=None, largest=MAX_ANSWER):
         """The node's answer to one call. Tries each of the host's checked addresses until one connects."""
+        timeout = timeout or TIMEOUT
         connection, addresses, started = None, self._addresses(), time.monotonic()
 
         def left():
-            return max(0.1, started + TIMEOUT - time.monotonic())
+            return max(0.1, started + timeout - time.monotonic())
 
         for address in addresses[:MAX_ADDRESSES]:
             connection = _Connection(
-                self.host, self.port, address, self.certificate, min(CONNECT_TIMEOUT, left()),
+                self.host, self.port, address, self.certificate, min(CONNECT_TIMEOUT, left()), timeout,
             )
             try:
                 connection.connect()
@@ -213,7 +229,7 @@ class LndClient:
                 {'Grpc-Metadata-macaroon': self.macaroon, 'Accept': 'application/json', 'Connection': 'close'},
             )
             response = connection.getresponse()
-            status, answer = response.status, response.read(MAX_ANSWER + 1)
+            status, answer = response.status, response.read(largest + 1)
         except ssl.SSLCertVerificationError as exc:
             raise LndUnavailable(
                 'The Lightning node did not show the expected certificate, so nothing was sent to it.'
@@ -223,12 +239,12 @@ class LndClient:
         finally:
             timer.cancel()
             connection.close()
-        return self._read(status, answer)
+        return self._read(status, answer, largest)
 
     @staticmethod
-    def _read(status, answer):
+    def _read(status, answer, largest=MAX_ANSWER):
         try:
-            data = json.loads(answer) if len(answer) <= MAX_ANSWER else None
+            data = json.loads(answer) if len(answer) <= largest else None
         except (ValueError, RecursionError):
             data = None
         if not isinstance(data, dict):
@@ -342,6 +358,70 @@ class LndClient:
                 raise
             raise LndUnavailable('The Lightning node could not do this yet. Try again in a moment.') from exc
 
+    # ---------- Bitcoin addresses of the people here ----------
+
+    def watch(self, public_key):
+        """Follow the coins on the address of a public key. The node cannot spend them. Twice is fine."""
+        try:
+            self._call('POST', '/v2/wallet/key/import', {
+                'public_key': base64.b64encode(public_key).decode(), 'address_type': 'WITNESS_PUBKEY_HASH',
+            })
+        except LndRefused as exc:
+            if 'already exists' not in exc.detail:
+                raise
+
+    def coins(self, address):
+        """The unspent coins on a watched address."""
+        data = self._call('POST', '/v2/wallet/utxos', {
+            'min_confs': 0, 'max_confs': 2 ** 31 - 1, 'account': 'imported',
+        }, largest=MAX_TRANSACTIONS_ANSWER)
+        try:
+            return [
+                Coin(
+                    _hex(item['outpoint']['txid_str'], 'transaction').hex(), int(item['outpoint'].get('output_index') or 0),
+                    int(item['amount_sat']), int(item.get('confirmations') or 0),
+                )
+                for item in data.get('utxos') or [] if item['address'] == address
+            ]
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise self._unclear() from exc
+
+    def transactions(self):
+        """Every transaction the node follows, as it describes them."""
+        found = self._call('GET', '/v1/transactions', largest=MAX_TRANSACTIONS_ANSWER).get('transactions') or []
+        if not isinstance(found, list):
+            raise self._unclear()
+        return found
+
+    def publish(self, raw):
+        """Pass on a signed transaction. LndRefused means that the network does not have it."""
+        data = self._call(
+            'POST', '/v2/wallet/tx', {'tx_hex': base64.b64encode(raw).decode()}, timeout=PUBLISH_TIMEOUT,
+        )
+        if data.get('publish_error'):
+            raise LndRefused('The Bitcoin network refused this.', detail=str(data['publish_error'])[:300])
+
+    def deposit_address(self):
+        """An address of the node itself, for coins that go into channels."""
+        address = self._call('GET', '/v1/newaddress?type=UNUSED_WITNESS_PUBKEY_HASH').get('address')
+        if not isinstance(address, str):
+            raise self._unclear()
+        return address
+
+    def funds(self):
+        """What the node itself holds: (sats ready for channels, sats that can be received in sales)."""
+        accounts = self._call('GET', '/v1/balance/blockchain').get('account_balance') or {}
+        channels = self._call('GET', '/v1/channels').get('channels') or []
+        try:
+            own = int((accounts.get('default') or {}).get('confirmed_balance') or 0)
+            room = sum(
+                max(0, int(item.get('remote_balance') or 0) - int(item.get('remote_chan_reserve_sat') or 0))
+                for item in channels if item.get('active')
+            )
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise self._unclear() from exc
+        return own, room
+
 
 # ---------- Whose node ----------
 
@@ -370,6 +450,18 @@ def node_for(user):
         )
     node = LightningNode.objects.filter(user=user).first()
     return node and LndClient(node.url, node.macaroon, node.certificate, allow_private=user.is_staff)
+
+
+def wallet_node():
+    """The site's own node, as the one that watches people's bitcoin addresses, or None if not set up."""
+    if not (settings.LIGHTNING_LND_URL and settings.LIGHTNING_LND_WALLET_MACAROON):
+        return None
+    return LndClient(
+        settings.LIGHTNING_LND_URL,
+        _setting(settings.LIGHTNING_LND_WALLET_MACAROON, 'LIGHTNING_LND_WALLET_MACAROON').hex(),
+        _setting(settings.LIGHTNING_LND_CERT, 'LIGHTNING_LND_CERT').decode('utf-8', 'replace'),
+        allow_private=True,
+    )
 
 
 def check_node(client):

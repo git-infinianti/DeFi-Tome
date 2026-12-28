@@ -282,6 +282,9 @@ LIGHTNING_LND_URL = config('LIGHTNING_LND_URL', default='')
 # A file, or the value in hex. Only invoices:read invoices:write info:read is needed.
 LIGHTNING_LND_MACAROON = config('LIGHTNING_LND_MACAROON', default='')
 LIGHTNING_LND_CERT = config('LIGHTNING_LND_CERT', default='')
+# The key for the test bitcoin on the Wallet page. It can watch addresses and pass on transactions,
+# but not spend the node's own coins. Empty = no bitcoin in wallets.
+LIGHTNING_LND_WALLET_MACAROON = config('LIGHTNING_LND_WALLET_MACAROON', default='')
 # Relays that carry offers between EvrLight apps, comma-separated wss:// addresses. Empty = this site only.
 EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS')
 

@@ -12,7 +12,7 @@ from hdwallet.entropies import BIP39Entropy
 from API.models import MessageChannelPolicy
 from DeFi.models import SwapOffer
 from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
-from Lightning.models import LightningListing, LightningPurchase, LightningSale
+from Lightning.models import BitcoinAddress, LightningListing, LightningPurchase, LightningSale
 from Poker.services import wallet_commitments as poker_commitments
 from User.models import EvrmoreAuthenticationAddress
 
@@ -110,6 +110,12 @@ def replacement_side_effects(user):
         authority_address__in=WalletAddress.objects.filter(wallet__user=user).values('address'),
     ).exists():
         effects.append('Your address checks the poker games. Set that up again with your new address.')
+    bitcoin = BitcoinAddress.objects.filter(user=user, sats__gt=0).first()
+    if bitcoin:
+        effects.append(
+            f'Your bitcoin address changes too. Send away the {bitcoin.sats:,} test sats on it first, '
+            'or you can only reach them with your old recovery words.'
+        )
     return effects
 
 
@@ -141,6 +147,7 @@ def replace_wallet(user, passphrase=''):
             user=user, address__in=retired.addresses.values('address'),
         ).delete()
         TrackedAssetHolding.objects.filter(user=user).delete()
+        BitcoinAddress.objects.filter(user=user).delete()
         wallet.addresses.all().delete()
 
         wallet.entropy = BIP39Entropy.generate(128)

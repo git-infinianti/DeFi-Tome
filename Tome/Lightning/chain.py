@@ -10,10 +10,15 @@ import struct
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from base58 import b58decode_check, b58encode_check
+from base58 import b58decode_check
 from coincurve import PrivateKey, PublicKey
-from Crypto.Hash import RIPEMD160
 from django.core.cache import cache
+from hdwallet import HDWallet
+from hdwallet.crypto import hash160
+from hdwallet.cryptocurrencies import Evrmore
+from hdwallet.derivations import CHANGES, BIP44Derivation
+from hdwallet.entropies import BIP39Entropy
+from hdwallet.libs.base58 import check_encode
 
 from Practice.chain import DUST, SATOSHIS, AtomicTransaction, PracticeError, call, coin_data, practice_network
 from Practice.chain import to_amount, to_sats, user_party
@@ -87,9 +92,11 @@ def _private_key(privkey_hex):
 
 
 def new_key():
-    """A new secret key and its public key, as hex."""
-    key = PrivateKey()
-    return key.secret.hex(), key.public_key.format().hex()
+    """A new secret key and its public key, as hex. Each comes from a wallet that is used for nothing else."""
+    account = HDWallet(Evrmore, network='testnet').from_entropy(
+        BIP39Entropy(BIP39Entropy.generate(256)),
+    ).from_derivation(BIP44Derivation(Evrmore.COIN_TYPE, 0, CHANGES.EXTERNAL_CHAIN, 0))
+    return account.private_key(), account.public_key()
 
 
 def public_key(privkey_hex):
@@ -142,8 +149,8 @@ def _read_lock(script):
 
 
 def lock_address(script):
-    digest = RIPEMD160.new(hashlib.sha256(script).digest()).digest()
-    return b58encode_check(bytes([P2SH_VERSION]) + digest).decode()
+    address = check_encode(bytes([Evrmore.NETWORKS.TESTNET.SCRIPT_ADDRESS_PREFIX]) + hash160(script))
+    return address.decode() if isinstance(address, bytes) else address
 
 
 def _address_script(address, version):
