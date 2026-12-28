@@ -192,15 +192,6 @@ def _get_settlement_token_options(network_mode):
     return ['EVR', *symbols]
 
 
-def _get_settlement_token_units(network_mode):
-    units_by_symbol = {'EVR': 8}
-    for symbol in _get_settlement_token_options(network_mode):
-        if symbol == 'EVR':
-            continue
-        units_by_symbol[symbol] = get_asset_units(symbol, network_mode=network_mode)
-    return units_by_symbol
-
-
 def _step_string_for_units(units):
     normalized_units = max(0, min(8, int(units or 0)))
     if normalized_units == 0:
@@ -700,7 +691,6 @@ def create_listing(request):
         required_stages=ATOMIC_SWAP_REQUIRED_STAGES,
     )
     settlement_token_options = _get_settlement_token_options(current_network)
-    settlement_token_units = _get_settlement_token_units(current_network)
     all_users = User.objects.exclude(id=request.user.id).filter(is_active=True).order_by('username')
 
     if balance_error == 'no_wallet':
@@ -716,19 +706,13 @@ def create_listing(request):
             creator=request.user,
             network_mode=current_network,
         ).order_by('-created_at')[:10]
-        preferred_token = (extra_context or {}).get('preferred_token', 'EVR')
-        settlement_amount_step = _step_string_for_units(
-            settlement_token_units.get(str(preferred_token or 'EVR').strip().upper(), 8),
-        )
         context = {
             'asset_options': asset_options,
             'admin_asset_options': admin_asset_options,
             'settlement_token_options': settlement_token_options,
-            'settlement_amount_step': settlement_amount_step,
             'asset_balances': asset_balances,
             'all_users': all_users,
             'preferred_token': 'EVR',
-            'settlement_token_units': settlement_token_units,
             'network_mode': current_network,
             'nft_image_uri_template': nft_image_uri_template,
             'recent_mint_requests': recent_mint_requests,
@@ -987,6 +971,7 @@ def create_listing(request):
                 preferred_token,
                 current_network,
                 field_label='Settlement amount',
+                strict=True,
             )
         except (InvalidOperation, ValueError) as exc:
             messages.error(request, f'Invalid numeric input: {str(exc)}')
@@ -1088,6 +1073,21 @@ def create_listing(request):
             return _render({'price': price, 'token_offered': token_offered, 'counterparty': counterparty_username, 'expiry_days': expiry_days, 'preferred_token': preferred_token})
 
     return _render({'expiry_days': '7'})
+
+@login_required
+def settlement_token_step(request):
+    """Return the smallest amount of one coin that a swap can ask for.
+
+    The form asks for the chosen coin only. Looking up every tracked coin while
+    building the page made it take one node request per coin.
+    """
+    current_network = get_current_network_mode()
+    symbol = request.GET.get('symbol', '').strip().upper()
+    if symbol not in _get_settlement_token_options(current_network):
+        return JsonResponse({'error': 'Unknown settlement asset.'}, status=404)
+    units = get_asset_units(symbol, network_mode=current_network)
+    return JsonResponse({'step': _step_string_for_units(units)})
+
 
 @login_required
 def listing_detail(request, listing_id):

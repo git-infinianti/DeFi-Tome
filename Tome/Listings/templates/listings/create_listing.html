@@ -43,8 +43,8 @@
                         type="number" 
                         id="price" 
                         name="price" 
-                        step="{{ settlement_amount_step|default:'0.00000001' }}"
-                        min="{{ settlement_amount_step|default:'0.00000001' }}"
+                        step="0.00000001"
+                        min="0.00000001"
                         placeholder="0.00000000"
                         value="{{ price|default:'' }}"
                         required
@@ -70,15 +70,13 @@
 
                 <div class="form-group">
                     <label for="preferred_token">What you want to be paid in</label>
-                    <select id="preferred_token" name="preferred_token" required>
+                    <select id="preferred_token" name="preferred_token" data-step-url="{% url 'settlement_token_step' %}" required>
                         {% for token_symbol in settlement_token_options %}
                             <option value="{{ token_symbol }}" title="{{ token_symbol|asset_tooltip }}" {% if preferred_token == token_symbol %}selected{% endif %}>{{ token_symbol|market_symbol }}</option>
                         {% endfor %}
                     </select>
                     <div class="help-text">EVR is the usual choice. You can also ask for another coin on this network.</div>
                 </div>
-
-                {{ settlement_token_units|json_script:"settlement-token-units-data" }}
 
                 <div class="form-group">
                     <label for="counterparty">Who can accept (optional)</label>
@@ -239,26 +237,35 @@
             const tokenSelect = document.getElementById('token_offered');
             const settlementSelect = document.getElementById('preferred_token');
             const settlementAmountInput = document.getElementById('price');
-            const settlementUnitsData = document.getElementById('settlement-token-units-data');
-            const settlementTokenUnits = settlementUnitsData ? JSON.parse(settlementUnitsData.textContent) : {};
+            const defaultStep = '0.00000001';
 
-            const applySettlementStep = () => {
-                if (!settlementSelect || !settlementAmountInput) return;
-
-                const selectedToken = settlementSelect.value || 'EVR';
-                const units = Number(settlementTokenUnits[selectedToken] ?? 8);
-                const normalizedUnits = Number.isFinite(units) ? Math.max(0, Math.min(8, units)) : 8;
-                const step = normalizedUnits === 0 ? '1' : `0.${'0'.repeat(Math.max(0, normalizedUnits - 1))}1`;
-
+            const setSettlementStep = (step) => {
                 settlementAmountInput.step = step;
                 settlementAmountInput.min = step;
+                settlementAmountInput.placeholder = step === '1' ? '0' : step;
+            };
 
-                if (!settlementAmountInput.value) {
-                    settlementAmountInput.placeholder = normalizedUnits === 0 ? '0' : `0.${'0'.repeat(Math.max(0, normalizedUnits - 1))}1`;
+            // Coins differ in how finely they divide. Look up only the chosen one,
+            // and keep the finest step if that fails: the server checks the amount.
+            const applySettlementStep = async () => {
+                const selectedToken = settlementSelect.value || 'EVR';
+                setSettlementStep(defaultStep);
+                if (selectedToken === 'EVR') return;
+
+                try {
+                    const response = await fetch(
+                        `${settlementSelect.dataset.stepUrl}?symbol=${encodeURIComponent(selectedToken)}`,
+                        { headers: { 'Accept': 'application/json' } },
+                    );
+                    if (!response.ok) return;
+                    const { step } = await response.json();
+                    if (settlementSelect.value === selectedToken) setSettlementStep(step);
+                } catch (error) {
+                    console.warn('Could not look up the coin step', error);
                 }
             };
 
-            if (settlementSelect) {
+            if (settlementSelect && settlementAmountInput) {
                 settlementSelect.addEventListener('change', applySettlementStep);
                 applySettlementStep();
             }
