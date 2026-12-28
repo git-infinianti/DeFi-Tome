@@ -995,10 +995,16 @@ def create_listing(request):
 
         try:
             asset_data = RPC.getassetdata(token_offered)
+            if not isinstance(asset_data, dict) or not asset_data:
+                raise Exception('The Evrmore node could not find this asset.')
             metadata_cid = _get_asset_ipfs_cid(asset_data)
-            if not metadata_cid:
-                raise Exception('The selected unique asset has no on-chain IPFS metadata hash.')
-            metadata_payload = KuboAPIUploader().download_json(metadata_cid)
+            if metadata_cid:
+                metadata_payload = KuboAPIUploader().download_json(metadata_cid)
+            elif asset_data.get('txid') or asset_data.get('txid_hash'):
+                raise Exception('The asset points to a transaction instead of a details file.')
+            else:
+                # Details are optional on Evrmore. The asset name stands in for the title.
+                metadata_payload = {}
             normalized_metadata, metadata_version = validate_unique_asset_metadata(
                 token_offered,
                 metadata_payload,
@@ -1013,6 +1019,16 @@ def create_listing(request):
 
         try:
             with transaction.atomic():
+                # Lock the seller so that two requests can't offer the same item at once.
+                User.objects.select_for_update().get(pk=request.user.pk)
+                if SwapOffer.objects.filter(
+                    Q(status__in=['settling', 'accepted'])
+                    | Q(status='pending', expires_at__gt=timezone.now()),
+                    initiator=request.user,
+                    network_mode=current_network,
+                    offer_token=token_offered,
+                ).exists():
+                    raise ValueError('You are already offering this item. Remove that offer first.')
                 item = ListingItem.objects.create(
                     title=title,
                     description=description,

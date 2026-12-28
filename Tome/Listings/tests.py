@@ -208,6 +208,82 @@ class AtomicSwapCreationTestCase(TestCase):
 		self.assertFalse(Listing.objects.exists())
 		self.assertFalse(NFT.objects.exists())
 
+	def _offer_item_with_asset_data(self, asset_data, download_error=None):
+		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
+		with (
+			patch(
+				'Listings.views._get_user_asset_balances',
+				return_value=({'COLLECTIBLE#007': Decimal('1')}, None),
+			),
+			patch('Listings.views.RPC.getassetdata', return_value=asset_data),
+			patch('Listings.views.KuboAPIUploader.download_json', side_effect=download_error) as download_json,
+			patch('Listings.views.record_atomic_swap_stage_event') as record_event,
+		):
+			record_event.return_value.status = 'broadcasted'
+			response = self.client.post(
+				reverse('create_listing'),
+				{
+					'price': '10',
+					'token_offered': 'COLLECTIBLE#007',
+					'preferred_token': 'EVR',
+					'expiry_days': '7',
+				},
+			)
+		return response, download_json
+
+	def test_item_without_details_can_be_offered(self):
+		response, download_json = self._offer_item_with_asset_data(
+			{'name': 'COLLECTIBLE#007', 'amount': 1, 'units': 0, 'reissuable': 0, 'has_ipfs': 0},
+		)
+
+		self.assertRedirects(response, reverse('available_swap_offers'))
+		download_json.assert_not_called()
+		listing = Listing.objects.get()
+		nft = NFT.objects.get()
+		self.assertEqual(listing.item.title, 'COLLECTIBLE#007')
+		self.assertEqual((nft.metadata_ipfs_cid, nft.image_ipfs_cid), ('', ''))
+		self.assertEqual(SwapOffer.objects.get().offer_token, 'COLLECTIBLE#007')
+
+		detail = self.client.get(reverse('listing_detail', args=[listing.id]))
+		self.assertContains(detail, 'The creator did not attach any details to this item')
+
+	def test_item_can_be_offered_again_only_after_its_offer_ends(self):
+		no_details = {'name': 'COLLECTIBLE#007', 'has_ipfs': 0}
+		self._offer_item_with_asset_data(no_details)
+		first_offer = SwapOffer.objects.get()
+
+		for status in ('pending', 'settling', 'accepted'):
+			with self.subTest(status=status):
+				SwapOffer.objects.update(status=status)
+				response, _download_json = self._offer_item_with_asset_data(no_details)
+				self.assertContains(response, 'You are already offering this item.')
+				self.assertEqual(Listing.objects.count(), 1)
+
+		SwapOffer.objects.update(status='cancelled')
+		response, _download_json = self._offer_item_with_asset_data(no_details)
+
+		self.assertRedirects(response, reverse('available_swap_offers'))
+		self.assertEqual(SwapOffer.objects.exclude(pk=first_offer.pk).get().status, 'pending')
+		self.assertEqual(NFT.objects.filter(token_id='COLLECTIBLE#007').count(), 2)
+
+		SwapOffer.objects.filter(status='pending').update(expires_at=timezone.now() - timedelta(days=1))
+		response, _download_json = self._offer_item_with_asset_data(no_details)
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(NFT.objects.filter(token_id='COLLECTIBLE#007').count(), 3)
+
+	def test_item_whose_details_cannot_be_read_is_still_refused(self):
+		cases = [
+			({'has_ipfs': 1, 'ipfs_hash': 'QmMissing'}, ConnectionError('IPFS is offline.'), 'IPFS is offline.'),
+			({'has_ipfs': 1, 'txid': 'ab' * 32}, None, 'points to a transaction'),
+			(None, None, 'could not find this asset'),
+		]
+		for asset_data, download_error, expected in cases:
+			with self.subTest(asset_data=asset_data):
+				response, _download_json = self._offer_item_with_asset_data(asset_data, download_error)
+				self.assertContains(response, expected)
+				self.assertFalse(Listing.objects.exists())
+
 	@patch(
 		'Listings.views._get_user_asset_balances',
 		return_value=({'TOKEN/ALPHA': Decimal('3')}, None),

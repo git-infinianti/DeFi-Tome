@@ -189,7 +189,9 @@
             </div>
             {% endif %}
 
-            {% if asset_metadata.fields %}
+            {% if nft and not nft.metadata_ipfs_cid %}
+            <div class="nft-info-box">The creator did not attach any details to this item, such as a description or picture.</div>
+            {% elif asset_metadata.fields %}
             <div class="nft-info-box">
                 {% include "media/asset_metadata.html" %}
             </div>
