@@ -62,10 +62,9 @@ rpcpassword=<long random password>
 ```
 
 Turning on an index for an existing node needs a reindex. Never expose the RPC
-port: private keys are sent over it when a transaction is signed. Signing needs
-the **local** endpoint: set `DEFAULT_EVRMORE_RPC_ENDPOINT_MODE=local` so new accounts start
-with it. Older accounts choose it in Settings. The public endpoint is for
-reading only.
+port: private keys are sent over it when a transaction is signed. The site
+uses only the nodes in the `RPC_MAINNET_` and `RPC_TESTNET_` settings. There is no public
+server to fall back on, so a network without a running node shows no live data.
 
 ### Nodes used with older versions
 
@@ -75,8 +74,8 @@ undo that. Treat every wallet created before this release as exposed:
 
 1. Open **Wallet > Replace wallet**, replace the wallet, write down the new recovery
    words, then choose **Move everything**. Repeat on each network you used. Users
-   with an affected wallet see a notice on their wallet page. Moving needs the
-   Local RPC endpoint. If your wallet holds the message channel token, swaps stop
+   with an affected wallet see a notice on their wallet page. Moving needs
+   a running node. If your wallet holds the message channel token, swaps stop
    until the move confirms.
 2. Retire the old node wallet file and its backups; both hold the seeds.
 3. Do not reuse the old addresses.

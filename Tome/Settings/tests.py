@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from .models import UserProfile
 from Tome import rpc_client
@@ -20,7 +20,6 @@ class SettingsNetworkModeTests(TestCase):
 		self.client.get(reverse('settings'))
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertEqual(profile.network_mode, 'testnet')
-		self.assertEqual(profile.rpc_endpoint_mode, 'public')
 
 	def test_change_network_mode_to_mainnet(self):
 		response = self.client.post(
@@ -46,107 +45,37 @@ class SettingsNetworkModeTests(TestCase):
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertEqual(profile.network_mode, 'testnet')
 
-	def test_change_rpc_endpoint_mode_to_local(self):
-		response = self.client.post(
-			reverse('change_rpc_endpoint_mode'),
-			{'rpc_endpoint_mode': 'local'},
-			follow=True,
-		)
-
-		self.assertEqual(response.status_code, 200)
-		profile = UserProfile.objects.get(user=self.user)
-		self.assertEqual(profile.rpc_endpoint_mode, 'local')
-
-	def test_invalid_rpc_endpoint_mode_is_rejected(self):
-		UserProfile.objects.create(user=self.user, rpc_endpoint_mode='public')
-
-		response = self.client.post(
-			reverse('change_rpc_endpoint_mode'),
-			{'rpc_endpoint_mode': 'bad-choice'},
-			follow=True,
-		)
-
-		self.assertEqual(response.status_code, 200)
-		profile = UserProfile.objects.get(user=self.user)
-		self.assertEqual(profile.rpc_endpoint_mode, 'public')
-
 
 class RoutedRpcClientTests(TestCase):
 	def tearDown(self):
 		rpc_client.clear_active_network_mode()
-		rpc_client.clear_active_rpc_endpoint_mode()
 
 	def test_normalize_network_mode_defaults_to_testnet(self):
 		self.assertEqual(rpc_client.normalize_network_mode(None), 'testnet')
 		self.assertEqual(rpc_client.normalize_network_mode('invalid'), 'testnet')
 		self.assertEqual(rpc_client.normalize_network_mode('mainnet'), 'mainnet')
 
-	def test_normalize_rpc_endpoint_mode_defaults_to_public(self):
-		self.assertEqual(rpc_client.normalize_rpc_endpoint_mode(None), 'public')
-		self.assertEqual(rpc_client.normalize_rpc_endpoint_mode('invalid'), 'public')
-		self.assertEqual(rpc_client.normalize_rpc_endpoint_mode('local'), 'local')
-
-	def test_using_rpc_endpoint_mode_restores_the_previous_mode(self):
-		rpc_client.set_active_rpc_endpoint_mode('local')
-
-		with rpc_client.using_rpc_endpoint_mode('public') as active_mode:
-			self.assertEqual(active_mode, 'public')
-			self.assertEqual(rpc_client.get_active_rpc_endpoint_mode(), 'public')
-
-		self.assertEqual(rpc_client.get_active_rpc_endpoint_mode(), 'local')
-
-	@patch('Tome.rpc_client.RoutedEvrmoreClient._get_public_client')
-	@patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
-	def test_testnet_local_mode_uses_only_the_local_client(self, mock_local_client, mock_public_client):
-		local_client = MagicMock()
-		public_client = MagicMock()
-
-		local_client.getblockchaininfo.return_value = {'chain': 'test'}
-		mock_local_client.return_value = local_client
-		mock_public_client.return_value = public_client
-
+	@override_settings(
+		RPC_MAINNET_URL='http://127.0.0.1:8819/', RPC_MAINNET_USER='main', RPC_MAINNET_PASSWORD='pw',
+		RPC_TESTNET_URL='http://192.0.2.7:18819/', RPC_TESTNET_USER='test', RPC_TESTNET_PASSWORD='pw',
+	)
+	@patch('Tome.rpc_client.requests.post')
+	def test_each_network_uses_only_its_own_node(self, mock_post):
+		mock_post.return_value.json.return_value = {'result': 5}
 		routed_client = rpc_client.RoutedEvrmoreClient()
-		rpc_client.set_active_network_mode('testnet')
-		rpc_client.set_active_rpc_endpoint_mode('local')
-		result = routed_client.getblockchaininfo()
+		for network_mode, url, user in (
+			('testnet', 'http://192.0.2.7:18819', 'test'),
+			('mainnet', 'http://127.0.0.1:8819', 'main'),
+			('testnet', 'http://192.0.2.7:18819', 'test'),
+		):
+			with self.subTest(network_mode=network_mode), rpc_client.using_network_mode(network_mode):
+				self.assertEqual(routed_client.getblockcount(), 5)
+				self.assertEqual(mock_post.call_args.args[0], url)
+				self.assertEqual(mock_post.call_args.kwargs['auth'], (user, 'pw'))
 
-		self.assertEqual(result, {'chain': 'test'})
-		local_client.getblockchaininfo.assert_called_once()
-		mock_public_client.assert_not_called()
-
-	@patch('Tome.rpc_client.RoutedEvrmoreClient._get_public_client')
-	@patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
-	def test_public_failure_does_not_fall_back_to_local(self, mock_local_client, mock_public_client):
-		local_client = MagicMock()
-		public_client = MagicMock()
-
-		public_client.getblockchaininfo.side_effect = Exception('public endpoint unavailable')
-		mock_local_client.return_value = local_client
-		mock_public_client.return_value = public_client
-
-		routed_client = rpc_client.RoutedEvrmoreClient()
-		rpc_client.set_active_network_mode('testnet')
-		with self.assertRaises(Exception):
-			routed_client.getblockchaininfo()
-
-		public_client.getblockchaininfo.assert_called_once()
-		mock_local_client.assert_not_called()
-
-	@patch('Tome.rpc_client.RoutedEvrmoreClient._get_public_client')
-	@patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
-	def test_mainnet_local_mode_uses_only_the_local_client(self, mock_local_client, mock_public_client):
-		local_client = MagicMock()
-		public_client = MagicMock()
-
-		local_client.getblockchaininfo.return_value = {'chain': 'main'}
-		mock_local_client.return_value = local_client
-		mock_public_client.return_value = public_client
-
-		routed_client = rpc_client.RoutedEvrmoreClient()
-		rpc_client.set_active_network_mode('mainnet')
-		rpc_client.set_active_rpc_endpoint_mode('local')
-		result = routed_client.getblockchaininfo()
-
-		self.assertEqual(result, {'chain': 'main'})
-		local_client.getblockchaininfo.assert_called_once()
-		mock_public_client.assert_not_called()
+	@override_settings(RPC_TESTNET_URL='http://127.0.0.1:18819/')
+	@patch('Tome.rpc_client.requests.post', side_effect=ConnectionError('node is off'))
+	def test_a_node_that_does_not_answer_is_not_replaced_by_another(self, mock_post):
+		with self.assertLogs('Tome.rpc_client', 'WARNING'), self.assertRaises(ConnectionError):
+			rpc_client.RoutedEvrmoreClient().getblockcount()
+		mock_post.assert_called_once()

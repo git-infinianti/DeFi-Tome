@@ -43,8 +43,8 @@ from Wallet.rpc import (
     create_raw_asset_operation_transaction,
     create_raw_asset_transfer_transaction,
     create_raw_evr_transaction,
-    get_public_restricted_asset_authority_evidence,
-    get_public_transaction_evidence,
+    get_restricted_asset_authority_evidence,
+    get_transaction_evidence,
     sign_and_broadcast_raw_transaction,
 )
 from DeFi.message_channels import record_market_stage_event
@@ -493,7 +493,7 @@ def verify_dec_poker_audit_authority(authority):
         raise ValueError(message)
 
     try:
-        evidence = get_public_restricted_asset_authority_evidence(
+        evidence = get_restricted_asset_authority_evidence(
             authority.restricted_asset_name,
             authority.required_verifier_string,
             authority.required_qualifier_name,
@@ -502,7 +502,7 @@ def verify_dec_poker_audit_authority(authority):
             network_mode=authority.network_mode,
         )
     except Exception as exc:
-        message = f"Unable to verify DEC restricted audit authority on public testnet: {exc}"
+        message = f"Unable to verify DEC restricted audit authority on testnet: {exc}"
         DecPokerAuditAuthority.objects.filter(pk=authority.pk).update(
             last_verified_at=timezone.now(),
             last_verification_evidence={},
@@ -516,7 +516,7 @@ def verify_dec_poker_audit_authority(authority):
         last_verification_error="" if evidence.get("is_authorized") else "Restricted authority requirements were not met.",
     )
     if not evidence.get("is_authorized"):
-        raise ValueError("The configured DEC restricted audit authority is not currently authorized on public testnet.")
+        raise ValueError("The configured DEC restricted audit authority is not currently authorized on testnet.")
     return evidence
 
 
@@ -720,7 +720,7 @@ def publish_dec_poker_market_valuation(actor_user, instance, *, now=None):
     transaction_evidence = {}
     for execution in executions:
         try:
-            transaction_evidence[execution.pk] = get_public_transaction_evidence(
+            transaction_evidence[execution.pk] = get_transaction_evidence(
                 execution.tx_hash,
                 network_mode=instance.network_mode,
                 minimum_confirmations=DEC_MARKET_VALUATION_MIN_CONFIRMATIONS,

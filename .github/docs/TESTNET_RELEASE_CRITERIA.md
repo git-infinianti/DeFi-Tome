@@ -16,7 +16,7 @@ transactions are valid but does not replace a testnet run.
 | 2 | No missing migrations, no system check errors | Same commands | Check per release |
 | 3 | No warnings left unexplained from the deploy check | `manage.py check --deploy` with production settings | Not recorded |
 | 4 | No readable seed, passphrase or private key in the database | Inspect the wallet tables of a migrated copy with `sqlite3` | Not recorded |
-| 5 | Private keys are never sent to the public RPC endpoint | Automated test, plus a proxy capture while creating a wallet and signing | Not recorded |
+| 5 | Private keys are sent only to the operator's own node | Automated test, plus a proxy capture while creating a wallet and signing | Not recorded |
 | 6 | 20 swaps in a row settle on testnet (10 for EVR, 10 for an asset) | Transaction ids, each with 1 or more confirmations and the agreed amounts | **Unmet** |
 | 7 | Every failure drill below ends in the right state | Drill log | Drills 1, 2, 4 and part of 5 pass on regtest; **unmet** on testnet |
 | 8 | Order book: 10 full and 5 partial fills match the chain | Compare executions with transactions | **Unmet** |

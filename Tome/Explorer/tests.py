@@ -59,31 +59,28 @@ class ExplorerViewTests(TestCase):
         # has_prev should be False on page 1
         self.assertFalse(response.context['has_prev'])
 
-    def test_live_data_is_kept_apart_for_each_network_and_connection(self):
-        """After a switch, the page must not show, or wait on, what another connection loaded."""
+    def test_live_data_is_kept_apart_for_each_network(self):
+        """After a switch, the page must not show, or wait on, what the other network loaded."""
         cache.clear()
         self.addCleanup(cache.clear)
         user = User.objects.create_user('switcher', password='pw')
         profile = UserProfile.objects.create(user=user)
         self.client.force_login(user)
 
-        def load(page, network_mode, endpoint_mode, blocks_per_page):
+        def load(page, network_mode, blocks_per_page):
             return {**views._demo_explorer_data(page, network_mode), 'is_live': True}
 
         with patch('Explorer.views._load_live_explorer_data', side_effect=load) as loader:
             for network_mode in ('testnet', 'mainnet'):
-                for endpoint_mode in ('public', 'local'):
-                    with self.subTest(network_mode=network_mode, endpoint_mode=endpoint_mode):
-                        profile.network_mode = network_mode
-                        profile.rpc_endpoint_mode = endpoint_mode
-                        profile.save()
-                        before = self.client.get(reverse('explorer'))
-                        self.assertFalse(before.context['is_live'])
-                        key = f'explorer-reload:{network_mode}:{endpoint_mode}:1'
-                        self.assertContains(before, key)
-                        self.client.get(reverse('explorer') + '?refresh=1')
-                        self.assertEqual(loader.call_args.args[1:], (network_mode, endpoint_mode))
-                        self.assertTrue(self.client.get(reverse('explorer')).context['is_live'])
+                with self.subTest(network_mode=network_mode):
+                    profile.network_mode = network_mode
+                    profile.save()
+                    before = self.client.get(reverse('explorer'))
+                    self.assertFalse(before.context['is_live'])
+                    self.assertContains(before, f'explorer-reload:{network_mode}:1')
+                    self.client.get(reverse('explorer') + '?refresh=1')
+                    self.assertEqual(loader.call_args.args[1], network_mode)
+                    self.assertTrue(self.client.get(reverse('explorer')).context['is_live'])
 
 
 class TransactionOutputNormalizationTests(TestCase):

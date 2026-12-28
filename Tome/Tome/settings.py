@@ -224,7 +224,6 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@defitome.com
 
 # Evrmore RPC routing defaults
 DEFAULT_EVRMORE_NETWORK = config('DEFAULT_EVRMORE_NETWORK', default=config('NETWORK', default='testnet'))
-DEFAULT_EVRMORE_RPC_ENDPOINT_MODE = config('DEFAULT_EVRMORE_RPC_ENDPOINT_MODE', default='public')
 # Operator gates applied to every transaction-submitting RPC call.
 CHAIN_BROADCAST_PAUSED = config('CHAIN_BROADCAST_PAUSED', default=False, cast=bool)
 MAINNET_BROADCAST_ENABLED = config('MAINNET_BROADCAST_ENABLED', default=False, cast=bool)
@@ -269,16 +268,6 @@ RPC_TESTNET_PATH = config('RPC_TESTNET_PATH', default='/')
 RPC_TESTNET_URL = config('RPC_TESTNET_URL', default='') or None
 
 RPC_TIMEOUT_SECONDS = config('RPC_TIMEOUT_SECONDS', default=10, cast=int)
-RPC_PUBLIC_TIMEOUT_SECONDS = config('RPC_PUBLIC_TIMEOUT_SECONDS', default=10, cast=int)
-
-EVRMORE_PUBLIC_RPC_MAINNET_URL = config(
-    'EVRMORE_PUBLIC_RPC_MAINNET_URL',
-    default='https://evr-rpc-mainnet.evrmorecoin.org/rpc',
-)
-EVRMORE_PUBLIC_RPC_TESTNET_URL = config(
-    'EVRMORE_PUBLIC_RPC_TESTNET_URL',
-    default='https://evr-rpc-testnet.evrmorecoin.org/rpc',
-)
 
 # DEC casino routing for instance fees and game-spend settlements.
 DEC_SYSTEM_FEE_ADDRESS = config('DEC_SYSTEM_FEE_ADDRESS', default='')

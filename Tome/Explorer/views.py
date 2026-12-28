@@ -17,11 +17,8 @@ from Tome.rpc_client import (
     NETWORK_TESTNET,
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
-    get_active_rpc_endpoint_mode,
     get_current_network_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
     using_network_mode,
 )
 from concurrent.futures import ThreadPoolExecutor
@@ -154,14 +151,12 @@ def _rpc_call(method_name, *args):
     raise AttributeError(f'RPC method {method_name} is unavailable')
 
 
-def _routed_rpc_call(network_mode, endpoint_mode, method_name, *args):
+def _routed_rpc_call(network_mode, method_name, *args):
     set_active_network_mode(network_mode)
-    set_active_rpc_endpoint_mode(endpoint_mode)
     try:
         return _rpc_call(method_name, *args)
     finally:
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
 
 def _demo_explorer_data(page, network_mode, blocks_per_page=10):
@@ -200,16 +195,16 @@ def _demo_explorer_data(page, network_mode, blocks_per_page=10):
     }
 
 
-def _load_live_explorer_data(page, network_mode, endpoint_mode, blocks_per_page=10):
+def _load_live_explorer_data(page, network_mode, blocks_per_page=10):
     with ThreadPoolExecutor(max_workers=6, thread_name_prefix='explorer-rpc') as executor:
         block_count_future = executor.submit(
-            _routed_rpc_call, network_mode, endpoint_mode, 'getblockcount'
+            _routed_rpc_call, network_mode, 'getblockcount'
         )
         blockchain_future = executor.submit(
-            _routed_rpc_call, network_mode, endpoint_mode, 'getblockchaininfo'
+            _routed_rpc_call, network_mode, 'getblockchaininfo'
         )
         mining_future = executor.submit(
-            _routed_rpc_call, network_mode, endpoint_mode, 'getmininginfo'
+            _routed_rpc_call, network_mode, 'getmininginfo'
         )
         block_count = int(block_count_future.result())
         blockchain_info = blockchain_future.result()
@@ -226,14 +221,14 @@ def _load_live_explorer_data(page, network_mode, endpoint_mode, blocks_per_page=
 
         hash_futures = {
             height: executor.submit(
-                _routed_rpc_call, network_mode, endpoint_mode, 'getblockhash', height
+                _routed_rpc_call, network_mode, 'getblockhash', height
             )
             for height in heights
         }
         hashes = {height: future.result() for height, future in hash_futures.items()}
         block_futures = {
             height: executor.submit(
-                _routed_rpc_call, network_mode, endpoint_mode, 'getblock', block_hash
+                _routed_rpc_call, network_mode, 'getblock', block_hash
             )
             for height, block_hash in hashes.items()
         }
@@ -284,14 +279,12 @@ def explorer(request):
     except ValueError:
         page = 1
     
-    endpoint_mode = get_active_rpc_endpoint_mode()
-    cache_key = f'explorer:{selected_network_mode}:{endpoint_mode}:{page}'
+    cache_key = f'explorer:{selected_network_mode}:{page}'
     if request.GET.get('refresh') == '1':
         try:
             context = _load_live_explorer_data(
                 page,
                 selected_network_mode,
-                endpoint_mode,
                 blocks_per_page=blocks_per_page,
             )
             cache.set(cache_key, context, timeout=30)

@@ -17,7 +17,6 @@ from Media.kubo_api import KuboAPIUploader
 from Tome.rpc_client import (
     RPC,
     BroadcastBlockedError,
-    KeyExposureError,
     assert_broadcast_allowed,
     using_network_mode,
 )
@@ -125,7 +124,7 @@ def build_payload(announcement):
 
 
 def _explain(exc):
-    if isinstance(exc, (AnnouncementError, BroadcastBlockedError, KeyExposureError)):
+    if isinstance(exc, (AnnouncementError, BroadcastBlockedError)):
         return str(exc)
     if 'insufficient evr' in str(exc).lower():
         return 'There is not enough EVR at the address that controls this asset to pay the network fee.'

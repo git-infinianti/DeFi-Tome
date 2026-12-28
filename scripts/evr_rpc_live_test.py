@@ -25,9 +25,7 @@ from Wallet.rpc import (
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -138,28 +136,16 @@ def _redact_scan_result(scan_result):
 
 
 def main():
-    force_public_only = os.getenv('EVR_LIVE_TEST_FORCE_PUBLIC', '1').strip().lower() not in ('0', 'false', 'no')
-
     report = {
         'timestamp_utc': datetime.now(timezone.utc).isoformat(),
         'network': 'testnet',
-        'endpoint_mode': 'public_only_forced' if force_public_only else 'routed_mode',
         'health': {},
         'accounts': {},
         'transactions': [],
         'errors': [],
     }
 
-    original_get_backends = RPC._get_backends
-
-    if force_public_only:
-        # Force the routed client to use only public RPC, never local fallback.
-        RPC._get_backends = lambda network_mode, rpc_endpoint_mode: [
-            ('public', RPC._get_public_client(network_mode))
-        ]
-
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('public')
 
     try:
         for method_name, fn in (
@@ -391,9 +377,7 @@ def main():
     except Exception as exc:
         report['errors'].append(f'Unhandled test execution error: {exc}')
     finally:
-        RPC._get_backends = original_get_backends
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(report, indent=2, sort_keys=True))
 

@@ -17,9 +17,7 @@ from Wallet.wallet import Wallet
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -47,7 +45,6 @@ def main():
     system_addr = system_wallet.get_address(0)
 
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('local')
 
     report = {
         'asset_name': asset_name,
@@ -77,7 +74,6 @@ def main():
 
     finally:
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(report, indent=2, sort_keys=True))
 

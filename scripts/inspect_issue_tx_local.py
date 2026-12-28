@@ -15,9 +15,7 @@ django.setup()
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -29,7 +27,6 @@ def main():
     asset_name = sys.argv[2]
 
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('local')
 
     report = {
         'txid': txid,
@@ -53,7 +50,6 @@ def main():
             report['getassetdata_error'] = str(exc)
     finally:
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(report, indent=2, sort_keys=True))
 

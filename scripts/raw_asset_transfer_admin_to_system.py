@@ -18,9 +18,7 @@ from Wallet.wallet import Wallet
 from Wallet.rpc import create_and_send_asset_transfer_transaction
 from Tome.rpc_client import (
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -46,12 +44,10 @@ def main():
         'asset_name': asset_name,
         'from': from_address,
         'to': to_address,
-        'endpoint_mode': 'local',
         'fee_evr': str(fee_evr) if fee_evr is not None else None,
     }
 
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('local')
 
     try:
         tx = create_and_send_asset_transfer_transaction(
@@ -73,7 +69,6 @@ def main():
 
     finally:
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(report, indent=2, sort_keys=True))
 

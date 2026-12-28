@@ -14,7 +14,6 @@ from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from Tome.rpc_client import (
     RPC,
     BroadcastBlockedError,
-    KeyExposureError,
     using_network_mode,
 )
 from Wallet.asset_names import normalize_asset_name
@@ -106,7 +105,7 @@ def call(method, *args):
     """Call the node, turning a connection problem into one clear message."""
     try:
         return getattr(RPC, method)(*args)
-    except (BroadcastBlockedError, KeyExposureError):
+    except BroadcastBlockedError:
         raise
     except Exception as exc:
         raise NodeUnavailable(
@@ -509,7 +508,7 @@ _REASONS = (
 
 def explain(exc):
     """A message for people about why a transaction was not sent."""
-    if isinstance(exc, (PracticeError, BroadcastBlockedError, KeyExposureError)):
+    if isinstance(exc, (PracticeError, BroadcastBlockedError)):
         return str(exc)
     text = str(exc).lower()
     for reason, message in _REASONS:

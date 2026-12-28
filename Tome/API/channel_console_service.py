@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
-from Tome.rpc_client import get_active_rpc_endpoint_mode, get_current_network_mode, using_network_mode
+from Tome.rpc_client import get_current_network_mode, using_network_mode
 from Wallet.asset_names import normalize_asset_name
 from Wallet.models import WalletAddress
 from Wallet.rpc import (
@@ -733,15 +733,13 @@ def _scan_channel_console_assets(asset_pattern, count, start, resolved_network_m
     valid = []
     pending = []
     invalid = []
-    subscribed_channels = None
-    if get_active_rpc_endpoint_mode() == 'local':
-        try:
-            subscribed_channels = {
-                str(channel_name or '').strip()
-                for channel_name in (evrmore_rpc.view_all_message_channels() or [])
-            }
-        except Exception:
-            subscribed_channels = None
+    try:
+        subscribed_channels = {
+            str(channel_name or '').strip()
+            for channel_name in (evrmore_rpc.view_all_message_channels() or [])
+        }
+    except Exception:
+        subscribed_channels = None
 
     for asset_name in asset_names:
         if '~' not in asset_name:
