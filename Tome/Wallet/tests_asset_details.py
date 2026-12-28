@@ -2,6 +2,7 @@ import json
 from unittest.mock import patch
 
 import httpx
+import requests
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
@@ -14,7 +15,9 @@ from Media.test_asset_metadata import SPEC_EXAMPLE
 from User.testing import confirm_password_recently
 from Wallet.asset_details import AssetDetailsForm
 from Wallet.models import AssetCreationRequest, TrackedAsset
+from Wallet.rpc import BroadcastUncertain
 
+CID = 'QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8'
 UPLOAD = 'Media.kubo_api.KuboAPIUploader.upload_fileobj'
 
 
@@ -46,7 +49,7 @@ class AssetDetailsFormTests(SimpleTestCase):
 
 class AssetWizardDetailsTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user('maker', password='testpass', is_staff=True)
+        self.user = User.objects.create_user('maker', password='testpass')
         self.client.force_login(self.user)
         confirm_password_recently(self.client)
         self.url = reverse('asset_creation_wizard')
@@ -76,7 +79,7 @@ class AssetWizardDetailsTests(TestCase):
     def store(self, file_obj, *, only_hash=False, **options):
         if not only_hash:
             self.stored.append(json.loads(file_obj.read()))
-        return KuboUploadResult(name='metadata.json', cid='QmDetails', size=1)
+        return KuboUploadResult(name='metadata.json', cid=CID, size=1)
 
     def submit(self, execution_mode, **fields):
         return self.client.post(self.url, {
@@ -89,9 +92,9 @@ class AssetWizardDetailsTests(TestCase):
         self.assertRedirects(response, self.url)
         self.assertEqual(self.stored, [{'symbol': 'LEMONADE', 'name': 'Lemonade Gift', 'forsale': True}])
         issue = self.create_raw.call_args.kwargs['operation_payload']['issue']
-        self.assertEqual((issue['has_ipfs'], issue['ipfs_hash']), (1, 'QmDetails'))
-        self.assertEqual(TrackedAsset.objects.get(symbol='LEMONADE').ipfs_hash, 'QmDetails')
-        self.assertContains(self.client.get(self.url), '<code>QmDetails</code>')
+        self.assertEqual((issue['has_ipfs'], issue['ipfs_hash']), (1, CID))
+        self.assertEqual(TrackedAsset.objects.get(symbol='LEMONADE').ipfs_hash, CID)
+        self.assertContains(self.client.get(self.url), '<code>' + CID + '</code>')
 
     def test_a_check_stores_nothing_and_keeps_what_was_typed(self):
         response = self.submit('preflight', **details({'name': 'Lemonade Gift'}))
@@ -109,7 +112,7 @@ class AssetWizardDetailsTests(TestCase):
             with self.subTest(failure=failure):
                 self.upload.side_effect = failure
                 response = self.submit('broadcast', **details({'name': 'Lemonade Gift'}))
-                self.assertContains(response, 'Start IPFS on the computer that runs this site')
+                self.assertContains(response, 'Nothing was published. Try again later')
                 self.assertContains(response, 'value="Lemonade Gift"')
         self.broadcast.assert_not_called()
         self.assertFalse(TrackedAsset.objects.exists())
@@ -122,10 +125,48 @@ class AssetWizardDetailsTests(TestCase):
         self.assertEqual(self.create_raw.call_args.kwargs['operation_payload']['issue']['has_ipfs'], 0)
         self.upload.assert_not_called()
 
+    def test_a_file_address_that_evrmore_would_not_accept_is_refused(self):
+        for bad in (f'R{CID[1:]}', CID[:-1], 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', '<b>'):
+            for kind, name in (('main', 'LEMONADE'), ('unique', 'LEMONADE#one')):
+                with self.subTest(bad=bad, kind=kind):
+                    response = self.submit(
+                        'broadcast', details_mode='file', ipfs_hash=bad, asset_kind=kind, asset_name=name,
+                    )
+                    self.assertContains(response, 'The file address (CID) is not valid')
+        self.create_raw.assert_not_called()
+
     def test_page_says_when_storage_is_not_running(self):
         self.assertNotContains(self.client.get(self.url), 'IPFS Desktop')
         with patch('Wallet.views.storage_is_ready', return_value=False):
+            self.assertContains(self.client.get(self.url), 'Please try again later')
+            self.user.is_staff = True
+            self.user.save()
             self.assertContains(self.client.get(self.url), 'IPFS Desktop')
+
+    def test_failures_are_explained_without_server_details(self):
+        node_error = "Failed to create raw transaction: {'code': -8, 'message': %r}"
+        for failure, explanation in (
+            (requests.ConnectionError("host='192.168.0.9'"), 'The Evrmore node could not be reached'),
+            (Exception(node_error % "asset_name 'LEMONADE' has already been used"), 'The name LEMONADE is already taken'),
+            (Exception(node_error % 'Something new'), 'The network said: Something new'),
+        ):
+            with self.subTest(explanation=explanation):
+                self.create_raw.side_effect = failure
+                response = self.submit('broadcast', details_mode='none')
+                self.assertContains(response, explanation)
+                self.assertNotContains(response, '192.168')
+        self.create_raw.side_effect = Exception('Authorization asset input not found: LEMONADE!')
+        response = self.submit('broadcast', details_mode='none', asset_kind='sub', asset_name='LEMONADE/ONE')
+        self.assertContains(response, 'Your wallet does not hold LEMONADE!')
+        self.broadcast.assert_not_called()
+
+    def test_an_unconfirmed_send_says_what_to_check(self):
+        self.broadcast.side_effect = BroadcastUncertain("host='192.168.0.9'", txid='maybe-sent')
+        response = self.submit('broadcast', details_mode='none')
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Check transaction maybe-sent before trying again')
+        self.assertNotContains(page, '192.168')
 
     def test_image_upload_returns_its_address(self):
         url = reverse('media_upload_image')

@@ -253,7 +253,7 @@ class AssetCreationServiceTests(TestCase):
         mock_broadcast,
         _mock_network,
     ):
-        user = User.objects.create_user(username='asset-admin', is_staff=True)
+        user = User.objects.create_user(username='asset-maker')
 
         result = create_asset_for_user(
             user=user,
@@ -277,23 +277,27 @@ class AssetCreationWizardTests(TestCase):
         self.regular_user = User.objects.create_user(username='wizard-user', password='testpass')
 
     @patch('Wallet.views._active_network_mode', return_value='testnet')
-    def test_admin_can_open_asset_creation_wizard(self, _mock_network):
+    def test_page_shows_what_each_kind_costs(self, _mock_network):
         self.client.force_login(self.admin_user)
         confirm_password_recently(self.client)
 
         response = self.client.get(reverse('asset_creation_wizard'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Preflight and Broadcast')
-        self.assertContains(response, 'Administrator')
+        self.assertContains(response, 'Create it')
+        self.assertContains(response, 'data-cost="1500"')
 
-    def test_non_admin_is_redirected_from_asset_creation_wizard(self):
+    def test_anyone_signed_in_can_open_it_and_others_cannot(self):
         self.client.force_login(self.regular_user)
         confirm_password_recently(self.client)
 
         response = self.client.get(reverse('asset_creation_wizard'))
 
-        self.assertRedirects(response, reverse('portfolio'))
+        self.assertContains(response, 'Create a coin or item')
+        self.assertNotContains(response, 'Staff')
+        self.assertRedirects(self.client.get('/wallet/portfolio/admin/assets/create/'), reverse('asset_creation_wizard'))
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('asset_creation_wizard')).status_code, 302)
 
     @patch('Wallet.views._active_network_mode', return_value='testnet')
     @patch('Wallet.views._derive_user_wif_for_address', return_value='source-wif')
@@ -309,7 +313,7 @@ class AssetCreationWizardTests(TestCase):
         _mock_wif,
         _mock_network,
     ):
-        self.client.force_login(self.admin_user)
+        self.client.force_login(self.regular_user)
         confirm_password_recently(self.client)
 
         response = self.client.post(reverse('asset_creation_wizard'), {
@@ -321,7 +325,7 @@ class AssetCreationWizardTests(TestCase):
             'execution_mode': 'preflight',
         })
 
-        self.assertContains(response, 'Nothing was published yet')
+        self.assertContains(response, 'Nothing was created or paid yet')
         self.assertContains(response, 'value="WIZROOT"')
         self.assertFalse(mock_create_asset.call_args.kwargs['broadcast'])
 

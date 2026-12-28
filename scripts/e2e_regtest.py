@@ -667,9 +667,116 @@ def scenario_expired(world):
     check(world.snapshot(asset) == before, 'balances changed for an expired offer')
 
 
+def tag_address(world, account, label):
+    """Put a label on the account's own address. After get_tx_tag_address_hex in Evrmore's
+    test/functional/feature_raw_restricted_assets.py (MIT License, The Evrmore Core Developers)."""
+    from Wallet.rpc import (
+        _resolve_burn_address,
+        broadcast_signed_transaction,
+        create_raw_asset_operation_transaction,
+        sign_raw_transaction,
+    )
+    raw = create_raw_asset_operation_transaction(
+        from_address=account.address, operation_address=account.address,
+        operation_payload={'tag_addresses': {
+            'qualifier': label, 'addresses': [account.address],
+            'change_quantity': int(world.node.asset(account.address, label)),
+        }},
+        burn_amount_evr=Decimal('0.1'), burn_address=_resolve_burn_address('add_null_qualifier_tag'),
+        authorization_asset_name=label, authorization_change_output_required=False,
+    )
+    broadcast_signed_transaction(sign_raw_transaction(raw['raw_tx'], wif_keys=[account.wif]))
+    world.mine()
+
+
+def scenario_create(world):
+    """An ordinary user creates every kind of asset and gets all the change back
+
+    The checks of the recorded fields and of bad IPFS hashes follow Evrmore's own
+    test/functional/feature_rawassettransactions.py and feature_raw_restricted_assets.py
+    (MIT License, The Evrmore Core Developers).
+    """
+    from django.contrib.messages import get_messages
+    from django.urls import reverse
+    from Wallet.asset_creation import ASSET_KINDS
+    from Wallet.rpc import _resolve_burn_address
+
+    node, maker, stranger = world.node, world.make_user('maker'), world.make_user('stranger')
+    for account in (maker, stranger):
+        world.send_evr(world.operator, account, Decimal('4000'))
+        world.mine()
+
+    def submit(account, kind, name, mode='broadcast', **fields):
+        response = world.client(account).post(reverse('asset_creation_wizard'), {
+            'asset_kind': kind, 'asset_name': name, 'quantity': '5', 'units': '0', 'details_mode': 'file',
+            'ipfs_hash': cid, 'verifier_string': '#MAKERS', 'execution_mode': mode, **fields,
+        })
+        return ' '.join(str(message) for message in get_messages(response.wsgi_request))
+
+    def pending():
+        return node.rpc('getrawmempool')
+
+    cid = 'QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8'
+    bad_cid = f'R{cid[1:]}'
+    world.metadata['payload'] = {}
+    fees = []
+    # Each name needs a control token or label that an earlier one brought.
+    for kind, name, control in (
+        ('main', 'MAKER', None),
+        ('sub', 'MAKER/SMALL', 'MAKER!'),
+        ('unique', 'MAKER#one', 'MAKER!'),
+        ('messaging_channel', 'MAKER~NEWS', 'MAKER!'),
+        ('qualifier', '#MAKERS', None),
+        ('sub_qualifier', '#MAKERS/#GOLD', '#MAKERS'),
+        ('restricted', '$MAKER', 'MAKER!'),
+    ):
+        evr = node.evr(maker.address)
+        held = node.asset(maker.address, control) if control else None
+        if kind == 'restricted':
+            refused = submit(maker, kind, name)
+            check('did not accept the rule' in refused, f'an address without the label was accepted: {refused}')
+            tag_address(world, maker, '#MAKERS')
+            evr = node.evr(maker.address)
+        refused = submit(maker, kind, name, ipfs_hash=bad_cid)
+        check('not created' in refused and not pending(), f'{name} was accepted with a bad file address: {refused}')
+        checked = submit(maker, kind, name, mode='preflight')
+        check('would accept' in checked and not pending(), f'checking {name}: {checked}')
+        said = submit(maker, kind, name)
+        check(len(pending()) == 1, f'{name} was not sent: {said}')
+        again = submit(maker, kind, name)
+        check(len(pending()) == 1, f'{name} was paid for twice: {again}')
+
+        transaction = node.rpc('getrawtransaction', pending()[0], True)
+        burn_address = _resolve_burn_address(ASSET_KINDS[kind].burn_key)
+        paid_to = {address for output in transaction['vout'] for address in output['scriptPubKey'].get('addresses', [])}
+        check(paid_to <= {maker.address, burn_address}, f'{name} paid someone else: {paid_to}')
+        world.mine()
+        fee = evr - node.evr(maker.address) - ASSET_KINDS[kind].cost
+        check(0 < fee < MAX_FEE, f'{name} cost {fee} EVR more than the price')
+        fees.append(fee)
+        check(node.asset(maker.address, name) > 0, f'the maker does not hold {name}')
+        single = kind in ('unique', 'messaging_channel')
+        data = node.rpc('getassetdata', name)
+        check(
+            (data['amount'], data['units'], data['has_ipfs'], data['ipfs_hash']) == (1 if single else 5, 0, 1, cid),
+            f'the blockchain records {name} as {data}',
+        )
+        if control:
+            check(node.asset(maker.address, control) == held, f'{control} did not come back after making {name}')
+    check(node.asset(maker.address, 'MAKER!') == 1, 'the maker lost the control token')
+
+    evr = node.evr(stranger.address)
+    for kind, name in (('main', 'MAKER'), ('sub', 'MAKER/FAKE'), ('unique', 'MAKER#fake')):
+        said = submit(stranger, kind, name)
+        check(not pending() and 'not created' in said, f'a stranger could make {name}: {said}')
+    check(node.evr(stranger.address) == evr, 'a refused request cost the stranger EVR')
+    return f'highest network fee {max(fees)} EVR'
+
+
 SCENARIOS = {
     'transfer': scenario_transfer,
     'issue': scenario_issue,
+    'create': scenario_create,
     'swap-evr': scenario_swap_evr,
     'swap-asset': scenario_swap_asset,
     'lowercase-tag': scenario_lowercase_tag,
@@ -696,7 +803,7 @@ def run(world, names):
             outcome, detail = 'FAIL', f'{type(exc).__name__}: {exc}'
             if not isinstance(exc, CheckFailed):
                 traceback.print_exc()
-        print(f'{outcome}  {name:<13} {scenario.__doc__}' + (f'\n      {detail}' if detail else ''), flush=True)
+        print(f'{outcome}  {name:<13} {scenario.__doc__.splitlines()[0]}' + (f'\n      {detail}' if detail else ''), flush=True)
         # Leave the next scenario a running node and an empty mempool.
         if world.node.process.poll() is not None:
             world.node.start()

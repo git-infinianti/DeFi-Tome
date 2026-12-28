@@ -136,7 +136,7 @@ def media_upload_image(request):
         )
     except Exception:
         logger.exception('An image could not be stored on IPFS.')
-        return JsonResponse({'error': 'File storage (IPFS) did not accept the image. Is it running?'}, status=503)
+        return JsonResponse({'error': 'File storage (IPFS) is not available right now.'}, status=503)
     IPFSUpload.objects.create(user=request.user, original_filename=result.name, ipfs_hash=result.cid)
     return JsonResponse({'url': f'ipfs://{result.cid}'})
 

@@ -1,4 +1,6 @@
 from django.urls import path
+from django.views.generic import RedirectView
+
 from . import views
 
 urlpatterns = [
@@ -9,7 +11,8 @@ urlpatterns = [
     path('portfolio/transactions/', views.wallet_transactions, name='wallet_transactions'),
     path('portfolio/send/', views.send_funds, name='send_funds'),
     path('portfolio/receive/', views.recieve_funds, name='recieve_funds'),
-    path('portfolio/admin/assets/create/', views.asset_creation_wizard, name='asset_creation_wizard'),
+    path('portfolio/assets/create/', views.asset_creation_wizard, name='asset_creation_wizard'),
+    path('portfolio/admin/assets/create/', RedirectView.as_view(pattern_name='asset_creation_wizard')),
     path('portfolio/admin/messaging-channels/', views.messaging_channel_management, name='messaging_channel_management'),
     path('portfolio/sync-balance/', views.sync_balance, name='sync_balance'),
     path('portfolio/validate-address/', views.validate_address, name='validate_address'),

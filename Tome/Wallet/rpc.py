@@ -2606,6 +2606,10 @@ def create_and_send_unfreeze_asset_transaction(
         replaceable=replaceable,
     )
 
+def _has_holder_rule(payload):
+    return isinstance(payload, dict) and bool({'issue_restricted', 'reissue_restricted'} & set(payload))
+
+
 def create_raw_transaction(inputs, outputs, locktime=0, replaceable=False):
     """
     Create a raw transaction on the Evrmore network.
@@ -2629,10 +2633,18 @@ def create_raw_transaction(inputs, outputs, locktime=0, replaceable=False):
         script_replacements = []
         local_asset_script_replacements = []
         address_occurrences = {}
+        entries = list(_output_entries(outputs))
+        # The node checks a holder rule against the address it is given, so an output
+        # with one keeps the real address and the others get the temporary ones.
+        rule_addresses = {address for address, payload in entries if _has_holder_rule(payload)}
 
-        for address, payload in _output_entries(outputs):
-            occurrence = address_occurrences.get(address, 0)
-            address_occurrences[address] = occurrence + 1
+        for address, payload in entries:
+            # Occurrence 0 keeps the real address.
+            occurrence = address_occurrences.get(address, 1 if address in rule_addresses else 0)
+            if _has_holder_rule(payload):
+                occurrence = 0
+            else:
+                address_occurrences[address] = occurrence + 1
 
             rpc_address = address
             if occurrence:
