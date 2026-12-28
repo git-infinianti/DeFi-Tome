@@ -6,7 +6,7 @@ from django.core.mail import send_mail
 from django.conf import settings as django_settings
 from django.urls import reverse
 from django.http import JsonResponse
-from User.models import EmailVerification
+from User.models import EmailVerification, TwoStepSignIn
 from User.password_check import password_required
 from User.social_auth import PROVIDERS
 from .models import UserProfile
@@ -74,7 +74,11 @@ def settings(request):
         if provider.is_configured or provider.key in connected_accounts
     ]
 
+    two_step = TwoStepSignIn.objects.filter(user=request.user).first()
+
     context = {
+        'two_step': two_step,
+        'backup_codes_left': two_step.backup_codes.count() if two_step else 0,
         'sign_in_methods': sign_in_methods,
         'email_verification': email_verification,
         'user_profile': user_profile,

@@ -28,6 +28,7 @@ from .social_auth import (
     fetch_identity,
     new_flow_secrets,
 )
+from .two_step import finish_sign_in
 from .views import _requested_next_url
 
 
@@ -135,9 +136,8 @@ def _sign_in_or_sign_up(request, provider, identity, next_url):
         account.label = identity.label
         account.last_authenticated_at = timezone.now()
         account.save(update_fields=['label', 'last_authenticated_at'])
-        auth_login(request, account.user, backend=LOGIN_BACKEND)
-        messages.success(request, 'Login successful!')
-        return redirect(next_url or 'home')
+        account.user.backend = LOGIN_BACKEND
+        return finish_sign_in(request, account.user, next_url)
 
     if not identity.email or not identity.email_verified:
         messages.error(request, f'Verify your email address with {provider.name} first, then try again.')
