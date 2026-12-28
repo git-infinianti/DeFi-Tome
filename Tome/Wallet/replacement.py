@@ -12,6 +12,7 @@ from hdwallet.entropies import BIP39Entropy
 from API.models import MessageChannelPolicy
 from DeFi.models import SwapOffer
 from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
+from Poker.services import wallet_commitments as poker_commitments
 from User.models import EvrmoreAuthenticationAddress
 
 from .addresses import key_matches_address
@@ -84,6 +85,7 @@ def wallet_commitments(user):
         commitments.append('Cancel your open market orders.')
     if DecPokerGameInstance.objects.filter(vault_profile__wallet__user=user).exists():
         commitments.append('This wallet pays out poker games, so it cannot be replaced here.')
+    commitments.extend(poker_commitments(user))
     return commitments
 
 

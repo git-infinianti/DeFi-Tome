@@ -116,6 +116,7 @@ Rehearse this on a separate machine at least once a quarter.
 
 | Job | How often |
 | --- | --- |
+| `run_poker_tables --network testnet` | 2 minutes |
 | `reconcile_swap_settlements --network testnet` | 5 minutes |
 | `reconcile_market_fills --network testnet` | 5 minutes |
 | `reconcile_unique_mint_requests --network testnet` | 5 minutes |
@@ -192,6 +193,31 @@ publish its opening event is refused and can be retried.
 A hand marked `reconciliation_required` took the wager but may not have paid the
 reward. Check its `reward_txid` and the player's address, pay manually if it is
 owed, and record the transaction id. The app never retries by itself.
+
+## Player-against-player tables
+
+People play Texas Hold'em against each other at `/poker/`. Each paid table has its
+own address, which holds every entry until the game ends. The winner gets all of
+them, minus the network fee. Paid tables work on testnet only.
+
+`run_poker_tables` plays expired turns, checks entry payments, sends refunds and
+prizes, and closes tables that nobody started. Open pages do the same work, so
+this job matters most when everyone has left. A running game can't be cancelled.
+
+The job never sends a payment again by itself when it isn't sure what happened. It
+marks the payment `check`, keeps looking it up, and counts it in `need_a_person`.
+Find these in the admin under poker tables and seats. If the payment turns up on
+the network, the job clears the mark. If the transaction is still unknown to the
+node after an hour:
+
+- **Refund or prize:** run `run_poker_tables --retry-table <table id>`. The new
+  payment spends the same entries, so the network can only accept one of the two.
+- **Entry:** run `run_poker_tables --release-entry <seat id>`. This frees the seat.
+  If that entry confirms later, the app does not return it. Send it back by hand
+  from the table's address.
+
+Both commands refuse to act on a payment the node can still find. Check that the
+node is fully synced before you use them.
 
 ## Incidents
 

@@ -11,6 +11,7 @@ MINUTE = 60
 TESTNET = ['--network', 'testnet']
 # (command, seconds between runs)
 CHAIN_JOBS = [
+    (['run_poker_tables', *TESTNET], 2 * MINUTE),
     (['reconcile_swap_settlements', *TESTNET], 5 * MINUTE),
     (['reconcile_market_fills', *TESTNET], 5 * MINUTE),
     (['reconcile_unique_mint_requests', *TESTNET], 5 * MINUTE),

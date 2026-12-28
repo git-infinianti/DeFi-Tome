@@ -60,6 +60,9 @@ class PokerTable(models.Model):
     prize_status = models.CharField(max_length=8, choices=PRIZE_CHOICES, default=PRIZE_NONE)
     prize_txid = models.CharField(max_length=100, blank=True)
     payment_error = models.TextField(blank=True)
+    prize_sent_at = models.DateTimeField(null=True, blank=True)
+    # When the blockchain was last asked about this table's payments.
+    checked_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -113,14 +116,23 @@ class PokerSeat(models.Model):
     entry_txid = models.CharField(max_length=100, blank=True)
     # Where the entry came from, so a refund goes back to the same address.
     entry_address = models.CharField(max_length=128, blank=True)
+    # Which output of the entry payment reached the table's address, once confirmed.
+    entry_output = models.PositiveIntegerField(null=True, blank=True)
     refund_txid = models.CharField(max_length=100, blank=True)
+    refund_sent_at = models.DateTimeField(null=True, blank=True)
+    # Set when someone with a paid entry leaves before the start. Free seats are deleted instead.
+    left_at = models.DateTimeField(null=True, blank=True)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ('position',)
         constraints = [
-            models.UniqueConstraint(fields=('table', 'player'), name='poker_seat_one_per_player'),
-            models.UniqueConstraint(fields=('table', 'position'), name='poker_seat_position_unique'),
+            models.UniqueConstraint(
+                fields=('table', 'player'), condition=models.Q(left_at__isnull=True), name='poker_seat_one_per_player',
+            ),
+            models.UniqueConstraint(
+                fields=('table', 'position'), condition=models.Q(left_at__isnull=True), name='poker_seat_position_unique',
+            ),
         ]
 
     def __str__(self):
