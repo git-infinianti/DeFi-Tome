@@ -127,6 +127,7 @@ def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, not
         raise LightningError('There is only one of this item, so the quantity must be 1.')
     assert_broadcast_allowed('sendrawtransaction', 'testnet')
     chain.asset_units(asset)
+    chain.check_spent_index(user_addresses(user), asset)
     held = _holding(user, asset)
     if held < max_quantity:
         raise LightningError(f'You have {held} {asset} to sell. Choose a largest quantity up to that.')
@@ -195,6 +196,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
     if address != order['script_address']:
         raise LightningError('The lock address of this order is not right.')
     chain.asset_units(listing.asset_name)
+    chain.check_spent_index(user_addresses(listing.seller), listing.asset_name)
     unpaid = listing.sales.filter(status=LightningSale.WAITING)
     if buyer_nostr_pubkey and unpaid.filter(buyer_nostr_pubkey=buyer_nostr_pubkey).count() >= MAX_UNPAID_PER_BUYER:
         raise LightningError('Pay for your other orders first.')

@@ -32,6 +32,10 @@ a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the w
 
 ## Set up
 
+The Evrmore testnet node needs `spentindex=1` in its `evrmore.conf`, next to `txindex`, `addressindex`
+and `assetindex`. After adding it, start the node once with `-reindex`, which can take hours. Without
+it the site refuses to sell. The Docker setup has it already.
+
 In the project folder, with the site's Python environment switched on:
 
 | System | Commands |

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from base58 import b58decode_check, b58encode_check
 from coincurve import PrivateKey, PublicKey
 from Crypto.Hash import RIPEMD160
+from django.core.cache import cache
 
 from Practice.chain import DUST, SATOSHIS, AtomicTransaction, PracticeError, call, coin_data, practice_network
 from Practice.chain import to_amount, to_sats, user_party
@@ -384,6 +385,27 @@ def find_spend(funding):
                     'The Evrmore node cannot say who opened the lock. It must run with spentindex=1.'
                 )
     return next((spend for spend in spends if spend.preimage_hex), spends[0] if spends else None)
+
+
+def check_spent_index(addresses, asset):
+    """Refuse to sell while the node keeps no list of who spent what: the seller could not get paid.
+
+    Tried on the coin that paid for the transaction in which the asset arrived.
+    """
+    if not addresses or cache.get('lightning-spent-index'):
+        return
+    with _network():
+        held = call('getaddressutxos', {'addresses': addresses, 'assetName': asset}) or []
+        transaction = _read_transaction(held[0]['txid'])[0] if held else None
+        if transaction is None:
+            return
+        txid, index = transaction.inputs[0][:2]
+        if not _ask('getspentinfo', {'txid': txid, 'index': index}, absent='unable to get spent info'):
+            raise LightningError(
+                'Selling for bitcoin needs one more setting on the Evrmore node: spentindex=1 in evrmore.conf, '
+                'and one start with -reindex.'
+            )
+    cache.set('lightning-spent-index', True, 3600)
 
 
 def _read_spend(txid, index, spender):

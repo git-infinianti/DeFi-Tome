@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from coincurve import PublicKey
+from django.core.cache import cache
 from django.test import SimpleTestCase
 
 from Lightning import chain
@@ -192,6 +193,16 @@ class ReadingTests(NodeCase):
         self.node(gettxout=None, getrawtransaction=transactions)
         with self.assertRaisesMessage(LightningError, 'spentindex=1'):
             chain.find_spend(FUNDING)
+
+    def test_selling_needs_spentindex(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        held = [{'txid': TRADE['funding_txid']}]
+        self.node(getaddressutxos=held, getrawtransaction=transactions)
+        with self.assertRaisesMessage(LightningError, 'spentindex=1'):
+            chain.check_spent_index(['address'], 'SWAPASSET')
+        self.node(getaddressutxos=held, getrawtransaction=transactions, getspentinfo={'txid': TRADE['funding_txid']})
+        chain.check_spent_index(['address'], 'SWAPASSET')
 
 
 class AssetTests(NodeCase):
