@@ -1,0 +1,43 @@
+"""Practice area home, first-time setup and history."""
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.shortcuts import redirect
+
+from User.password_check import password_required
+
+from . import issuer as issuers
+from .models import ChainAction, LendingMarket, PriceSource, SavingsDesk
+from .page import attempt, practice_page, practice_view
+
+
+@practice_view
+def testnet_home(request):
+    def load():
+        from .pools import list_pools
+        return {
+            'pools': list_pools(),
+            'market_count': LendingMarket.objects.count(),
+            'desk_count': SavingsDesk.objects.count(),
+            'source_count': PriceSource.objects.filter(is_active=True).count(),
+        }
+    return practice_page(request, 'practice/home.html', load)
+
+
+@login_required
+@user_passes_test(lambda user: user.is_staff)
+@password_required('set up the practice area', recent_ok=True)
+@practice_view
+def practice_setup(request):
+    if request.method == 'POST':
+        if attempt(request, issuers.set_up, request.user, request.POST.get('root_name')):
+            messages.success(request, 'The practice area is being set up. It is ready after the next block.')
+        return redirect('practice_setup')
+    return practice_page(request, 'practice/setup.html', dict)
+
+
+@login_required
+@practice_view
+def transactions(request):
+    return practice_page(request, 'practice/transactions.html', lambda: {
+        'actions': ChainAction.objects.filter(user=request.user)[:200],
+    })

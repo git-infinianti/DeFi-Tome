@@ -1,0 +1,14 @@
+/* Practice area pages. Colors and controls come from app-theme.css. */
+.practice .panel { padding: 1.5rem; margin-bottom: 1.5rem; }
+.practice .panel h2 { margin-top: 0; }
+.practice-note { color: var(--app-muted); margin: 0 0 1.5rem; }
+.practice-waiting ul { margin: 0; padding-left: 1.25rem; }
+.practice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; }
+.practice-grid .panel { margin-bottom: 0; }
+.practice dl { margin: 0 0 1rem; }
+.practice dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--app-line); }
+.practice dt { color: var(--app-muted); }
+.practice dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.practice-quote { border-color: var(--app-accent, var(--app-line)); }
+.practice .table-wrap { overflow-x: auto; }
+.practice .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 1rem; }

@@ -1,0 +1,515 @@
+"""Atomic Evrmore transactions for the practice area.
+
+Evrmore has no smart contracts. It has assets, and transactions that several people can
+fund at once and that happen completely or not at all. Everything in the practice area is
+one such transaction: coins go one way, and a pool share, a loan ticket or another coin
+comes back in the same step.
+
+Works with Evrmore 1.1 and with the 2.0 testnet build, whose assets can carry a toll.
+"""
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
+
+from Tome.rpc_client import (
+    RPC,
+    BroadcastBlockedError,
+    KeyExposureError,
+    using_network_mode,
+)
+from Wallet.asset_names import normalize_asset_name
+from Wallet.models import WalletAddress, WalletProfile
+from Wallet.rpc import (
+    _estimate_signed_tx_size_bytes,
+    _resolve_burn_address,
+    _resolve_fee_satoshis,
+    create_raw_transaction,
+    sign_raw_transaction,
+    signed_transaction_id,
+)
+
+from .models import ChainAction
+
+NETWORK = 'testnet'
+EVR = 'EVR'
+SATOSHIS = 100_000_000
+DUST = 546
+# Mined coins cannot be spent for this many blocks.
+COINBASE_MATURITY = 100
+MAX_INPUTS_PER_COIN = 100
+# Evrmore 2.0 toll limits, from src/amount.h.
+MIN_TOLL = 5_000
+MAX_TOLL = 1_000_000_000 * SATOSHIS
+# Amounts travel to the node as JSON numbers, which are exact up to 2^53.
+MAX_EXACT = 2 ** 53
+
+ISSUE_COSTS = {
+    'main': ('issue_asset', 500 * SATOSHIS),
+    'sub': ('issue_sub_asset', 100 * SATOSHIS),
+    'channel': ('issue_msg_channel_asset', 100 * SATOSHIS),
+    'unique': ('issue_unique_asset', 5 * SATOSHIS),
+}
+
+
+class PracticeError(Exception):
+    """Something did not happen. The message is safe to show, and nothing was sent."""
+
+
+class NodeUnavailable(PracticeError):
+    """The Evrmore node did not answer."""
+
+
+@contextmanager
+def practice_network():
+    """The practice area always uses the test network, whatever the visitor has selected."""
+    with using_network_mode(NETWORK):
+        yield
+
+
+# ---------- Amounts ----------
+
+def to_sats(amount):
+    return int((Decimal(str(amount)) * SATOSHIS).to_integral_value(rounding=ROUND_DOWN))
+
+
+def to_amount(sats):
+    return (Decimal(int(sats)) / SATOSHIS).quantize(Decimal('0.00000001'))
+
+
+def parse_amount(value, coin, label='Amount'):
+    """Read an amount someone typed. It must fit the coin's decimal places."""
+    try:
+        amount = Decimal(str(value).strip())
+    except InvalidOperation as exc:
+        raise PracticeError(f'{label} must be a number.') from exc
+    if not amount.is_finite() or amount <= 0:
+        raise PracticeError(f'{label} must be more than zero.')
+    if amount > 21_000_000_000:
+        raise PracticeError(f'{label} is larger than any Evrmore coin supply.')
+    if round_down(amount, coin) != amount:
+        places = coin_units(coin)
+        raise PracticeError(
+            f'{coin} only comes in whole numbers.' if places == 0
+            else f'{coin} has at most {places} decimal places.'
+        )
+    return amount
+
+
+def round_down(amount, coin):
+    """The most of a coin that can be sent without going over amount."""
+    return Decimal(amount).quantize(Decimal(1).scaleb(-coin_units(coin)), rounding=ROUND_DOWN)
+
+
+# ---------- Reading the network ----------
+
+def call(method, *args):
+    """Call the node, turning a connection problem into one clear message."""
+    try:
+        return getattr(RPC, method)(*args)
+    except (BroadcastBlockedError, KeyExposureError):
+        raise
+    except Exception as exc:
+        raise NodeUnavailable(
+            f'The Evrmore test network did not answer ({method}). Check that your testnet node is running, then try again.'
+        ) from exc
+
+
+def coin_data(coin):
+    """What the network knows about an asset. Raises PracticeError when it does not exist."""
+    if coin == EVR:
+        return {'name': EVR, 'units': 8, 'amount': Decimal(21_000_000_000)}
+    data = call('getassetdata', coin)
+    if not isinstance(data, dict) or not data.get('name'):
+        raise PracticeError(f'{coin} does not exist on the test network yet.')
+    return data
+
+
+def coin_units(coin):
+    return int(coin_data(coin).get('units') or 0)
+
+
+def normalize_coin(value):
+    """A coin name someone typed. Only coins that come in amounts can be used here."""
+    coin = normalize_asset_name(value)
+    if not coin:
+        raise PracticeError('Choose a coin.')
+    if coin != EVR and (coin[0] in '$#' or any(mark in coin for mark in '#~!')):
+        raise PracticeError('Use EVR or an ordinary coin here. One-of-a-kind items and special assets do not work.')
+    coin_data(coin)
+    return coin
+
+
+@dataclass(frozen=True)
+class Output:
+    """A spendable output of one address."""
+
+    txid: str
+    index: int
+    address: str
+    coin: str
+    sats: int
+    height: int = 0
+
+
+def spendable_outputs(addresses, coin):
+    """Outputs that can be spent now, including those made since the last block.
+
+    Unconfirmed outputs only count when one of our own transactions made them, because
+    another person could still replace theirs.
+    """
+    addresses = list(addresses)
+    if not addresses:
+        return []
+    request = {'addresses': addresses}
+    if coin != EVR:
+        request['assetName'] = coin
+    confirmed = call('getaddressutxos', request) or []
+    pending = call('getaddressmempool', {'addresses': addresses}, True) or []
+
+    # A real prevtxid marks a spend. Evrmore reports new assets with a negative amount too.
+    spends = [item for item in pending if str(item.get('prevtxid') or '').strip('0')]
+    spent = {(item['prevtxid'], int(item['prevout'])) for item in spends}
+    ours = {item['txid'] for item in spends}
+    made = [item for item in pending if not str(item.get('prevtxid') or '').strip('0')]
+    unknown = {item['txid'] for item in made} - ours
+    if unknown:
+        ours.update(ChainAction.objects.filter(txid__in=unknown).values_list('txid', flat=True))
+
+    outputs = [
+        Output(item['txid'], int(item['outputIndex']), item['address'], coin, int(item['satoshis']), int(item['height']))
+        for item in confirmed
+    ]
+    outputs += [
+        Output(item['txid'], int(item['index']), item['address'], coin, abs(int(item['satoshis'])))
+        for item in made
+        if item['txid'] in ours and (item.get('assetName') or EVR) == coin
+    ]
+    return sorted(
+        (output for output in outputs if output.sats > 0 and (output.txid, output.index) not in spent),
+        key=lambda output: (-output.sats, output.txid, output.index),
+    )
+
+
+def balance(addresses, coin):
+    """How much of a coin these addresses can spend now."""
+    if isinstance(addresses, str):
+        addresses = [addresses]
+    return to_amount(sum(output.sats for output in spendable_outputs(addresses, coin)))
+
+
+def outstanding(asset, vault_address):
+    """How much of a share or receipt coin is in people's hands.
+
+    The whole supply is made at once and kept in the vault, so the rest is what was handed out.
+    """
+    supply = Decimal(str(coin_data(asset)['amount']))
+    return supply - balance(vault_address, asset)
+
+
+def confirmations(txid):
+    """Confirmations of a transaction, or None when the node does not know it."""
+    try:
+        data = RPC.getrawtransaction(txid, True)
+        return int(data.get('confirmations') or 0)
+    except Exception:
+        return None
+
+
+# ---------- Taking part in a transaction ----------
+
+@dataclass(frozen=True)
+class Party:
+    """Someone whose coins a transaction spends."""
+
+    keys: dict = field(repr=False)
+    change: str
+    # A vault spends everything it has of a coin. Two transactions priced on the same
+    # vault balance then always spend the same outputs, so the network accepts only one.
+    spend_all: bool = False
+
+    @property
+    def addresses(self):
+        return list(self.keys)
+
+
+def user_party(user):
+    """All test network addresses of a person's wallet. Change goes to the main one."""
+    wallet = getattr(user, 'user_wallet', None)
+    if wallet is None:
+        raise PracticeError('Create a wallet first.')
+    from Listings.dec_service import _primary_address_and_wif
+    primary, wif = _primary_address_and_wif(user, NETWORK)
+    main = WalletProfile.objects.filter(
+        wallet=wallet, network_mode=NETWORK, is_main=True,
+    ).values_list('address__address', flat=True).first()
+    keys = {primary: wif}
+    for record in WalletAddress.objects.filter(wallet=wallet, network_mode=NETWORK):
+        if record.wif:
+            keys[record.address] = record.wif
+    return Party(keys=keys, change=main if main in keys else primary)
+
+
+def user_addresses(user):
+    """The addresses to look at for what a person holds. Never creates a wallet."""
+    wallet = getattr(user, 'user_wallet', None)
+    if wallet is None:
+        return []
+    return list(WalletAddress.objects.filter(
+        wallet=wallet, network_mode=NETWORK,
+    ).values_list('address', flat=True))
+
+
+def vault_party(record):
+    return Party(keys={record.address: record.wif}, change=record.address, spend_all=True)
+
+
+def new_vault():
+    """A fresh address of the site's own wallet."""
+    from Listings.dec_service import (
+        _ensure_external_address,
+        _ensure_system_user,
+        _ensure_wallet,
+        _next_external_index,
+    )
+    wallet = _ensure_wallet(_ensure_system_user())
+    with practice_network():
+        return _ensure_external_address(wallet, NETWORK, _next_external_index(wallet, NETWORK))
+
+
+def toll_for(sent, toll_per_coin):
+    """The toll on Evrmore 2.0 for sending some of an asset, as CalculateToll works it out."""
+    return min(MAX_TOLL, max(MIN_TOLL, sent * toll_per_coin // SATOSHIS))
+
+
+class AtomicTransaction:
+    """Several transfers, and at most one new asset, in one all-or-nothing transaction.
+
+    payer pays the network fee, what it costs to issue an asset, and any tolls.
+    """
+
+    def __init__(self, payer):
+        self.payer = payer
+        self.moves = []
+        self.issue = None
+        self.fee = Decimal(0)
+
+    def move(self, sender, to_address, coin, amount, message='', expires=0):
+        """Send some of a coin. message is an IPFS hash, which Evrmore stores with the transfer."""
+        sats = to_sats(amount)
+        if sats <= 0:
+            raise PracticeError(f'The amount of {coin} is too small.')
+        if message and coin == EVR:
+            raise ValueError('Only asset transfers can carry a message.')
+        self.moves.append((sender, to_address, coin, sats, message, int(expires)))
+
+    def issue_asset(self, kind, name, to_address, *, quantity=1, units=0, metadata_cid='', owner=None):
+        """Create an asset. owner holds the owner token of the asset it belongs to."""
+        if self.issue:
+            raise ValueError('Evrmore allows one kind of new asset per transaction.')
+        self.issue = {
+            'kind': kind, 'name': name, 'to': to_address, 'quantity': quantity, 'units': units, 'cid': metadata_cid,
+        }
+        if kind != 'main':
+            token = f'{name.partition("/")[0].partition("#")[0].partition("~")[0]}!'
+            self.move(owner, owner.change, token, 1)
+
+    # ---------- Building ----------
+
+    def _collect(self):
+        """Pick the outputs to spend for every coin except the payer's EVR."""
+        needs = {}
+        parties = {}
+        for sender, _to, coin, sats, _message, _expires in self.moves:
+            key = (id(sender), coin)
+            parties[key] = sender
+            needs[key] = needs.get(key, 0) + sats
+        picked = {}
+        for key, sats in needs.items():
+            party, coin = parties[key], key[1]
+            if party is self.payer and coin == EVR:
+                continue
+            picked[key] = (party, coin, sats, self._pick(party, coin, sats))
+        return picked, needs.get((id(self.payer), EVR), 0)
+
+    def _pick(self, party, coin, sats):
+        chosen, total = [], 0
+        for output in spendable_outputs(party.addresses, coin):
+            if (total >= sats and not party.spend_all) or len(chosen) >= MAX_INPUTS_PER_COIN:
+                break
+            if coin == EVR and self._is_immature(output):
+                continue
+            chosen.append(output)
+            total += output.sats
+        if total < sats:
+            raise PracticeError(self._shortage(party, coin, sats, total))
+        return chosen
+
+    def _shortage(self, party, coin, sats, total):
+        needed, has = (f'{to_amount(value).normalize():f}' for value in (sats, total))
+        if party is self.payer:
+            return f'You need {needed} {coin} for this, including network costs, and have {has} {coin} ready to spend.'
+        return f'There is not enough {coin} available right now: {needed} needed, {has} available.'
+
+    def _is_immature(self, output):
+        if not output.height:
+            return False
+        if not hasattr(self, '_height'):
+            self._height = int(call('getblockcount'))
+        if self._height - output.height + 1 >= COINBASE_MATURITY:
+            return False
+        source = call('getrawtransaction', output.txid, True)
+        return bool(source['vin'] and source['vin'][0].get('coinbase'))
+
+    def _tolls(self, transfers, inputs):
+        """EVR due to toll addresses. Assets on Evrmore 1.1 never have a toll."""
+        due = {}
+        burn = None
+        for coin in {coin for _address, coin, *_rest in transfers if coin != EVR and not coin.endswith('!')}:
+            data = coin_data(coin)
+            toll = to_sats(data.get('toll_amount') or 0)
+            if toll <= 0:
+                continue
+            burn = burn or _resolve_burn_address('global_burn_address')
+            for address, name, sats, *_rest in transfers:
+                if name != coin or address == burn:
+                    continue
+                before = sum(item.sats for item in inputs if item.coin == coin and item.address == address)
+                if sats > before:
+                    target = data['toll_address']
+                    due[target] = due.get(target, 0) + toll_for(sats - before, toll)
+        return due
+
+    def build(self):
+        """Create and sign the transaction, and check that it does exactly what was asked."""
+        picked, payer_evr = self._collect()
+        inputs, transfers = [], []
+        for party, coin, needed, outputs in picked.values():
+            inputs += outputs
+            change = sum(output.sats for output in outputs) - needed
+            if change:
+                # Back to the output it came from, so that no toll is due on change.
+                target = party.change if party.spend_all or coin == EVR else outputs[-1].address
+                transfers.append((target, coin, change, '', 0))
+        for _sender, address, coin, sats, message, expires in self.moves:
+            transfers.append((address, coin, sats, message, expires))
+
+        for address, sats in self._tolls(transfers, inputs).items():
+            transfers.append((address, EVR, sats, '', 0))
+            payer_evr += sats
+        if self.issue:
+            burn_key, cost = ISSUE_COSTS[self.issue['kind']]
+            transfers.append((_resolve_burn_address(burn_key), EVR, cost, '', 0))
+            payer_evr += cost
+
+        fee = _resolve_fee_satoshis(None, len(inputs) + 1, len(transfers) + 2)
+        for _attempt in range(6):
+            funding = self._pick(self.payer, EVR, payer_evr + fee)
+            change = sum(output.sats for output in funding) - payer_evr - fee
+            final = [*transfers, (self.payer.change, EVR, change, '', 0)] if change >= DUST else transfers
+            spent = [*inputs, *funding]
+            raw = create_raw_transaction(
+                [{'txid': output.txid, 'vout': output.index} for output in spent], self._outputs(final),
+            )
+            needed = _resolve_fee_satoshis(
+                None, len(spent), len(final), tx_size_bytes=_estimate_signed_tx_size_bytes(raw, len(spent)),
+            )
+            if needed <= fee:
+                break
+            fee = needed
+        else:
+            raise PracticeError('The network fee could not be worked out. Try again in a moment.')
+
+        self._verify(raw, spent, final)
+        self.fee = to_amount(sum(o.sats for o in spent if o.coin == EVR) - sum(t[2] for t in final if t[1] == EVR))
+        keys = {}
+        for party in [self.payer, *(sender for sender, *_rest in self.moves)]:
+            keys.update(party.keys)
+        used = sorted({output.address for output in spent})
+        signed = sign_raw_transaction(raw, wif_keys=[keys[address] for address in used])
+        return {'signed': signed, 'txid': signed_transaction_id(signed), 'fee': self.fee}
+
+    def _outputs(self, transfers):
+        coins, assets = {}, []
+        for address, coin, sats, message, expires in transfers:
+            if coin == EVR:
+                coins[address] = coins.get(address, 0) + sats
+            elif message:
+                assets.append({address: {'transferwithmessage': {
+                    coin: sats / SATOSHIS, 'message': message, 'expire_time': expires,
+                }}})
+            else:
+                assets += [{address: {'transfer': {coin: part}}} for part in _exact_parts(sats)]
+        outputs = [{address: f'{to_amount(sats):f}'} for address, sats in coins.items()] + assets
+        if self.issue:
+            # Evrmore looks for the new asset in the last output.
+            outputs.append({self.issue['to']: self._issue_payload()})
+        return outputs
+
+    def _issue_payload(self):
+        issue = self.issue
+        payload = {
+            'asset_name': issue['name'],
+            'asset_quantity': issue['quantity'],
+            'units': issue['units'],
+            'reissuable': 0,
+            'has_ipfs': int(bool(issue['cid'])),
+        }
+        if issue['cid']:
+            payload['ipfs_hash'] = issue['cid']
+        return {'issue' if issue['kind'] in ('main', 'sub') else '_issue_new_asset': payload}
+
+    def _verify(self, raw, spent, transfers):
+        """Compare the node's reading of the transaction with what was asked, before signing."""
+        decoded = call('decoderawtransaction', raw)
+        wanted, found = {}, {}
+        for address, coin, sats, *_rest in transfers:
+            wanted[address, coin] = wanted.get((address, coin), 0) + sats
+        if self.issue:
+            issue = self.issue
+            wanted[issue['to'], issue['name']] = to_sats(issue['quantity'])
+            if issue['kind'] in ('main', 'sub'):
+                wanted[issue['to'], f'{issue["name"]}!'] = SATOSHIS
+        for output in decoded['vout']:
+            script = output['scriptPubKey']
+            address = (script.get('addresses') or [None])[0]
+            asset = script.get('asset')
+            if asset:
+                coin, sats = asset['name'], to_sats(asset.get('amount', 1))
+            else:
+                coin, sats = EVR, to_sats(output['value'])
+            found[address, coin] = found.get((address, coin), 0) + sats
+        sources = {(item['txid'], int(item['vout'])) for item in decoded['vin']}
+        if found != wanted or sources != {(output.txid, output.index) for output in spent}:
+            raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
+
+
+def _exact_parts(sats):
+    """An asset amount as JSON numbers that keep every digit."""
+    if sats < MAX_EXACT:
+        return [sats // SATOSHIS if sats % SATOSHIS == 0 else sats / SATOSHIS]
+    whole, rest = divmod(sats, SATOSHIS)
+    return [whole, *([rest / SATOSHIS] if rest else [])]
+
+
+# ---------- Explaining a refusal ----------
+
+_REASONS = (
+    ('asset-not-exist', 'That asset is not in a block yet. Wait for the next block (about a minute) and try again.'),
+    ('too-long-mempool-chain', 'Too much has happened here since the last block. Wait about a minute and try again.'),
+    ('mempool-conflict', 'Someone else was just ahead of you, so the numbers changed. Look again and retry.'),
+    ('missing inputs', 'Someone else was just ahead of you, so the numbers changed. Look again and retry.'),
+    ('missingorspent', 'Someone else was just ahead of you, so the numbers changed. Look again and retry.'),
+    ('premature-spend', 'Mined coins can only be spent after 100 blocks.'),
+    ('insufficient-toll', 'The toll on this asset changed. Try again in a moment.'),
+)
+
+
+def explain(exc):
+    """A message for people about why a transaction was not sent."""
+    if isinstance(exc, (PracticeError, BroadcastBlockedError, KeyExposureError)):
+        return str(exc)
+    text = str(exc).lower()
+    for reason, message in _REASONS:
+        if reason in text:
+            return message
+    return 'The Evrmore network did not accept this, so nothing was sent. Try again in a moment.'
