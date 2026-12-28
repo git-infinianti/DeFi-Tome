@@ -32,6 +32,12 @@ class SettingsNetworkModeTests(TestCase):
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertEqual(profile.network_mode, 'mainnet')
 
+	def test_changing_network_returns_only_to_pages_of_this_site(self):
+		page = reverse('asset_creation_wizard')
+		for wanted, result in ((page, page), ('https://example.com/', reverse('settings')), ('//example.com', reverse('settings'))):
+			response = self.client.post(reverse('change_network_mode'), {'network_mode': 'testnet', 'next': wanted})
+			self.assertRedirects(response, result, fetch_redirect_response=False)
+
 	def test_invalid_network_mode_is_rejected(self):
 		UserProfile.objects.create(user=self.user, network_mode='testnet')
 

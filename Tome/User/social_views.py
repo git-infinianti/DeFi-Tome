@@ -28,7 +28,7 @@ from .social_auth import (
     fetch_identity,
     new_flow_secrets,
 )
-from .views import _requested_next_url
+from .next_url import requested_next_url
 
 
 FLOW_SESSION_KEY = 'social_auth_flow'
@@ -62,7 +62,7 @@ def social_start(request, provider_key):
         **new_flow_secrets(),
         'provider': provider.key,
         'link_user_id': request.user.pk,
-        'next': _requested_next_url(request),
+        'next': requested_next_url(request),
         'started_at': int(time.time()),
     }
     request.session[FLOW_SESSION_KEY] = flow

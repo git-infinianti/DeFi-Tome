@@ -689,6 +689,51 @@ def tag_address(world, account, label):
     world.mine()
 
 
+def scenario_new_account(world):
+    """A new account without staff rights makes a wallet and its first coin, only through the site"""
+    from django.contrib.auth.models import User
+    from django.contrib.messages import get_messages
+    from django.test import Client
+    from django.urls import reverse
+    from Wallet.models import WalletAddress
+
+    user = User.objects.create_user('newcomer', password='e2e-only')
+    client = Client()
+    client.force_login(user)
+    page = reverse('asset_creation_wizard')
+
+    def create(mode):
+        """Press a button on the form, then answer the password question as a browser would."""
+        form = {
+            'asset_kind': 'main', 'asset_name': 'NEWCOMER', 'quantity': '5', 'units': '0',
+            'details_mode': 'none', 'execution_mode': mode,
+        }
+        response = client.post(page, form)
+        if b'name="confirm_password"' in response.content:
+            response = client.post(page, {**form, 'confirm_password': 'e2e-only'})
+        return ' '.join(str(message) for message in get_messages(response.wsgi_request))
+
+    without_wallet = create('broadcast')
+    check('no wallet yet' in without_wallet, f'without a wallet: {without_wallet}')
+    client.post(reverse('portfolio'), {'action': 'create_wallet', 'wallet_name': 'First'})
+    client.get(reverse('portfolio'))
+    address = WalletAddress.objects.get(
+        wallet__user=user, network_mode='testnet', account=0, index=0, is_change=False,
+    ).address
+    without_coins = create('broadcast')
+    check('EVR' in without_coins and not world.node.rpc('getrawmempool'), f'without coins: {without_coins}')
+    world.send_evr(world.operator, SimpleNamespace(address=address), Decimal('501'))
+    world.mine()
+    checked = create('preflight')
+    check('would accept' in checked, f'the check failed: {checked}')
+    said = create('broadcast')
+    world.mine()
+    check(world.node.asset(address, 'NEWCOMER') == 5, f'the coin was not made: {said}')
+    left = world.node.evr(address)
+    check(Decimal('0.5') < left < 1, f'{left} EVR came back')
+    return without_coins
+
+
 def scenario_create(world):
     """An ordinary user creates every kind of asset and gets all the change back
 
@@ -777,6 +822,7 @@ SCENARIOS = {
     'transfer': scenario_transfer,
     'issue': scenario_issue,
     'create': scenario_create,
+    'new-account': scenario_new_account,
     'swap-evr': scenario_swap_evr,
     'swap-asset': scenario_swap_asset,
     'lowercase-tag': scenario_lowercase_tag,

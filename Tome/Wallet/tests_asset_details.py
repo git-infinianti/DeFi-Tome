@@ -14,7 +14,7 @@ from Media.models import IPFSUpload
 from Media.test_asset_metadata import SPEC_EXAMPLE
 from User.testing import confirm_password_recently
 from Wallet.asset_details import AssetDetailsForm
-from Wallet.models import AssetCreationRequest, TrackedAsset
+from Wallet.models import AssetCreationRequest, TrackedAsset, UserWallet
 from Wallet.rpc import BroadcastUncertain
 
 CID = 'QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8'
@@ -143,12 +143,26 @@ class AssetWizardDetailsTests(TestCase):
             self.user.save()
             self.assertContains(self.client.get(self.url), 'IPFS Desktop')
 
+    def test_page_says_what_is_missing_before_anything_is_filled_in(self):
+        self.assertContains(self.client.get(self.url), 'You need a wallet first')
+        UserWallet.objects.create(user=self.user, name='Main', entropy='00' * 16)
+        with patch('Wallet.views.RPC.getaddressbalance', return_value={'balance': 1250000000}):
+            page = self.client.get(self.url)
+        self.assertContains(page, 'Your wallet has 12.5 EVR')
+        self.assertNotContains(page, 'You need a wallet first')
+        self.assertNotContains(page, 'disabled>')
+        with patch('Wallet.views.RPC.getaddressbalance', side_effect=requests.ConnectionError('http://node')):
+            self.assertContains(self.client.get(self.url), 'node is not answering')
+        with patch('Wallet.views._active_network_mode', return_value='mainnet'):
+            self.assertContains(self.client.get(self.url), 'Switch to Testnet')
+
     def test_failures_are_explained_without_server_details(self):
         node_error = "Failed to create raw transaction: {'code': -8, 'message': %r}"
         for failure, explanation in (
             (requests.ConnectionError("host='192.168.0.9'"), 'The Evrmore node could not be reached'),
             (Exception(node_error % "asset_name 'LEMONADE' has already been used"), 'The name LEMONADE is already taken'),
             (Exception(node_error % 'Something new'), 'The network said: Something new'),
+            (Exception('Insufficient EVR balance for operation. Needed: 5'), 'You need 500 EVR plus a small network fee'),
         ):
             with self.subTest(explanation=explanation):
                 self.create_raw.side_effect = failure

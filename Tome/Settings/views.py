@@ -7,6 +7,7 @@ from django.conf import settings as django_settings
 from django.urls import reverse
 from django.http import JsonResponse
 from User.models import EmailVerification
+from User.next_url import requested_next_url
 from User.password_check import password_required
 from User.social_auth import PROVIDERS
 from .models import UserProfile
@@ -145,7 +146,7 @@ def change_network_mode(request):
         request,
         f"Network changed to {dict(UserProfile.NETWORK_MODE_CHOICES)[network_mode]}.",
     )
-    return redirect('settings')
+    return redirect(requested_next_url(request) or 'settings')
 
 
 @login_required
