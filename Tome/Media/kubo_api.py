@@ -2,12 +2,20 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
+import re
 from dataclasses import dataclass
 from typing import BinaryIO
 
 from django.conf import settings
 import httpx
+
+
+logger = logging.getLogger(__name__)
+
+# The folder on the Files page of IPFS Desktop that lists what this site stored.
+FILES_FOLDER = '/DeFi Tome'
 
 
 @dataclass(frozen=True)
@@ -70,6 +78,7 @@ class KuboAPIUploader:
         cid_version: int | None = None,
         hash_algorithm: str | None = None,
         only_hash: bool = False,
+        show_in_files: bool = False,
     ) -> KuboUploadResult:
         """Upload raw bytes with a provided virtual file name."""
         return self.upload_fileobj(
@@ -80,6 +89,7 @@ class KuboAPIUploader:
             cid_version=cid_version,
             hash_algorithm=hash_algorithm,
             only_hash=only_hash,
+            show_in_files=show_in_files,
         )
 
     def upload_fileobj(
@@ -92,10 +102,13 @@ class KuboAPIUploader:
         cid_version: int | None = None,
         hash_algorithm: str | None = None,
         only_hash: bool = False,
+        show_in_files: bool = False,
     ) -> KuboUploadResult:
         """Upload any binary file-like object supported by IPFS/Kubo.
 
         only_hash: work out the CID without storing the file.
+        show_in_files: also list the file on the Files page of IPFS Desktop. That page
+            does not show pinned files by itself.
         """
         params = {
             "pin": str(pin).lower(),
@@ -134,7 +147,38 @@ class KuboAPIUploader:
         except (TypeError, ValueError):
             size = 0
 
+        if show_in_files and not only_hash:
+            try:
+                self.show_in_files(cid, file_name)
+            except (httpx.HTTPError, ValueError):
+                # The file is stored and pinned; only the listing is missing.
+                logger.warning('%s is stored on IPFS but could not be listed in %s.', cid, FILES_FOLDER, exc_info=True)
+
         return KuboUploadResult(name=name, cid=cid, size=size)
+
+    def show_in_files(self, cid: str, file_name: str) -> str:
+        """List a stored file in ``FILES_FOLDER`` and return its path there. The CID stays the same."""
+        safe_name = re.sub(r'[^\w .()-]', '_', os.path.basename(file_name)).strip(' .')[-150:] or 'file'
+        stem, extension = os.path.splitext(safe_name)
+        # Another file may already have the name, so the second choice includes the CID.
+        for name in (safe_name, f'{stem} {cid}{extension}'):
+            path = f'{FILES_FOLDER}/{name}'
+            existing = self._call('files/stat', arg=path)
+            if existing.is_success:
+                if existing.json().get('Hash') == cid:
+                    return path
+                continue
+            self._call('files/cp', arg=[f'/ipfs/{cid}', path], parents='true').raise_for_status()
+            return path
+        raise ValueError(f'{path} is already used by another file.')
+
+    def is_pinned(self, cid: str) -> bool:
+        """Tell whether the node keeps this file for good. Raises ``httpx.HTTPError`` if it does not answer."""
+        response = self._call('pin/ls', arg=self._normalize_cid(cid), type='recursive')
+        return response.is_success and bool(response.json().get('Keys'))
+
+    def _call(self, command: str, **params) -> httpx.Response:
+        return httpx.post(f'{self.api_base_url}{command}', params=params, timeout=self.timeout)
 
     def download_bytes(self, cid: str, *, max_bytes: int = 1_048_576) -> bytes:
         """Retrieve bounded content from the configured Kubo node's `/api/v0/cat`."""

@@ -149,7 +149,8 @@ the Discord bot, and what it costs to run.
 - For asset details and images: a local IPFS node. The simplest is
   [IPFS Desktop](https://docs.ipfs.tech/install/ipfs-desktop/): install it, open it, and
   leave it running (macOS 13 or newer). No settings need to change. Files stay
-  reachable only while an IPFS node that holds them is running.
+  reachable only while an IPFS node that holds them is running. Its Files page lists them
+  under "DeFi Tome"; `python Tome/manage.py ipfs_files` checks that each one is pinned.
 
 The application can use the configured public RPC endpoints for supported read
 operations. Settlement-critical and node-wallet operations require a local node.
