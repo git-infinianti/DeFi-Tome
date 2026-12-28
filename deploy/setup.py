@@ -10,11 +10,14 @@ TEMPLATE = """\
 # Keep a copy somewhere safe: without WALLET_ENCRYPTION_KEYS, wallets cannot be recovered.
 # After a change, start the site again.
 
-# Optional parts: public, bot, or public,bot
+# Optional parts, separated by commas: domain (your own domain, through Cloudflare),
+# public (a free address, through Tailscale), bot (the Discord bot)
 COMPOSE_PROFILES=
 
-# Public address, without https://, for example defitome.tail1234.ts.net
+# Public address, without https://, for example defitome.com
 PUBLIC_HOST=
+# Connects your own domain. From your tunnel's page in the Cloudflare dashboard
+CLOUDFLARE_TUNNEL_TOKEN=
 # Only for signing Tailscale in without opening the link in its log
 TAILSCALE_AUTH_KEY=
 
