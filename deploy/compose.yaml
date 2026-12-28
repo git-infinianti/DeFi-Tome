@@ -123,6 +123,7 @@ services:
       DEFITOME_URL: http${PUBLIC_HOST:+s}://${PUBLIC_HOST:-localhost:8000}
       DEFITOME_API_URL: http://site:8000
       DEFITOME_BOT_KEY: ${COMPANION_BOT_KEY:-}
+      LEADERBOARD_CHANNEL_ID: ${LEADERBOARD_CHANNEL_ID:-}
     volumes: [bot-data:/data]
     depends_on:
       site: {condition: service_healthy}

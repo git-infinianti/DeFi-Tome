@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached
+from Casino.limits import SpendingLimitReached, set_daily_cap
 from Poker import engine, payments, services
 from Poker.models import PokerHandRecord, PokerSeat, PokerTable
 from Poker.services import PokerError
@@ -488,6 +488,14 @@ class PaidTableTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'Daily limit'):
                 services.join_table(self.users[1], table.pk)
         self.assertEqual(len(self.sent), 1)
+
+    def test_an_entry_counts_once_against_the_daily_limit(self):
+        set_daily_cap(self.users[0], Decimal('10'))
+        self.open(seats=6)
+        self.open(seats=6)
+        with self.assertRaises(SpendingLimitReached):
+            self.open(seats=6)
+        self.assertEqual(len(self.sent), 2)
 
     def test_wallet_stays_while_coins_are_at_stake(self):
         table = self.open()

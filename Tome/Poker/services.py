@@ -93,8 +93,6 @@ def open_table(host, name, seat_count, entry_evr=Decimal('0'), turn_seconds=30, 
     if turn_seconds not in TURN_CHOICES:
         raise PokerError('Choose one of the listed turn times.')
     _refuse_too_many_games(host)
-    if entry_evr:
-        check_spend(host, entry_evr)
 
     state = {'hand': None, 'timeouts': {}, 'digest': '', 'button': None, 'turn': 0}
     # Published before anyone's lucky text is known, so the site cannot pick a deal to suit it.
@@ -123,8 +121,6 @@ def _check_can_join(table, user):
     if len(seats) >= table.seat_count:
         raise PokerError('This table is full.')
     _refuse_too_many_games(user)
-    if not table.is_free:
-        check_spend(user, table.entry_evr)
     taken = {seat.position for seat in seats}
     return next(position for position in range(table.seat_count) if position not in taken)
 
@@ -138,6 +134,8 @@ def join_table(user, table_id, lucky_text=''):
     _check_can_join(table, user)
     entry = None
     if not table.is_free:
+        # Once per entry and outside any transaction: each call reserves the amount.
+        check_spend(user, table.entry_evr)
         try:
             entry = payments.prepare_entry(user, table)
         except InsufficientSpendableBalance as exc:

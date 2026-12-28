@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags %}
+{% load static site_tags poker_tags casino_tags %}
 
 {% block title %}{{ instance.title }}{% endblock %}
 
@@ -36,6 +36,7 @@
             </dl>
             {% endif %}
             {% if open_hand %}{% elif table_open %}
+            {% casino_notice %}
             <form method="post" class="bet-form" id="bet-form">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="play_hand">

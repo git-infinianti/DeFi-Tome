@@ -14,6 +14,7 @@ from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
 from Tome.rpc_client import using_network_mode
+from Poker.services import lobby_context
 from User.password_check import password_required
 
 from . import practice
@@ -280,6 +281,7 @@ def dec_poker_lobby(request):
         "ace_of_spades": {"rank": "A", "suit": "S"},
         "king_of_hearts": {"rank": "K", "suit": "H"},
         "show_admin_link": _can_manage_dec_admin(request.user),
+        **lobby_context(request.user),
     }
     return render(request, "listings/dec_poker_lobby.html", context)
 
