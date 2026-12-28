@@ -325,8 +325,8 @@
                         {% endif %}
                         {% if asset.is_messaging and request.user.is_staff %}
                         <a href="{% url 'messaging_channel_management' %}" class="asset-action">Manage channel</a>
-                        {% elif asset.is_administrator and request.user.is_staff %}
-                        <a href="{% url 'asset_creation_wizard' %}" class="asset-action">Issue assets</a>
+                        {% elif asset.is_administrator %}
+                        <a href="{% url 'asset_creation_wizard' %}" class="asset-action">Create more</a>
                         {% else %}
                         <a href="{% url 'send_funds' %}?currency={{ asset.symbol|urlencode }}" class="asset-action">Send</a>
                         {% endif %}
@@ -345,7 +345,7 @@
                     <h2 id="issuance-activity-title">Items recently created</h2>
                     <p>New coins and items sent to the blockchain.</p>
                 </div>
-                {% if request.user.is_staff %}<a href="{% url 'asset_creation_wizard' %}" class="asset-action">Open workspace</a>{% endif %}
+                <a href="{% url 'asset_creation_wizard' %}" class="asset-action">Create an item</a>
             </div>
             <div class="issuance-list">
                 {% for issuance in recent_asset_issuances %}
@@ -409,13 +409,13 @@
                         <p>How your wallet behaves</p>
                     </div>
                 </a>
-                {% if request.user.is_staff or request.user.is_superuser %}
                 <a href="{% url 'asset_creation_wizard' %}" class="management-card-link">
                     <div class="management-card">
-                        <h3>Create an item type</h3>
-                        <p>Define a new coin or item</p>
+                        <h3>Create a coin or item</h3>
+                        <p>Make something of your own</p>
                     </div>
                 </a>
+                {% if request.user.is_staff or request.user.is_superuser %}
                 <a href="{% url 'messaging_channel_management' %}" class="management-card-link">
                     <div class="management-card">
                         <h3>Message channels</h3>

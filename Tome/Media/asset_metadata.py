@@ -239,8 +239,8 @@ def store_asset_metadata(metadata: Mapping[str, Any], *, only_hash: bool = False
         ).cid
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise StorageUnavailable(
-            'The details could not be stored, because file storage (IPFS) did not accept them. '
-            'Start IPFS on the computer that runs this site, then try again.'
+            'The details could not be stored, because file storage (IPFS) is not available. '
+            'Nothing was published. Try again later, or create it without details.'
         ) from exc
 
 

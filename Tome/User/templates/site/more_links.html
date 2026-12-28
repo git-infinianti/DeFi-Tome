@@ -1,6 +1,7 @@
 <div class="menu-group">
     <span class="menu-label">More</span>
     <a href="{% url 'announcements' %}">Updates</a>
+    <a href="{% url 'asset_creation_wizard' %}">Create a coin or item</a>
     <a href="{% url 'media_list' %}">Files</a>
     <a href="{% url 'address_metadata_tag_list' %}">Address profiles</a>
     <a href="{% url 'dec_poker_lobby' %}">Casino</a>
@@ -16,7 +17,6 @@
 {% if user.is_staff %}
 <div class="menu-group">
     <span class="menu-label">Staff</span>
-    <a href="{% url 'asset_creation_wizard' %}">Create an item type</a>
     <a href="{% url 'messaging_channel_management' %}">Message channels</a>
     <a href="{% url 'dec_poker_admin' %}">Casino admin</a>
 </div>

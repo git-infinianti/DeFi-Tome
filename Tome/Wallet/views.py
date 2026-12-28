@@ -22,7 +22,7 @@ import requests
 from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
 from .wallet import Wallet
 from .addresses import store_wallet_address
-from .asset_creation import create_asset_for_user
+from .asset_creation import ASSET_KINDS, create_asset_for_user
 from .asset_details import AssetDetailsForm
 from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type, sync_tracked_assets
@@ -570,10 +570,6 @@ def _asset_details_from_form(request, details_form):
 @login_required
 @password_required('create this item', recent_ok=True)
 def asset_creation_wizard(request):
-    if not (request.user.is_staff or request.user.is_superuser):
-        messages.error(request, 'Admin privileges are required to create assets.')
-        return redirect('portfolio')
-
     network_mode = _active_network_mode()
     details_form = AssetDetailsForm(request.POST or None)
     if request.method == 'POST':
@@ -582,7 +578,7 @@ def asset_creation_wizard(request):
                 raise ValueError('This page only works on testnet.')
             source_address = _get_user_primary_address(request.user)
             if not source_address:
-                raise ValueError('No primary wallet address is available.')
+                raise ValueError('Your account has no wallet yet. Open Wallet to make one.')
             metadata, ipfs_hash = _asset_details_from_form(request, details_form)
 
             source_wif = _derive_user_wif_for_address(request.user, source_address)
@@ -602,8 +598,11 @@ def asset_creation_wizard(request):
                 metadata=metadata,
                 broadcast=request.POST.get('execution_mode') == 'broadcast',
             )
+        except BroadcastUncertain as exc:
+            messages.warning(request, str(exc))
+            return redirect('asset_creation_wizard')
         except Exception as exc:
-            messages.error(request, f'Asset creation failed: {str(exc)}')
+            messages.error(request, f'It was not created: {str(exc)}')
         else:
             if result.get('metadata_note'):
                 messages.warning(request, result['metadata_note'])
@@ -611,13 +610,13 @@ def asset_creation_wizard(request):
                 stored = f" Its details are stored at {result['ipfs_hash']}." if result['ipfs_hash'] else ''
                 messages.success(
                     request,
-                    f"Broadcast {result['asset_name']}. TXID: {result['txid']}.{stored}",
+                    f"{result['asset_name']} was sent to the blockchain. Transaction: {result['txid']}.{stored}",
                 )
                 return redirect('asset_creation_wizard')
             messages.success(
                 request,
-                f"The network would accept {result['asset_name']}. Nothing was published yet: "
-                'press "Preflight and Broadcast" to create it.',
+                f"The network would accept {result['asset_name']}. Nothing was created or paid yet: "
+                'press "Create it" when you are ready.',
             )
 
     # After a check or a mistake the page is shown again with everything that was typed.
@@ -628,7 +627,7 @@ def asset_creation_wizard(request):
     return render(request, 'portfolio/asset_creation.html', {
         'active_network_mode': network_mode,
         'is_testnet': network_mode == 'testnet',
-        'asset_kind_choices': AssetCreationRequest.KIND_CHOICES,
+        'asset_kinds': ASSET_KINDS.values(),
         'recent_requests': recent_requests,
         'details_form': details_form,
         'details_mode': request.POST.get('details_mode') or 'write',

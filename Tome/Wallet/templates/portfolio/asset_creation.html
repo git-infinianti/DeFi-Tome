@@ -1,7 +1,7 @@
 {% extends "site/base.html" %}
 {% load market_tags %}
 
-{% block title %}Asset creation{% endblock %}
+{% block title %}Create a coin or item{% endblock %}
 
 {% block styles %}
 <style>
@@ -169,33 +169,35 @@
     <div class="shell">
         <div class="page-head">
             <div>
-                <h1>Create an item type</h1>
-                <p class="lead">Staff tool. Define a new coin or item on {{ active_network_mode }}, check it, then publish it to the blockchain.</p>
+                <h1>Create a coin or item</h1>
+                <p class="lead">Make something of your own, such as a coin, a ticket or a collectible, and record it on the blockchain. It goes to your wallet, and you can send, swap or sell it.</p>
             </div>
             <div class="page-actions"><a class="btn" href="{% url 'portfolio' %}">Wallet</a></div>
         </div>
 
         {% if not is_testnet %}
-        <div class="notice error">Asset creation is disabled outside testnet.</div>
+        <div class="notice error">Creating things only works on Testnet for now. You can switch networks in <a href="{% url 'settings' %}">Settings</a>.</div>
         {% endif %}
 
         <div class="layout">
             <section class="panel">
-                <h2>Creation wizard</h2>
+                <h2>Describe it</h2>
                 <form method="post" id="asset-form">
                     {% csrf_token %}
                     <div class="step">
                         <div class="step-number">1</div>
                         <div class="fields">
                             <div class="field">
-                                <label for="asset_kind">Asset type</label>
+                                <label for="asset_kind">Kind</label>
                                 <select id="asset_kind" name="asset_kind" required>
-                                    {% for value, label in asset_kind_choices %}<option value="{{ value }}"{% if value == form_values.asset_kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                                    {% for item in asset_kinds %}<option value="{{ item.value }}" data-example="{{ item.example }}" data-about="{{ item.about }}" data-cost="{{ item.cost }}"{% if item.value == form_values.asset_kind %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
                                 </select>
+                                <small class="help-text" id="kind-about"></small>
                             </div>
                             <div class="field">
-                                <label for="asset_name">Asset name</label>
+                                <label for="asset_name">Name on the blockchain</label>
                                 <input id="asset_name" name="asset_name" maxlength="255" value="{{ form_values.asset_name }}" required autocomplete="off">
+                                <small class="help-text">Nobody else can use this name afterwards, and it can't be changed.</small>
                             </div>
                         </div>
                     </div>
@@ -204,21 +206,23 @@
                         <div class="step-number">2</div>
                         <div class="fields">
                             <div class="field" data-field="quantity">
-                                <label for="quantity">Quantity</label>
+                                <label for="quantity">How many</label>
                                 <input id="quantity" name="quantity" type="number" min="0.00000001" step="0.00000001" value="{{ form_values.quantity|default:'1' }}">
                             </div>
                             <div class="field" data-field="units">
-                                <label for="units">Units</label>
+                                <label for="units">Decimal places</label>
                                 <input id="units" name="units" type="number" min="0" max="8" step="1" value="{{ form_values.units|default:'0' }}">
+                                <small class="help-text">0 means whole pieces only. 2 allows amounts like 1.25.</small>
                             </div>
                             <div class="field full" data-field="verifier" hidden>
-                                <label for="verifier_string">Verifier string</label>
-                                <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string }}">
+                                <label for="verifier_string">Who can hold it</label>
+                                <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string }}" placeholder="true">
+                                <small class="help-text">Write true for anyone, or the labels an address needs, such as #MEMBER. Your own address needs them too.</small>
                             </div>
                             <div class="field" data-field="reissuable">
                                 <div class="check">
                                     <input id="reissuable" name="reissuable" type="checkbox"{% if form_values.reissuable %} checked{% endif %}>
-                                    <label for="reissuable">Reissuable</label>
+                                    <label for="reissuable">Let me make more later</label>
                                 </div>
                             </div>
                         </div>
@@ -228,11 +232,11 @@
                         <div class="step-number">3</div>
                         <div>
                             <h3>Details (metadata)</h3>
-                            <p class="muted">This is what people see on the asset's page: its name, picture, description and links. DeFi Tome saves it as a file on IPFS, a public file network, and writes the file's address into the asset on the blockchain. The file is public and can't be changed once it is published. Keep IPFS running afterwards, because people can only open the file while a computer that holds it is online.</p>
+                            <p class="muted">This is what people see on the asset's page: its name, picture, description and links. DeFi Tome saves it as a file on IPFS, a public file network, and writes the file's address into the asset on the blockchain. The file is public and can't be changed once it is published.</p>
                             {% if not storage_ready %}
                             <div class="alert alert-warning" role="alert">
                                 <strong>File storage (IPFS) is not running, so details and images can't be saved yet.</strong>
-                                On the computer that runs this site, install and open <a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">IPFS Desktop</a>, then reload this page. No settings need to change.
+                                {% if not user.is_staff %}Please try again later. You can also create something without details now.{% else %}On the computer that runs this site, install and open <a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">IPFS Desktop</a>, then reload this page. No settings need to change. Keep it running, because people can only open the files while a computer that holds them is online.{% endif %}
                             </div>
                             {% endif %}
                             <fieldset class="choices">
@@ -253,10 +257,10 @@
                     <div class="step">
                         <div class="step-number">4</div>
                         <div>
-                            <div class="notice">Every submission is signed and checked with <code>testmempoolaccept</code>. Preflight does not publish the transaction or save the details.</div>
+                            <div class="notice">Creating this costs <strong><span id="kind-cost"></span> EVR</strong> from your wallet, plus a small network fee. Evrmore destroys that EVR, so you can't get it back. "Check first" asks the network whether it would work, without creating or paying anything.</div>
                             <div class="actions">
-                                <button type="submit" name="execution_mode" value="preflight" {% if not is_testnet %}disabled{% endif %}>Preflight only</button>
-                                <button type="submit" name="execution_mode" value="broadcast" {% if not is_testnet %}disabled{% endif %}>Preflight and Broadcast</button>
+                                <button type="submit" name="execution_mode" value="preflight" {% if not is_testnet %}disabled{% endif %}>Check first</button>
+                                <button type="submit" name="execution_mode" value="broadcast" {% if not is_testnet %}disabled{% endif %}>Create it</button>
                             </div>
                         </div>
                     </div>
@@ -264,24 +268,20 @@
             </section>
 
             <aside class="panel">
-                <h2>Asset families</h2>
+                <h2>What you can create</h2>
                 <div class="table-scroll"><table class="history">
+                    <thead><tr><th>Kind</th><th>Example</th><th>Cost</th></tr></thead>
                     <tbody>
-                        <tr><th>Main</th><td><code>ROOT</code></td></tr>
-                        <tr><th>Sub</th><td><code>ROOT/SUB</code></td></tr>
-                        <tr><th>Unique</th><td><code>ROOT#TAG</code></td></tr>
-                        <tr><th>Channel</th><td><code>ROOT~TAG</code></td></tr>
-                        <tr><th>Qualifier</th><td><code>#QUAL</code></td></tr>
-                        <tr><th>Sub qualifier</th><td><code>#QUAL/#SUB</code></td></tr>
-                        <tr><th>Restricted</th><td><code>$ROOT</code></td></tr>
-                        <tr><th>Administrator</th><td>Generated with main assets</td></tr>
+                        {% for item in asset_kinds %}<tr><td>{{ item.label }}</td><td><code>{{ item.example }}</code></td><td>{{ item.cost }} EVR</td></tr>
+                        {% endfor %}
                     </tbody>
                 </table></div>
+                <p class="muted">A control token is a name ending in "!". Whoever holds it can create more under that name, so keep it safe.</p>
             </aside>
         </div>
 
         <section class="panel" style="margin-top: 20px">
-            <h2>Recent requests</h2>
+            <h2>What you made</h2>
             <div class="table-scroll"><table class="history">
                 <thead><tr><th>Asset</th><th>Type</th><th>Status</th><th>Details file</th><th>Transaction</th><th>Error</th></tr></thead>
                 <tbody>
@@ -294,7 +294,7 @@
                         <td><code>{{ item.broadcast_txid|default:item.mempool_txid|default:"-" }}</code></td>
                         <td>{{ item.error_message|default:"-" }}</td>
                     </tr>
-                    {% empty %}<tr><td colspan="6" class="muted">No creation requests on this network.</td></tr>{% endfor %}
+                    {% empty %}<tr><td colspan="6" class="muted">Nothing yet.</td></tr>{% endfor %}
                 </tbody>
             </table></div>
         </section>
@@ -306,18 +306,20 @@
         const units = document.querySelector('[data-field="units"]');
         const reissuable = document.querySelector('[data-field="reissuable"]');
         const quantity = document.querySelector('[data-field="quantity"]');
-        const examples = {
-            main: 'ROOT', sub: 'ROOT/SUB', unique: 'ROOT#TAG', messaging_channel: 'ROOT~TAG',
-            qualifier: '#QUAL', sub_qualifier: '#QUAL/#SUB', restricted: '$ROOT'
-        };
         function updateFields() {
             const value = kind.value;
-            name.placeholder = examples[value] || '';
+            const chosen = kind.selectedOptions[0].dataset;
+            name.placeholder = chosen.example;
+            document.getElementById('kind-about').textContent = chosen.about;
+            document.getElementById('kind-cost').textContent = chosen.cost;
             verifier.hidden = value !== 'restricted';
             const fixed = ['unique', 'messaging_channel', 'qualifier', 'sub_qualifier'].includes(value);
             units.hidden = fixed;
             reissuable.hidden = fixed;
             quantity.hidden = ['unique', 'messaging_channel'].includes(value);
+            // One-of-a-kind items have no amounts to choose, so that step disappears.
+            quantity.closest('.step').hidden = quantity.hidden;
+            document.querySelectorAll('.step:not([hidden]) .step-number').forEach((number, index) => { number.textContent = index + 1; });
         }
         kind.addEventListener('change', updateFields);
         updateFields();

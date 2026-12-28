@@ -1,5 +1,9 @@
 import re
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+
+import base58
+import requests
 
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, read_asset_metadata, store_asset_metadata
 from Tome.rpc_client import get_current_network_mode
@@ -8,6 +12,7 @@ from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type
 from .models import AssetCreationRequest, TrackedAsset
 from .rpc import (
+    BroadcastUncertain,
     _owner_token_name,
     _resolve_burn_address,
     broadcast_signed_transaction,
@@ -16,6 +21,59 @@ from .rpc import (
     test_mempool_accept_signed_transaction,
 )
 
+
+@dataclass(frozen=True)
+class AssetKind:
+    """What someone needs to know to choose a kind of asset, and what the network charges for it."""
+
+    value: str
+    label: str
+    example: str
+    about: str
+    burn_key: str
+    cost: Decimal
+
+
+# The network destroys the cost of a new asset. These amounts are Evrmore's own rules.
+ASSET_KINDS = {
+    kind.value: kind for kind in (
+        AssetKind(
+            AssetCreationRequest.KIND_MAIN, 'Coin or item', 'LEMONADE',
+            'A new name of your own. You also get its control token, LEMONADE!, which lets you add more under it.',
+            'issue_asset', Decimal('500'),
+        ),
+        AssetKind(
+            AssetCreationRequest.KIND_SUB, 'Coin or item under your name', 'LEMONADE/LARGE',
+            'A version of something you made. You need the control token of the first name.',
+            'issue_sub_asset', Decimal('100'),
+        ),
+        AssetKind(
+            AssetCreationRequest.KIND_UNIQUE, 'One-of-a-kind item', 'LEMONADE#FIRST',
+            'Only one will ever exist. You need the control token of the first name.',
+            'issue_unique_asset', Decimal('5'),
+        ),
+        AssetKind(
+            AssetCreationRequest.KIND_MESSAGING, 'Message channel', 'LEMONADE~NEWS',
+            'A channel for sending messages. You need the control token of the first name.',
+            'issue_msg_channel_asset', Decimal('100'),
+        ),
+        AssetKind(
+            AssetCreationRequest.KIND_QUALIFIER, 'Label for addresses', '#MEMBER',
+            'A tag you can put on addresses, for example to mark members.',
+            'issue_qualifier_asset', Decimal('1000'),
+        ),
+        AssetKind(
+            AssetCreationRequest.KIND_SUB_QUALIFIER, 'Label under your label', '#MEMBER/#GOLD',
+            'A more precise tag. You need to hold the first label.',
+            'issue_sub_qualifier_asset', Decimal('100'),
+        ),
+        AssetKind(
+            AssetCreationRequest.KIND_RESTRICTED, 'Coin with a holder rule', '$LEMONADE',
+            'You decide which labels an address needs to hold it. You need the control token of the same name.',
+            'issue_restricted_asset', Decimal('1500'),
+        ),
+    )
+}
 
 ASSET_NAME_PATTERN = re.compile(r'^[A-Z0-9._$/#~]+$')
 # Unlike every other name, a unique asset's tag may use lower case and symbols.
@@ -75,10 +133,23 @@ def _issue_payload(asset_name, quantity, units, reissuable, ipfs_hash):
     return payload
 
 
+def _file_address(value):
+    """Check a CID as Evrmore does. A bad one could be published for good on a one-of-a-kind item."""
+    value = str(value or '').strip()
+    if not value or re.fullmatch(r'[0-9a-fA-F]{64}', value):
+        return value
+    try:
+        decoded = base58.b58decode(value)
+    except ValueError:
+        decoded = b''
+    if len(decoded) != 34 or decoded[:2] != b'\x12\x20':
+        raise ValueError('The file address (CID) is not valid. It has 46 characters and starts with Qm.')
+    return value
+
+
 def build_asset_operation(asset_kind, asset_name, parameters):
     kind = str(asset_kind or '').strip()
-    valid_kinds = {choice[0] for choice in AssetCreationRequest.KIND_CHOICES}
-    if kind not in valid_kinds:
+    if kind not in ASSET_KINDS:
         raise ValueError('Unsupported asset type.')
 
     name = _normalized_asset_name(kind, asset_name)
@@ -91,18 +162,14 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         raise ValueError('Units must be a whole number from 0 through 8.')
 
     reissuable = bool(parameters.get('reissuable'))
-    ipfs_hash = str(parameters.get('ipfs_hash') or '').strip()
+    ipfs_hash = _file_address(parameters.get('ipfs_hash'))
     authorization_asset_name = None
-    burn_key = ''
-    burn_amount = Decimal('0')
 
     if kind == AssetCreationRequest.KIND_MAIN:
         operation_payload = _issue_payload(name, quantity, units, reissuable, ipfs_hash)
-        burn_key, burn_amount = 'issue_asset', Decimal('500')
     elif kind == AssetCreationRequest.KIND_SUB:
         operation_payload = _issue_payload(name, quantity, units, reissuable, ipfs_hash)
         authorization_asset_name = _owner_token_name(name)
-        burn_key, burn_amount = 'issue_sub_asset', Decimal('100')
     elif kind == AssetCreationRequest.KIND_MESSAGING:
         operation_payload = {
             '_issue_new_asset': {
@@ -116,7 +183,6 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         if ipfs_hash:
             operation_payload['_issue_new_asset']['ipfs_hash'] = ipfs_hash
         authorization_asset_name = _owner_token_name(name)
-        burn_key, burn_amount = 'issue_msg_channel_asset', Decimal('100')
         quantity, units, reissuable = Decimal('1'), 0, False
     elif kind == AssetCreationRequest.KIND_UNIQUE:
         operation_payload = {
@@ -132,7 +198,6 @@ def build_asset_operation(asset_kind, asset_name, parameters):
             operation_payload['_issue_new_asset']['ipfs_hash'] = ipfs_hash
         root_name = name.split('#', 1)[0]
         authorization_asset_name = _owner_token_name(root_name)
-        burn_key, burn_amount = 'issue_unique_asset', Decimal('5')
         quantity, units, reissuable = Decimal('1'), 0, False
     elif kind in {AssetCreationRequest.KIND_QUALIFIER, AssetCreationRequest.KIND_SUB_QUALIFIER}:
         operation_payload = {
@@ -147,9 +212,6 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         if kind == AssetCreationRequest.KIND_SUB_QUALIFIER:
             operation_payload['issue_qualifier']['change_quantity'] = 1.0
             authorization_asset_name = name.split('/', 1)[0]
-            burn_key, burn_amount = 'issue_sub_qualifier_asset', Decimal('100')
-        else:
-            burn_key, burn_amount = 'issue_qualifier_asset', Decimal('1000')
         units, reissuable = 0, False
     else:
         verifier_string = str(parameters.get('verifier_string') or '').strip()
@@ -169,7 +231,6 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         if ipfs_hash:
             operation_payload['issue_restricted']['ipfs_hash'] = ipfs_hash
         authorization_asset_name = _owner_token_name(name)
-        burn_key, burn_amount = 'issue_restricted_asset', Decimal('1500')
 
     return {
         'asset_name': name,
@@ -180,8 +241,8 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         'operation_payload': operation_payload,
         'authorization_asset_name': authorization_asset_name,
         'authorization_change_output_required': kind != AssetCreationRequest.KIND_RESTRICTED,
-        'burn_address': _resolve_burn_address(burn_key),
-        'burn_amount_evr': burn_amount,
+        'burn_address': _resolve_burn_address(ASSET_KINDS[kind].burn_key),
+        'burn_amount_evr': ASSET_KINDS[kind].cost,
     }
 
 
@@ -203,6 +264,33 @@ def check_attached_metadata(asset_name, ipfs_hash):
     return ''
 
 
+def _explain_failure(exc, operation):
+    """Turn a failure into words for the person creating the asset, without server addresses."""
+    if isinstance(exc, BroadcastUncertain):
+        return BroadcastUncertain(
+            'The transaction was sent, but the network has not confirmed receiving it. '
+            f'Check transaction {exc.txid or "(unknown)"} before trying again.',
+            txid=exc.txid,
+        )
+    if isinstance(exc, requests.RequestException):
+        return ValueError('The Evrmore node could not be reached. Nothing was published.')
+    needed = (operation or {}).get('authorization_asset_name')
+    if needed and str(exc).startswith('Authorization asset input not found'):
+        return ValueError(f'Your wallet does not hold {needed}, which is needed to create this name.')
+    if 'has already been used' in str(exc):
+        return ValueError(f'The name {operation["asset_name"]} is already taken. Choose another one.')
+    if 'verifier' in str(exc):
+        return ValueError(
+            'The network did not accept the rule for who can hold it. Your own address needs the labels you name. '
+            'Write "true" to let anyone hold it.'
+        )
+    # The node's own explanation is inside the error it returned.
+    explanation = re.search(r'''['"]message['"]: (['"])(.+)\1\}''', str(exc))
+    if explanation:
+        return ValueError(f'The network said: {explanation.group(2)}')
+    return exc
+
+
 def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_name,
                           parameters=None, broadcast=False, metadata=None):
     """Check a new asset against the network and, with ``broadcast``, publish it.
@@ -212,8 +300,6 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
     network_mode = get_current_network_mode()
     if network_mode != 'testnet':
         raise ValueError('The asset creation wizard is restricted to testnet.')
-    if not (user and (user.is_staff or user.is_superuser)):
-        raise ValueError('Admin privileges are required to create assets.')
 
     parameters = dict(parameters or {})
     request_record = AssetCreationRequest.objects.create(
@@ -225,6 +311,7 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
         parameters=parameters,
     )
 
+    operation = None
     try:
         operation = build_asset_operation(asset_kind, asset_name, parameters)
         request_record.asset_name = operation['asset_name']
@@ -289,7 +376,10 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
             'ipfs_hash': operation['ipfs_hash'],
         }
     except Exception as exc:
+        reason = _explain_failure(exc, operation)
         request_record.status = AssetCreationRequest.STATUS_FAILED
-        request_record.error_message = str(exc)
+        request_record.error_message = str(reason)
         request_record.save(update_fields=('asset_name', 'parameters', 'status', 'error_message', 'updated_at'))
-        raise
+        if reason is exc:
+            raise
+        raise reason from exc
