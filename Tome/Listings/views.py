@@ -995,10 +995,16 @@ def create_listing(request):
 
         try:
             asset_data = RPC.getassetdata(token_offered)
+            if not isinstance(asset_data, dict) or not asset_data:
+                raise Exception('The Evrmore node could not find this asset.')
             metadata_cid = _get_asset_ipfs_cid(asset_data)
-            if not metadata_cid:
-                raise Exception('The selected unique asset has no on-chain IPFS metadata hash.')
-            metadata_payload = KuboAPIUploader().download_json(metadata_cid)
+            if metadata_cid:
+                metadata_payload = KuboAPIUploader().download_json(metadata_cid)
+            elif asset_data.get('txid') or asset_data.get('txid_hash'):
+                raise Exception('The asset points to a transaction instead of a details file.')
+            else:
+                # Details are optional on Evrmore. The asset name stands in for the title.
+                metadata_payload = {}
             normalized_metadata, metadata_version = validate_unique_asset_metadata(
                 token_offered,
                 metadata_payload,
