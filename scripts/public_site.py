@@ -141,7 +141,10 @@ def serve(host):
     from waitress import serve as run
 
     from Tome.wsgi import application
+    from Lightning.worker import start_in_background
 
+    # Sales for bitcoin must go on while nobody has a page open.
+    start_in_background()
     print(f'Serving https://{host} from http://localhost:8000. Press Control-C to stop.', flush=True)
     # Only this computer can connect. The tunnel says whether the visitor used https.
     run(application, listen='127.0.0.1:8000', threads=8, clear_untrusted_proxy_headers=False)

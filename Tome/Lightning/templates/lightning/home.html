@@ -1,0 +1,68 @@
+{% extends "lightning/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Buy with Bitcoin{% endblock %}
+{% block heading %}Buy with Bitcoin{% endblock %}
+{% block lead %}Digital items you pay for with a quick scan. The payment only goes through when the item is yours.{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a>{% if user.is_authenticated %}<a class="btn" href="{% url 'lightning_mine' %}">My sales and purchases</a>{% endif %}{% endblock %}
+{% block lightning %}
+<section class="lightning-how" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <ol>
+        <li><h3>Scan</h3><p>Pick an item and scan its code with a Lightning wallet, an app that sends bitcoin in seconds.</p></li>
+        <li><h3>The item is locked for you</h3><p>Your payment waits while the item is set aside on Evrmore in your name. The seller can't touch either one.</p></li>
+        <li><h3>It is yours, or nothing happens</h3><p>The payment goes through only when you get the item. If you don't get it, your payment returns to you by itself.</p></li>
+    </ol>
+    <details>
+        <summary>Which app can I pay with?</summary>
+        <p>For now, a Lightning wallet that is set to the Bitcoin test network. This way of paying is made for any Lightning wallet, and also for Cash App, but Cash App only works with real bitcoin. It can't be used here while this site runs on test coins.</p>
+    </details>
+</section>
+
+<section aria-labelledby="for-sale-title">
+    <div class="section-heading"><div>
+        <h2 id="for-sale-title">For sale here</h2>
+        <p>Prices are in sats, a tiny part of a bitcoin. 100,000,000 sats make one bitcoin.</p>
+    </div></div>
+    {% if listings %}
+    <div class="lightning-grid">
+        {% for item in listings %}
+        <a class="action-card lightning-card" href="{% url 'lightning_offer' item.listing.token %}">
+            <h3 title="{{ item.listing.asset_name|asset_tooltip }}">{{ item.listing.asset_name|market_symbol }}</h3>
+            <p class="lightning-price"><strong>{{ item.listing.price_sats|amount }}</strong> sats{% if item.largest > 1 %} each{% endif %}</p>
+            <p>{% if item.smallest == item.largest %}Sold {{ item.smallest|amount }} at a time{% else %}Buy {{ item.smallest|amount }} to {{ item.largest|amount }}{% endif %}</p>
+            <p>Sold by {{ item.listing.seller.username }}</p>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p>Nothing is for sale at the moment. Do you have an item someone else might like?</p>
+        <a class="btn" href="{% url 'lightning_sell' %}">Be the first to sell</a>
+    </div>
+    {% endif %}
+</section>
+
+{% if has_relays %}
+<section class="lightning-section" aria-labelledby="shared-title">
+    <div class="section-heading"><div>
+        <h2 id="shared-title">From other places</h2>
+        <p>These sellers use another app or site. DeFi Tome does not know them and can't help if they stop answering, but the same protection applies: no item, no payment.</p>
+    </div></div>
+    {% if shared_offers %}
+    <div class="lightning-grid">
+        {% for item in shared_offers %}
+        <a class="action-card lightning-card" href="{% url 'lightning_shared_offer' item.offer.offer_id %}">
+            <span class="badge">Outside this site</span>
+            <h3 title="{{ item.offer.asset_name|asset_tooltip }}">{{ item.offer.asset_name|market_symbol }}</h3>
+            <p class="lightning-price"><strong>{{ item.sats|amount }}</strong> sats for {{ item.smallest|amount }}</p>
+            <p>{% if item.smallest == item.largest %}Sold {{ item.smallest|amount }} at a time{% else %}Buy {{ item.smallest|amount }} to {{ item.largest|amount }}{% endif %}</p>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state"><p>No one elsewhere is offering anything right now.</p></div>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}{% endblock %}

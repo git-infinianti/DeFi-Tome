@@ -1,0 +1,64 @@
+{% extends "lightning/base.html" %}
+{% load site_tags %}
+{% block title %}Sell for Bitcoin{% endblock %}
+{% block heading %}Sell for Bitcoin{% endblock %}
+{% block lead %}Set a price once and share the link. Each sale then runs by itself, and the bitcoin arrives in your own Lightning node.{% endblock %}
+{% block lightning %}
+{% if not has_node %}
+<section class="card">
+    <h2>First, a place for the bitcoin to arrive</h2>
+    {% if node_problem %}<p class="alert alert-warning" role="alert">{{ node_problem }}</p>{% endif %}
+    <p>Bitcoin from a sale goes straight to you and never passes through this site. For that you need a Lightning node: a program, running on your own computer or rented online, that receives Lightning payments for you.</p>
+    <p>Buying does not need one. It only takes a wallet app.</p>
+    <a class="btn btn-primary" href="{% url 'lightning_node' %}">Connect a Lightning node</a>
+</section>
+{% else %}
+{% if missing_asset %}
+<p class="alert alert-warning">{% if missing_is_special %}{{ missing_asset }} can't be sold here. Only ordinary coins and items can.{% else %}You don't have {{ missing_asset }} on the test network, or less than one whole.{% endif %}</p>
+{% endif %}
+{% if not is_live %}
+<p class="alert alert-warning">The Evrmore test network can't be reached right now. This list shows what you had when we last looked, and selling may not work until it is back.</p>
+{% endif %}
+{% if not held %}
+<div class="empty-state">
+    <h2>Nothing to sell yet</h2>
+    <p>Items you own on the test network appear here. Open your wallet to see what you have or to get something.</p>
+    <a class="btn" href="{% url 'portfolio' %}">Open my wallet</a>
+</div>
+{% else %}
+<div class="lightning-split">
+    <section class="card">
+        <form method="post">
+            {% csrf_token %}
+            {% for error in form.non_field_errors %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endfor %}
+            {% include "lightning/_field.html" with field=form.asset %}
+            {% include "lightning/_field.html" with field=form.price_sats %}
+            <div class="lightning-pair">
+                {% include "lightning/_field.html" with field=form.min_quantity %}
+                {% include "lightning/_field.html" with field=form.max_quantity %}
+            </div>
+            {% include "lightning/_field.html" with field=form.note %}
+            {% if can_share %}
+            <div class="form-group">
+                <label class="announcement-consent">{{ form.is_shared }} <span>{{ form.is_shared.label }}</span></label>
+                <small>This makes the item, price, quantities and a code for this listing public on servers outside this site, where copies can stay after you end it. Your username and note are not sent.</small>
+            </div>
+            {% endif %}
+            <button type="submit" class="btn">Put it up for sale</button>
+        </form>
+    </section>
+    <section class="card">
+        <h2>What happens when someone buys</h2>
+        <ul class="lightning-list">
+            <li>The buyer pays, and the payment waits.</li>
+            <li>The item leaves your wallet and is locked for that buyer.</li>
+            <li>The buyer collects it, and the bitcoin becomes yours in the same moment.</li>
+            <li>If the buyer doesn't collect it, the item comes back to your wallet and the payment goes back to them. This can take a few hours.</li>
+        </ul>
+        <p class="muted">Every sale also sends 1 test EVR along with the item, so the buyer can cover the network fees, and you pay a small fee to send it. Keep some test EVR in your wallet.</p>
+        <p class="muted">Until something sells, it stays in your wallet, and you can end the listing at any time.</p>
+    </section>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -21,6 +21,12 @@ class Command(RunserverCommand):
             self.update_database()
         super().handle(*args, **options)
 
+    def inner_run(self, *args, **options):
+        # Sales for bitcoin must go on while nobody has a page open.
+        from Lightning.worker import start_in_background
+        start_in_background()
+        super().inner_run(*args, **options)
+
     def update_database(self):
         """Back up and migrate an existing SQLite database when the code is newer than it."""
         if connection.vendor != 'sqlite' or connection.is_in_memory_db():

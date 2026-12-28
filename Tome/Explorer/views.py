@@ -11,6 +11,7 @@ from Announcements.services import (
 )
 from API.channel_console_service import extract_asset_ipfs_hash
 from Companion.models import DiscordLink
+from Lightning.holdings import asset_page_context
 from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import (
     NETWORK_MAINNET,
@@ -357,7 +358,18 @@ def _announcement_context(request, asset_name):
 
 
 def asset_detail(request, asset_name):
-    """Show an asset's settings, recognized metadata and creator announcements."""
+    """Show an asset's settings, recognized metadata and creator announcements.
+
+    ?network=testnet looks there, whatever network the visitor has selected.
+    """
+    network = request.GET.get('network')
+    if network not in (NETWORK_MAINNET, NETWORK_TESTNET):
+        network = None
+    with using_network_mode(network) if network else nullcontext():
+        return _asset_detail(request, asset_name)
+
+
+def _asset_detail(request, asset_name):
     context = {'asset_name': asset_name}
     status = 200
     try:
@@ -382,6 +394,8 @@ def asset_detail(request, asset_name):
                 context['metadata_error'] = str(exc)
     if status != 404:
         context.update(_announcement_context(request, asset_name))
+        if get_current_network_mode() == NETWORK_TESTNET:
+            context.update(asset_page_context(request.user, asset_name))
     return render(request, 'explorer/asset_detail.html', context, status=status)
 
 

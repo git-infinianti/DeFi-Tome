@@ -1,8 +1,9 @@
 # DeFi Tome test site: the site, its scheduled jobs, a testnet node and IPFS.
 # Optional parts, switched on with COMPOSE_PROFILES in deploy/.env:
-#   domain  your own domain through Cloudflare
-#   public  a free public https address through Tailscale
-#   bot     the Discord bot
+#   domain     your own domain through Cloudflare
+#   public     a free public https address through Tailscale
+#   bot        the Discord bot
+#   lightning  sales paid with test bitcoin; also needs LIGHTNING_NETWORK=signet
 # Guide: .github/docs/TEST_SITE.md
 name: defitome
 
@@ -40,13 +41,19 @@ x-site: &site
     GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
     DISCORD_OAUTH_CLIENT_ID: ${DISCORD_OAUTH_CLIENT_ID:-}
     DISCORD_OAUTH_CLIENT_SECRET: ${DISCORD_OAUTH_CLIENT_SECRET:-}
+    LIGHTNING_LND_URL: ${LIGHTNING_NETWORK:+https://lightning:8080}
+    LIGHTNING_LND_MACAROON: ${LIGHTNING_NETWORK:+/lightning/invoices.macaroon}
+    LIGHTNING_LND_CERT: ${LIGHTNING_NETWORK:+/lightning/tls.cert}
+    EVRLIGHT_RELAYS: ${EVRLIGHT_RELAYS:-}
 
 services:
   site:
     <<: *site
     # Only this computer can open the port. Visitors come in through "domain" or "public".
     ports: ["127.0.0.1:8000:8000"]
-    volumes: [site-data:/data]
+    volumes:
+      - site-data:/data
+      - lightning-access:/lightning:ro
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/learn/', timeout=5)"]
       interval: 30s
@@ -127,9 +134,47 @@ services:
     depends_on:
       site: {condition: service_healthy}
 
+  lightning:
+    <<: *common
+    profiles: [lightning]
+    image: lightninglabs/lnd:v0.21.8-beta
+    entrypoint: [sh, /config/start.sh]
+    environment:
+      LIGHTNING_NETWORK: ${LIGHTNING_NETWORK:-}
+    volumes:
+      - lightning-data:/root/.lnd
+      - lightning-access:/access
+      - ./lightning:/config:ro
+    stop_grace_period: 1m
+
+  # Follows Lightning sales. The command loops by itself, so it is not in jobs.py.
+  lightning-jobs:
+    <<: *site
+    profiles: [lightning]
+    command: [python, manage.py, run_lightning]
+    volumes:
+      - site-data:/data
+      - lightning-access:/lightning:ro
+    depends_on:
+      site: {condition: service_healthy}
+
+  # Commands for the node: docker compose run --rm lightning-setup [wallet|status|address|connect|open]
+  lightning-setup:
+    profiles: [lightning-setup]
+    build: ..
+    image: defitome-site
+    user: root
+    entrypoint: [python, /setup_lightning.py, --folder, /lnd, --server, "lightning:8080", --network, "${LIGHTNING_NETWORK:-signet}"]
+    command: [wallet]
+    volumes:
+      - lightning-data:/lnd
+      - ../scripts/setup_lightning.py:/setup_lightning.py:ro
+
 volumes:
   site-data:
   node-data:
   ipfs-data:
   tailscale-data:
   bot-data:
+  lightning-data:
+  lightning-access:

@@ -11,7 +11,8 @@ TEMPLATE = """\
 # After a change, start the site again.
 
 # Optional parts, separated by commas: domain (your own domain, through Cloudflare),
-# public (a free address, through Tailscale), bot (the Discord bot)
+# public (a free address, through Tailscale), bot (the Discord bot),
+# lightning (sales paid with test bitcoin; also set LIGHTNING_NETWORK)
 COMPOSE_PROFILES=
 
 # Public address, without https://, for example defitome.com
@@ -32,6 +33,12 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 DISCORD_OAUTH_CLIENT_ID=
 DISCORD_OAUTH_CLIENT_SECRET=
+
+# Lightning sales. Steps: .github/docs/LIGHTNING.md
+# Bitcoin test network: signet or testnet4. Empty turns Lightning off.
+LIGHTNING_NETWORK=
+# Relays that show chosen offers in other EvrLight apps. Shared offers are public.
+EVRLIGHT_RELAYS=
 
 # Emergency stop: True keeps every transaction from being sent
 CHAIN_BROADCAST_PAUSED=False

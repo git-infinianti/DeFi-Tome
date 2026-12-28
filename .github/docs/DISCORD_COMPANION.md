@@ -32,6 +32,7 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
 | `GET markets/` | Active markets and last prices |
+| `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Always empty for `mainnet`, because these sales run on the test network only |
 | `GET leaderboard/` | Card game rankings: top 10 names and win counts per game; `period` is `week` (default), `last_week` or `all` |
 | `GET announcements/` | News about what `discord_user_id` owns or follows |
 | `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |
@@ -52,4 +53,6 @@ as paths, and the bot adds its configured `defitome-url`.
   an item is not enough, because anyone can send an item to anyone.
 - The leaderboard shows usernames and counts, never amounts. Players who hid themselves
   on the Leaderboard page, and inactive accounts, are left out.
+- Sellers write the notes in `bitcoin-offers/` themselves, so the bot shows them as plain
+  text. Paying happens on the item's page. The bot never pays or holds anything.
 - The API has no way to spend, trade, or change settings.

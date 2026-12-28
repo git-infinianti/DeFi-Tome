@@ -12,6 +12,7 @@ from hdwallet.entropies import BIP39Entropy
 from API.models import MessageChannelPolicy
 from DeFi.models import SwapOffer
 from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
+from Lightning.models import LightningListing, LightningPurchase, LightningSale
 from Poker.services import wallet_commitments as poker_commitments
 from User.models import EvrmoreAuthenticationAddress
 
@@ -76,8 +77,14 @@ def wallet_commitments(user):
         Q(initiator=user) | Q(counterparty=user), status__in=('settling', 'accepted'),
     ).exists() or MarketFillSettlement.objects.filter(
         Q(buyer=user) | Q(seller=user), status__in=MarketFillSettlement.OPEN_STATUSES,
+    ).exists() or LightningSale.objects.filter(
+        listing__seller=user, status__in=LightningSale.OPEN_STATUSES,
+    ).exists() or LightningPurchase.objects.filter(
+        buyer=user, status__in=LightningPurchase.OPEN_STATUSES,
     ).exists():
         commitments.append('Wait for your trades in progress to finish.')
+    if LightningListing.objects.filter(seller=user, status=LightningListing.STATUS_ACTIVE).exists():
+        commitments.append('End what you have for sale for bitcoin.')
     if (
         LimitOrder.objects.filter(user=user, status__in=('pending', 'partial')).exists()
         or StopLossOrder.objects.filter(user=user, status__in=('pending', 'triggered')).exists()

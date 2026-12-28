@@ -1,0 +1,80 @@
+{% extends "lightning/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Buy {{ asset_name }} with Bitcoin{% endblock %}
+{% block meta %}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DeFi Tome">
+<meta property="og:url" content="{{ page_url }}">
+<meta property="og:title" content="{{ asset_name }}{% if form and listing %} for {{ price_sats|amount }} sats{% endif %}">
+<meta property="og:description" content="{% if not form %}This item is not for sale any more.{% elif listing %}Buy it with Bitcoin over Lightning. Your payment only goes through when you get the item. Test networks only.{% else %}An offer from another EvrLight app. Your payment only goes through when you get the item. Test networks only.{% endif %}">
+<meta name="twitter:card" content="summary">
+{% endblock %}
+{% block heading %}<span title="{{ asset_name|asset_tooltip }}">{{ asset_name|market_symbol }}</span>{% endblock %}
+{% block lead %}{% if listing %}Sold by {{ listing.seller.username }}, paid with Bitcoin.{% else %}Offered from outside this site, paid with Bitcoin.{% endif %}{% endblock %}
+{% block lightning %}
+<div class="lightning-split">
+    <section class="card" aria-label="Buy">
+        {% if not form %}
+        <h2>{% if listing and listing.is_active %}Sold out for now{% else %}Not for sale any more{% endif %}</h2>
+        <p>{% if listing and listing.is_active %}Everything the seller has is sold or set aside for someone. If a buyer doesn't pay, it comes back here.{% elif listing %}The seller has ended this listing.{% else %}This offer was taken, ended, or its seller has gone offline.{% endif %}</p>
+        <a class="btn" href="{% url 'lightning_home' %}">See what else is for sale</a>
+        {% else %}
+        <form method="post"{% if not is_seller %} data-total-url="{{ total_url }}"{% endif %}>
+            {% csrf_token %}
+            {% if listing %}<p class="lightning-price is-large"><strong>{{ price_sats|amount }}</strong> sats each</p>{% endif %}
+            {% if not is_seller %}
+            <div class="form-group">
+                <label for="{{ form.quantity.id_for_label }}">{{ form.quantity.label }}</label>
+                {{ form.quantity }}
+                <small>{% if smallest == largest %}This is sold {{ smallest|amount }} at a time.{% else %}From {{ smallest|amount }} to {{ largest|amount }}, whole numbers only.{% endif %}</small>
+                {% for error in form.quantity.errors %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endfor %}
+            </div>
+            <div class="lightning-total" aria-live="polite">
+                <span>You pay</span>
+                <strong data-total>{% if total is not None %}{{ total|amount }} sats{% else %}...{% endif %}</strong>
+            </div>
+            {% if listing %}<p class="help-text">This includes 2 sats: one for the EVR that comes with it, and one that EvrLight needs.</p>{% endif %}
+            {% if not user.is_authenticated %}
+            <button type="submit" class="btn">Sign in to buy</button>
+            <p class="help-text">New here? <a href="{% url 'register' %}">Create a free account</a>, then come back to this page.</p>
+            {% elif not has_wallet %}
+            <a class="btn btn-primary" href="{% url 'portfolio' %}">Create your wallet first</a>
+            <p class="help-text">What you buy is delivered to your wallet here. Making one takes a minute.</p>
+            {% else %}
+            <button type="submit" class="btn">Buy with Bitcoin</button>
+            <p class="help-text">Next you get a code to scan. Nothing is paid before you confirm it in your own wallet app.</p>
+            {% endif %}
+            {% else %}
+            <p>This is your listing. Buyers can take {% if smallest == largest %}{{ smallest|amount }}{% else %}{{ smallest|amount }} to {{ largest|amount }}{% endif %} at a time.</p>
+            <a class="btn btn-secondary" href="{% url 'lightning_mine' %}">Manage my listings</a>
+            {% endif %}
+        </form>
+        {% endif %}
+    </section>
+
+    <div>
+        {% if share_qr and listing.is_active %}
+        <section class="card lightning-share">
+            <h2>Share it</h2>
+            <p>Anyone can open this page with the link or by scanning the code.</p>
+            <img class="qr-image" src="{{ share_qr }}" alt="QR code of the link to this page" width="180" height="180">
+            <button type="button" class="btn btn-secondary" data-copy="{{ page_url }}">Copy link</button>
+        </section>
+        {% endif %}
+        <section class="card">
+            <h2>Good to know</h2>
+            <dl class="lightning-facts">
+                {% if listing and left is not None and form %}<div><dt>Left to sell</dt><dd>{{ left|amount }}</dd></div>{% endif %}
+                {% if evr %}<div><dt>Comes with it</dt><dd>{{ evr|amount }} test EVR, to cover network fees</dd></div>{% endif %}
+                <div><dt>Asset</dt><dd><a href="{% url 'explorer_asset_detail' asset_name %}?network=testnet">{{ asset_name }}</a></dd></div>
+            </dl>
+            {% if listing.note %}<p class="lightning-seller-note"><span>From the seller</span>{{ listing.note }}</p>{% endif %}
+            {% if shared %}<p>This seller is not on DeFi Tome, so we can't check who they are. Your payment is still protected: it only goes through when you get the item.</p>{% endif %}
+            {% if form %}<p class="muted">If you pay and the item doesn't arrive, your Lightning payment returns by itself. That can take a few hours.</p>{% endif %}
+        </section>
+        {% if form and not is_seller %}
+        <p><button type="button" class="btn btn-secondary" data-copy="{{ page_url }}">Copy link to this page</button></p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

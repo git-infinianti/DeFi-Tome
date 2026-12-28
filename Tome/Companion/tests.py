@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from DeFi.models import SwapOffer
+from Lightning.models import LightningListing
 from Listings.models import LimitOrder, TradingPair
 from Wallet.models import TrackedAsset, TrackedAssetHolding, UserWallet, WalletAddress
 
@@ -201,3 +202,33 @@ class SummaryTests(CompanionTestCase):
         data = self.api_get('companion_api_markets').json()
         self.assertEqual([market['pair'] for market in data['markets']], ['GOLD/EVR'])
         self.assertEqual(data['markets'][0]['last_price'], '0.25')
+
+    def listing(self, asset_name, **extra):
+        return LightningListing.objects.create(**{
+            'seller': self.other, 'asset_name': asset_name, 'price_sats': 2500, 'max_quantity': 5,
+            'offer_id': f'offer-{asset_name}', 'refund_key': 'secret-refund', 'nostr_key': 'secret-nostr', **extra,
+        })
+
+    def test_bitcoin_offers_list_active_listings_newest_first(self):
+        self.listing('GOLD')
+        newest = self.listing('ART#1', max_quantity=1, note='One of a kind')
+        self.listing('OLD', status=LightningListing.STATUS_ENDED)
+
+        response = self.api_get('companion_api_bitcoin_offers')
+        data = response.json()
+        self.assertEqual((data['total'], [offer['asset'] for offer in data['offers']]), (2, ['ART#1', 'GOLD']))
+        self.assertEqual(data['offers'][0], {
+            'asset': 'ART#1', 'price_sats': 2500, 'min_quantity': 1, 'max_quantity': 1, 'seller': 'bob',
+            'note': 'One of a kind', 'path': reverse('lightning_offer', args=[newest.token]),
+        })
+        self.assertNotIn('secret', response.content.decode())
+
+        mainnet = self.api_get('companion_api_bitcoin_offers', network='mainnet').json()
+        self.assertEqual((mainnet['total'], mainnet['offers']), (0, []))
+        self.assertEqual(self.api_get('companion_api_bitcoin_offers', key='nope').status_code, 401)
+
+    def test_bitcoin_offers_are_limited(self):
+        for number in range(12):
+            self.listing(f'ITEM{number}')
+        data = self.api_get('companion_api_bitcoin_offers').json()
+        self.assertEqual((data['total'], len(data['offers'])), (12, 10))

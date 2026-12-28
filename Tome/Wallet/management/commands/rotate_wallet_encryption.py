@@ -1,6 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
+from Lightning.models import LightningListing, LightningNode, LightningPurchase, LightningSale
 from Wallet.encryption import SecretDecryptionError
 from Wallet.models import (
     RetiredWallet,
@@ -17,6 +18,10 @@ ENCRYPTED_FIELDS = (
     (RetiredWallet, ('entropy', 'passphrase')),
     (RetiredWalletAddress, ('wif',)),
     (SafeTradeCredentials, ('api_key', 'api_secret')),
+    (LightningNode, ('macaroon',)),
+    (LightningListing, ('refund_key', 'nostr_key')),
+    (LightningSale, ('preimage', 'refund_key', 'node_macaroon')),
+    (LightningPurchase, ('preimage', 'nostr_key', 'lock_key')),
 )
 
 

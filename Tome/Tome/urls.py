@@ -28,6 +28,7 @@ urlpatterns = [
     path('announcements/', include('Announcements.urls')),
     path('casino/', include('Casino.urls')),
     path('companion/', include('Companion.urls')),
+    path('lightning/', include('Lightning.urls')),
     path('listings/', include('Listings.urls')),
     path('explorer/', include('Explorer.urls')),
     path('api/v1/companion/', include('Companion.api_urls')),

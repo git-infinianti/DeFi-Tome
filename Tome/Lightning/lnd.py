@@ -1,0 +1,382 @@
+"""Talk to a Lightning node (LND) about held payments, over its REST interface.
+
+A held payment arrives at the node but is only kept once the secret behind it is known.
+Only invoices are ever made, looked up, accepted and cancelled. Nothing here can spend.
+"""
+import base64
+import hashlib
+import http.client
+import ipaddress
+import json
+import re
+import socket
+import ssl
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from django.conf import settings
+
+from .errors import LightningError
+
+# Seconds for a whole call, however many addresses the node's name leads to.
+TIMEOUT = 10
+CONNECT_TIMEOUT = 4
+MAX_ADDRESSES = 3
+MAX_ANSWER = 1_000_000
+TEST_NETWORKS = ('testnet', 'testnet4', 'signet', 'regtest')
+STATES = ('OPEN', 'ACCEPTED', 'SETTLED', 'CANCELED')
+# gRPC codes for a caller who is not allowed in, and for trouble that passes.
+_NOT_ALLOWED = (7, 16)
+_TEMPORARY = (1, 4, 8, 10, 14)
+# LND has no code of its own for a macaroon that it cannot read or does not know.
+_MACAROON_TROUBLE = ('macaroon', 'permission denied', 'verification failed', 'unmarshal v')
+_CERTIFICATE = re.compile(r'-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----')
+# Addresses that lead to another, perhaps private, IPv4 address.
+_NAT64 = ipaddress.ip_network('64:ff9b::/96')
+
+
+class LndUnavailable(LightningError):
+    """No usable answer. What was asked may or may not have happened, so ask again later."""
+
+
+class LndRefused(LightningError):
+    """The node definitely did not do it. detail is the node's own reason."""
+
+    def __init__(self, message, code=0, detail=''):
+        super().__init__(message)
+        self.code = code
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class NodeInfo:
+    name: str
+    pubkey: str
+    network: str
+    synced: bool
+
+
+@dataclass(frozen=True)
+class InvoiceState:
+    """An invoice as the node sees it. The two heights are 0 unless a payment is held."""
+
+    state: str
+    sats: int
+    accept_height_expiry: int   # the Bitcoin block at which the held payment goes back
+    height: int                 # the node's newest Bitcoin block
+
+
+def _hex(value, label):
+    if not isinstance(value, str) or not re.fullmatch('[0-9a-fA-F]{64}', value):
+        raise LightningError(f'The {label} is not valid.')
+    return bytes.fromhex(value)
+
+
+def _is_public(address):
+    ip = ipaddress.ip_address(address.partition('%')[0])
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip.sixtofour or ip.teredo or ip in _NAT64:
+            return False
+    return ip.is_global and not ip.is_multicast
+
+
+class _Connection(http.client.HTTPSConnection):
+    """One request to one checked address. The certificate is checked before anything is sent."""
+
+    def __init__(self, host, port, address, certificate, connect_timeout):
+        context = ssl.create_default_context()
+        if certificate:
+            # Trust exactly this certificate, which is compared below, and no authority.
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        super().__init__(host, port, timeout=TIMEOUT, context=context)
+        self.address = address
+        self.connect_timeout = connect_timeout
+        self.certificate = certificate
+
+    def connect(self):
+        plain = socket.create_connection((self.address, self.port), self.connect_timeout)
+        plain.settimeout(self.timeout)
+        self.sock = self._context.wrap_socket(plain, server_hostname=self.host, do_handshake_on_connect=False)
+        # http.client forgets the socket once the answer starts, and it may still have to be cut.
+        self.line = self.sock
+
+    def shake_hands(self):
+        self.sock.do_handshake()
+        if self.certificate and self.sock.getpeercert(binary_form=True) != self.certificate:
+            raise ssl.SSLCertVerificationError('The node shows another certificate.')
+
+    def cut(self):
+        """End a call that takes too long, whatever it is waiting for."""
+        try:
+            socket.socket.shutdown(self.line, socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+class LndClient:
+    """One Lightning node.
+
+    With a certificate, exactly that one is accepted. Without, a public authority must vouch for it.
+    Unless allow_private, the node must be on the public internet, so that nobody can use this
+    site to reach machines behind it.
+    """
+
+    def __init__(self, url, macaroon_hex, certificate_pem='', allow_private=False):
+        try:
+            parts = urlsplit(str(url).strip())
+            self.host, self.port = parts.hostname, parts.port or 443
+        except ValueError:
+            self.host = None
+        if not self.host or not re.fullmatch(r'[A-Za-z0-9.:-]+', self.host) or parts.scheme != 'https' \
+                or parts.username is not None or parts.password is not None or parts.query or parts.fragment \
+                or not re.fullmatch(r'[A-Za-z0-9._~/-]*', parts.path):
+            raise LightningError('The node address must look like https://node.example.com:8080')
+        self.path = parts.path.rstrip('/')
+        self.macaroon = re.sub(r'\s', '', str(macaroon_hex or ''))
+        if not re.fullmatch('(?:[0-9a-fA-F]{2}){20,4000}', self.macaroon):
+            raise LightningError('The macaroon must be pasted as hex: only the characters 0-9 and a-f.')
+        self.certificate = self._certificate(certificate_pem)
+        self.allow_private = allow_private
+
+    def __repr__(self):
+        return f'<LndClient {self.host}:{self.port}>'
+
+    @property
+    def place(self):
+        return self.host, self.port, self.path
+
+    def details(self):
+        """What it takes to make this client again."""
+        host = f'[{self.host}]' if ':' in self.host else self.host
+        return {
+            'url': f'https://{host}:{self.port}{self.path}', 'macaroon_hex': self.macaroon,
+            'certificate_pem': ssl.DER_cert_to_PEM_cert(self.certificate) if self.certificate else '',
+            'allow_private': self.allow_private,
+        }
+
+    @staticmethod
+    def _certificate(pem):
+        if not str(pem or '').strip():
+            return b''
+        match = _CERTIFICATE.search(str(pem))
+        try:
+            der = base64.b64decode(''.join(match[1].split()), validate=True) if match else b''
+        except ValueError:
+            der = b''
+        if len(der) < 64:
+            raise LightningError('The certificate must be the whole text of the tls.cert file.')
+        return der
+
+    # ---------- Asking ----------
+
+    def _addresses(self):
+        try:
+            found = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError) as exc:
+            raise LndUnavailable('The Lightning node was not found. Check its address.') from exc
+        addresses = list(dict.fromkeys(item[4][0] for item in found))
+        if not self.allow_private and not all(_is_public(address) for address in addresses):
+            raise LndUnavailable('The Lightning node must have an address on the public internet.')
+        return addresses
+
+    def _call(self, method, path, body=None):
+        """The node's answer to one call. Tries each of the host's checked addresses until one connects."""
+        connection, addresses, started = None, self._addresses(), time.monotonic()
+
+        def left():
+            return max(0.1, started + TIMEOUT - time.monotonic())
+
+        for address in addresses[:MAX_ADDRESSES]:
+            connection = _Connection(
+                self.host, self.port, address, self.certificate, min(CONNECT_TIMEOUT, left()),
+            )
+            try:
+                connection.connect()
+                break
+            except OSError:
+                connection = None
+        if connection is None:
+            raise LndUnavailable('The Lightning node did not answer. Check that it is running and can be reached.')
+        timer = threading.Timer(left(), connection.cut)
+        timer.daemon = True
+        timer.start()
+        try:
+            connection.shake_hands()
+            connection.request(
+                method, self.path + path, json.dumps(body) if body is not None else None,
+                {'Grpc-Metadata-macaroon': self.macaroon, 'Accept': 'application/json', 'Connection': 'close'},
+            )
+            response = connection.getresponse()
+            status, answer = response.status, response.read(MAX_ANSWER + 1)
+        except ssl.SSLCertVerificationError as exc:
+            raise LndUnavailable(
+                'The Lightning node did not show the expected certificate, so nothing was sent to it.'
+            ) from exc
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            raise LndUnavailable('The Lightning node did not answer. Try again in a moment.') from exc
+        finally:
+            timer.cancel()
+            connection.close()
+        return self._read(status, answer)
+
+    @staticmethod
+    def _read(status, answer):
+        try:
+            data = json.loads(answer) if len(answer) <= MAX_ANSWER else None
+        except (ValueError, RecursionError):
+            data = None
+        if not isinstance(data, dict):
+            raise LndUnavailable('The answer did not come from a Lightning node. Check its address.')
+        if status == 200:
+            return data
+        code, detail = data.get('code'), str(data.get('message') or data.get('error') or '')[:300]
+        reason = detail.lower()
+        if code in _NOT_ALLOWED or status in (401, 403) or any(word in reason for word in _MACAROON_TROUBLE):
+            # Not a final no: the owner can fix this while a payment is waiting.
+            raise LndUnavailable('The Lightning node did not accept the macaroon. It must allow info and invoices.')
+        if type(code) is not int or code in _TEMPORARY or 'wallet' in reason or 'start' in reason:
+            raise LndUnavailable('The Lightning node is not ready. It may be locked or still starting.')
+        raise LndRefused('The Lightning node refused this.', code, detail)
+
+    # ---------- What a node can be asked ----------
+
+    def info(self):
+        data = self._call('GET', '/v1/getinfo')
+        try:
+            chain, pubkey = data['chains'][0], data['identity_pubkey']
+            if not re.fullmatch('0[23][0-9a-f]{64}', pubkey):
+                raise ValueError('The public key is not valid.')
+            return NodeInfo(
+                str(data.get('alias') or '')[:64], pubkey, str(chain['network']), data.get('synced_to_chain') is True,
+            )
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise self._unclear() from exc
+
+    @staticmethod
+    def _unclear():
+        return LndUnavailable('The Lightning node sent an answer that cannot be used.')
+
+    def add_hold_invoice(self, payment_hash_hex, sats, memo, expiry_seconds, cltv_expiry):
+        """Make an invoice whose payment is held until settle or cancel. Returns the invoice text."""
+        payment_hash = _hex(payment_hash_hex, 'payment hash')
+        for number in (sats, expiry_seconds, cltv_expiry):
+            if type(number) is not int or number <= 0:
+                raise LightningError('The invoice needs whole numbers above zero.')
+        data = self._call('POST', '/v2/invoices/hodl', {
+            'hash': base64.b64encode(payment_hash).decode(),
+            'value': str(sats),
+            'memo': str(memo)[:600],
+            'expiry': str(expiry_seconds),
+            'cltv_expiry': str(cltv_expiry),
+            # Adds the way to channels that are not announced, without which many nodes cannot be paid.
+            'private': True,
+        })
+        request = data.get('payment_request')
+        if not isinstance(request, str) or not request:
+            raise self._unclear()
+        return request
+
+    def lookup(self, payment_hash_hex):
+        """The invoice's state, or None when the node has no invoice for this hash."""
+        key = base64.urlsafe_b64encode(_hex(payment_hash_hex, 'payment hash')).decode()
+        try:
+            data = self._call('GET', f'/v2/invoices/lookup?payment_hash={key.replace("=", "%3D")}')
+        except LndRefused as exc:
+            if exc.code == 5 or 'unable to locate invoice' in exc.detail or 'no existing invoices' in exc.detail:
+                return None
+            raise LndUnavailable('The Lightning node could not look up the invoice.') from exc
+        try:
+            state, sats, expiry = data['state'], int(data['value']), 0
+            if state not in STATES or base64.b64decode(data['r_hash']).hex() != payment_hash_hex.lower():
+                raise ValueError('This is another invoice.')
+            if state == 'ACCEPTED':
+                expiry = min(int(htlc['expiry_height']) for htlc in data['htlcs'] if htlc['state'] == 'ACCEPTED')
+        except (KeyError, TypeError, ValueError) as exc:
+            raise self._unclear() from exc
+        return InvoiceState(state, sats, expiry, self._height() if expiry else 0)
+
+    def _height(self):
+        height = self._call('GET', '/v1/getinfo').get('block_height')
+        if type(height) is not int or height <= 0:
+            raise self._unclear()
+        return height
+
+    def settle(self, preimage_hex):
+        """Keep a held payment by showing its secret. Doing it twice is fine.
+
+        LndRefused means that the payment can never be kept, because it went back.
+        """
+        preimage = _hex(preimage_hex, 'payment secret')
+        self._finish(
+            '/v2/invoices/settle', {'preimage': base64.b64encode(preimage).decode()},
+            hashlib.sha256(preimage).hexdigest(), done=('SETTLED',), too_late=('CANCELED',),
+        )
+
+    def cancel(self, payment_hash_hex):
+        """Send a held payment back and close the invoice. Doing it twice is fine, or without an invoice.
+
+        LndRefused means that the payment was already kept.
+        """
+        payment_hash = _hex(payment_hash_hex, 'payment hash')
+        self._finish(
+            '/v2/invoices/cancel', {'payment_hash': base64.b64encode(payment_hash).decode()},
+            payment_hash_hex, done=('CANCELED', None), too_late=('SETTLED',),
+        )
+
+    def _finish(self, path, body, payment_hash_hex, done, too_late):
+        """Settle or cancel. The invoice's state decides what a refusal means, not its wording."""
+        try:
+            self._call('POST', path, body)
+        except LndRefused as exc:
+            found = self.lookup(payment_hash_hex)
+            state = found and found.state
+            if state in done:
+                return
+            if state in too_late:
+                raise
+            raise LndUnavailable('The Lightning node could not do this yet. Try again in a moment.') from exc
+
+
+# ---------- Whose node ----------
+
+def _setting(value, label):
+    """The content of a setting that holds a file's path, or the content itself in hex."""
+    value = str(value or '').strip()
+    if not value:
+        return b''
+    if re.fullmatch('(?:[0-9a-fA-F]{2})+', value):
+        return bytes.fromhex(value)
+    try:
+        return Path(value).expanduser().read_bytes()
+    except OSError as exc:
+        raise LightningError(f"The site's Lightning node is not set up correctly: {label} cannot be read.") from exc
+
+
+def node_for(user):
+    """The Lightning node that receives a person's sales, or None. Staff sell through the site's own."""
+    from .models import LightningNode
+    if user.is_staff and settings.LIGHTNING_LND_URL:
+        return LndClient(
+            settings.LIGHTNING_LND_URL,
+            _setting(settings.LIGHTNING_LND_MACAROON, 'LIGHTNING_LND_MACAROON').hex(),
+            _setting(settings.LIGHTNING_LND_CERT, 'LIGHTNING_LND_CERT').decode('utf-8', 'replace'),
+            allow_private=True,
+        )
+    node = LightningNode.objects.filter(user=user).first()
+    return node and LndClient(node.url, node.macaroon, node.certificate, allow_private=user.is_staff)
+
+
+def check_node(client):
+    """What the node says about itself. Refuses one with real bitcoin, or one that is behind."""
+    info = client.info()
+    if info.network not in TEST_NETWORKS:
+        raise LightningError('This node uses real bitcoin. Connect one that runs on a Bitcoin test network.')
+    if not info.synced:
+        raise LightningError('This node is still catching up with the Bitcoin network. Try again when it is done.')
+    return info
