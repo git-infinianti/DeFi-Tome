@@ -89,6 +89,7 @@ def media_upload(request):
                 file_name=uploaded_file.name,
                 pin=True,
                 cid_version=0,
+                show_in_files=True,
             )
             IPFSUpload.objects.create(
                 user=request.user,
@@ -130,7 +131,9 @@ def media_upload_image(request):
     if not _is_image(uploaded_file):
         return JsonResponse({'error': 'Use a PNG, JPEG, GIF or WebP image.'}, status=400)
     try:
-        result = KuboAPIUploader().upload_fileobj(uploaded_file, file_name=uploaded_file.name, cid_version=0)
+        result = KuboAPIUploader().upload_fileobj(
+            uploaded_file, file_name=uploaded_file.name, cid_version=0, show_in_files=True,
+        )
     except Exception:
         logger.exception('An image could not be stored on IPFS.')
         return JsonResponse({'error': 'File storage (IPFS) did not accept the image. Is it running?'}, status=503)

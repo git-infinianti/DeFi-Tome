@@ -231,7 +231,11 @@ def store_asset_metadata(metadata: Mapping[str, Any], *, only_hash: bool = False
     try:
         # Evrmore only accepts version 0 CIDs, which start with Qm.
         return KuboAPIUploader().upload_bytes(
-            content, file_name='metadata.json', cid_version=0, only_hash=only_hash,
+            content,
+            file_name=f'{metadata.get("symbol", "asset").replace("/", "_")} details.json',
+            cid_version=0,
+            only_hash=only_hash,
+            show_in_files=True,
         ).cid
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise StorageUnavailable(

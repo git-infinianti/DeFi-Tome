@@ -139,6 +139,7 @@ def _upload_qr_image_to_ipfs(qr_payload, file_name='qrcode.svg'):
         file_name=file_name,
         pin=True,
         cid_version=0,
+        show_in_files=True,
     )
 
 
@@ -821,6 +822,7 @@ def create_listing(request):
                     file_name=mint_image_file.name,
                     pin=True,
                     cid_version=0,
+                    show_in_files=True,
                 )
                 mint_image_cid = image_upload.cid
                 mint_image_name = image_upload.name
@@ -863,6 +865,7 @@ def create_listing(request):
                 file_name=f'{root_name}_{mint_asset_tag}_metadata.json',
                 pin=True,
                 cid_version=0,
+                show_in_files=True,
             )
 
             mint_record, _created = UniqueAssetMintRequest.objects.update_or_create(
