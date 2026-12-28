@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     'Listings',
     'Media',
     'Poker',
+    'Practice',
     'Settings',
     'User',
     'Wallet',

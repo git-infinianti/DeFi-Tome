@@ -1,0 +1,185 @@
+{% extends "practice/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Savings rates{% endblock %}
+{% block styles %}
+<style>
+    .savings-desk + .savings-desk { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--app-line); }
+    .savings-desk details { margin-top: 1rem; }
+    .savings-desk summary { cursor: pointer; color: var(--app-accent); padding: 0.4rem 0; }
+    .savings-desk .btn { width: 100%; }
+    .savings-mine .btn { width: 100%; }
+    .savings-desk small, .savings-mine small { display: block; margin-top: 0.6rem; }
+    .savings-mine form + form { margin-top: 0.75rem; }
+</style>
+{% endblock %}
+{% block heading %}Savings rates{% endblock %}
+{% block lead %}Put test coins aside and earn interest, at a rate that stays the same or one that moves.{% endblock %}
+{% block practice %}
+{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+
+<details class="explain">
+    <summary>What is the difference?</summary>
+    <div>
+        <p><strong>Fixed rate.</strong> You know the interest before you start, and you wait until the end date. You get a savings certificate, a one-of-a-kind item in your wallet. Whoever holds it on the end date swaps it for the savings and the interest.</p>
+        <p><strong>Changing rate.</strong> Your coins are lent to other people. You can take them out when you like, as long as not everything is lent out, and the interest goes up and down.</p>
+        <p><strong>Need fixed savings early?</strong> The certificate can be sold or swapped like any other item. Its new owner is then the one who gets paid.</p>
+    </div>
+</details>
+
+{% if certificates or my_markets %}
+<h2>Your savings</h2>
+<div class="practice-grid savings-mine">
+    {% for item in certificates %}
+    {% with bond=item.bond coin=item.bond.desk.coin %}
+    <section class="panel" aria-label="Savings certificate {{ bond.certificate_asset }}">
+        <h3>{{ bond.principal|amount }} <span title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</span> at a fixed rate</h3>
+        <dl>
+            <div><dt>You get back</dt><dd>{{ bond.payout|amount }} {{ coin|market_symbol }}</dd></div>
+            <div><dt>Interest in that</dt><dd>{{ bond.interest|amount }} {{ coin|market_symbol }}</dd></div>
+            <div><dt>Rate</dt><dd>{{ bond.rate|amount }}% a year</dd></div>
+            <div><dt>End date</dt><dd>{{ bond.matures_at|date:"M j, Y H:i" }} UTC</dd></div>
+            <div><dt>Certificate</dt><dd><a href="{% url 'explorer_asset_detail' bond.certificate_asset %}">{{ bond.certificate_asset }}</a></dd></div>
+        </dl>
+        {% if item.is_due %}
+        <form method="post" action="{% url 'redeem_bond' bond.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="step" value="confirm">
+            <button type="submit" class="btn">Get {{ bond.payout|amount }} {{ coin|market_symbol }}</button>
+        </form>
+        <small>This uses up the certificate. You pay a small network fee.</small>
+        {% else %}
+        <p><strong>{{ item.days_left }} day{{ item.days_left|pluralize }} left.</strong> Need it sooner? <a href="{% url 'create_listing' %}">Sell or swap the certificate</a>.</p>
+        {% endif %}
+    </section>
+    {% endwith %}
+    {% endfor %}
+    {% for state in my_markets %}
+    {% with coin=state.market.coin %}
+    <section class="panel" aria-label="{{ coin }} at a changing rate">
+        <h3>{{ state.user_value|amount }} <span title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</span> at a changing rate</h3>
+        <dl>
+            <div><dt>Worth now, with interest</dt><dd>{{ state.user_value|amount }} {{ coin|market_symbol }}</dd></div>
+            <div><dt>Rate today</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
+            <div><dt>Ready to take out</dt><dd>{{ state.cash|amount }} {{ coin|market_symbol }}</dd></div>
+        </dl>
+        <form method="post" action="{% url 'withdraw_variable_savings' state.market.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="step" value="confirm">
+            <div class="form-group">
+                <label for="withdraw-{{ state.market.id }}">How much to take out</label>
+                <input type="number" id="withdraw-{{ state.market.id }}" name="amount" min="0" step="any" inputmode="decimal" required>
+            </div>
+            <button type="submit" class="btn">Take out this much</button>
+        </form>
+        <form method="post" action="{% url 'withdraw_variable_savings' state.market.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="step" value="confirm">
+            <button type="submit" name="everything" value="1" class="btn btn-secondary">Take out everything</button>
+        </form>
+    </section>
+    {% endwith %}
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if not node_problem %}
+<div class="practice-grid">
+    <section class="panel">
+        <h2>Fixed rate</h2>
+        <p>Pick how long. The rate stays the same until the end date.</p>
+        {% for state in desks %}
+        {% with desk=state.desk coin=state.desk.coin %}
+        <div class="savings-desk">
+            <h3 title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</h3>
+            <dl>
+                {% for term in state.terms %}<div><dt>{{ term.label }}</dt><dd>{{ term.rate|amount }}% a year</dd></div>{% endfor %}
+                {% if not state.problem %}<div><dt>Interest still available</dt><dd>{{ state.interest_left|amount }} {{ coin|market_symbol }}</dd></div>{% endif %}
+            </dl>
+            {% if state.problem %}
+            <p role="alert">{{ state.problem }}</p>
+            {% elif not desk.is_open %}
+            <p>No new certificates are on sale at the moment. Existing ones are paid out as agreed.</p>
+            {% elif not state.interest_left %}
+            <p>You can't save here yet. Interest is only promised when it is already there, and the interest fund is empty.</p>
+            {% elif is_ready %}
+            <form method="post" action="{% url 'purchase_fixed_bond' %}#quote">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="preview">
+                <input type="hidden" name="desk" value="{{ desk.id }}">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="save-{{ desk.id }}">How much {{ coin|market_symbol }}</label>
+                        <input type="number" id="save-{{ desk.id }}" name="amount" min="{{ state.step }}" step="{{ state.step }}" inputmode="decimal" {% if typed.desk == desk.id|stringformat:"d" %}value="{{ typed.amount }}"{% endif %} required>
+                    </div>
+                    <div class="form-group">
+                        <label for="term-{{ desk.id }}">For how long</label>
+                        <select id="term-{{ desk.id }}" name="term_days" required>
+                            {% for term in state.terms %}<option value="{{ term.days }}"{% if typed.desk == desk.id|stringformat:"d" and typed.term_days == term.days %} selected{% endif %}>{{ term.label }} at {{ term.rate|amount }}% a year</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="btn">See what you get back</button>
+                <small>The certificate costs {{ certificate_cost|amount }} test EVR to make. You see all numbers before you confirm.</small>
+            </form>
+            {% endif %}
+            {% if not state.problem %}
+            <details>
+                <summary>Add to the interest fund</summary>
+                <p>This is a gift. Your coins pay the interest of people who save here, and you can't take them back.</p>
+                <form method="post" action="{% url 'fund_savings_desk' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="step" value="confirm">
+                    <input type="hidden" name="desk" value="{{ desk.id }}">
+                    <div class="form-group">
+                        <label for="fund-{{ desk.id }}">How much {{ coin|market_symbol }} to give</label>
+                        <input type="number" id="fund-{{ desk.id }}" name="amount" min="{{ state.step }}" step="{{ state.step }}" inputmode="decimal" required>
+                    </div>
+                    <button type="submit" class="btn btn-secondary">Give to the interest fund</button>
+                </form>
+            </details>
+            {% endif %}
+        </div>
+        {% endwith %}
+        {% empty %}
+        <p>No coin has fixed-rate savings yet.</p>
+        {% endfor %}
+        {% if user.is_staff %}<p><a href="{% url 'open_savings_desk' %}">Open a savings desk or change its rates</a></p>{% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>Changing rate</h2>
+        <p>The rate moves because it is what borrowers pay: the more people borrow, the more you earn.</p>
+        {% if markets_problem %}<p role="alert">{{ markets_problem }}</p>{% endif %}
+        {% for state in markets %}
+        {% with market=state.market coin=state.market.coin %}
+        <div class="savings-desk">
+            <h3 title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</h3>
+            <dl>
+                <div><dt>Rate today</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
+                <div><dt>Lent out now</dt><dd>{{ state.use_percent|floatformat:0 }}%</dd></div>
+            </dl>
+            {% if state.is_ready and market.is_open and is_ready %}
+            <form method="post" action="{% url 'open_variable_savings' %}#quote">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="preview">
+                <input type="hidden" name="market" value="{{ market.id }}">
+                <div class="form-group">
+                    <label for="market-{{ market.id }}">How much {{ coin|market_symbol }}</label>
+                    <input type="number" id="market-{{ market.id }}" name="amount" min="0" step="any" inputmode="decimal" {% if typed.market == market.id|stringformat:"d" %}value="{{ typed.amount }}"{% endif %} required>
+                </div>
+                <button type="submit" class="btn">Check the numbers</button>
+            </form>
+            {% elif not market.is_open %}
+            <p>This market takes no new savings at the moment.</p>
+            {% else %}
+            <p>This market is ready after the next block, in about a minute.</p>
+            {% endif %}
+        </div>
+        {% endwith %}
+        {% empty %}
+        {% if not markets_problem %}<p>Nobody has opened a lending market yet. <a href="{% url 'lending_home' %}">Go to lending</a>.</p>{% endif %}
+        {% endfor %}
+    </section>
+</div>
+{% endif %}
+{% endblock %}

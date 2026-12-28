@@ -60,8 +60,9 @@ def free_port():
 class Node:
     """A private regtest evrmored, queried independently of the application."""
 
-    def __init__(self, binary, datadir):
+    def __init__(self, binary, datadir, wallet=False):
         self.binary = binary
+        self.wallet = wallet
         self.datadir = datadir
         self.port = free_port()
         self.user = 'e2e'
@@ -74,7 +75,7 @@ class Node:
             self.process = subprocess.Popen(
                 [
                     self.binary, '-regtest', '-server', '-listen=0', '-dnsseed=0',
-                    '-disablewallet', '-txindex', '-addressindex', '-assetindex',
+                    f'-disablewallet={int(not self.wallet)}', '-txindex', '-addressindex', '-assetindex',
                     '-spentindex', '-timestampindex', f'-datadir={self.datadir}',
                     f'-rpcport={self.port}', f'-rpcuser={self.user}',
                     f'-rpcpassword={self.password}', '-rpcallowip=127.0.0.1',

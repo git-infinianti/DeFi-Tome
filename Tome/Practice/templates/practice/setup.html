@@ -1,0 +1,26 @@
+{% extends "practice/base.html" %}
+{% block title %}Set up the practice area{% endblock %}
+{% block heading %}Set up the practice area{% endblock %}
+{% block lead %}Choose the name that pool shares, loan tickets and certificates are issued under.{% endblock %}
+{% block practice %}
+{% if issuer %}
+<section class="panel">
+    <h2>{{ issuer.root_name }}</h2>
+    <p>Everything in the practice area is issued under <a href="{% url 'explorer_asset_detail' issuer.root_name %}">{{ issuer.root_name }}</a>.</p>
+    <p>The site's own wallet holds its owner token at <span class="hash-value">{{ issuer.treasury.address }}</span>.</p>
+</section>
+{% else %}
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}
+        <div class="form-group">
+            <label for="root_name">Name</label>
+            <input type="text" name="root_name" id="root_name" minlength="3" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]{2,15}" placeholder="DEFITOME" required>
+            <small>3 to 16 letters or numbers. It must be unused on the test network, and can't be changed later.</small>
+        </div>
+        <p>Evrmore charges 500 EVR to create a main asset. It comes from your own test wallet, plus a small network fee.</p>
+        <button type="submit" class="btn">Create it for 500 test EVR</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}

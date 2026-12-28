@@ -13,6 +13,8 @@ from API.channel_console_service import extract_asset_ipfs_hash
 from Companion.models import DiscordLink
 from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
 from Tome.rpc_client import (
+    NETWORK_MAINNET,
+    NETWORK_TESTNET,
     RPC,
     clear_active_network_mode,
     clear_active_rpc_endpoint_mode,
@@ -20,8 +22,10 @@ from Tome.rpc_client import (
     get_current_network_mode,
     set_active_network_mode,
     set_active_rpc_endpoint_mode,
+    using_network_mode,
 )
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import datetime
 import time
 from decimal import Decimal, InvalidOperation
@@ -477,7 +481,19 @@ def block_detail(request, height):
 
 
 def transaction_detail(request, txid):
-    """Display detailed information about a specific transaction"""
+    """Display detailed information about a specific transaction.
+
+    ?network=testnet looks there, whatever network the visitor has selected. Links to a
+    transaction that has to exist use it, so sample data never stands in for it.
+    """
+    network = request.GET.get('network')
+    if network not in (NETWORK_MAINNET, NETWORK_TESTNET):
+        network = None
+    with using_network_mode(network) if network else nullcontext():
+        return _transaction_detail(request, txid, network)
+
+
+def _transaction_detail(request, txid, network):
     error_message = None
     is_sample = False
     tx_data = None
@@ -512,7 +528,7 @@ def transaction_detail(request, txid):
         
     except Exception as e:
         # Demo mode for transaction details
-        demo_mode = request.GET.get('demo', 'true') == 'true'
+        demo_mode = request.GET.get('demo', 'true') == 'true' and not network
         
         if demo_mode and not error_message:
             is_sample = True
@@ -559,10 +575,13 @@ def transaction_detail(request, txid):
             tx_data['vout_display'] = _normalize_transaction_outputs(tx_data['vout'])
             tx_data['output_summary'] = _summarize_transaction_outputs(tx_data['vout_display'])
             error_message = None
+        elif network:
+            error_message = f'The {network} network does not know this transaction, or its node did not answer. Try again in a minute.'
         else:
             error_message = f"Error fetching transaction details: {str(e)}"
     
     context = {
+        'network': network,
         'transaction': tx_data,
         'error_message': error_message,
         'is_sample': is_sample,

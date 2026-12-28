@@ -1,0 +1,44 @@
+{% extends "practice/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Collect pool fees{% endblock %}
+{% block heading %}Collect pool fees{% endblock %}
+{% block lead %}Take out what your shares earned from swaps, and leave what you put in to keep earning.{% endblock %}
+{% block practice %}
+{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+{% if fees %}
+<div class="practice-grid">
+    {% for item in fees %}{% with pool=item.state.pool %}
+    <section class="panel">
+        <h2><span title="{{ pool.coin_a|asset_tooltip }}">{{ pool.coin_a|market_symbol }}</span> / <span title="{{ pool.coin_b|asset_tooltip }}">{{ pool.coin_b|market_symbol }}</span></h2>
+        <dl>
+            <div><dt>Your shares</dt><dd>{{ item.state.user_shares|amount }} ({{ item.state.user_percent }}% of the pool)</dd></div>
+            <div><dt>Earned in {{ pool.coin_a|market_symbol }}</dt><dd>{{ item.earned_a|amount }}</dd></div>
+            <div><dt>Earned in {{ pool.coin_b|market_symbol }}</dt><dd>{{ item.earned_b|amount }}</dd></div>
+        </dl>
+        {% if item.quote %}
+        <form method="post" action="{% url 'claim_fees' %}#quote">
+            {% csrf_token %}
+            <input type="hidden" name="step" value="preview">
+            <input type="hidden" name="pool" value="{{ pool.pk }}">
+            <button type="submit" class="btn">Collect</button>
+        </form>
+        {% elif item.shares %}
+        <p>Too little to send yet. It keeps adding up.</p>
+        {% else %}
+        <p>Nothing to collect yet. Fees come in when people swap.</p>
+        {% endif %}
+    </section>
+    {% endwith %}{% endfor %}
+</div>
+<details class="explain">
+    <summary>Where do the fees come from?</summary>
+    <div><p>Every swap leaves a small fee in the pool, so each share is worth a bit more than before. Collecting gives back just enough shares to pay you that growth. You can also leave the fees in, and they earn more fees.</p></div>
+</details>
+{% elif is_ready and not node_problem %}
+<section class="panel">
+    <h2>No shares yet</h2>
+    <p>You earn fees once you own part of a pool. <a href="{% url 'liquidity' %}">Put coins into one</a> to start.</p>
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'liquidity' %}" class="back-link">← Back to pools</a>{% endblock %}
