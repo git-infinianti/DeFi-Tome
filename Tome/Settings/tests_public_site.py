@@ -1,0 +1,47 @@
+import importlib.util
+
+from cryptography.fernet import Fernet
+from django.conf import settings
+from django.test import SimpleTestCase
+
+
+def load_script():
+    path = settings.PROJECT_ROOT / 'scripts' / 'public_site.py'
+    spec = importlib.util.spec_from_file_location('public_site', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PublicSiteSettingsTests(SimpleTestCase):
+    def setUp(self):
+        self.script = load_script()
+        self.old_key = Fernet.generate_key().decode()
+
+    def test_development_secrets_are_replaced_and_the_wallet_key_is_kept(self):
+        changes = self.script.public_settings({'DJANGO_SECRET_KEY': ''}, 'tome.example', self.old_key)
+
+        self.assertEqual(changes['DJANGO_DEBUG'], 'False')
+        self.assertGreater(len(changes['DJANGO_SECRET_KEY']), 50)
+        new_key, kept_key = changes['WALLET_ENCRYPTION_KEYS'].split(',')
+        self.assertEqual(kept_key, self.old_key)
+        self.assertNotEqual(new_key, self.old_key)
+
+    def test_secrets_that_are_already_set_are_left_alone(self):
+        current = {
+            'DJANGO_SECRET_KEY': 'mine', 'EVRMORE_AUTH_JWT_SECRET': 'mine', 'WALLET_ENCRYPTION_KEYS': self.old_key,
+        }
+        changes = self.script.public_settings(current, 'tome.example', self.old_key)
+        self.assertFalse(set(current) & set(changes))
+
+    def test_other_lines_of_the_env_file_survive(self):
+        text = '# note\nDJANGO_DEBUG=True\nRPC_TESTNET_USER=me\nDJANGO_DEBUG=True\n'
+        written = self.script.write_settings(text, {'DJANGO_DEBUG': 'False', 'NEW': 'a=b'})
+        self.assertIn('# note\nDJANGO_DEBUG=False\nRPC_TESTNET_USER=me\n', written)
+        self.assertEqual(self.script.read_settings(written), {
+            'DJANGO_DEBUG': 'False', 'RPC_TESTNET_USER': 'me', 'NEW': 'a=b',
+        })
+
+    def test_only_a_plain_domain_name_is_accepted(self):
+        for host, valid in (('defitome.com', True), ('https://defitome.com', False), ('a b.com', False), ('com', False)):
+            self.assertEqual(bool(self.script.HOST_PATTERN.fullmatch(host)), valid, host)
