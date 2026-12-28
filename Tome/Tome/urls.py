@@ -33,4 +33,5 @@ urlpatterns = [
     path('api/', include('API.urls')),
     path('defi/', include('DeFi.urls')),
     path('media/', include('Media.urls')),
+    path('poker/', include('Poker.urls')),
 ]

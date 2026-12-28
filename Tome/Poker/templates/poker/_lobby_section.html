@@ -1,0 +1,33 @@
+{% load site_tags %}
+{# Needs Poker.services.lobby_context(user) in the page's context, and css/poker-table.css. #}
+<section class="open-tables" id="play-people">
+    <div class="section-heading">
+        <h2>Play against people</h2>
+        <a class="btn" href="{% url 'poker_new' %}">Open a table</a>
+    </div>
+    {% if my_poker_tables or open_poker_tables %}
+    <ul class="people-tables">
+        {% for table in my_poker_tables %}
+        <li>
+            <span><strong>{{ table.name }}</strong><br>{{ table.get_status_display }}</span>
+            <span>{{ table.taken }} of {{ table.seat_count }} seats</span>
+            <span>{% if table.is_free %}Free{% else %}{{ table.entry_evr|amount }} EVR entry{% endif %}</span>
+            <a class="play-link" href="{% url 'poker_table' table.id %}" aria-label="Go to {{ table.name }}">Your seat</a>
+        </li>
+        {% endfor %}
+        {% for table in open_poker_tables %}
+        <li>
+            <span><strong>{{ table.name }}</strong><br>Hosted by {{ table.host.username }}</span>
+            <span>{{ table.taken }} of {{ table.seat_count }} seats</span>
+            <span>{% if table.is_free %}Free{% else %}{{ table.entry_evr|amount }} EVR entry{% endif %}</span>
+            <a class="btn" href="{% url 'poker_table' table.id %}" aria-label="Look at {{ table.name }}">Join</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+        <h3>Nobody is waiting for a game</h3>
+        <p>Open a Texas Hold'em table for 2 to 6 people and send your friends the link.</p>
+    </div>
+    {% endif %}
+</section>
