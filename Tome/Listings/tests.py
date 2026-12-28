@@ -248,6 +248,30 @@ class AtomicSwapCreationTestCase(TestCase):
 		detail = self.client.get(reverse('listing_detail', args=[listing.id]))
 		self.assertContains(detail, 'The creator did not attach any details to this item')
 
+	def test_item_can_be_offered_again_only_after_its_offer_ends(self):
+		no_details = {'name': 'COLLECTIBLE#007', 'has_ipfs': 0}
+		self._offer_item_with_asset_data(no_details)
+		first_offer = SwapOffer.objects.get()
+
+		for status in ('pending', 'settling', 'accepted'):
+			with self.subTest(status=status):
+				SwapOffer.objects.update(status=status)
+				response, _download_json = self._offer_item_with_asset_data(no_details)
+				self.assertContains(response, 'You are already offering this item.')
+				self.assertEqual(Listing.objects.count(), 1)
+
+		SwapOffer.objects.update(status='cancelled')
+		response, _download_json = self._offer_item_with_asset_data(no_details)
+
+		self.assertRedirects(response, reverse('available_swap_offers'))
+		self.assertEqual(SwapOffer.objects.exclude(pk=first_offer.pk).get().status, 'pending')
+		self.assertEqual(NFT.objects.filter(token_id='COLLECTIBLE#007').count(), 2)
+
+		SwapOffer.objects.filter(status='pending').update(expires_at=timezone.now() - timedelta(days=1))
+		response, _download_json = self._offer_item_with_asset_data(no_details)
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(NFT.objects.filter(token_id='COLLECTIBLE#007').count(), 3)
+
 	def test_item_whose_details_cannot_be_read_is_still_refused(self):
 		cases = [
 			({'has_ipfs': 1, 'ipfs_hash': 'QmMissing'}, ConnectionError('IPFS is offline.'), 'IPFS is offline.'),

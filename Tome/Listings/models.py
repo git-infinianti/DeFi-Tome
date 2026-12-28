@@ -456,7 +456,8 @@ class NFT(models.Model):
     metadata_json = models.JSONField(default=dict, blank=True, help_text="Normalized NFT metadata payload")
     
     # Metadata
-    token_id = models.CharField(max_length=100, unique=True, db_index=True, help_text="Unique token ID for the NFT")
+    # Not unique: each offer has its own record, and an item can be offered again.
+    token_id = models.CharField(max_length=100, db_index=True, help_text="Asset name of the NFT, such as ROOT#TAG")
     contract_address = models.CharField(max_length=100, blank=True, null=True, help_text="Blockchain contract address if minted on-chain")
     tx_hash = models.CharField(max_length=100, blank=True, null=True, help_text="Transaction hash for on-chain minting")
     

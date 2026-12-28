@@ -1019,6 +1019,16 @@ def create_listing(request):
 
         try:
             with transaction.atomic():
+                # Lock the seller so that two requests can't offer the same item at once.
+                User.objects.select_for_update().get(pk=request.user.pk)
+                if SwapOffer.objects.filter(
+                    Q(status__in=['settling', 'accepted'])
+                    | Q(status='pending', expires_at__gt=timezone.now()),
+                    initiator=request.user,
+                    network_mode=current_network,
+                    offer_token=token_offered,
+                ).exists():
+                    raise ValueError('You are already offering this item. Remove that offer first.')
                 item = ListingItem.objects.create(
                     title=title,
                     description=description,
