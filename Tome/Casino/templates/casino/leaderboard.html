@@ -1,0 +1,75 @@
+{% extends "site/base.html" %}
+{% load static %}
+
+{% block title %}Leaderboard{% endblock %}
+
+{% block head %}<link rel="stylesheet" href="{% static 'css/casino.css' %}">{% endblock %}
+
+{% block content %}
+<div class="wrap">
+    <div class="page-head">
+        <div>
+            <h1>Leaderboard</h1>
+            <p class="lead">Who has won the most card games{% if period == 'week' %} since Monday{% endif %}.</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn" href="{% url 'casino_stats' %}">Your stats</a>
+            <a class="btn" href="{% url 'dec_poker_lobby' %}">Casino</a>
+        </div>
+    </div>
+
+    <nav class="casino-periods" aria-label="Period">
+        <a class="btn{% if period == 'week' %} is-current{% endif %}" href="{% url 'casino_leaderboard' %}"{% if period == 'week' %} aria-current="page"{% endif %}>This week</a>
+        <a class="btn{% if period == 'all' %} is-current{% endif %}" href="{% url 'casino_leaderboard' %}?period=all"{% if period == 'all' %} aria-current="page"{% endif %}>All time</a>
+    </nav>
+
+    <div class="casino-columns">
+        <section class="panel">
+            <h2>Against the dealer</h2>
+            {% if dealer %}
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Place</th><th>Player</th><th>Hands won</th><th>Played</th></tr></thead>
+                    <tbody>
+                    {% for row in dealer %}
+                    <tr><td>{{ row.place }}</td><td class="casino-name">{{ row.name }}{% if row.player_id == request.user.id %} <span class="chip">You</span>{% endif %}</td><td>{{ row.won }}</td><td>{{ row.played }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="help-text">With equal wins, whoever played fewer hands is ahead. Practice hands don't count.</p>
+            {% else %}
+            <p>Nobody has won a hand {% if period == 'week' %}this week{% else %}yet{% endif %}.</p>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <h2>Hold'em</h2>
+            {% if holdem %}
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Place</th><th>Player</th><th>Games won</th><th>Played</th></tr></thead>
+                    <tbody>
+                    {% for row in holdem %}
+                    <tr><td>{{ row.place }}</td><td class="casino-name">{{ row.name }}{% if row.player_id == request.user.id %} <span class="chip">You</span>{% endif %}</td><td>{{ row.won }}{% if row.paid_won %} <small>({{ row.paid_won }} paid)</small>{% endif %}</td><td>{{ row.played }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="help-text">Free and paid games both count. With equal wins, more paid wins come first, then fewer games played.</p>
+            {% else %}
+            <p>Nobody has won a game {% if period == 'week' %}this week{% else %}yet{% endif %}.</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>Your name</h2>
+        <form method="post" action="{% url 'casino_visibility' %}" class="casino-visibility">
+            {% csrf_token %}
+            <p>{% if hidden %}You are hidden. Your name does not appear here or in Discord.{% else %}Everyone signed in can see your name and wins here. The site may also share this list on Discord.{% endif %}</p>
+            <button type="submit" name="hidden" value="{% if hidden %}0{% else %}1{% endif %}" class="secondary">{% if hidden %}Show me again{% else %}Hide me{% endif %}</button>
+        </form>
+    </section>
+</div>
+{% endblock %}

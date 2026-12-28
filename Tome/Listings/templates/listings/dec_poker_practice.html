@@ -1,0 +1,92 @@
+{% extends "site/base.html" %}
+{% load static site_tags poker_tags %}
+
+{% block title %}Practice table{% endblock %}
+
+{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">{% endblock %}
+
+{% block content %}
+<div class="wrap">
+    <div class="page-head">
+        <div>
+            <h1>Practice table</h1>
+            <p class="lead">Learn the card game with pretend chips. Nothing here costs money, and practice chips can't be cashed in.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the casino</a></div>
+    </div>
+
+    <div class="poker-layout">
+        {% include "listings/_dealer_felt.html" with practice=True %}
+
+        <div class="poker-side">
+        <section class="panel bet-panel" aria-label="Your practice bet">
+            <h2>{% if open_hand %}This practice hand{% elif hands %}Practice again{% else %}Play a practice hand{% endif %}</h2>
+            <dl class="bet-facts">
+                <div><dt>Practice chips</dt><dd id="practice-chips">{{ chips }}</dd></div>
+                {% if open_hand %}
+                <div><dt>Your bet</dt><dd>{{ open_hand.opening_bet }} chips</dd></div>
+                {% endif %}
+                <div><dt>Prize for a win</dt><dd><span data-prize-multiple="1"></span></dd></div>
+                {% if open_hand %}
+                <div><dt>If you double and win</dt><dd><span data-prize-multiple="2"></span></dd></div>
+                {% else %}
+                <div><dt>Chance to win</dt><dd>{{ win_percent }}% with the best choices</dd></div>
+                {% endif %}
+            </dl>
+            {% if advice %}<p class="practice-advice">{{ advice }}</p>{% endif %}
+            {% if can_refill %}
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="refill">
+                <button type="submit">Get 1,000 chips again, free</button>
+            </form>
+            {% endif %}
+            {% if not open_hand and chips >= minimum_bet %}
+            <form method="post" class="bet-form" id="bet-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="play_hand">
+                <label>Your bet in practice chips
+                    <input type="text" inputmode="numeric" name="bet" id="bet-amount" value="{{ minimum_bet }}" autocomplete="off">
+                    <small>From {{ minimum_bet }} to {{ maximum_bet }} chips.</small>
+                </label>
+                <button type="submit" id="deal-button">Deal practice cards</button>
+            </form>
+            {% endif %}
+        </section>
+
+        {% include "listings/_dealer_rules.html" %}
+        </div>
+    </div>
+
+    {% include "listings/_dealer_bonuses.html" %}
+
+    <section class="panel">
+        <h2>Your last practice hands</h2>
+        {% if hands %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Your cards</th><th>Dealer's cards</th><th>Your choice</th><th>Bet</th><th>Result</th><th>Practice prize</th></tr></thead>
+                <tbody>
+                {% for row in hands %}
+                <tr>
+                    <td><div class="card-row is-small">{% for item in row.player.cards %}{% playing_card item.card item.unused %}{% endfor %}</div></td>
+                    <td><div class="card-row is-small">{% for item in row.dealer.cards %}{% playing_card item.card item.unused %}{% endfor %}</div></td>
+                    <td>{{ row.choice }}</td>
+                    <td>{{ row.hand.bet }}</td>
+                    <td><span class="result result-{{ row.result_class }}">{{ row.result_label }}</span></td>
+                    <td>{% if row.won %}{{ row.hand.prize }}{% else %}None{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>No practice hands yet.</p>
+        {% endif %}
+    </section>
+</div>
+
+<script src="{% static 'js/dec-poker.js' %}"
+    data-prize="{{ prize_per_win }}" data-minimum="{{ minimum_bet }}" data-maximum="{{ maximum_bet }}"
+    data-units="0" data-currency="chips" data-bet="{% if open_hand %}{{ open_hand.opening_bet }}{% endif %}"></script>
+{% endblock %}

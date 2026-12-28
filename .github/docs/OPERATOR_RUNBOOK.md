@@ -116,6 +116,8 @@ Rehearse this on a separate machine at least once a quarter.
 
 | Job | How often |
 | --- | --- |
+| `run_poker_tables --network testnet` | 2 minutes |
+| `finish_dealer_hands --network testnet` | 2 minutes |
 | `reconcile_swap_settlements --network testnet` | 5 minutes |
 | `reconcile_market_fills --network testnet` | 5 minutes |
 | `reconcile_unique_mint_requests --network testnet` | 5 minutes |
@@ -189,9 +191,60 @@ publish its opening event is refused and can be retried.
 
 ## Poker hands
 
-A hand marked `reconciliation_required` took the wager but may not have paid the
-reward. Check its `reward_txid` and the player's address, pay manually if it is
-owed, and record the transaction id. The app never retries by itself.
+A dealer hand has two steps: the bet is paid when the cards are dealt, then the
+player stands, swaps a card or doubles.
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `awaiting_choice` | The bet is paid and the player has 5 minutes to choose | Nothing. The hand then stands by itself |
+| `settling` | The choice is made and a payment is moving | Nothing. A prize the node refused is tried again |
+| `settled` | Final | Nothing |
+| `reconciliation_required` | The outcome of a payment is unknown, or it could not be recorded | Check it by hand, see below |
+
+`finish_dealer_hands` stands for players who ran out of time and sends prizes that
+are still due. Opening a table does the same for that table. A payment that was cut
+off for more than 10 minutes is held for you, never sent again.
+
+For a hand marked `reconciliation_required`, read `settlement_error`, then look for
+its payments on the network:
+
+- `spend_txid` is the bet. If it was never paid, no prize is owed.
+- `double_status` `uncertain` means the second bet of a double. `reward_amount` is the
+  doubled prize. It is owed in full only if `double_txid`, or a second payment of the
+  same size from the player, is confirmed. If the second bet was not paid, the hand
+  counts as Stand and a win owes half, rounded down to the asset's smallest unit.
+- `reward_txid` is the prize. Check the player's address before paying anything.
+
+Pay by hand what is owed and record the transaction id. The app never pays an
+uncertain payment again. A held hand keeps its prize reserved in the vault.
+
+Never show the `server_seed_secret` of an open hand or table to anyone. It reveals
+the hidden cards.
+
+## Player-against-player tables
+
+People play Texas Hold'em against each other at `/poker/`. Each paid table has its
+own address, which holds every entry until the game ends. The winner gets all of
+them, minus the network fee. Paid tables work on testnet only.
+
+`run_poker_tables` plays expired turns, checks entry payments, sends refunds and
+prizes, and closes tables that nobody started. Open pages do the same work, so
+this job matters most when everyone has left. A running game can't be cancelled.
+
+The job never sends a payment again by itself when it isn't sure what happened. It
+marks the payment `check`, keeps looking it up, and counts it in `need_a_person`.
+Find these in the admin under poker tables and seats. If the payment turns up on
+the network, the job clears the mark. If the transaction is still unknown to the
+node after an hour:
+
+- **Refund or prize:** run `run_poker_tables --retry-table <table id>`. The new
+  payment spends the same entries, so the network can only accept one of the two.
+- **Entry:** run `run_poker_tables --release-entry <seat id>`. This frees the seat.
+  If that entry confirms later, the app does not return it. Send it back by hand
+  from the table's address.
+
+Both commands refuse to act on a payment the node can still find. Check that the
+node is fully synced before you use them.
 
 ## Incidents
 

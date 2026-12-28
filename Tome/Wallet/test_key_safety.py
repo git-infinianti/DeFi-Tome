@@ -22,6 +22,7 @@ from Tome import rpc_client
 from Wallet.encryption import CIPHERTEXT_PREFIX, SecretDecryptionError, decrypt_secret
 from Wallet.models import SafeTradeCredentials, UserWallet, WalletAddress
 from Wallet.node_keys import import_key_to_node
+from Wallet.rpc import broadcast_signed_transaction
 
 
 SECRET_WIF = 'L1SecretWifThatMustNotLeak'
@@ -87,6 +88,13 @@ class RpcGuardTests(SimpleTestCase):
         rpc_client.set_active_network_mode('testnet')
         client.sendrawtransaction('00')
         self.assertEqual(mock_local.return_value.sendrawtransaction.call_count, 2)
+
+    @patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
+    def test_a_paused_broadcast_is_known_not_to_be_sent(self, mock_local):
+        rpc_client.set_active_rpc_endpoint_mode('local')
+        with override_settings(CHAIN_BROADCAST_PAUSED=True), self.assertRaises(rpc_client.BroadcastBlockedError):
+            broadcast_signed_transaction('00')
+        mock_local.return_value.sendrawtransaction.assert_not_called()
 
     @patch('Tome.rpc_client.requests.post')
     def test_direct_mainnet_client_is_gated_even_when_the_thread_is_on_testnet(self, mock_post):

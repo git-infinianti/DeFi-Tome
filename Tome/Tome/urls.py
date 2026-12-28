@@ -26,6 +26,7 @@ urlpatterns = [
     path('wallet/', include('Wallet.urls')),
     path('settings/', include('Settings.urls')),
     path('announcements/', include('Announcements.urls')),
+    path('casino/', include('Casino.urls')),
     path('companion/', include('Companion.urls')),
     path('listings/', include('Listings.urls')),
     path('explorer/', include('Explorer.urls')),
@@ -33,4 +34,5 @@ urlpatterns = [
     path('api/', include('API.urls')),
     path('defi/', include('DeFi.urls')),
     path('media/', include('Media.urls')),
+    path('poker/', include('Poker.urls')),
 ]

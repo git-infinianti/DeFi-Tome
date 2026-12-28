@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags %}
+{% load static site_tags poker_tags casino_tags %}
 
 {% block title %}{{ instance.title }}{% endblock %}
 
@@ -10,58 +10,40 @@
     <div class="page-head">
         <div>
             <h1>{{ instance.title }}</h1>
-            <p class="lead">Beat the dealer's cards to win {{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}. If you don't, you lose your bet.</p>
+            <p class="lead">Get two cards, make one choice, and beat the dealer to win {{ instance.reward_asset_name }}. If you don't, you lose your bet.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">All tables</a></div>
     </div>
 
     <div class="poker-layout">
-        <section class="felt{% if just_dealt %} is-dealing{% endif %}" aria-label="Card table">
-            {% if last_hand %}
-            <div>
-                <p class="seat-name">Dealer <span class="seat-hand">has <strong>{{ last_hand.dealer.label }}</strong></span></p>
-                <div class="card-row">{% for item in last_hand.dealer.cards %}{% playing_card item.card item.unused forloop.counter|add:"1" %}{% endfor %}</div>
-            </div>
-            <div class="felt-result{% if last_hand.won %} is-win{% endif %}" role="status">
-                <h2>{% if last_hand.won %}You won {{ last_hand.hand.reward_amount|amount }} {{ last_hand.hand.reward_asset_name }}{% else %}The dealer wins{% endif %}</h2>
-                <p>{{ last_hand.reason }}</p>
-            </div>
-            <div>
-                <div class="card-row">{% for item in last_hand.player.cards %}{% playing_card item.card item.unused forloop.counter0 %}{% endfor %}</div>
-                <p class="seat-name" style="margin: 0.6rem 0 0">You <span class="seat-hand">have <strong>{{ last_hand.player.label }}</strong></span></p>
-            </div>
-            {% else %}
-            <div>
-                <p class="seat-name">Dealer</p>
-                <div class="card-row" aria-hidden="true">{% for slot in "123" %}<span class="playing-card is-facedown"><span class="playing-card-inner"><span class="playing-card-face"></span><span class="playing-card-back"></span></span></span>{% endfor %}</div>
-            </div>
-            <div class="felt-result">
-                <h2>{% if table_open %}Ready when you are{% else %}This table is closed{% endif %}</h2>
-                <p>{% if table_open %}Your cards appear here after you press Deal.{% else %}No new hands can be played here right now.{% endif %}</p>
-            </div>
-            <div>
-                <div class="card-row" aria-hidden="true">{% for slot in "12" %}<span class="playing-card is-facedown"><span class="playing-card-inner"><span class="playing-card-face"></span><span class="playing-card-back"></span></span></span>{% endfor %}</div>
-                <p class="seat-name" style="margin: 0.6rem 0 0">You</p>
-            </div>
-            {% endif %}
-        </section>
+        {% include "listings/_dealer_felt.html" %}
 
         <div class="poker-side">
         <section class="panel bet-panel" aria-label="Your bet">
-            <h2>{% if last_hand %}Play again{% else %}Play a hand{% endif %}</h2>
+            <h2>{% if open_hand %}This hand{% elif last_hand %}Play again{% else %}Play a hand{% endif %}</h2>
+            {% if open_hand %}
             <dl class="bet-facts">
-                <div><dt>Prize for a win</dt><dd>{{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}</dd></div>
-                <div><dt>Smallest bet</dt><dd>{{ instance.entry_fee_evr|amount }} EVR</dd></div>
-                <div><dt>Chance to win</dt><dd>{{ win_percent }}%</dd></div>
+                <div><dt>Your bet</dt><dd>{{ open_hand.opening_wager_evr|amount }} EVR</dd></div>
+                <div><dt>Prize for a win</dt><dd><span data-prize-multiple="1"></span></dd></div>
+                <div><dt>If you double and win</dt><dd><span data-prize-multiple="2"></span></dd></div>
             </dl>
-            {% if table_open %}
+            <p>Your bet is paid. Choose what to do with your cards on the table.</p>
+            {% else %}
+            <dl class="bet-facts">
+                <div><dt>Prize for a win</dt><dd><span data-prize-multiple="1">{{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}</span></dd></div>
+                <div><dt>Bets</dt><dd>{{ instance.entry_fee_evr|amount }} to {{ maximum_wager|amount }} EVR</dd></div>
+                <div><dt>Chance to win</dt><dd>{{ win_percent }}% with the best choices</dd></div>
+            </dl>
+            {% endif %}
+            {% if open_hand %}{% elif table_open %}
+            {% casino_notice %}
             <form method="post" class="bet-form" id="bet-form">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="play_hand">
                 <input type="hidden" name="idempotency_key" value="{{ hand_idempotency_key }}">
                 <label>Your bet in EVR
-                    <input type="text" inputmode="decimal" name="wager_evr" value="{{ instance.entry_fee_evr|amount }}" autocomplete="off">
-                    <small>The prize stays the same if you bet more.</small>
+                    <input type="text" inputmode="decimal" name="wager_evr" id="bet-amount" value="{{ instance.entry_fee_evr|amount }}" autocomplete="off">
+                    <small>Bet twice as much and the prize is twice as big.</small>
                 </label>
                 <details class="bet-options">
                     <summary>Add your own luck to the shuffle</summary>
@@ -80,22 +62,16 @@
             {% endif %}
         </section>
 
-        <section class="panel">
-            <h2>How to play</h2>
-            <ol class="how-to">
-                <li>Choose your bet and press Deal. You get two cards.</li>
-                <li>{% if dealer_card_count == 3 %}The dealer gets three cards and keeps the best two.{% else %}The dealer gets two cards.{% endif %}</li>
-                <li>Any pair beats two different cards. Otherwise the highest card wins, then the second card. Aces are highest and suits don't matter.</li>
-                <li>If you tie, the dealer wins.</li>
-            </ol>
-        </section>
+        {% include "listings/_dealer_rules.html" %}
         </div>
     </div>
+
+    {% include "listings/_dealer_bonuses.html" %}
 
     <details class="explain">
         <summary>How do I know the deal is fair?</summary>
         <div>
-            <p>Before each hand, the table picks a secret number and publishes its fingerprint. The secret number and your lucky text decide the shuffle. After the hand, the secret is revealed, so anyone can confirm it was not changed. Press Check next to any past hand to do that.</p>
+            <p>Before each hand, the table picks a secret number and publishes its fingerprint. The secret number and your lucky text decide the shuffle. The whole deck is fixed when you press Deal, so your choice can't change which cards come next. After the hand, the secret is revealed, so anyone can confirm it was not changed. Press Check next to any past hand to do that.</p>
             <dl class="detail-list">
                 <div><dt>Fingerprint for the next hand</dt><dd><code class="mono-value">{{ instance.active_server_seed_hash }}</code></dd></div>
             </dl>
@@ -106,6 +82,7 @@
         <summary>Odds, prizes and where your bet goes</summary>
         <div>
             <h3>Payout Policy</h3>
+            <p>These odds are exact. They count every possible deal, for a player who always makes the best choice.</p>
             <div class="table-wrap">
                 <table>
                     <thead><tr><th>Outcome</th><th>Exact odds</th><th>Chance</th><th>Prize</th></tr></thead>
@@ -124,7 +101,7 @@
             <p>{{ payout_rtp.disclosure }}</p>
             <dl class="detail-list">
                 <div><dt>House rule</dt><dd>{{ house_rule_label }}</dd></div>
-                <div><dt>Average prize per hand</dt><dd>{{ payout_expected_return.amount_per_wager|amount }} {{ payout_expected_return.currency }}</dd></div>
+                <div><dt>Average prize for each smallest bet paid</dt><dd>{{ payout_expected_return.amount_per_wager|amount }} {{ payout_expected_return.currency }}</dd></div>
                 <div><dt>Share of bets returned to players (RTP)</dt><dd>{% if payout_rtp.percent %}{{ payout_rtp.percent }}%{% else %}Valuation required{% endif %}</dd></div>
                 <div><dt>Where each bet goes</dt><dd>{{ treasury_split_percent }}% to the site, {{ vault_split_percent }}% to this table's vault</dd></div>
                 <div><dt>Wait between hands</dt><dd>{{ instance.hand_cooldown_seconds }} seconds</dd></div>
@@ -140,35 +117,8 @@
     </section>
 </div>
 
-<script>
-(function () {
-    const form = document.getElementById("bet-form");
-    if (!form) return;
-    const button = document.getElementById("deal-button");
-    const wait = document.getElementById("bet-wait");
-    const label = document.getElementById("bet-wait-seconds");
-    const readyAt = Date.now() + Number(button.dataset.wait) * 1000;
-
-    function tick() {
-        const seconds = Math.ceil((readyAt - Date.now()) / 1000);
-        if (seconds > 0) {
-            label.textContent = seconds;
-            setTimeout(tick, 250);
-            return;
-        }
-        button.disabled = false;
-        wait.hidden = true;
-    }
-    if (button.disabled) tick();
-
-    form.addEventListener("submit", () => {
-        button.disabled = true;
-        button.textContent = "Dealing…";
-    });
-    // Coming back with the browser's Back button restores the page as it was left.
-    window.addEventListener("pageshow", (event) => {
-        if (event.persisted) window.location.reload();
-    });
-})();
-</script>
+<script src="{% static 'js/dec-poker.js' %}" id="dealer-game"
+    data-prize="{{ instance.reward_per_win|amount }}" data-minimum="{{ instance.entry_fee_evr|amount }}"
+    data-maximum="{{ maximum_wager|amount }}" data-units="{{ instance.reward_asset_units }}"
+    data-currency="{{ instance.reward_asset_name }}" data-bet="{% if open_hand %}{{ open_hand.opening_wager_evr|amount }}{% endif %}"></script>
 {% endblock %}

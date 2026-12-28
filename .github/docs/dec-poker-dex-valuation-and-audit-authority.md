@@ -1,5 +1,51 @@
 # DEC Poker DEX Valuation And Audit Authority
 
+## Game Rules (`dec_poker_payout_v2`)
+
+1. The player pays a bet and sees two cards. The dealer has three hidden cards.
+2. The player stands, swaps either card for the next card of the committed shuffle, or
+   doubles: pays the same bet again for twice the prize, with no swap. After 5 minutes
+   without a choice the hand stands.
+3. The dealer uses the best two of three cards and wins ties.
+
+A win pays `reward_per_win × bet ÷ minimum bet`, rounded down once to the reward
+asset's smallest unit. The largest bet is 10 times the minimum. A winning hand also earns
+its best bonus, never more than one:
+
+| Final two cards | Prize |
+|---|---|
+| Pair of jacks, queens, kings or aces | × 2 |
+| Two in a row. An ace is next to a king and next to a two | × 1.5 |
+| Same suit | × 1.5 |
+
+The largest possible prize is therefore 4 times the plain prize for the bet (double and
+high pair). It is reserved against the vault for every open hand before the bet is taken.
+
+Cards 1 and 2 of the shuffle are the player's, 3 to 5 the dealer's, and 6 the replacement.
+
+### Exact odds
+
+`Listings/dec_rules.py` counts every deal for a player who makes the choice with the
+highest average prize for every EVR bet, including the second bet of a double. The
+payout table publishes that strategy. For a prize that needs no rounding:
+
+| | v1 | v2 |
+|---|---|---|
+| Chance to win | 7101/20825 (34.10%) | 4588643/10179260 (45.08%) |
+| Average prize for each minimum bet staked | 0.34098439 × prize | 0.64532791 × prize |
+| Average bets staked in a hand | 1 | 1.17043741 |
+| Average prize for each hand at the minimum bet | 0.34098439 × prize | 0.75531593 × prize |
+
+**With the same table settings, v2 pays out about 1.89 times as fast for each EVR bet.**
+Set a lower reward per win or a higher minimum bet to keep the old rate. The published
+odds are for the minimum bet, because rounding differs with the size of the bet.
+
+Existing tables get a new policy version the next time they are used. Hands dealt under
+v1 keep their own policy and are checked under the v1 rules.
+
+The practice table uses the same rules with pretend chips. It has its own records and
+never reaches a wallet, the network or spending limits.
+
 ## RTP Evidence
 
 DEC Poker accepts EVR wagers and pays a separate reward asset. A percentage RTP is published only when a direct, active `REWARD_ASSET/EVR` market has recent `OrderExecution` records with canonical 64-hex settlement transaction IDs that the selected public `/rpc` endpoint can independently resolve with at least one confirmation.
@@ -13,7 +59,7 @@ $$
 The published policy stores the execution IDs, transaction IDs, confirmation/block evidence, quantities, prices, time range, VWAP, expected EVR return, and exact payout-policy hash. Its disclosed percentage is:
 
 $$
-\operatorname{RTP\%} = \frac{E[\text{reward asset per hand}] \times P_{\mathrm{VWAP}}}{\text{wager EVR}} \times 100
+\operatorname{RTP\%} = \frac{E[\text{reward asset per minimum wager staked}] \times P_{\mathrm{VWAP}}}{\text{wager EVR}} \times 100
 $$
 
 An open bid, `TradingPair.last_price`, a cached balance, or an external price feed never establishes RTP.

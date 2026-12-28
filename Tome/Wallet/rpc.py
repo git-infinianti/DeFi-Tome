@@ -7,7 +7,13 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
 from base58 import b58decode, b58decode_check, b58encode_check
 from django.conf import settings
 
-from Tome.rpc_client import NETWORK_MAINNET, RPC, PublicRpcClient, get_active_network_mode
+from Tome.rpc_client import (
+    NETWORK_MAINNET,
+    RPC,
+    BroadcastBlockedError,
+    PublicRpcClient,
+    get_active_network_mode,
+)
 from Wallet.asset_names import normalize_asset_name
 
 SATOSHIS_PER_EVR = Decimal('100000000')
@@ -891,6 +897,9 @@ def broadcast_signed_transaction(signed_hex):
     """Send a signed transaction, separating definite rejection from an unknown outcome."""
     try:
         return RPC.sendrawtransaction(signed_hex)
+    except BroadcastBlockedError:
+        # Stopped by this site's own settings, before anything reached the node.
+        raise
     except Exception as exc:
         try:
             txid = signed_transaction_id(signed_hex)

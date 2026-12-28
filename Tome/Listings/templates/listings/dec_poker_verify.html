@@ -28,11 +28,15 @@
             </div>
             <dl class="bet-facts">
                 <div><dt>Result</dt><dd class="result result-{{ shown_hand.result_class }}">{{ shown_hand.result_label }}</dd></div>
+                {% if shown_hand.choice %}<div><dt>Choice</dt><dd>{{ shown_hand.choice }}</dd></div>{% endif %}
                 <div><dt>Bet</dt><dd>{{ hand.wager_evr|amount }} EVR</dd></div>
+                {% if shown_hand.won and shown_hand.bonus %}<div><dt>Bonus</dt><dd>{{ shown_hand.bonus }}</dd></div>{% endif %}
                 <div><dt>Prize</dt><dd>{% if shown_hand.settled and shown_hand.won %}{{ hand.reward_amount|amount }} {{ hand.reward_asset_name }}{% else %}None{% endif %}</dd></div>
             </dl>
         </div>
-        {% if not shown_hand.settled %}<p class="help-text">The payment for this hand did not finish, so the cards above did not pay out.</p>{% endif %}
+        {% if shown_hand.on_hold %}<p class="help-text">We couldn't confirm one of this hand's payments, so it is on hold until someone has checked it.</p>
+        {% elif shown_hand.prize_waiting %}<p class="help-text">The prize for this hand is on its way.</p>
+        {% elif not shown_hand.settled %}<p class="help-text">The payment for this hand did not finish, so the cards above did not pay out.</p>{% endif %}
     </section>
 
     <section class="panel">
@@ -42,6 +46,9 @@
             <li>The player's cards come from that shuffle <strong class="{{ verification.player_cards_match|yesno:'ok,bad' }}">{{ verification.player_cards_match|yesno:"Matches,Does not match" }}</strong></li>
             <li>The dealer's cards come from that shuffle <strong class="{{ verification.dealer_cards_match|yesno:'ok,bad' }}">{{ verification.dealer_cards_match|yesno:"Matches,Does not match" }}</strong></li>
             <li>The right side won <strong class="{{ verification.result_match|yesno:'ok,bad' }}">{{ verification.result_match|yesno:"Matches,Does not match" }}</strong></li>
+            {% if verification.prize_match is not None %}
+            <li>The prize is right for the bet, the choice and any bonus <strong class="{{ verification.prize_match|yesno:'ok,bad' }}">{{ verification.prize_match|yesno:"Matches,Does not match" }}</strong></li>
+            {% endif %}
             <li>The shuffle's own fingerprint is unchanged <strong class="{{ verification.digest_match|yesno:'ok,bad' }}">{{ verification.digest_match|yesno:"Matches,Does not match" }}</strong></li>
             <li>The payment record for this hand has not been altered {% if ledger_verification.entry_count %}<strong class="{{ ledger_verification.is_valid|yesno:'ok,bad' }}">{{ ledger_verification.is_valid|yesno:"Matches,Does not match" }}</strong>{% else %}<strong>No record kept</strong>{% endif %}</li>
         </ul>
@@ -56,6 +63,7 @@
                 <div><dt>Player's lucky text</dt><dd><code>{{ hand.client_seed }}</code></dd></div>
                 <div><dt>Hand number at this table</dt><dd><code>{{ hand.fairness_nonce }}</code></dd></div>
                 <div><dt>Shuffle fingerprint</dt><dd><code>{{ hand.fairness_digest }}</code></dd></div>
+                {% if verification.rule_version %}<div><dt>Order of the shuffled deck</dt><dd>Cards 1 and 2 are the player's, cards 3 to 5 are the dealer's, and card 6 replaces a swapped card.</dd></div>{% endif %}
                 <div><dt>House rule</dt><dd>{{ verification.house_rule_label }}</dd></div>
             </dl>
         </div>
@@ -66,6 +74,7 @@
         <div>
             <dl class="detail-list">
                 {% if hand.spend_txid %}<div><dt>Bet payment</dt><dd><a href="{% url 'transaction_detail' hand.spend_txid %}"><code>{{ hand.spend_txid }}</code></a></dd></div>{% endif %}
+                {% if hand.double_txid %}<div><dt>Second bet, for the double</dt><dd><a href="{% url 'transaction_detail' hand.double_txid %}"><code>{{ hand.double_txid }}</code></a></dd></div>{% endif %}
                 {% if hand.reward_txid %}<div><dt>Prize payment</dt><dd><a href="{% url 'transaction_detail' hand.reward_txid %}"><code>{{ hand.reward_txid }}</code></a></dd></div>{% endif %}
                 <div><dt>Payment status</dt><dd>{{ hand.get_settlement_status_display }}</dd></div>
                 <div><dt>Payout policy version {{ hand.payout_policy_version }}, fingerprint</dt><dd><code>{{ hand.payout_policy_hash }}</code></dd></div>

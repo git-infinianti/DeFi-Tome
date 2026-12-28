@@ -1,23 +1,36 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags %}
+{% load static site_tags poker_tags casino_tags %}
 
 {% block title %}Casino{% endblock %}
 
-{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
+<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">{% endblock %}
 
 {% block content %}
 <div class="wrap">
     <div class="page-head">
         <div>
             <h1>Casino</h1>
-            <p class="lead">A quick card game against the dealer. Bet EVR, get two cards, and win reward tokens if your cards are better. If they are not, you lose your bet.</p>
+            <p class="lead">Play cards against the dealer or against other people. You can practice for free. When you bet EVR, you can lose it.</p>
         </div>
-        <div class="page-actions">{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Casino admin</a>{% endif %}</div>
+        <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Casino admin</a>{% endif %}</div>
     </div>
+
+    {% casino_notice %}
+
+    <section class="panel practice-invite">
+        <div>
+            <h2>New here? Practice first</h2>
+            <p>Play the dealer game with 1,000 pretend chips. It costs nothing and needs no wallet.</p>
+        </div>
+        <a class="play-link" href="{% url 'dec_poker_practice' %}">Open the practice table</a>
+    </section>
+
+    {% include "poker/_lobby_section.html" %}
 
     <section class="open-tables">
         <div class="section-heading">
-            <h2>Open tables</h2>
+            <h2>Play against the dealer</h2>
             <span class="live-count">{{ live_instance_count }} live</span>
         </div>
         {% if instances %}
@@ -30,9 +43,9 @@
                 <div class="table-tile-body">
                     <h3>{{ item.title }}</h3>
                     <dl class="bet-facts">
-                        <div><dt>Prize for a win</dt><dd>{{ item.reward_per_win|amount }} {{ item.reward_asset_name }}</dd></div>
+                        <div><dt>Prize for the smallest bet</dt><dd>{{ item.reward_per_win|amount }} {{ item.reward_asset_name }}</dd></div>
                         <div><dt>Smallest bet</dt><dd>{{ item.entry_fee_evr|amount }} EVR</dd></div>
-                        <div><dt>Chance to win</dt><dd>{{ item.win_percent }}%</dd></div>
+                        <div><dt>Chance to win</dt><dd>{{ item.win_percent }}% with the best choices</dd></div>
                     </dl>
                     <a class="play-link" href="{% url 'dec_poker_instance' item.id %}" aria-label="Sit down at {{ item.title }}">Sit down</a>
                 </div>

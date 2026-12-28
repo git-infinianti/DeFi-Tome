@@ -1,0 +1,153 @@
+{% extends "site/base.html" %}
+{% load static site_tags poker_tags %}
+
+{% block title %}{{ table.name }}{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
+<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="wrap" id="poker-page" data-version="{{ table.version }}" data-status="{{ table.status }}" data-prize="{{ table.prize_status }}" data-state-url="{% url 'poker_state' table.id %}" data-act-url="{% url 'poker_act' table.id %}" data-back-url="{% url 'poker_back' table.id %}">
+    <div class="page-head{% if table.status == 'playing' %} is-compact{% endif %}">
+        <div>
+            <h1>{{ table.name }}</h1>
+            {% if table.status != 'playing' %}<p class="lead">{% if table.is_free %}A free game of Texas Hold'em. The last player with chips wins.{% else %}Texas Hold'em. Each player pays {{ table.entry_evr|amount }} test EVR, and the last one with chips wins it all.{% endif %}</p>{% endif %}
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the casino</a></div>
+    </div>
+
+    {% for seat in my_left_seats %}
+    <p class="table-notice">
+        {% if seat.entry_status == 'refunded' %}Your entry was sent back. <a href="{% url 'transaction_detail' seat.refund_txid %}">See the payment</a>.
+        {% elif seat.entry_status == 'check' %}We can't tell yet whether a payment for your seat went through. The person who runs this site has to check it.
+        {% elif seat.entry_status != 'failed' %}Your entry is on its way back to you, less the network fee.{% endif %}
+    </p>
+    {% endfor %}
+
+    {% if table.status == 'waiting' or table.status == 'confirming' %}
+    <div class="waiting-layout">
+        <section class="panel">
+            <h2>{% if table.status == 'confirming' %}Waiting for the entries to arrive{% else %}Waiting for players{% endif %}</h2>
+            <p>{% if table.status == 'confirming' %}The cards are dealt as soon as the network has confirmed every entry. This usually takes a minute or two.{% else %}{{ seats|length }} of {{ table.seat_count }} seats taken. The game starts when the table is full{% if view.is_host %}, or when you press Start{% else %} or when {{ table.host.username }} starts it{% endif %}.{% endif %}</p>
+            <ul class="waiting-seats">
+                {% for seat in seats %}
+                <li><span>{{ seat.player.username }}{% if seat.player_id == table.host_id %} <small>host</small>{% endif %}</span>
+                    {% if not table.is_free %}<small>{% if seat.entry_status == 'check' %}Payment needs checking{% else %}{{ seat.get_entry_status_display }}{% endif %}</small>{% endif %}</li>
+                {% endfor %}
+                {% for slot in "123456"|slice:free_seats %}<li class="is-open">Free seat</li>{% endfor %}
+            </ul>
+            {% if table.status == 'waiting' and view.is_host %}
+            <div class="form-actions">
+                <form method="post" action="{% url 'poker_start' table.id %}">{% csrf_token %}<button type="submit"{% if seats|length < 2 %} disabled{% endif %}>Start the game</button></form>
+                <form method="post" action="{% url 'poker_close' table.id %}">{% csrf_token %}<button type="submit" class="secondary">Close the table</button></form>
+                <form method="post" action="{% url 'poker_leave' table.id %}">{% csrf_token %}<button type="submit" class="secondary">Leave</button></form>
+            </div>
+            {% elif table.status == 'waiting' and my_seat %}
+            <form method="post" action="{% url 'poker_leave' table.id %}">{% csrf_token %}<button type="submit" class="secondary">Leave the table</button></form>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            {% if my_seat or not free_seats or table.status == 'confirming' %}
+            <h2>Invite people</h2>
+            <p>Send them this link. They need a DeFi Tome account on this site.</p>
+            <div class="share-row">
+                <input type="text" id="share-link" value="{{ share_url }}" readonly aria-label="Link to this table">
+                <button type="button" class="secondary" id="copy-link">Copy</button>
+            </div>
+            {% else %}
+            <h2>Take a seat</h2>
+            <form method="post" action="{% url 'poker_join' table.id %}" class="new-table-form">
+                {% csrf_token %}
+                <label>Your lucky text
+                    <input type="text" name="lucky_text" maxlength="64" placeholder="{{ request.user.username }}" autocomplete="off">
+                    <small>Any words. They help shuffle the cards, and everyone can see them after the game.</small>
+                </label>
+                <button type="submit">{% if table.is_free %}Join for free{% else %}Pay {{ table.entry_evr|amount }} EVR and join{% endif %}</button>
+            </form>
+            {% endif %}
+            {% if not table.is_free %}<p class="help-text">You can leave until the game starts. Your entry comes back, less the network fee. Once the game has started, entries stay in until someone wins.</p>{% endif %}
+        </section>
+    </div>
+    {% elif table.status == 'cancelled' %}
+    <section class="panel">
+        <h2>This table is closed</h2>
+        <p>The game never started.{% if not table.is_free %} Every entry goes back to the player who paid it, less the network fee.{% endif %}</p>
+        {% if my_seat and not table.is_free %}<p>Your entry: <strong>{% if my_seat.entry_status == 'confirmed' or my_seat.entry_status == 'sent' %}Refund waiting{% else %}{{ my_seat.get_entry_status_display }}{% endif %}</strong>.{% if my_seat.refund_txid and my_seat.entry_status == 'refunded' %} <a href="{% url 'transaction_detail' my_seat.refund_txid %}">See the payment</a>.{% endif %}</p>{% endif %}
+    </section>
+    {% else %}
+    {% if table.status == 'finished' %}
+    <section class="panel winner-panel">
+        <h2>{% if table.winner_id == request.user.id %}You won the game{% else %}{{ table.winner.username }} won the game{% endif %}</h2>
+        {% if not table.is_free %}
+        <p>{% if table.prize_status == 'paid' %}The prize of {{ table.prize_evr|amount }} EVR was sent. <a href="{% url 'transaction_detail' table.prize_txid %}">See the payment</a>.{% elif table.prize_status == 'check' %}We can't tell yet whether the prize went through. The person who runs this site has to check it.{% else %}The prize is being sent.{% endif %}</p>
+        {% endif %}
+        <ol class="standings">
+            {% for seat in standings %}<li value="{{ seat.place }}">{{ seat.player.username }}{% if seat.player_id == request.user.id %} (you){% endif %}</li>{% endfor %}
+        </ol>
+        <p>Every hand, folded cards included:</p>
+        <p class="hand-links">{% for record in records %}<a href="{% url 'poker_hand' table.id record.number %}" aria-label="Hand {{ record.number }}">{{ record.number }}</a>{% endfor %}</p>
+        <a class="btn" href="{% url 'poker_new' %}">Open a new table</a>
+    </section>
+    {% endif %}
+    <div class="holdem-layout">
+        <div>
+            <section class="felt holdem-felt" aria-label="Poker table">
+                <div class="holdem-seats" id="seats"></div>
+                <div class="holdem-middle">
+                    <p class="holdem-pot" id="pot"></p>
+                    <div class="card-row holdem-board" id="board" aria-label="Shared cards"></div>
+                    <p class="holdem-status" id="status"></p>
+                </div>
+            </section>
+            {% if my_seat and table.status == 'playing' %}
+            <section class="panel holdem-controls" id="controls" aria-label="Your move">
+                {% csrf_token %}
+                <div class="holdem-hand"><div class="card-row is-small" id="your-cards" aria-hidden="true"></div><p id="your-hand"></p></div>
+                <p class="holdem-error" id="move-error" role="alert"></p>
+                <div id="away" hidden>
+                    <p>You missed two turns, so the table isn't waiting for you.</p>
+                    <button type="button" id="come-back">I'm back</button>
+                </div>
+                <div id="moves" hidden>
+                    <div class="raise-row" id="raise-row">
+                        <label for="raise-range">Raise to</label>
+                        <input type="range" id="raise-range" step="1">
+                        <input type="number" id="raise-amount" inputmode="numeric" aria-label="Raise to, in chips">
+                        <div class="quick-bets">
+                            <button type="button" class="secondary btn-small" data-quick="min">Smallest</button>
+                            <button type="button" class="secondary btn-small" data-quick="half">Half pot</button>
+                            <button type="button" class="secondary btn-small" data-quick="pot">Pot</button>
+                            <button type="button" class="secondary btn-small" data-quick="max">All in</button>
+                        </div>
+                    </div>
+                    <div class="move-buttons">
+                        <button type="button" class="secondary" id="fold">Fold</button>
+                        <button type="button" class="secondary" id="call">Check</button>
+                        <button type="button" class="btn-primary" id="raise">Raise</button>
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+        </div>
+        <aside class="panel holdem-side">
+            <h2>This hand</h2>
+            <dl class="bet-facts">
+                <div><dt>Hand</dt><dd id="hand-number"></dd></div>
+                <div><dt>Blinds</dt><dd id="blinds"></dd></div>
+                {% if not table.is_free %}<div><dt>Prize</dt><dd>{{ prize_total|amount }} EVR, less the network fee</dd></div>{% endif %}
+            </dl>
+            <ol class="holdem-log" id="log" aria-label="Moves in this hand"></ol>
+        </aside>
+    </div>
+    <p class="visually-hidden" id="announcer" aria-live="polite"></p>
+    {{ view|json_script:"first-view" }}
+    {% endif %}
+
+    {% include "poker/_rules.html" %}
+    {% include "poker/_fairness.html" %}
+</div>
+<script src="{% static 'js/poker-table.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% load poker_tags %}
+<section class="felt{% if felt.stage %} is-{{ felt.stage }}{% endif %}" aria-label="Card table">
+    {% if practice %}<p class="practice-badge">Practice: pretend chips only</p>{% endif %}
+    <div>
+        <p class="seat-name">Dealer{% if felt.dealer %} <span class="seat-hand">has <strong>{{ felt.dealer.label }}</strong></span>{% endif %}</p>
+        {% if felt.dealer %}
+        <div class="card-row dealer-cards">{% for item in felt.dealer.cards %}{% playing_card item.card item.unused forloop.counter0 %}{% endfor %}</div>
+        {% else %}
+        <div class="card-row" aria-hidden="true">{% for slot in "123" %}<span class="playing-card is-facedown"><span class="playing-card-inner"><span class="playing-card-face"></span><span class="playing-card-back"></span></span></span>{% endfor %}</div>
+        {% endif %}
+    </div>
+    <div class="felt-result{% if felt.won %} is-win{% endif %}" role="status">
+        <h2>{{ felt.headline }}</h2>
+        <p>{{ felt.reason }}</p>
+        {% if felt.note %}<p class="felt-note">{{ felt.note }}{% if felt.state == "done" %}.{% endif %}</p>{% endif %}
+    </div>
+    <div>
+        {% if felt.player %}
+        <div class="card-row player-cards">{% for item in felt.player.cards %}{% playing_card item.card item.unused forloop.counter0 %}{% endfor %}</div>
+        {% else %}
+        <div class="card-row" aria-hidden="true">{% for slot in "12" %}<span class="playing-card is-facedown"><span class="playing-card-inner"><span class="playing-card-face"></span><span class="playing-card-back"></span></span></span>{% endfor %}</div>
+        {% endif %}
+        <p class="seat-name is-below">You{% if felt.player %} <span class="seat-hand">have <strong>{{ felt.player.label }}</strong></span>{% endif %}</p>
+    </div>
+    {% if felt.state == "choose" %}
+    <form method="post" class="choice-form" id="choice-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="choose">
+        <input type="hidden" name="hand_id" value="{{ open_hand.id }}">
+        <div class="choices">
+            {% for item in felt.choices %}
+            <button type="submit" name="choice" value="{{ item.value }}" class="choice"><strong>{{ item.title }}</strong> <span>{{ item.hint }}</span></button>
+            {% endfor %}
+        </div>
+        {% if choose_seconds is not None %}<p class="choice-clock">Your hand stands by itself in <span id="choice-clock" data-seconds="{{ choose_seconds }}">{{ choose_seconds }} seconds</span>.</p>{% endif %}
+    </form>
+    {% endif %}
+</section>

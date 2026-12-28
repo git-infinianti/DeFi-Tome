@@ -1,0 +1,74 @@
+{% extends "site/base.html" %}
+{% load static site_tags poker_tags %}
+
+{% block title %}Hand {{ record.number }}, {{ table.name }}{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
+<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="wrap">
+    <div class="page-head">
+        <div>
+            <h1>Hand {{ record.number }}</h1>
+            <p class="lead">We dealt this hand again from its published numbers. <strong class="{{ checks.is_valid|yesno:'ok,bad' }}">{% if checks.is_valid %}Everything matches.{% else %}Something does not match.{% endif %}</strong></p>
+        </div>
+        <div class="page-actions">
+            {% if previous %}<a class="btn" href="{% url 'poker_hand' table.id previous.number %}">Previous</a>{% endif %}
+            {% if next %}<a class="btn" href="{% url 'poker_hand' table.id next.number %}">Next</a>{% endif %}
+            <a class="btn" href="{% url 'poker_table' table.id %}">Back to the table</a>
+        </div>
+    </div>
+
+    <section class="panel">
+        <h2>Cards</h2>
+        {% if board %}
+        <p>Shared cards</p>
+        <div class="card-row">{% for card in board %}{% playing_card card %}{% endfor %}</div>
+        {% else %}<p>The hand ended before any shared cards were turned over.</p>{% endif %}
+        <ul class="record-players">
+            {% for player in players %}
+            <li>
+                <div class="card-row">{% for card in player.cards %}{% playing_card card %}{% endfor %}</div>
+                <div><strong>{{ player.name }}</strong><br>{% if player.folded %}Folded{% else %}{{ player.hand|capfirst }}{% endif %}<br>
+                    <span class="{% if player.change > 0 %}ok{% endif %}">{% if player.change > 0 %}+{% endif %}{{ player.change }} chips</span>, now {{ player.end }}</div>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <section class="panel">
+        <h2>Moves</h2>
+        {% for street, lines in streets %}
+        <h3>{{ street }}</h3>
+        <ul class="move-list">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+        {% endfor %}
+    </section>
+
+    <section class="panel">
+        <h2>What we checked</h2>
+        <ul class="check-list">
+            <li>The secret number is the one the table committed to before the deal <strong class="{{ checks.seed|yesno:'ok,bad' }}">{{ checks.seed|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The players' lucky texts and the last hand's moves were used <strong class="{{ checks.lucky_text|yesno:'ok,bad' }}">{{ checks.lucky_text|yesno:"Matches,Does not match" }}</strong></li>
+            <li>Everyone's cards come from that shuffle <strong class="{{ checks.cards|yesno:'ok,bad' }}">{{ checks.cards|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The shared cards come from that shuffle <strong class="{{ checks.board|yesno:'ok,bad' }}">{{ checks.board|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The chips went to the right players <strong class="{{ checks.chips|yesno:'ok,bad' }}">{{ checks.chips|yesno:"Matches,Does not match" }}</strong></li>
+        </ul>
+    </section>
+
+    <details class="explain">
+        <summary>Check it yourself: the numbers behind the shuffle</summary>
+        <div>
+            <p>For each card, take the SHA-256 of <code>secret:shuffle text:hand number:card</code>, with cards written like <code>TD</code> for the ten of diamonds. Sort the cards by the result to get the deck. Cards are dealt one at a time from the left of the button, and one card is set aside before each round of shared cards.</p>
+            <dl class="detail-list">
+                <div><dt>Fingerprint shown before the deal (SHA-256)</dt><dd><code>{{ record.server_seed_hash }}</code></dd></div>
+                <div><dt>Secret number</dt><dd><code>{{ record.server_seed }}</code></dd></div>
+                <div><dt>Shuffle text: everyone's lucky text, then the fingerprint of the last hand's moves</dt><dd><code>{{ record.client_seed }}</code></dd></div>
+                <div><dt>Rules version</dt><dd><code>{{ record.rule_version }}</code></dd></div>
+            </dl>
+        </div>
+    </details>
+</div>
+{% endblock %}

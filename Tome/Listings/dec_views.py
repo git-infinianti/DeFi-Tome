@@ -1,33 +1,53 @@
+import logging
 import secrets
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from Settings.access import FEATURE_DEC_GAME_INSTANCE, user_has_feature_access
 from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
 from Tome.rpc_client import using_network_mode
+from Poker.services import lobby_context
 from User.password_check import password_required
 
-from .dec_display import dec_poker_win_percent, describe_dec_poker_hand
+from . import practice
+from .dec_display import (
+    BEST_PLAY_TIP,
+    best_play_tip,
+    bonus_rows,
+    choice_felt,
+    dec_poker_win_percent,
+    describe_dec_poker_hand,
+    describe_practice_hand,
+    finished_hands,
+    parse_choice,
+    practice_advice,
+    result_felt,
+    table_result_hands,
+    waiting_felt,
+)
+from .dec_rules import best_play_report
+from .dec_hands import choose_dec_poker_hand, deal_dec_poker_hand, finish_waiting_hands, open_hand_for
 from .dec_service import (
     DEC_CHANNEL_ALLOWED_STAGES,
     DEC_CHANNEL_KEY,
     DEC_DEFAULT_HAND_COOLDOWN_SECONDS,
-    DEC_HOUSE_RULE_LEGACY,
     DEC_NETWORK_MODE,
+    HandStillOpen,
     create_dec_poker_valuation_bid,
     create_dec_poker_instance,
     dec_poker_hand_cooldown_remaining_seconds,
     dec_poker_house_rule_label,
+    dec_poker_maximum_wager,
     ensure_dec_poker_payout_policy,
     ensure_shared_dec_channel,
-    play_dec_poker_hand,
     preview_dec_poker_instance_plan,
     publish_dec_poker_market_valuation,
     resume_dec_poker_instance,
@@ -42,9 +62,12 @@ from .models import (
     DecPokerHand,
     DecPokerMarketValuation,
     DecPokerValuationBid,
+    PracticeHand,
     TradingPair,
 )
 
+
+logger = logging.getLogger(__name__)
 
 DEC_REWARD_SUPPLY_CHOICES = (
     "1000",
@@ -220,8 +243,18 @@ def _dec_poker_idempotency_key(request, instance):
     return session_key, idempotency_key
 
 
-def _dec_poker_dealt_session_key(instance):
-    return f"dec_poker_dealt_hand_{instance.pk}"
+def _remember_stage(request, table_key, hand, stage):
+    """Let the next page view play the deal or the reveal, once."""
+    request.session[f"dec_poker_stage_{table_key}"] = [hand.pk, stage]
+
+
+def _take_stage(request, table_key, hand):
+    hand_id, stage = request.session.pop(f"dec_poker_stage_{table_key}", None) or (None, "")
+    return stage if hand is not None and hand.pk == hand_id else ""
+
+
+def _amount(value):
+    return f"{Decimal(value).normalize():f}"
 
 
 @login_required
@@ -232,13 +265,13 @@ def dec_poker_lobby(request):
         network_mode=network_mode,
         is_active=True,
     ).select_related("vault_profile__address", "channel_policy").order_by("-created_at")
-    recent_hands = DecPokerHand.objects.filter(
+    recent_hands = finished_hands().filter(
         game_instance__network_mode=network_mode,
     ).select_related("game_instance", "player").order_by("-created_at")[:20]
 
     instances = list(instances)
     for instance in instances:
-        instance.win_percent = dec_poker_win_percent(instance.active_house_rule)
+        instance.win_percent = dec_poker_win_percent(instance)
 
     context = {
         "network_mode": network_mode,
@@ -248,6 +281,7 @@ def dec_poker_lobby(request):
         "ace_of_spades": {"rank": "A", "suit": "S"},
         "king_of_hearts": {"rank": "K", "suit": "H"},
         "show_admin_link": _can_manage_dec_admin(request.user),
+        **lobby_context(request.user),
     }
     return render(request, "listings/dec_poker_lobby.html", context)
 
@@ -523,70 +557,119 @@ def dec_poker_admin(request):
     })
 
 
+def _spends_evr(request):
+    """Standing and swapping pay nothing, so they never wait for a password."""
+    return not (
+        request.POST.get("action") == "choose"
+        and str(request.POST.get("choice") or "").startswith(("stand", "swap"))
+    )
+
+
+def _deal_from_form(request, instance, session_key, idempotency_key):
+    hand = deal_dec_poker_hand(
+        request.user,
+        instance,
+        wager_evr=str(request.POST.get("wager_evr") or "").strip() or None,
+        client_seed=str(request.POST.get("client_seed") or "").strip(),
+        idempotency_key=request.POST.get("idempotency_key") or idempotency_key,
+    )
+    request.session[session_key] = secrets.token_urlsafe(24)
+    _remember_stage(request, instance.pk, hand, "deal")
+
+
+def _choose_from_form(request, instance):
+    hand = get_object_or_404(
+        DecPokerHand, pk=request.POST.get("hand_id"), game_instance=instance, player=request.user,
+    )
+    choice, swap_index = parse_choice(request.POST.get("choice"))
+    hand = choose_dec_poker_hand(hand, choice, swap_index)
+    if not hand.is_revealed:
+        messages.info(request, "This hand is being finished. Check again in a moment.")
+        return
+    # The table itself shows who won, after the cards are turned over.
+    _remember_stage(request, instance.pk, hand, "reveal")
+    if hand.chosen_automatically and choice != hand.choice:
+        messages.warning(request, "Your time to choose had run out, so the hand stood.")
+    if hand.double_status == DecPokerHand.PAYMENT_FAILED:
+        messages.warning(
+            request,
+            "Your second bet could not be paid, so the hand was played as Stand. "
+            f"{hand.outcome_detail.get('double_error', '')}",
+        )
+    if DecPokerHand.MESSAGE_STATUS_FAILED in (hand.spend_message_status, hand.reward_message_status):
+        messages.warning(request, "Hand settled, but a channel event is pending reconciliation.")
+
+
 @login_required
-@password_required('play this hand', recent_ok=True)
+@password_required('play this hand', recent_ok=True, when=_spends_evr)
 def dec_poker_instance(request, instance_id):
     instance = get_object_or_404(
-        DecPokerGameInstance.objects.select_related("vault_profile__address"),
+        DecPokerGameInstance.objects.select_related("vault_profile__address", "active_payout_policy"),
         pk=instance_id,
         network_mode=DEC_NETWORK_MODE,
     )
-    payout_display = _payout_policy_display(ensure_dec_poker_payout_policy(instance))
     idempotency_session_key, hand_idempotency_key = _dec_poker_idempotency_key(request, instance)
 
     if request.method == "POST":
         action = str(request.POST.get("action") or "").strip().lower()
-        if action == "play_hand":
-            wager_raw = str(request.POST.get("wager_evr") or "").strip()
-            client_seed = str(request.POST.get("client_seed") or "").strip()
-            wager_evr = None
-            if wager_raw:
-                try:
-                    wager_evr = Decimal(wager_raw)
-                except (InvalidOperation, TypeError, ValueError):
-                    messages.error(request, "Wager must be a valid EVR amount.")
-                    return redirect("dec_poker_instance", instance_id=instance.id)
-            try:
-                hand = play_dec_poker_hand(
-                    request.user,
-                    instance,
-                    wager_evr=wager_evr,
-                    client_seed=client_seed,
-                    idempotency_key=request.POST.get("idempotency_key") or hand_idempotency_key,
-                )
-                request.session[idempotency_session_key] = secrets.token_urlsafe(24)
-                # The table itself shows who won, after the cards are turned over.
-                request.session[_dec_poker_dealt_session_key(instance)] = hand.id
-                if hand.spend_message_status == DecPokerHand.MESSAGE_STATUS_FAILED or (
-                    hand.reward_amount > 0
-                    and hand.reward_message_status == DecPokerHand.MESSAGE_STATUS_FAILED
-                ):
-                    messages.warning(request, "Hand settled, but a channel event is pending reconciliation.")
-            except Exception as exc:
-                messages.error(request, f"Play failed: {exc}")
-            return redirect("dec_poker_instance", instance_id=instance.id)
+        try:
+            if action == "play_hand":
+                _deal_from_form(request, instance, idempotency_session_key, hand_idempotency_key)
+            elif action == "choose":
+                _choose_from_form(request, instance)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        except Http404:
+            raise
+        except Exception:
+            logger.exception("A dealer hand request failed for user_id=%s.", request.user.pk)
+            messages.error(request, "Something went wrong. Nothing more will be paid until you try again.")
+        return redirect("dec_poker_instance", instance_id=instance.id)
 
-    table_hands = DecPokerHand.objects.filter(
+    finish_waiting_hands(instance)
+    instance.refresh_from_db()
+    payout_display = _payout_policy_display(ensure_dec_poker_payout_policy(instance))
+    table_open = instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE
+    table_hands = finished_hands().filter(
         game_instance=instance,
     ).select_related("player").order_by("-created_at")
-    # An unfinished payment is not a result, so the table keeps showing the last settled hand.
-    last_hand = table_hands.filter(
-        player=request.user,
-        settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED,
-    ).first()
-    dealt_hand_id = request.session.pop(_dec_poker_dealt_session_key(instance), None)
-    hand_cooldown_remaining_seconds = dec_poker_hand_cooldown_remaining_seconds(instance)
 
+    open_hand = open_hand_for(request.user, instance)
+    last_hand = None
+    if open_hand is not None:
+        stage = _take_stage(request, instance.pk, open_hand)
+        felt = choice_felt(
+            open_hand.dealt_cards, second_bet=f"{_amount(open_hand.opening_wager_evr)} EVR", stage=stage,
+        )
+    else:
+        last_hand = table_result_hands().filter(
+            game_instance=instance, player=request.user,
+        ).order_by("-created_at").first()
+        if last_hand is not None:
+            shown = describe_dec_poker_hand(last_hand)
+            felt = result_felt(
+                shown, f"{_amount(last_hand.reward_amount)} {instance.reward_asset_name}",
+                stage=_take_stage(request, instance.pk, last_hand),
+            )
+        else:
+            felt = waiting_felt(table_open)
+
+    choose_seconds = 0
+    if open_hand is not None and open_hand.choose_by is not None:
+        choose_seconds = max(0, int((open_hand.choose_by - timezone.now()).total_seconds()))
     context = {
         "instance": instance,
+        "felt": felt,
+        "open_hand": open_hand,
+        "choose_seconds": choose_seconds,
         "hands": [describe_dec_poker_hand(hand) for hand in table_hands[:25]],
-        "last_hand": describe_dec_poker_hand(last_hand) if last_hand else None,
-        "just_dealt": bool(last_hand and last_hand.id == dealt_hand_id),
-        "table_open": instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE,
-        "win_percent": dec_poker_win_percent(instance.active_house_rule),
-        "dealer_card_count": 2 if instance.active_house_rule == DEC_HOUSE_RULE_LEGACY else 3,
-        "hand_cooldown_remaining_seconds": hand_cooldown_remaining_seconds,
-        "house_rule_label": dec_poker_house_rule_label(instance.active_house_rule),
+        "table_open": table_open,
+        "maximum_wager": dec_poker_maximum_wager(instance),
+        "bonuses": bonus_rows(),
+        "win_percent": dec_poker_win_percent(instance),
+        "best_play_tip": best_play_tip(payout_display["policy"].payout_table.get("strategy")),
+        "hand_cooldown_remaining_seconds": dec_poker_hand_cooldown_remaining_seconds(instance),
+        "house_rule_label": dec_poker_house_rule_label(payout_display["policy"].house_rule),
         "treasury_split_percent": f"{(instance.wager_treasury_bps / 100):.2f}",
         "vault_split_percent": f"{((10000 - instance.wager_treasury_bps) / 100):.2f}",
         "payout_policy": payout_display["policy"],
@@ -599,13 +682,76 @@ def dec_poker_instance(request, instance_id):
 
 
 @login_required
+def dec_poker_practice(request):
+    """The same game with pretend chips. Nothing here touches a wallet or the network."""
+    player = request.user
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "play_hand":
+                hand = practice.deal_practice_hand(player, request.POST.get("bet"))
+                _remember_stage(request, "practice", hand, "deal")
+            elif action == "choose":
+                hand = get_object_or_404(PracticeHand, pk=request.POST.get("hand_id"), player=player)
+                hand = practice.choose_practice_hand(hand, *parse_choice(request.POST.get("choice")))
+                _remember_stage(request, "practice", hand, "reveal")
+            elif action == "refill":
+                practice.refill_practice_chips(player)
+                messages.success(request, "You have 1,000 practice chips again.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("dec_poker_practice")
+
+    chips = practice.bankroll_for(player).chips
+    open_hand = practice.open_practice_hand(player)
+    finished = list(PracticeHand.objects.filter(player=player, is_open=False)[:10])
+    advice = ""
+    if open_hand is not None:
+        felt = choice_felt(
+            open_hand.dealt_cards, second_bet=f"{open_hand.opening_bet} chips",
+            stage=_take_stage(request, "practice", open_hand),
+        )
+    elif finished:
+        last_hand = finished[0]
+        felt = result_felt(
+            describe_practice_hand(last_hand), f"{last_hand.prize} practice chips",
+            stage=_take_stage(request, "practice", last_hand),
+        )
+        advice = practice_advice(last_hand, practice.PRIZE_PER_WIN)
+    else:
+        felt = waiting_felt(True)
+    return render(request, "listings/dec_poker_practice.html", {
+        "felt": felt,
+        "advice": advice,
+        "open_hand": open_hand,
+        "chips": chips,
+        "minimum_bet": practice.MINIMUM_BET,
+        "maximum_bet": practice.MAXIMUM_BET,
+        "prize_per_win": practice.PRIZE_PER_WIN,
+        "can_refill": open_hand is None and chips < practice.REFILL_BELOW,
+        "win_percent": round(
+            best_play_report(str(practice.PRIZE_PER_WIN), 0)["win_probability"] * 100
+        ),
+        "bonuses": bonus_rows(),
+        "best_play_tip": BEST_PLAY_TIP,
+        "hands": [describe_practice_hand(hand) for hand in finished],
+    })
+
+
+@login_required
 def dec_poker_hand_verify(request, hand_id):
     hand = get_object_or_404(
         DecPokerHand.objects.select_related("game_instance", "player", "payout_policy"),
         pk=hand_id,
         game_instance__network_mode=DEC_NETWORK_MODE,
     )
-    verification = verify_dec_poker_hand(hand)
+    try:
+        verification = verify_dec_poker_hand(hand)
+    except HandStillOpen as exc:
+        if request.GET.get("format") == "json":
+            return JsonResponse({"success": False, "error": str(exc)}, status=409)
+        messages.info(request, str(exc))
+        return redirect("dec_poker_instance", instance_id=hand.game_instance_id)
     ledger_verification = verify_dec_poker_payout_ledger(hand)
     ledger_entries = hand.payout_ledger_entries.select_related("payout_policy").order_by("sequence")
     if request.GET.get("format") == "json":

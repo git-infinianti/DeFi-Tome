@@ -92,7 +92,7 @@
 .poker-side {
     display: grid;
     gap: 1.25rem;
-    align-content: space-between;
+    align-content: start;
 }
 
 .poker-layout .panel {
@@ -153,6 +153,67 @@
     color: var(--felt-muted);
 }
 
+.felt-result .felt-note {
+    margin-top: 0.35rem;
+    color: var(--felt-win);
+}
+
+.seat-name.is-below {
+    margin: 0.6rem 0 0;
+}
+
+.practice-badge {
+    justify-self: center;
+    align-self: center;
+    margin: 0;
+    padding: 0.25rem 0.9rem;
+    border: 1px dashed var(--felt-win);
+    border-radius: 999px;
+    color: var(--felt-win);
+    font-size: 0.9rem;
+}
+
+/* ---------- The choice ---------- */
+
+.choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.choices .choice {
+    display: grid;
+    align-content: center;
+    justify-content: stretch;
+    gap: 0.2rem;
+    min-height: 72px;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--felt-line);
+    border-radius: 12px;
+    background: var(--felt-edge);
+    color: var(--felt-text);
+    text-align: left;
+    white-space: normal;
+}
+
+.choices .choice:hover,
+.choices .choice:focus-visible {
+    border-color: var(--felt-win);
+    background: #0f3524;
+}
+
+.choices .choice span {
+    color: var(--felt-muted);
+    font-size: 0.88rem;
+    font-weight: 400;
+}
+
+.choice-clock {
+    margin: 0.8rem 0 0;
+    color: var(--felt-muted);
+    font-size: 0.9rem;
+}
+
 /* ---------- Bet panel ---------- */
 
 .bet-panel {
@@ -207,6 +268,22 @@
     width: 100%;
     min-height: 52px;
     font-size: 1.05rem;
+}
+
+.how-to + .bet-options {
+    margin-top: 0.9rem;
+}
+
+#bonus-table small {
+    display: block;
+}
+
+#bonus-table td:nth-child(2) {
+    white-space: nowrap;
+}
+
+#bonus-table td:last-child {
+    overflow-wrap: anywhere;
 }
 
 .bet-options summary {
@@ -268,6 +345,23 @@
 }
 
 /* ---------- Lobby ---------- */
+
+.practice-invite {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+}
+
+.practice-invite h2,
+.practice-invite p {
+    margin: 0;
+}
+
+.practice-invite h2 {
+    margin-bottom: 0.25rem;
+}
 
 .open-tables {
     margin-bottom: 1.5rem;
@@ -382,23 +476,36 @@
     }
 }
 
-/* ---------- The deal ---------- */
+/* ---------- The deal ----------
+   First the player's cards arrive. After the choice, the dealer's cards turn over. */
 
 @media (prefers-reduced-motion: no-preference) {
-    .is-dealing .playing-card {
+    .is-deal .playing-card {
         animation: card-arrive 320ms ease-out backwards;
-        animation-delay: calc(var(--order) * 130ms);
+        animation-delay: calc(var(--order, 0) * 130ms);
     }
 
-    .is-dealing .playing-card-inner {
+    .is-deal .player-cards .playing-card-inner {
         animation: card-turn 420ms ease-in-out backwards;
-        animation-delay: calc(700ms + var(--order) * 200ms);
+        animation-delay: calc(450ms + var(--order) * 200ms);
     }
 
-    .is-dealing .seat-hand,
-    .is-dealing .felt-result > * {
+    .is-deal .seat-hand,
+    .is-deal .felt-result > *,
+    .is-deal .choice-form {
         animation: result-show 260ms ease-out backwards;
-        animation-delay: 2100ms;
+        animation-delay: 1000ms;
+    }
+
+    .is-reveal .dealer-cards .playing-card-inner {
+        animation: card-turn 420ms ease-in-out backwards;
+        animation-delay: calc(250ms + var(--order) * 300ms);
+    }
+
+    .is-reveal .seat-hand,
+    .is-reveal .felt-result > * {
+        animation: result-show 260ms ease-out backwards;
+        animation-delay: 1350ms;
     }
 }
 

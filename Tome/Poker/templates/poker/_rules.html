@@ -1,0 +1,24 @@
+{% load poker_tags %}
+<details class="explain"{% if open %} open{% endif %}>
+    <summary>How to play</summary>
+    <div>
+        <ol class="how-to">
+            <li>Everyone gets two cards that only they can see.</li>
+            <li>Five shared cards are turned over in the middle: three, then one, then one.</li>
+            <li>There is a round of betting before the first shared cards and after each turn. Match the bet to stay in, raise it, or fold and give up the hand.</li>
+            <li>The best five cards out of your two and the shared five win the chips in the middle. You also win if everyone else folds.</li>
+            <li>Two players put in a small and a big first bet, the blinds, before each hand. The blinds go up every 6 hands, so the game always ends.</li>
+            <li>When you run out of chips, you are out. The last player with chips wins the game.</li>
+        </ol>
+        <p>If your time runs out, you check when that is free and fold when it isn't. After two missed turns the table stops waiting for you, and your blinds are still paid until you come back or run out.</p>
+        <h3>Hands, best first</h3>
+        <ul class="ranking-list">
+            {% for name, meaning, cards in rankings %}
+            <li>
+                <span class="card-row is-small">{% for card in cards %}{% playing_card card %}{% endfor %}</span>
+                <span><strong>{{ name }}</strong><br>{{ meaning }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</details>

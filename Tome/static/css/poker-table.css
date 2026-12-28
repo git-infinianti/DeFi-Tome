@@ -1,0 +1,500 @@
+/* Hold'em pages. The felt and the cards themselves come from dec-poker.css. */
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* ---------- Forms and waiting room ---------- */
+
+.new-table-form {
+    display: grid;
+    gap: 1.1rem;
+    max-width: 620px;
+}
+
+.new-table-form input[type="text"],
+.new-table-form select {
+    width: 100%;
+}
+
+.new-table-form small {
+    display: block;
+    margin-top: 0.3rem;
+}
+
+.form-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: 1.1rem;
+}
+
+.waiting-layout {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+    gap: 1.25rem;
+    margin-bottom: 1.25rem;
+}
+
+.waiting-layout .panel {
+    margin: 0;
+}
+
+.waiting-seats {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.waiting-seats li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--app-line);
+    border-radius: var(--app-radius-sm);
+    background: var(--app-surface-raised);
+    overflow-wrap: anywhere;
+}
+
+.waiting-seats .is-open {
+    border-style: dashed;
+    background: none;
+    color: var(--app-muted);
+}
+
+.share-row {
+    display: flex;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+}
+
+.share-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+/* ---------- Table ---------- */
+
+.page-head.is-compact {
+    margin-bottom: 1rem;
+}
+
+.page-head.is-compact h1 {
+    margin: 0;
+    font-size: 1.6rem;
+}
+
+.holdem-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 1.25rem;
+    align-items: start;
+    margin-bottom: 1.25rem;
+}
+
+.holdem-layout .panel {
+    margin: 0;
+}
+
+/* The seats and the middle share one grid: three seats above, three below. */
+.holdem-felt {
+    display: grid;
+    padding: 1.25rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+    gap: 1rem 0.6rem;
+}
+
+.holdem-seats {
+    display: contents;
+}
+
+.holdem-middle {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 190px;
+}
+
+.holdem-middle p {
+    margin: 0;
+}
+
+.holdem-pot {
+    color: var(--felt-text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.holdem-status {
+    min-height: 1.6em;
+    color: var(--felt-win);
+    text-wrap: balance;
+}
+
+.felt .holdem-board {
+    gap: 0.4rem;
+    min-height: calc(clamp(52px, 8vw, 78px) * 89 / 64);
+}
+
+.felt .holdem-board .playing-card {
+    --card-w: clamp(52px, 8vw, 78px);
+}
+
+.board-slot {
+    width: clamp(52px, 8vw, 78px);
+    aspect-ratio: 64 / 89;
+    border: 1px dashed var(--felt-line);
+    border-radius: 6px;
+}
+
+.holdem-seat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.35rem;
+    min-width: 0;
+    padding: 0.6rem 0.4rem;
+    border: 2px solid transparent;
+    border-radius: 14px;
+}
+
+.holdem-seat[data-spot="2"] { grid-area: 1 / 1; }
+.holdem-seat[data-spot="3"] { grid-area: 1 / 2; }
+.holdem-seat[data-spot="4"] { grid-area: 1 / 3; }
+.holdem-seat[data-spot="1"] { grid-area: 3 / 1; }
+.holdem-seat[data-spot="0"] { grid-area: 3 / 2; }
+.holdem-seat[data-spot="5"] { grid-area: 3 / 3; }
+
+.holdem-seat.is-turn {
+    border-color: var(--felt-win);
+    background: rgba(0, 0, 0, 0.18);
+}
+
+.holdem-seat.is-out {
+    opacity: 0.55;
+}
+
+.felt .holdem-seat .card-row {
+    gap: 0.25rem;
+    min-height: calc(clamp(42px, 6vw, 58px) * 89 / 64);
+}
+
+.felt .holdem-seat .playing-card {
+    --card-w: clamp(42px, 6vw, 58px);
+}
+
+.felt .holdem-seat.is-you .playing-card {
+    --card-w: clamp(50px, 8vw, 78px);
+}
+
+.holdem-seat.is-folded .card-row {
+    opacity: 0.35;
+}
+
+.seat-player {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--felt-text);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.seat-chips,
+.seat-note {
+    color: var(--felt-muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+}
+
+.seat-note {
+    min-height: 1.3em;
+}
+
+.seat-note.is-win {
+    color: var(--felt-win);
+}
+
+.dealer-button {
+    display: inline-grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin-left: 0.35rem;
+    border-radius: 50%;
+    background: var(--felt-text);
+    color: #12221a;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.turn-clock {
+    width: 100%;
+    max-width: 110px;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--felt-line);
+}
+
+.turn-clock span {
+    display: block;
+    height: 100%;
+    background: var(--felt-win);
+}
+
+/* ---------- Controls ---------- */
+
+/* Keep the player's cards and buttons on screen, whatever the size of the table. */
+.holdem-layout .holdem-controls {
+    position: sticky;
+    bottom: 0.5rem;
+    z-index: 5;
+    margin-top: 1rem;
+    padding: 1.1rem;
+    box-shadow: var(--app-shadow);
+}
+
+.holdem-hand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.holdem-hand p {
+    margin: 0;
+}
+
+.holdem-controls p {
+    margin: 0 0 0.75rem;
+}
+
+.holdem-error {
+    color: var(--app-danger);
+}
+
+.holdem-error:empty {
+    display: none;
+}
+
+.raise-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 110px;
+    align-items: center;
+    gap: 0.6rem 0.9rem;
+    margin-bottom: 1rem;
+}
+
+.raise-row label {
+    margin: 0;
+}
+
+.raise-row input[type="range"] {
+    width: 100%;
+    min-height: 32px;
+    padding: 0;
+    accent-color: var(--app-accent);
+}
+
+.raise-row input[type="number"] {
+    width: 100%;
+}
+
+.quick-bets {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 0.5rem;
+}
+
+.move-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+
+.move-buttons button {
+    min-height: 52px;
+    padding-inline: 0.5rem;
+}
+
+.move-buttons.no-raise {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.holdem-log {
+    display: grid;
+    gap: 0.4rem;
+    margin: 1.1rem 0 0;
+    padding: 1.1rem 0 0;
+    border-top: 1px solid var(--app-line);
+    color: var(--app-text-secondary);
+    font-size: 0.95rem;
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- After the game ---------- */
+
+.winner-panel {
+    margin-bottom: 1.25rem;
+}
+
+.standings {
+    margin: 0 0 1rem;
+    padding-left: 1.4rem;
+}
+
+.hand-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.hand-links a {
+    min-width: 2.4rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--app-line);
+    border-radius: var(--app-radius-sm);
+    text-align: center;
+    text-decoration: none;
+}
+
+.record-players,
+.ranking-list,
+.people-tables,
+.move-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.record-players {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+    gap: 1.25rem;
+    margin-top: 1.5rem;
+}
+
+.record-players li {
+    display: flex;
+    gap: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.move-list {
+    margin-bottom: 1rem;
+}
+
+.ranking-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+    gap: 1rem 1.5rem;
+}
+
+.ranking-list li {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+/* ---------- Casino lobby ---------- */
+
+.people-tables li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) 1fr 1fr auto;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 0;
+    border-top: 1px solid var(--app-line);
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+    .holdem-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .holdem-felt {
+        padding: 0.75rem 0.35rem;
+        gap: 0.5rem 0.2rem;
+    }
+
+    .holdem-middle {
+        min-height: 170px;
+    }
+
+    .holdem-seat {
+        padding: 0.4rem 0.15rem;
+    }
+
+    .holdem-layout .holdem-controls {
+        bottom: 0;
+        padding: 0.8rem;
+    }
+
+    .raise-row {
+        grid-template-columns: minmax(0, 1fr) 96px;
+        margin-bottom: 0.7rem;
+    }
+
+    .raise-row label {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+
+    .move-buttons button {
+        min-height: 46px;
+    }
+
+    .page-head.is-compact {
+        flex-wrap: nowrap;
+        align-items: center;
+    }
+
+    .page-head.is-compact > div:first-child {
+        flex: 1 1 0;
+    }
+
+    .people-tables li {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.4rem 1rem;
+    }
+
+    .ranking-list li {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .is-new-card {
+        animation: holdem-card 260ms ease-out;
+    }
+}
+
+@keyframes holdem-card {
+    from {
+        opacity: 0;
+        transform: translateY(-24px);
+    }
+}

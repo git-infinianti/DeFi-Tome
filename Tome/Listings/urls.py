@@ -19,6 +19,7 @@ urlpatterns = [
     path('dex/my-orders/', RedirectView.as_view(pattern_name='my_orders', permanent=True)),
     path('dec/', dec_views.dec_poker_lobby, name='dec_poker_lobby'),
     path('dec/admin/', dec_views.dec_poker_admin, name='dec_poker_admin'),
+    path('dec/practice/', dec_views.dec_poker_practice, name='dec_poker_practice'),
     path('dec/<int:instance_id>/', dec_views.dec_poker_instance, name='dec_poker_instance'),
     path('dec/verify/<int:hand_id>/', dec_views.dec_poker_hand_verify, name='dec_poker_hand_verify'),
 ]
