@@ -3,6 +3,7 @@ from django.urls import reverse
 from unittest.mock import patch
 
 from Explorer import views
+from Tome.rpc_client import get_active_network_mode
 
 
 class ExplorerViewTests(TestCase):
@@ -105,6 +106,17 @@ class TransactionOutputNormalizationTests(TestCase):
         self.assertEqual(summary['evr_total_display'], '1.75000546')
         self.assertEqual(summary['asset_output_count'], 3)
         self.assertEqual(summary['asset_name_count'], 2)
+
+    @patch('Explorer.views._rpc_call')
+    def test_a_link_that_names_its_network_never_shows_sample_data(self, mock_rpc_call):
+        networks = []
+        mock_rpc_call.side_effect = lambda *_args: networks.append(get_active_network_mode()) or {}['missing']
+        url = reverse('transaction_detail', kwargs={'txid': 'tx123'})
+        response = self.client.get(url, {'network': 'testnet'})
+        self.assertEqual(networks, ['testnet'])
+        self.assertFalse(response.context['is_sample'])
+        self.assertContains(response, 'testnet network does not know this transaction')
+        self.assertTrue(self.client.get(url).context['is_sample'])
 
     @patch('Explorer.views._rpc_call')
     def test_transaction_detail_context_uses_normalized_outputs(self, mock_rpc_call):

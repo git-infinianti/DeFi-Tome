@@ -1,0 +1,36 @@
+{% extends "site/base.html" %}
+{% load site_tags static %}
+{# Every practice page extends this. Fill in: title, heading, lead and practice. #}
+{% block head %}<link rel="stylesheet" href="{% static 'css/practice.css' %}">{% endblock %}
+{% block content %}
+<div class="container practice">
+    <div class="page-head">
+        <div>
+            <h1>{% block heading %}Practice area{% endblock %}</h1>
+            <p class="lead">{% block lead %}{% endblock %}</p>
+        </div>
+    </div>
+    <p class="practice-note">Everything here is a real transaction on the Evrmore test network. Test coins have no value.</p>
+    {% if node_problem %}
+    <div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>{{ node_problem }}</p></div>
+    {% elif not issuer %}
+    <div class="warning-box">
+        <h3>Not set up yet</h3>
+        <p>The practice area needs its own asset on the test network before anyone can use it.
+        {% if user.is_staff %}<a href="{% url 'practice_setup' %}">Set it up now</a>.{% else %}Ask the person who runs this site to set it up.{% endif %}</p>
+    </div>
+    {% elif not is_ready %}
+    <div class="warning-box"><h3>Being set up</h3><p>This page is ready after the next block, in about a minute.</p></div>
+    {% endif %}
+    {% if open_actions %}
+    <section class="panel practice-waiting" aria-label="Waiting for the network">
+        <h2>Waiting for the next block</h2>
+        <ul>{% for action in open_actions %}
+            <li>{{ action.summary }} <a href="{% url 'transaction_detail' action.txid %}?network=testnet">View on the network</a></li>
+        {% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% block practice %}{% endblock %}
+    {% block back %}<a href="{% url 'testnet_home' %}" class="back-link">← Back to Practice area</a>{% endblock %}
+</div>
+{% endblock %}

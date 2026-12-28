@@ -58,9 +58,10 @@ compromised staff account, dishonest operator.
 
 ## Out of scope
 
-Lending, bonds, savings and liquidity pools are database simulations: lending does
-not move or check real collateral. They must stay experimental and never be
-presented as holding real value.
+The practice area (pools, lending, savings, price reports) moves real test coins but is
+testnet only. The site holds the keys of every vault, and it alone enforces loan limits
+and maturity dates, so a taken-over server could empty them. See
+[PRACTICE_AREA.md](PRACTICE_AREA.md) before considering anything of value.
 
 ## Review triggers
 

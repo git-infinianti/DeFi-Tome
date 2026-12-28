@@ -1,0 +1,61 @@
+{% extends "practice/base.html" %}
+{% block title %}Price sources{% endblock %}
+{% block heading %}Price sources{% endblock %}
+{% block lead %}Set up your own channel to report prices with, and choose whose prices count.{% endblock %}
+{% block practice %}
+{% if not node_problem %}
+{% if own_source %}
+<p>You report as <strong>{{ own_source.name }}</strong>. <a href="{% url 'submit_price' %}">Report a price</a></p>
+{% elif is_ready %}
+<section class="panel">
+    <h2>Become a price source</h2>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="register">
+        <div class="form-group">
+            <label for="name">Name</label>
+            <input type="text" name="name" id="name" maxlength="60" required>
+            <small>Everyone sees this name beside your prices.</small>
+        </div>
+        <div class="form-group">
+            <label for="description">How you find your prices (optional)</label>
+            <textarea name="description" id="description" rows="3" maxlength="500"></textarea>
+            <small>This is stored with your channel on the network, and can't be changed.</small>
+        </div>
+        <p>Evrmore charges 100 EVR to create a channel. It comes from your own test wallet, plus a small network fee. The channel is sent to your wallet. Keep it there, because only its holder can report.</p>
+        <button type="submit" class="btn">Create it for 100 test EVR</button>
+    </form>
+</section>
+{% endif %}
+<section class="panel">
+    <h2>All price sources</h2>
+    {% if sources %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Price source</th><th>Person</th><th>Channel on the network</th><th>Status</th><th>Change</th></tr></thead>
+            <tbody>
+            {% for source in sources %}
+                <tr>
+                    <td>{{ source.name }}</td>
+                    <td>{{ source.reporter.username }}</td>
+                    <td><a class="hash-value" href="{% url 'explorer_asset_detail' source.channel_asset %}">{{ source.channel_asset }}</a></td>
+                    <td>{% if not source.is_active %}Off{% elif source.open_action.is_open %}Waiting for the next block{% else %}On{% endif %}</td>
+                    <td>
+                        <form method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="source" value="{{ source.pk }}">
+                            <button type="submit" class="btn btn-small btn-secondary" name="action" value="{% if source.is_active %}turn_off{% else %}turn_on{% endif %}" aria-label="Turn {{ source.name }} {% if source.is_active %}off{% else %}on{% endif %}">Turn {% if source.is_active %}off{% else %}on{% endif %}</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p>There are no price sources yet.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'price_feeds' %}" class="back-link">← Back to Coin prices</a>{% endblock %}

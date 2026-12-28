@@ -94,11 +94,11 @@ collection of disconnected protocol demos. The near-term priorities are:
 
 ## Experimental Surfaces
 
-The repository contains models, views, and tests for liquidity pools, price
-feeds, lending positions, fixed-rate bonds, variable savings, fee distribution,
-and contract records. These surfaces are research and testnet work in progress;
-they are not production protocols and should not be treated as audited financial
-infrastructure.
+The practice area has token pools, lending, savings and price reports. All of it runs
+on the Evrmore test network with ordinary Evrmore assets and transactions; see
+[how it works](.github/docs/PRACTICE_AREA.md). It never uses mainnet, it is not
+audited, and the site holds the keys of the shared pots. Contract records are still
+research.
 
 ## Architecture
 

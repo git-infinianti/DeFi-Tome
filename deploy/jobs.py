@@ -15,6 +15,7 @@ CHAIN_JOBS = [
     (['finish_dealer_hands', *TESTNET], 2 * MINUTE),
     (['reconcile_swap_settlements', *TESTNET], 5 * MINUTE),
     (['reconcile_market_fills', *TESTNET], 5 * MINUTE),
+    (['refresh_practice'], 5 * MINUTE),
     (['reconcile_unique_mint_requests', *TESTNET], 5 * MINUTE),
     (['purge_expired_swap_offers', *TESTNET], 60 * MINUTE),
     (['reconcile_channel', '--channel', 'tome0808_swapflow', *TESTNET], 15 * MINUTE),

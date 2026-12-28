@@ -1,0 +1,62 @@
+{% extends "practice/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Lend coins{% endblock %}
+{% block heading %}Lend coins and earn interest{% endblock %}
+{% block lead %}Your coins go into a shared pot, and you get receipt coins that grow in value as borrowers pay interest.{% endblock %}
+{% block practice %}
+{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+{% if markets %}
+<section class="panel">
+    <h2>{% if quote %}Change the amount{% else %}How much do you want to lend?{% endif %}</h2>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="preview">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="market">Coin</label>
+                <select name="market" id="market" required>
+                    {% for state, held in markets %}
+                    <option value="{{ state.market.pk }}"{% if form.market == state.market.pk|stringformat:"d" %} selected{% endif %}>{{ state.market.coin|market_symbol }}, you have {{ held|amount }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="amount">Amount</label>
+                <input type="text" inputmode="decimal" name="amount" id="amount" value="{{ form.amount }}" required>
+            </div>
+        </div>
+        <button type="submit" class="btn">See what you get</button>
+    </form>
+</section>
+<section class="panel">
+    <h2>What savers earn now</h2>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Coin</th><th>Yearly rate, about</th><th>In the pot</th><th>Lent out</th></tr></thead>
+            <tbody>
+            {% for state, held in markets %}
+                <tr>
+                    <td title="{{ state.market.coin|asset_tooltip }}">{{ state.market.coin|market_symbol }}</td>
+                    <td>{{ state.savings_rate|floatformat:2 }}%</td>
+                    <td>{{ state.cash|amount }}</td>
+                    <td>{{ state.use_percent|floatformat:1 }}%</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+<div class="info-box">
+    <h3>Good to know</h3>
+    <ul>
+        <li>The rate changes when people borrow, pay back, lend or take out coins.</li>
+        <li>You can take your part out at any time, as long as enough coins are in the pot and not lent out.</li>
+        <li>Receipt coins can be sent to someone else. Whoever holds them can take out that part.</li>
+        <li>If a borrower's locked coins fall in value faster than anyone pays off the loan, the pot can lose coins.</li>
+    </ul>
+</div>
+{% elif not node_problem %}
+<div class="panel no-data"><p>No coin can be lent right now.</p></div>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'lending_home' %}" class="back-link">← Back to Lending</a>{% endblock %}

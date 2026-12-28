@@ -1,0 +1,29 @@
+{% extends "practice/base.html" %}
+{% load site_tags %}
+{% block title %}Practice history{% endblock %}
+{% block heading %}Practice history{% endblock %}
+{% block lead %}Every transaction you made in the practice area, and whether the network has it.{% endblock %}
+{% block practice %}
+<section class="panel">
+    {% if actions %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>When</th><th>What</th><th>Network fee</th><th>Status</th><th>Transaction</th></tr></thead>
+            <tbody>
+            {% for action in actions %}
+                <tr>
+                    <td>{{ action.created_at|date:"M j, Y H:i" }}</td>
+                    <td>{{ action.summary }}</td>
+                    <td>{{ action.fee_evr|amount }} EVR</td>
+                    <td>{{ action.get_status_display }}</td>
+                    <td>{% if action.status == 'failed' %}None{% else %}<a class="hash-value" href="{% url 'transaction_detail' action.txid %}?network=testnet">{{ action.txid|slice:":12" }}…</a>{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p>Nothing yet. <a href="{% url 'swap' %}">Try a swap</a> to get started.</p>
+    {% endif %}
+</section>
+{% endblock %}
