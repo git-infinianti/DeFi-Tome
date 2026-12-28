@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start LND in its container, and hand the site a key that allows invoices only.
+# Start LND in its container, and hand the site its two keys. Neither can spend the node's coins.
 set -eu
 umask 077
 folder=/root/.lnd
@@ -15,11 +15,23 @@ if [ ! -s "$folder/wallet-password" ]; then
     mv "$folder/wallet-password.partial" "$folder/wallet-password"
 fi
 
-# The site reads /access. The key in it cannot spend, and the node's own files stay here.
+# The site reads /access. The first key allows invoices only. The second watches the bitcoin addresses
+# in people's wallets and passes on what they signed: WALLET_CALLS in scripts/setup_lightning.py.
+# The node's own files stay here.
+bake() {
+    name=$1
+    shift
+    until lncli --network="$LIGHTNING_NETWORK" bakemacaroon --save_to "$folder/$name" "$@" \
+        >/dev/null 2>&1; do sleep 5; done
+}
 (
-    until lncli --network="$LIGHTNING_NETWORK" bakemacaroon --save_to "$folder/invoices.macaroon" \
-        invoices:read invoices:write info:read >/dev/null 2>&1; do sleep 5; done
-    install -m 644 "$folder/invoices.macaroon" "$folder/tls.cert" /access/
+    bake invoices.macaroon invoices:read invoices:write info:read
+    bake wallet.macaroon \
+        uri:/walletrpc.WalletKit/ImportPublicKey uri:/walletrpc.WalletKit/ListUnspent \
+        uri:/walletrpc.WalletKit/PublishTransaction uri:/lnrpc.Lightning/GetTransactions \
+        uri:/lnrpc.Lightning/GetInfo uri:/lnrpc.Lightning/NewAddress \
+        uri:/lnrpc.Lightning/WalletBalance uri:/lnrpc.Lightning/ListChannels
+    install -m 644 "$folder/invoices.macaroon" "$folder/wallet.macaroon" "$folder/tls.cert" /access/
     echo "The site can use this Lightning node now."
 ) &
 

@@ -1,0 +1,74 @@
+{% extends "lightning/base.html" %}
+{% load site_tags %}
+{% block title %}Test bitcoin{% endblock %}
+{% block heading %}Test bitcoin{% endblock %}
+{% block lead %}Part of your wallet, with its own address. The same recovery words bring it back.{% endblock %}
+{% block test_note %}<p class="lightning-note">This is test bitcoin, which is free and has no value. Never send real bitcoin here, because it would be lost.</p>{% endblock %}
+{% block lightning %}
+{% if not overview %}
+<p class="alert alert-warning" role="alert">{{ problem }}</p>
+{% else %}
+<div class="lightning-split">
+    <section class="card" aria-labelledby="receive-title">
+        <h2 id="receive-title">Your balance and address</h2>
+        {% include "lightning/_bitcoin_balance.html" %}
+        <div class="lightning-share">
+            <img class="qr-image" src="{{ address_qr }}" alt="QR code of your bitcoin test address" width="220" height="220">
+            <p class="lightning-address"><code>{{ overview.address }}</code></p>
+            <button type="button" class="btn btn-secondary" data-copy="{{ overview.address }}">Copy address</button>
+        </div>
+        {% if faucets %}
+        <h3 class="bitcoin-faucets">Get free test bitcoin</h3>
+        <p>Copy your address and paste it on one of these websites. They are run by others, and sometimes run out.</p>
+        <ul class="lightning-list">{% for link in faucets %}<li><a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ link }}</a></li>{% endfor %}</ul>
+        <p class="muted">Your address is on the {{ overview.network }} test network. Coins from other test networks don't arrive.</p>
+        {% endif %}
+    </section>
+    <div>
+        <section class="card" aria-labelledby="send-title">
+            <h2 id="send-title">Send</h2>
+            <form method="post" action="{% url 'lightning_bitcoin' %}">
+                {% csrf_token %}
+                {% include "lightning/_send_bitcoin_fields.html" %}
+                <button type="submit" class="btn">Send</button>
+            </form>
+        </section>
+        {% if node_funds %}
+        <section class="card" aria-labelledby="node-title">
+            <h2 id="node-title">The Lightning node of this site</h2>
+            <p>To be paid in a sale, the node needs a channel, and it opens channels with its own coins. Move some there first. Only staff see this.</p>
+            <dl class="lightning-facts">
+                <div><dt>Ready for a channel</dt><dd>{{ node_funds.0|amount }} sats</dd></div>
+                <div><dt>Can receive from sales</dt><dd>{{ node_funds.1|amount }} sats</dd></div>
+            </dl>
+            <details class="explain"{% if node_form.errors %} open{% endif %}>
+                <summary>Move bitcoin to the node</summary>
+                <form method="post" action="{% url 'lightning_bitcoin_to_node' %}">
+                    {% csrf_token %}
+                    {% include "lightning/_send_bitcoin_fields.html" with form=node_form %}
+                    <button type="submit" class="btn">Move</button>
+                </form>
+            </details>
+            <p class="muted">Every staff account uses this one node, and coins moved there don't come back to this page. The next step is in <code>.github/docs/LIGHTNING.md</code>, under "Room to receive".</p>
+        </section>
+        {% endif %}
+    </div>
+</div>
+<section class="card" aria-labelledby="history-title">
+    <h2 id="history-title">History</h2>
+    {% if history_problem %}<p class="alert alert-warning">{{ history_problem }}</p>{% endif %}
+    {% for row in rows %}
+    <article class="lightning-row">
+        <div>
+            <h3>{% if row.sats < 0 %}Sent{% else %}Received{% endif %} {{ row.shown|amount }} sats</h3>
+            <p class="muted">{{ row.at|date:"M j, Y, H:i" }} UTC{% if explorer %}, <a href="{{ explorer }}{{ row.txid }}" target="_blank" rel="noopener noreferrer">view on the network</a>{% endif %}</p>
+        </div>
+        <span class="status-badge{% if row.confirmations %} status-completed{% else %} status-pending{% endif %}">{% if row.confirmations %}Done{% else %}On the way{% endif %}</span>
+    </article>
+    {% empty %}{% if not history_problem %}
+    <p class="muted">Nothing yet. What you receive shows here after the next block.</p>
+    {% endif %}{% endfor %}
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'portfolio' %}" class="back-link">← Back to Wallet</a>{% endblock %}

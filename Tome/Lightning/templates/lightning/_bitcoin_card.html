@@ -1,0 +1,7 @@
+{% if overview %}
+{% include "lightning/_bitcoin_balance.html" %}
+<p class="muted">Your bitcoin test address</p>
+<p class="lightning-address"><code>{{ overview.address }}</code> <button type="button" class="btn btn-secondary btn-small" data-copy="{{ overview.address }}">Copy</button></p>
+{% else %}
+<p class="alert alert-warning">{{ problem }}</p>
+{% endif %}

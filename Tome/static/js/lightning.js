@@ -1,4 +1,4 @@
-// Buy with Bitcoin pages: copying, the live total, the countdown and following a purchase.
+// Bitcoin pages: copying, the balance in the wallet, the live total, the countdown and following a purchase.
 (function () {
     'use strict';
 
@@ -32,6 +32,18 @@
         }
         setTimeout(() => { button.textContent = label; }, 2000);
     });
+
+    // ---------- Bitcoin on the Wallet page ----------
+
+    // Asked for separately, so that the page does not wait for the Lightning node.
+    const bitcoinCard = document.querySelector('[data-bitcoin-card]');
+    if (bitcoinCard) {
+        const area = bitcoinCard.querySelector('[data-bitcoin-state]');
+        fetch(bitcoinCard.dataset.bitcoinCard, {redirect: 'error'}).then(async (response) => {
+            if (!response.ok) throw new Error(response.status);
+            area.innerHTML = await response.text();
+        }).catch(() => { area.textContent = 'Your bitcoin balance can\'t be shown right now. Reload the page to try again.'; });
+    }
 
     // ---------- What a number of items costs ----------
 

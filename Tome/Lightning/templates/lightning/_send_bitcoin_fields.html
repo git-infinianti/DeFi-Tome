@@ -1,0 +1,6 @@
+{{ form.form_id }}
+{% if form.address %}{% include "lightning/_field.html" with field=form.address %}{% endif %}
+{% include "lightning/_field.html" with field=form.sats %}
+<div class="form-group"><label>{{ form.everything }} {{ form.everything.label }}</label></div>
+<p class="muted">A small network fee is added, usually a few hundred sats.</p>
+{% include "site/password_field.html" %}

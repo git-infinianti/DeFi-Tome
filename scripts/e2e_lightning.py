@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_regtest import ROOT, CheckFailed, Node, World, configure_django  # noqa: E402
 from lightning_scenarios.lightning_network import LightningNetwork  # noqa: E402
 
-SCENARIOS = ('chain_lock', 'trades', 'attacks')
+SCENARIOS = ('chain_lock', 'trades', 'attacks', 'wallet_bitcoin')
 
 
 def prepare(world):

@@ -63,8 +63,10 @@ class Payment:
 class LightningNode:
     """One LND. url, certificate and macaroon_hex are what the site needs to use it."""
 
-    def __init__(self, network, name):
+    def __init__(self, network, name, is_light=False):
         self.network, self.name = network, name
+        # A light node follows Bitcoin the way scripts/setup_lightning.py sets it up.
+        self.is_light = is_light
         self.folder = network.folder / name
         self.folder.mkdir(parents=True)
         self.rest, self.grpc, self.peer = _free_ports(3)
@@ -79,12 +81,14 @@ class LightningNode:
 
     def start(self):
         network = self.network
+        bitcoin = ['--bitcoin.node=neutrino', f'--neutrino.connect=127.0.0.1:{network.peer_port}'] if self.is_light else [
+            '--bitcoin.node=btcd', f'--btcd.rpchost=127.0.0.1:{network.rpc_port}', '--btcd.rpcuser=test',
+            f'--btcd.rpcpass={network.password}', f'--btcd.rpccert={network.folder / "btcd.cert"}',
+        ]
         self.process = network.run(f'{self.name}.log', [
             network.lnd_dir / 'lnd', f'--lnddir={self.folder}', '--noseedbackup', f'--alias={self.name}',
             f'--rpclisten=127.0.0.1:{self.grpc}', f'--restlisten=127.0.0.1:{self.rest}',
-            f'--listen=127.0.0.1:{self.peer}', '--bitcoin.regtest', '--bitcoin.node=btcd', '--trickledelay=50',
-            f'--btcd.rpchost=127.0.0.1:{network.rpc_port}', '--btcd.rpcuser=test',
-            f'--btcd.rpcpass={network.password}', f'--btcd.rpccert={network.folder / "btcd.cert"}',
+            f'--listen=127.0.0.1:{self.peer}', '--bitcoin.regtest', '--trickledelay=50', *bitcoin,
         ])
         _wait(lambda: self.cli('getinfo'), f'the start of {self.name}')
 

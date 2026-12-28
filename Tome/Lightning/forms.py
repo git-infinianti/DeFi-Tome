@@ -22,6 +22,34 @@ class QuantityForm(forms.Form):
         field.widget.attrs.update({'min': smallest, 'max': largest, 'step': 1, 'inputmode': 'numeric'})
 
 
+class SendBitcoinForm(forms.Form):
+    """How much test bitcoin to send, and where to. form_id makes one form good for one payment."""
+
+    address = forms.CharField(
+        label='To which bitcoin test address?', max_length=100,
+        widget=forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false', 'placeholder': 'tb1...'}),
+    )
+    sats = forms.IntegerField(
+        label='How many sats?', required=False, min_value=1, max_value=21_000_000 * 100_000_000,
+        widget=forms.NumberInput(attrs={'inputmode': 'numeric', 'placeholder': '10000'}),
+    )
+    everything = forms.BooleanField(label='Send everything', required=False)
+    form_id = forms.CharField(max_length=40, widget=forms.HiddenInput)
+
+    def __init__(self, *args, to_node=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if to_node:
+            del self.fields['address']
+
+    def clean(self):
+        data = super().clean()
+        if data.get('everything'):
+            data['sats'] = None
+        elif not data.get('sats') and 'sats' not in self.errors:
+            self.add_error('sats', 'Enter how many sats to send, or choose to send everything.')
+        return data
+
+
 class SellForm(forms.Form):
     asset = forms.ChoiceField(label='What do you want to sell?')
     price_sats = forms.IntegerField(

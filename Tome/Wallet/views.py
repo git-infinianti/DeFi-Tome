@@ -39,6 +39,7 @@ from .replacement import (
 )
 from .rpc import BroadcastUncertain, RPC, create_and_send_evr_transaction, create_and_send_asset_transfer_transaction
 from API.models import AtomicSwapTransferMessage, DexMarketEventMessage, MessageChannelPolicy
+from Lightning import bitcoin
 from Listings.models import DecPokerHand
 from API.channel_console_service import (
     burn_channel_asset_for_revision,
@@ -1273,6 +1274,7 @@ def portfolio(request):
         'portfolio_assets': _build_portfolio_asset_items(request.user, asset_balances, network_mode),
         'asset_balance_error': asset_balance_error,
         'recent_asset_issuances': _build_recent_issuance_items(request.user, network_mode),
+        'has_bitcoin': bitcoin.is_available(),
     }
     return render(request, 'portfolio/wallet.html', context)
 

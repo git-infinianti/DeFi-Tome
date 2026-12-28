@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import bitcoin_views, views
 
 urlpatterns = [
     path('', views.home, name='lightning_home'),
@@ -16,4 +16,7 @@ urlpatterns = [
     path('node/', views.node, name='lightning_node'),
     path('node/remove/', views.remove_node, name='lightning_node_remove'),
     path('mine/', views.mine, name='lightning_mine'),
+    path('wallet/', bitcoin_views.wallet, name='lightning_bitcoin'),
+    path('wallet/card/', bitcoin_views.card, name='lightning_bitcoin_card'),
+    path('wallet/to-node/', bitcoin_views.to_node, name='lightning_bitcoin_to_node'),
 ]
