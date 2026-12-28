@@ -169,7 +169,8 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Open `http://127.0.0.1:8000/`.
+Open `http://127.0.0.1:8000/`. After `git pull`, start `runserver` again: if the new code
+needs a newer database, it saves a copy in `backups/` and updates the database first.
 
 No Node.js build step is required. Configuration is loaded from environment
 variables or a local `.env` file at the repository root. Useful settings include:
