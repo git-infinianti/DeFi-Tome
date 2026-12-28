@@ -19,9 +19,8 @@ class PublicSiteSettingsTests(SimpleTestCase):
         self.old_key = Fernet.generate_key().decode()
 
     def test_development_secrets_are_replaced_and_the_wallet_key_is_kept(self):
-        changes = self.script.public_settings({'DJANGO_SECRET_KEY': ''}, 'tome.example', self.old_key)
+        changes = self.script.missing_secrets({'DJANGO_SECRET_KEY': ''}, self.old_key)
 
-        self.assertEqual(changes['DJANGO_DEBUG'], 'False')
         self.assertGreater(len(changes['DJANGO_SECRET_KEY']), 50)
         new_key, kept_key = changes['WALLET_ENCRYPTION_KEYS'].split(',')
         self.assertEqual(kept_key, self.old_key)
@@ -31,8 +30,15 @@ class PublicSiteSettingsTests(SimpleTestCase):
         current = {
             'DJANGO_SECRET_KEY': 'mine', 'EVRMORE_AUTH_JWT_SECRET': 'mine', 'WALLET_ENCRYPTION_KEYS': self.old_key,
         }
-        changes = self.script.public_settings(current, 'tome.example', self.old_key)
-        self.assertFalse(set(current) & set(changes))
+        self.assertEqual(self.script.missing_secrets(current, self.old_key), {})
+
+    def test_public_settings_keep_the_domains_already_allowed(self):
+        changes = self.script.public_settings(
+            {'DJANGO_ALLOWED_HOSTS': 'localhost, www.other.example,*'}, 'tome.example',
+        )
+        self.assertEqual(changes['DJANGO_DEBUG'], 'False')
+        self.assertEqual(changes['DJANGO_ALLOWED_HOSTS'], 'tome.example,localhost,127.0.0.1,www.other.example')
+        self.assertEqual(changes['DJANGO_CSRF_TRUSTED_ORIGINS'], 'https://tome.example')
 
     def test_other_lines_of_the_env_file_survive(self):
         text = '# note\nDJANGO_DEBUG=True\nRPC_TESTNET_USER=me\nDJANGO_DEBUG=True\n'

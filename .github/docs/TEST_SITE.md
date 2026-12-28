@@ -130,8 +130,9 @@ If the page does not open, run `./test-site.sh logs domain`.
 #### Without Docker
 
 A copy you run with Python can use the same tunnel, but the node, IPFS, scheduled jobs and
-daily backups are then yours to run. Without your own node, the site can show the
-blockchain but cannot send coins, so swaps and paid card games do not work.
+daily backups are then yours to run. To send coins, the site needs your own Evrmore node:
+fill in the `RPC_` settings in `.env`, then choose **Local** as the RPC endpoint in
+**Settings**. Mainnet sending also needs `MAINNET_BROADCAST_ENABLED=True`.
 
 1. Run `pip install -r requirements.txt`, then, in place of `manage.py runserver`:
 
@@ -139,8 +140,9 @@ blockchain but cannot send coins, so swaps and paid card games do not work.
    python scripts/public_site.py example.com
    ```
 
-   `runserver` with debug on must not be public. The script switches debug off and creates
-   real secrets in `.env`, after a backup. Existing wallets stay readable.
+   `runserver` with debug on must not be public. The script serves the site with debug off
+   and adds any missing secrets to `.env`, after a backup. Existing wallets stay readable,
+   and `manage.py runserver` still works for local use while the script is stopped.
 2. On the same computer, install `cloudflared` and run the command that your tunnel's page
    in Cloudflare shows for your system.
 3. Set the service URL of the tunnel's route to `http://localhost:8000`.
