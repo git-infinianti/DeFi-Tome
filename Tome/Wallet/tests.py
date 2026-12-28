@@ -318,10 +318,12 @@ class AssetCreationWizardTests(TestCase):
             'asset_name': 'WIZROOT',
             'quantity': '100',
             'units': '2',
+            'details_mode': 'none',
             'execution_mode': 'preflight',
         })
 
-        self.assertRedirects(response, reverse('asset_creation_wizard'))
+        self.assertContains(response, 'Nothing was published yet')
+        self.assertContains(response, 'value="WIZROOT"')
         self.assertFalse(mock_create_asset.call_args.kwargs['broadcast'])
 
 

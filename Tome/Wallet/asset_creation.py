@@ -1,7 +1,7 @@
 import re
 from decimal import Decimal, InvalidOperation
 
-from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
+from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, read_asset_metadata, store_asset_metadata
 from Tome.rpc_client import get_current_network_mode
 
 from .asset_names import normalize_asset_name
@@ -204,7 +204,11 @@ def check_attached_metadata(asset_name, ipfs_hash):
 
 
 def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_name,
-                          parameters=None, broadcast=False):
+                          parameters=None, broadcast=False, metadata=None):
+    """Check a new asset against the network and, with ``broadcast``, publish it.
+
+    metadata: details to store on IPFS and attach, instead of an ``ipfs_hash`` parameter.
+    """
     network_mode = get_current_network_mode()
     if network_mode != 'testnet':
         raise ValueError('The asset creation wizard is restricted to testnet.')
@@ -224,12 +228,19 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
     try:
         operation = build_asset_operation(asset_kind, asset_name, parameters)
         request_record.asset_name = operation['asset_name']
-        metadata_note = check_attached_metadata(operation['asset_name'], operation['ipfs_hash'])
+        if metadata:
+            metadata = build_asset_metadata(operation['asset_name'], metadata)
+            ipfs_hash = store_asset_metadata(metadata, only_hash=True)
+            operation = build_asset_operation(asset_kind, asset_name, {**parameters, 'ipfs_hash': ipfs_hash})
+            metadata_note = ''
+        else:
+            metadata_note = check_attached_metadata(operation['asset_name'], operation['ipfs_hash'])
         request_record.parameters = {
             **parameters,
             'quantity': str(operation['quantity']),
             'units': operation['units'],
             'reissuable': operation['reissuable'],
+            'ipfs_hash': operation['ipfs_hash'],
             'burn_amount_evr': str(operation['burn_amount_evr']),
         }
 
@@ -249,6 +260,9 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
 
         txid = ''
         if broadcast:
+            # The details must be stored first: the asset points at them for good.
+            if metadata and store_asset_metadata(metadata) != operation['ipfs_hash']:
+                raise ValueError('File storage changed the details while saving them. Nothing was published.')
             txid = str(broadcast_signed_transaction(signed_hex) or '')
             request_record.broadcast_txid = txid
             request_record.status = AssetCreationRequest.STATUS_BROADCAST
@@ -272,6 +286,7 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
             'txid': txid,
             'broadcast': bool(broadcast),
             'metadata_note': metadata_note,
+            'ipfs_hash': operation['ipfs_hash'],
         }
     except Exception as exc:
         request_record.status = AssetCreationRequest.STATUS_FAILED

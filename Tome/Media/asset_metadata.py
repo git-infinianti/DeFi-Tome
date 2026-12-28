@@ -11,16 +11,18 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
+import httpx
 from django.core.cache import cache
 
 from Wallet.asset_names import normalize_asset_name
 
-from .kubo_api import KuboAPIUploader, PublicIPFSGatewayResolver
+from .kubo_api import KuboAPIUploader, PublicIPFSGatewayResolver, StorageUnavailable
 
 
 # Field name -> label shown to people, in the order the fields are displayed.
@@ -217,6 +219,25 @@ def build_asset_metadata(asset_name: str, values: Mapping[str, Any]) -> dict[str
     if 'description' in fields:
         fields.setdefault('description_mime', PLAIN_TEXT_MIME)
     return fields
+
+
+def store_asset_metadata(metadata: Mapping[str, Any], *, only_hash: bool = False) -> str:
+    """Store metadata from ``build_asset_metadata`` on the IPFS node and return its CID.
+
+    only_hash: work out the CID without storing anything. The same metadata always
+        gets the same CID. Raises ``StorageUnavailable`` when the node cannot be used.
+    """
+    content = json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True).encode('utf-8')
+    try:
+        # Evrmore only accepts version 0 CIDs, which start with Qm.
+        return KuboAPIUploader().upload_bytes(
+            content, file_name='metadata.json', cid_version=0, only_hash=only_hash,
+        ).cid
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        raise StorageUnavailable(
+            'The details could not be stored, because file storage (IPFS) did not accept them. '
+            'Start IPFS on the computer that runs this site, then try again.'
+        ) from exc
 
 
 def fetch_metadata_json(cid: str) -> dict:

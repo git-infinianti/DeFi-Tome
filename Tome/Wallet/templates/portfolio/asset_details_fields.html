@@ -1,0 +1,26 @@
+{% comment %}The metadata fields of a new asset. Expects "details_form", an AssetDetailsForm.{% endcomment %}
+{% for section in details_form.sections %}
+{% if section.title %}<details class="more-details"{% if section.open %} open{% endif %}><summary>{{ section.title }}</summary>{% endif %}
+<div class="fields">
+    {% for field in section.fields %}
+    <div class="field{% if field.name == 'description' or field.name == 'image_url' %} full{% endif %}">
+        {% if field.name == 'forsale' %}
+        <div class="check">{{ field }} {{ field.label_tag }}</div>
+        {% else %}
+        {{ field.label_tag }}
+        {% if field.name == 'image_url' %}
+        <div class="image-picker">
+            <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload an image">
+            <img id="icon-preview" width="32" height="32" alt="Icon preview" hidden>
+        </div>
+        <p class="help-text" id="image-status" role="status">The image is stored publicly as soon as you choose it. PNG, JPEG, GIF or WebP, up to 10 MB.</p>
+        {% endif %}
+        {{ field }}
+        {% endif %}
+        {% if field.help_text %}<small class="help-text">{{ field.help_text }}</small>{% endif %}
+        {% for error in field.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+    </div>
+    {% endfor %}
+</div>
+{% if section.title %}</details>{% endif %}
+{% endfor %}

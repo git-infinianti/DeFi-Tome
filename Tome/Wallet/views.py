@@ -23,6 +23,7 @@ from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfi
 from .wallet import Wallet
 from .addresses import store_wallet_address
 from .asset_creation import create_asset_for_user
+from .asset_details import AssetDetailsForm
 from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type, sync_tracked_assets
 from .node_keys import import_key_to_node
@@ -60,6 +61,7 @@ from hdwallet import cryptocurrencies
 from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Tome.qr import build_qr_data_uri
+from Media.kubo_api import storage_is_ready
 
 
 logger = logging.getLogger(__name__)
@@ -547,6 +549,24 @@ def _derive_user_wif_for_address(user, address):
         raise Exception(f'Unable to derive signing key for address {address}: {str(exc)}')
 
 
+def _asset_details_from_form(request, details_form):
+    """Return the metadata and the IPFS CID chosen for a new asset; one of them is empty."""
+    mode = request.POST.get('details_mode', '')
+    if mode == 'none':
+        return None, ''
+    if mode == 'file':
+        cid = request.POST.get('ipfs_hash', '').strip()
+        if not cid:
+            raise ValueError('Enter the address (CID) of your details file, or choose another option.')
+        return None, cid
+    if not details_form.is_valid():
+        raise ValueError('Some details need a change. See the notes in the form.')
+    metadata = details_form.metadata()
+    if not metadata:
+        raise ValueError('Fill in at least one detail, or choose "No details".')
+    return metadata, ''
+
+
 @login_required
 @password_required('create this item', recent_ok=True)
 def asset_creation_wizard(request):
@@ -555,17 +575,16 @@ def asset_creation_wizard(request):
         return redirect('portfolio')
 
     network_mode = _active_network_mode()
+    details_form = AssetDetailsForm(request.POST or None)
     if request.method == 'POST':
-        if network_mode != 'testnet':
-            messages.error(request, 'Asset creation through this wizard is restricted to testnet.')
-            return redirect('asset_creation_wizard')
-
-        source_address = _get_user_primary_address(request.user)
-        if not source_address:
-            messages.error(request, 'No primary wallet address is available for asset creation.')
-            return redirect('asset_creation_wizard')
-
         try:
+            if network_mode != 'testnet':
+                raise ValueError('This page only works on testnet.')
+            source_address = _get_user_primary_address(request.user)
+            if not source_address:
+                raise ValueError('No primary wallet address is available.')
+            metadata, ipfs_hash = _asset_details_from_form(request, details_form)
+
             source_wif = _derive_user_wif_for_address(request.user, source_address)
             result = create_asset_for_user(
                 user=request.user,
@@ -577,28 +596,31 @@ def asset_creation_wizard(request):
                     'quantity': request.POST.get('quantity'),
                     'units': request.POST.get('units'),
                     'reissuable': request.POST.get('reissuable') == 'on',
-                    'ipfs_hash': request.POST.get('ipfs_hash'),
+                    'ipfs_hash': ipfs_hash,
                     'verifier_string': request.POST.get('verifier_string'),
                 },
+                metadata=metadata,
                 broadcast=request.POST.get('execution_mode') == 'broadcast',
             )
+        except Exception as exc:
+            messages.error(request, f'Asset creation failed: {str(exc)}')
+        else:
             if result.get('metadata_note'):
                 messages.warning(request, result['metadata_note'])
             if result['broadcast']:
+                stored = f" Its details are stored at {result['ipfs_hash']}." if result['ipfs_hash'] else ''
                 messages.success(
                     request,
-                    f"Broadcast {result['asset_name']}. TXID: {result['txid']}",
+                    f"Broadcast {result['asset_name']}. TXID: {result['txid']}.{stored}",
                 )
-            else:
-                messages.success(
-                    request,
-                    f"Mempool accepted {result['asset_name']} without broadcast. "
-                    f"Candidate TXID: {result['accepted_txid']}",
-                )
-        except Exception as exc:
-            messages.error(request, f'Asset creation failed: {str(exc)}')
-        return redirect('asset_creation_wizard')
+                return redirect('asset_creation_wizard')
+            messages.success(
+                request,
+                f"The network would accept {result['asset_name']}. Nothing was published yet: "
+                'press "Preflight and Broadcast" to create it.',
+            )
 
+    # After a check or a mistake the page is shown again with everything that was typed.
     recent_requests = AssetCreationRequest.objects.filter(
         creator=request.user,
         network_mode=network_mode,
@@ -608,6 +630,10 @@ def asset_creation_wizard(request):
         'is_testnet': network_mode == 'testnet',
         'asset_kind_choices': AssetCreationRequest.KIND_CHOICES,
         'recent_requests': recent_requests,
+        'details_form': details_form,
+        'details_mode': request.POST.get('details_mode') or 'write',
+        'form_values': request.POST,
+        'storage_ready': storage_is_ready(),
     })
 
 
