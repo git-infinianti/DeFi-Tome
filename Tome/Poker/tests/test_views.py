@@ -95,6 +95,16 @@ class PokerPageTests(FreeTableMixin, TestCase):
         self.assertEqual(context['open_poker_tables'], [other])
 
 
+    def test_odd_entries_are_refused_without_doing_work(self):
+        self.client.force_login(self.users[0])
+        for entry in ('1e200000000', 'sNaN', 'NaN', 'Infinity', '-5', '3'):
+            with self.subTest(entry=entry):
+                response = self.client.post(reverse('poker_new'), {'entry_evr': entry, 'seat_count': 2, 'turn_seconds': 30})
+                self.assertEqual(response.status_code, 200)
+                self.assertLess(len(response.content), 100_000)
+        self.assertFalse(PokerTable.objects.exists())
+
+
 class RunPokerTablesTests(FreeTableMixin, TestCase):
     def test_command_finishes_abandoned_games(self):
         table = self.started()

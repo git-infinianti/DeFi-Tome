@@ -53,6 +53,10 @@ GIVE_UP_AFTER = timedelta(hours=1)
 STILL_SENDING = timedelta(minutes=5)
 
 
+class EntryNotSent(Exception):
+    """The network certainly does not have this entry payment."""
+
+
 def new_escrow_address():
     """A fresh address of the site's own wallet that holds one table's entries."""
     wallet = _ensure_wallet(_ensure_system_user())
@@ -76,7 +80,7 @@ def prepare_entry(player, table):
 
 
 def send_entry(seat, signed):
-    """Send a signed entry once. Raises when it definitely was not sent."""
+    """Send a signed entry once. Raises EntryNotSent only when it definitely was not sent."""
     seats = PokerSeat.objects.filter(pk=seat.pk, entry_status=PokerSeat.ENTRY_SENDING)
     try:
         with _using_dec_testnet_rpc():
@@ -85,6 +89,8 @@ def send_entry(seat, signed):
         logger.warning('Entry payment %s for seat %s has an unknown outcome.', seat.entry_txid, seat.pk)
         seats.update(entry_status=PokerSeat.ENTRY_CHECK)
         return
+    except Exception as exc:
+        raise EntryNotSent(str(exc)) from exc
     seats.update(entry_status=PokerSeat.ENTRY_SENT)
 
 
@@ -130,6 +136,8 @@ def _check_entries(table):
             output = _received_output(seat.entry_txid, table.escrow_address.address, table.entry_evr)
         except Exception as exc:
             logger.info('Entry %s is not visible yet (%s).', seat.entry_txid, type(exc).__name__)
+            if seat.joined_at < now - GIVE_UP_AFTER and lookup_transaction(seat.entry_txid) == TRANSACTION_ABSENT:
+                row.update(entry_status=PokerSeat.ENTRY_CHECK)
             continue
         if output is not None:
             row.update(entry_status=PokerSeat.ENTRY_CONFIRMED, entry_output=output)

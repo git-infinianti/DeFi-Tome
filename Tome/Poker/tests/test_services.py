@@ -1,9 +1,12 @@
 import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import OperationalError
+from django.db.models import QuerySet
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -211,7 +214,8 @@ class HiddenInformationTests(FreeTableMixin, TestCase):
             for seat in view['seats']:
                 self.assertEqual(seat['cards'] is not None, seat['player'] == viewer)
             # The names on cards in the view are exactly the viewer's own two.
-            self.assertEqual(text.count(' of '), 2 if viewer in self.by_id else 0)
+            named = re.findall(r' of (?:clubs|hearts|spades|diamonds)', text)
+            self.assertEqual(len(named), 2 if viewer in self.by_id else 0)
 
     def test_folded_cards_stay_hidden_at_the_showdown(self):
         table = self.started()
@@ -481,6 +485,59 @@ class PaidTableTests(TestCase):
         self.assertEqual(self.statuses(table), ['sent', 'failed'])
         with self.assertRaises(ValueError):
             payments.release_missing_entry(table.seats.first().pk)
+
+    def test_a_failed_save_after_paying_keeps_the_entry(self):
+        table = self.open(seats=6)
+        real_update = QuerySet.update
+
+        def update(queryset, **values):
+            if values.get('entry_status') == PokerSeat.ENTRY_SENT:
+                raise OperationalError('database is locked')
+            return real_update(queryset, **values)
+
+        with patch.object(QuerySet, 'update', update), self.assertRaises(OperationalError):
+            services.join_table(self.users[1], table.pk)
+        self.assertEqual(self.statuses(table), ['sent', 'sending'])
+        PokerSeat.objects.update(joined_at=timezone.now() - timedelta(minutes=6))
+        services.move_payments_on(table.pk)
+        self.assertEqual(self.statuses(table), ['confirmed', 'confirmed'])
+
+    def test_a_table_opens_again_when_an_entry_falls_through(self):
+        table = self.open()
+        self.refuse = 'lost'
+        seat = services.join_table(self.users[1], table.pk)
+        table.refresh_from_db()
+        self.assertEqual(table.status, PokerTable.STATUS_CONFIRMING)
+        payments.release_missing_entry(seat.pk)
+        services.move_payments_on(table.pk)
+        table.refresh_from_db()
+        self.assertEqual(table.status, PokerTable.STATUS_WAITING)
+        services.leave_table(self.users[0], table.pk)
+
+    def test_the_game_waits_for_an_entry_being_paid(self):
+        table = self.open(seats=6)
+        services.join_table(self.users[1], table.pk)
+        PokerSeat.objects.filter(player=self.users[1]).update(entry_status=PokerSeat.ENTRY_SENDING)
+        with self.assertRaisesMessage(services.PokerError, 'paying their entry'):
+            services.start_table(self.users[0], table.pk)
+
+    def test_an_entry_that_vanished_is_handed_to_a_person(self):
+        table = self.open(seats=6)
+        self.chain.clear()
+        services.move_payments_on(table.pk)
+        self.assertEqual(self.statuses(table), ['sent'])
+        PokerSeat.objects.update(joined_at=timezone.now() - timedelta(hours=2))
+        services.move_payments_on(table.pk)
+        self.assertEqual(self.statuses(table), ['check'])
+
+    def test_a_table_that_filled_late_is_not_stale(self):
+        self.confirmed = False
+        table = self.open()
+        PokerTable.objects.update(created_at=timezone.now() - timedelta(hours=25))
+        services.join_table(self.users[1], table.pk)
+        self.assertEqual(services.cancel_stale_tables(), 0)
+        PokerSeat.objects.update(joined_at=timezone.now() - timedelta(hours=25))
+        self.assertEqual(services.cancel_stale_tables(), 1)
 
     def test_spending_limit_stops_the_entry(self):
         table = self.open(seats=6)

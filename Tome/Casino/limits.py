@@ -3,12 +3,12 @@
 How simultaneous bets are kept under one cap: check_spend takes the database's
 write lock, counts what was spent, and leaves a short-lived reservation for the
 new payment. A second bet therefore sees the first one even before it is recorded.
-Once a bet of the same amount appears in the records, the reservation stops counting.
+The caller gives the reservation back with release_spend, once the bet is in the
+records or was refused.
 
 What remains:
 - A bet recorded more than RESERVATION_SECONDS after its check is not seen in between.
-- If the bet is refused after the check, for example for lack of coins, its amount
-  counts against the cap until the reservation runs out.
+- If the app stops before release_spend, the amount counts until the reservation runs out.
 - Call check_spend once per payment and outside any transaction. Inside one, the
   reservation is invisible to others until that transaction ends.
 """
@@ -38,9 +38,15 @@ BREAKS = {
 
 SPENT_HAND_STATUSES = (
     DecPokerHand.SETTLEMENT_STATUS_ACCEPTED,
+    DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE,
     DecPokerHand.SETTLEMENT_STATUS_SETTLING,
     DecPokerHand.SETTLEMENT_STATUS_SETTLED,
     DecPokerHand.SETTLEMENT_STATUS_RECONCILIATION_REQUIRED,
+)
+PAID_DOUBLE_STATUSES = (
+    DecPokerHand.PAYMENT_SENDING,
+    DecPokerHand.PAYMENT_SENT,
+    DecPokerHand.PAYMENT_UNCERTAIN,
 )
 
 
@@ -70,47 +76,33 @@ def _apply_due_raise(player, now):
         player.next_cap_evr = player.raise_at = None
 
 
-def _payments(user, since):
-    """Every bet and entry since a time, as (time, amount, whether it counts as spent)."""
-    payments = [
-        (created_at, amount, status in SPENT_HAND_STATUSES)
-        for created_at, amount, status in DecPokerHand.objects.filter(
-            player=user, created_at__gt=since,
-        ).values_list('created_at', 'wager_evr', 'settlement_status')
-    ]
-    payments += [
-        (joined_at, amount, status in PokerSeat.SPENT_STATUSES)
-        for joined_at, amount, status in PokerSeat.objects.filter(
-            player=user, joined_at__gt=since, table__entry_evr__gt=0,
-        ).values_list('joined_at', 'table__entry_evr', 'entry_status')
-    ]
-    return sorted(payments, key=lambda payment: payment[0])
-
-
 def _counted_payments(user, now):
     """What counts against the cap right now, as (time, amount), oldest first."""
-    payments = _payments(user, now - CAP_WINDOW)
-    counted = [(moment, amount) for moment, amount, is_spent in payments if is_spent]
-    reservations = SpendReservation.objects.filter(
+    since = now - CAP_WINDOW
+    counted = [
+        # The second bet of a double counts from the moment it is being paid.
+        (created_at, opening * 2 if double_status in PAID_DOUBLE_STATUSES else wager)
+        for created_at, wager, opening, double_status in DecPokerHand.objects.filter(
+            player=user, created_at__gt=since, settlement_status__in=SPENT_HAND_STATUSES,
+        ).values_list('created_at', 'wager_evr', 'opening_wager_evr', 'double_status')
+    ]
+    counted += PokerSeat.objects.filter(
+        player=user, joined_at__gt=since, table__entry_evr__gt=0, entry_status__in=PokerSeat.SPENT_STATUSES,
+    ).values_list('joined_at', 'table__entry_evr')
+    counted += SpendReservation.objects.filter(
         user=user, created_at__gt=now - timedelta(seconds=RESERVATION_SECONDS),
-    ).order_by('created_at')
-    for reservation in reservations:
-        recorded = next((
-            payment for payment in payments
-            if payment[0] >= reservation.created_at and payment[1] == reservation.amount_evr
-        ), None)
-        if recorded:
-            payments.remove(recorded)
-        else:
-            counted.append((reservation.created_at, reservation.amount_evr))
+    ).values_list('created_at', 'amount_evr')
     return sorted(counted)
 
 
 def check_spend(user, amount_evr):
-    """Raise SpendingLimitReached when paying amount_evr now would break the player's limits."""
+    """Raise SpendingLimitReached when paying amount_evr now would break the player's limits.
+
+    Returns a reservation, or None. Hand it to release_spend once the payment is recorded or refused.
+    """
     amount = Decimal(str(amount_evr))
     if amount <= 0:
-        return
+        return None
     with transaction.atomic():
         player = _locked_settings(user)
         now = timezone.now()
@@ -122,7 +114,7 @@ def check_spend(user, amount_evr):
             )
         cap = player.daily_cap_evr
         if cap is None:
-            return
+            return None
         if amount > cap:
             raise SpendingLimitReached(
                 f'This is more than your daily limit of {format_evr(cap)} EVR. Choose a smaller amount.'
@@ -136,7 +128,12 @@ def check_spend(user, amount_evr):
                 f'You can spend {format_evr(amount)} EVR again on {format_time(_time_with_room(counted, spent, cap, amount))}.'
             )
         SpendReservation.objects.filter(user=user, created_at__lte=now - timedelta(seconds=RESERVATION_SECONDS)).delete()
-        SpendReservation.objects.create(user=user, amount_evr=amount, created_at=now)
+        return SpendReservation.objects.create(user=user, amount_evr=amount, created_at=now)
+
+
+def release_spend(reservation):
+    if reservation is not None:
+        SpendReservation.objects.filter(pk=reservation.pk).delete()
 
 
 def _time_with_room(counted, spent, cap, amount):

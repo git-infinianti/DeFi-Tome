@@ -19,6 +19,7 @@ from .leaderboard import dealer_board, holdem_board, week_start
 from .limits import (
     SpendingLimitReached,
     check_spend,
+    release_spend,
     limits_for,
     parse_cap,
     set_daily_cap,
@@ -118,8 +119,9 @@ class SpendingLimitTests(CasinoTestCase):
 
     def test_a_recorded_or_failed_bet_replaces_its_reservation(self):
         set_daily_cap(self.user, Decimal('10'))
-        check_spend(self.user, Decimal('6'))
+        reservation = check_spend(self.user, Decimal('6'))
         hand = self.hand(wager='6')
+        release_spend(reservation)
         self.assertEqual(limits_for(self.user)['spent'], Decimal('6'))
         DecPokerHand.objects.filter(pk=hand.pk).update(settlement_status='failed')
         self.assertEqual(limits_for(self.user)['spent'], Decimal('0'))

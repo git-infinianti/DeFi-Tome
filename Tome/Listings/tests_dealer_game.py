@@ -18,7 +18,7 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import check_spend
+from Casino.limits import SpendingLimitReached, check_spend, limits_for, set_daily_cap
 from Listings import dec_hands, dec_payments, dec_rules, practice
 from Listings.channel_reconciliation import _hand_mismatches
 from Listings.dec_display import BEST_PLAY_TIP, best_play_tip, card_name, parse_choice
@@ -437,7 +437,7 @@ class DealerSettlementTests(DealerGameTestCase):
             self.deal()
         self.assertEqual(self.sent, [])
 
-        self.mock_check_spend.side_effect = None
+        self.mock_check_spend.side_effect = self.check_spend
         hand = self.deal()
         self.mock_check_spend.side_effect = ValueError("You reached your limit.")
         with self.assertRaisesRegex(ValueError, "limit"):
@@ -863,6 +863,59 @@ class DoublePaymentCoinTests(SimpleTestCase):
     def test_without_change_the_payment_is_refused(self):
         with self.assertRaises(InsufficientSpendableBalance):
             self.build([])
+
+
+class DailyLimitTests(DealerGameTestCase):
+    """The real limit, not the stand-in the other tests use."""
+
+    def setUp(self):
+        super().setUp()
+        self.mock_check_spend.side_effect = check_spend
+        set_daily_cap(self.player, Decimal("1"))
+
+    def test_a_double_counts_once_and_stays_within_the_limit(self):
+        self.use_seed(lambda play: not play("double")["won"])
+        hand = dec_hands.choose_dec_poker_hand(self.deal("0.5"), "double")
+
+        self.assertEqual(hand.wager_evr, Decimal("1.0"))
+        self.assertEqual(limits_for(self.player)["spent"], Decimal("1"))
+
+    def test_a_bet_waiting_for_a_choice_counts(self):
+        hand = self.deal("1")
+
+        self.assertEqual(limits_for(self.player)["spent"], Decimal("1"))
+        with self.assertRaises(SpendingLimitReached):
+            dec_hands.choose_dec_poker_hand(hand, "double")
+        hand.refresh_from_db()
+        self.assertEqual(hand.settlement_status, "awaiting_choice")
+
+    def test_a_refused_bet_uses_up_nothing(self):
+        with patch.object(dec_hands, "_claim_dec_poker_hand_slot", side_effect=ValueError("The table is pausing.")):
+            with self.assertRaisesMessage(ValueError, "pausing"):
+                self.deal("1")
+
+        self.assertEqual(limits_for(self.player)["spent"], Decimal("0"))
+        self.deal("1")
+
+
+class InterruptedHandTests(DealerGameTestCase):
+    def test_two_visitors_finishing_the_same_hand_pay_one_prize(self):
+        self.use_seed(lambda play: play("stand")["won"])
+        hand = self.deal()
+        with patch.object(dec_hands, "_finish", side_effect=RuntimeError("stopped")):
+            with self.assertRaises(RuntimeError):
+                dec_hands.choose_dec_poker_hand(hand, "stand")
+        DecPokerHand.objects.filter(pk=hand.pk).update(last_step_at=timezone.now() - timedelta(minutes=2))
+        self.sent.clear()
+        stale = dec_hands._reload(hand)
+
+        dec_hands.finish_waiting_hands()
+        dec_hands._finish(stale)
+
+        self.assertEqual(len(self.sent), 1)
+        hand.refresh_from_db()
+        self.assertEqual((hand.settlement_status, hand.reward_status), ("settled", "sent"))
+        self.assert_checks_out(hand)
 
 
 class SpendLimitHookTests(SimpleTestCase):

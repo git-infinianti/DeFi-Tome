@@ -23,7 +23,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from API.models import MessageChannelPolicy
-from Casino.limits import check_spend
+from Casino.limits import check_spend, release_spend
 from Wallet.rpc import (
     BroadcastUncertain,
     create_raw_asset_transfer_transaction,
@@ -223,8 +223,17 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
     finish_waiting_hands(instance)
     if DecPokerHand.objects.filter(game_instance=instance, player=player).exclude(server_seed_secret="").exists():
         raise ValueError(OPEN_HAND_MESSAGE)
-    check_spend(player, wager)
+    reservation = check_spend(player, wager)
+    try:
+        hand, wager_parts = _record_new_hand(player, instance, wager, normalized_client_seed, key)
+    finally:
+        # From here on the recorded hand is what counts against the player's limit.
+        release_spend(reservation)
+    return _pay_for_deal(hand, wager_parts)
 
+
+def _record_new_hand(player, instance, wager, client_seed, key):
+    """Reserve the prize, claim the table and deal from its seed. Nothing is paid yet."""
     with _using_dec_testnet_rpc():
         # The table closes only when it can't even cover the smallest bet.
         balance = _pause_instance_for_insufficient_reward_reserve(
@@ -239,7 +248,7 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
 
     server_seed = str(instance.active_server_seed_secret)
     nonce = int(instance.next_hand_nonce or 1)
-    opening_cards = dec_rules.opening_cards(server_seed, normalized_client_seed, nonce)
+    opening_cards = dec_rules.opening_cards(server_seed, client_seed, nonce)
     try:
         with transaction.atomic():
             # This seed belongs to this hand from now on, whatever happens to the payment.
@@ -269,11 +278,11 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
                     "rule_version": dec_rules.RULE_VERSION_2,
                     "house_rule": payout_policy.house_rule,
                 },
-                client_seed=normalized_client_seed,
+                client_seed=client_seed,
                 server_seed_hash=_sha256_hex(server_seed),
                 server_seed_secret=server_seed,
                 fairness_nonce=nonce,
-                fairness_digest=_sha256_hex(f"{server_seed}:{normalized_client_seed}:{nonce}"),
+                fairness_digest=_sha256_hex(f"{server_seed}:{client_seed}:{nonce}"),
                 last_step_at=timezone.now(),
             )
             _append_dec_poker_ledger_entry(
@@ -282,7 +291,13 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
             )
     except IntegrityError as exc:
         raise ValueError(OPEN_HAND_MESSAGE) from exc
+    return hand, wager_parts
 
+
+def _pay_for_deal(hand, wager_parts):
+    """Pay the bet of a hand that was just recorded, and let the player choose."""
+    player, wager = hand.player, hand.wager_evr
+    instance, payout_policy = hand.game_instance, hand.payout_policy
     try:
         txid = _pay_wager(instance, player, wager)
     except BroadcastUncertain as exc:
@@ -336,7 +351,11 @@ def choose_dec_poker_hand(hand, choice, swap_index=None):
     if hand.choose_by is not None and hand.choose_by <= timezone.now():
         return _choose(hand, dec_rules.CHOICE_STAND, None, automatically=True)
     if choice == dec_rules.CHOICE_DOUBLE and _is_waiting(hand):
-        check_spend(hand.player, hand.opening_wager_evr)
+        reservation = check_spend(hand.player, hand.opening_wager_evr)
+        try:
+            return _choose(hand, choice, swap_index, automatically=False)
+        finally:
+            release_spend(reservation)
     return _choose(hand, choice, swap_index, automatically=False)
 
 
@@ -437,9 +456,17 @@ def _reveal(hand, choice=None, swap_index=None):
 
 def _finish(hand):
     """Reveal a hand whose bets are paid, then pay its prize."""
-    policy = hand.payout_policy
     ledger = DecPokerPayoutLedgerEntry
     with transaction.atomic():
+        # Two visitors can both pick up an interrupted hand. Only the first may reveal it:
+        # saving a stale copy would make a prize that was already sent look unpaid.
+        claimed = DecPokerHand.objects.filter(
+            pk=hand.pk, settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLING,
+        ).exclude(server_seed_secret="").update(last_step_at=timezone.now())
+        hand = _reload(hand)
+        if not claimed:
+            return hand
+        policy = hand.payout_policy
         _reveal(hand)
         if hand.reward_amount > 0:
             hand.reward_status = DecPokerHand.PAYMENT_DUE

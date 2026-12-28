@@ -14,10 +14,10 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Max, Q
 from django.utils import timezone
 
-from Casino.limits import check_spend
+from Casino.limits import check_spend, release_spend
 from Listings.dec_display import card_name
 from Listings.templatetags.poker_tags import SPRITE_RANKS, SPRITE_SUITS
 from Wallet.rpc import InsufficientSpendableBalance
@@ -132,10 +132,35 @@ def join_table(user, table_id, lucky_text=''):
     if table is None:
         raise PokerError("That table doesn't exist.")
     _check_can_join(table, user)
+    # Outside any transaction, so that others see the reserved amount.
+    reservation = check_spend(user, table.entry_evr)
+    try:
+        seat, entry = _take_seat(user, table, lucky_text)
+    finally:
+        # From here on the recorded seat is what counts against the player's limit.
+        release_spend(reservation)
+    if entry:
+        try:
+            payments.send_entry(seat, entry['signed'])
+        except payments.EntryNotSent as exc:
+            with transaction.atomic():
+                table = _lock(table_id)
+                PokerSeat.objects.filter(pk=seat.pk, entry_status=PokerSeat.ENTRY_SENDING).delete()
+                if table.status == PokerTable.STATUS_CONFIRMING:
+                    _begin_if_paid(table)
+            raise PokerError(f'Your entry was not paid, so you have no seat. {exc}') from exc
+    with transaction.atomic():
+        table = _lock(table_id)
+        if table.status == PokerTable.STATUS_WAITING and len(_seated(table)) == table.seat_count:
+            _start(table)
+    seat.refresh_from_db()
+    return seat
+
+
+def _take_seat(user, table, lucky_text):
+    """Record the seat, with its signed but unsent entry payment."""
     entry = None
     if not table.is_free:
-        # Once per entry and outside any transaction: each call reserves the amount.
-        check_spend(user, table.entry_evr)
         try:
             entry = payments.prepare_entry(user, table)
         except InsufficientSpendableBalance as exc:
@@ -144,7 +169,7 @@ def join_table(user, table_id, lucky_text=''):
             ) from exc
 
     with transaction.atomic():
-        table = _lock(table_id)
+        table = _lock(table.pk)
         position = _check_can_join(table, user)
         seat = PokerSeat.objects.create(
             table=table, player=user, position=position, chips=table.starting_chips, lucky_text=lucky_text,
@@ -152,20 +177,7 @@ def join_table(user, table_id, lucky_text=''):
             entry_txid=entry['txid'] if entry else '',
             entry_address=entry['address'] if entry else '',
         )
-    if entry:
-        try:
-            payments.send_entry(seat, entry['signed'])
-        except Exception as exc:
-            with transaction.atomic():
-                _lock(table_id)
-                PokerSeat.objects.filter(pk=seat.pk, entry_status=PokerSeat.ENTRY_SENDING).delete()
-            raise PokerError(f'Your entry was not paid, so you have no seat. {exc}') from exc
-    with transaction.atomic():
-        table = _lock(table_id)
-        if table.status == PokerTable.STATUS_WAITING and len(_seated(table)) == table.seat_count:
-            _start(table)
-    seat.refresh_from_db()
-    return seat
+    return seat, entry
 
 
 def leave_table(user, table_id):
@@ -220,6 +232,8 @@ def start_table(user, table_id):
             raise PokerError('This game has already started or closed.')
         if len(_seated(table)) < 2:
             raise PokerError('Wait for at least one more player.')
+        if table.seats.filter(entry_status=PokerSeat.ENTRY_SENDING).exists():
+            raise PokerError('Someone is paying their entry right now. Try again in a moment.')
         _start(table)
 
 
@@ -233,7 +247,12 @@ def _start(table):
 
 
 def _begin_if_paid(table):
-    if all(seat.entry_status == PokerSeat.ENTRY_CONFIRMED for seat in _seated(table)):
+    seats = _seated(table)
+    if len(seats) < 2:
+        # An entry fell through, so the table opens up again.
+        table.status = PokerTable.STATUS_WAITING
+        table.save(update_fields=['status'])
+    elif all(seat.entry_status == PokerSeat.ENTRY_CONFIRMED for seat in seats):
         _begin_play(table)
 
 
@@ -474,8 +493,13 @@ def cancel_stale_tables(now=None):
     """Close tables that have waited over a day, so entries go back."""
     cutoff = (now or timezone.now()) - WAITING_LIMIT
     waiting = (PokerTable.STATUS_WAITING, PokerTable.STATUS_CONFIRMING)
+    stale = PokerTable.objects.annotate(last_joined=Max('seats__joined_at')).filter(
+        Q(status=PokerTable.STATUS_WAITING, created_at__lt=cutoff)
+        # A table that filled up late still gets a full day for its entries to confirm.
+        | Q(status=PokerTable.STATUS_CONFIRMING, last_joined__lt=cutoff)
+    )
     cancelled = 0
-    for table_id in PokerTable.objects.filter(status__in=waiting, created_at__lt=cutoff).values_list('pk', flat=True):
+    for table_id in stale.values_list('pk', flat=True):
         with transaction.atomic():
             table = _lock(table_id)
             if table.status in waiting:

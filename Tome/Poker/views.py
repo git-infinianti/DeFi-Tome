@@ -31,10 +31,12 @@ HAND_RANKINGS = (
 
 
 def _entry(raw):
+    """One of the listed entries, or -1 for anything else a form could send."""
     try:
-        return Decimal(str(raw or '0').strip())
+        entry = Decimal(str(raw or '0').strip())
     except InvalidOperation:
         return Decimal('-1')
+    return entry if entry.is_finite() and entry in services.ENTRY_CHOICES else Decimal('-1')
 
 
 def _whole(raw):
