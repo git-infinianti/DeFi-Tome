@@ -73,6 +73,56 @@
         color: var(--app-danger);
     }
 
+    .full {
+        grid-column: 1 / -1;
+    }
+
+    .choices {
+        display: grid;
+        gap: 6px;
+        margin: 0 0 18px;
+        padding: 0;
+        border: 0;
+    }
+
+    .choices legend {
+        margin-bottom: 6px;
+        padding: 0;
+        font-weight: 600;
+    }
+
+    .choices label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+    }
+
+    .more-details {
+        padding: 12px 0;
+        border-top: 1px solid var(--app-line);
+    }
+
+    .more-details summary {
+        cursor: pointer;
+    }
+
+    .more-details .fields {
+        margin-top: 14px;
+    }
+
+    .image-picker {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .field-error {
+        display: block;
+        margin-top: 0.4rem;
+        color: var(--app-danger);
+    }
+
     .history {
         width: 100%;
         border-collapse: collapse;
@@ -140,12 +190,12 @@
                             <div class="field">
                                 <label for="asset_kind">Asset type</label>
                                 <select id="asset_kind" name="asset_kind" required>
-                                    {% for value, label in asset_kind_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                                    {% for value, label in asset_kind_choices %}<option value="{{ value }}"{% if value == form_values.asset_kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
                                 </select>
                             </div>
                             <div class="field">
                                 <label for="asset_name">Asset name</label>
-                                <input id="asset_name" name="asset_name" maxlength="255" required autocomplete="off">
+                                <input id="asset_name" name="asset_name" maxlength="255" value="{{ form_values.asset_name }}" required autocomplete="off">
                             </div>
                         </div>
                     </div>
@@ -155,23 +205,19 @@
                         <div class="fields">
                             <div class="field" data-field="quantity">
                                 <label for="quantity">Quantity</label>
-                                <input id="quantity" name="quantity" type="number" min="0.00000001" step="0.00000001" value="1">
+                                <input id="quantity" name="quantity" type="number" min="0.00000001" step="0.00000001" value="{{ form_values.quantity|default:'1' }}">
                             </div>
                             <div class="field" data-field="units">
                                 <label for="units">Units</label>
-                                <input id="units" name="units" type="number" min="0" max="8" step="1" value="0">
-                            </div>
-                            <div class="field full">
-                                <label for="ipfs_hash">IPFS CID</label>
-                                <input id="ipfs_hash" name="ipfs_hash" maxlength="255">
+                                <input id="units" name="units" type="number" min="0" max="8" step="1" value="{{ form_values.units|default:'0' }}">
                             </div>
                             <div class="field full" data-field="verifier" hidden>
                                 <label for="verifier_string">Verifier string</label>
-                                <input id="verifier_string" name="verifier_string" maxlength="512">
+                                <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string }}">
                             </div>
                             <div class="field" data-field="reissuable">
                                 <div class="check">
-                                    <input id="reissuable" name="reissuable" type="checkbox">
+                                    <input id="reissuable" name="reissuable" type="checkbox"{% if form_values.reissuable %} checked{% endif %}>
                                     <label for="reissuable">Reissuable</label>
                                 </div>
                             </div>
@@ -181,7 +227,33 @@
                     <div class="step">
                         <div class="step-number">3</div>
                         <div>
-                            <div class="notice">Every submission is signed and checked with <code>testmempoolaccept</code>. Preflight does not publish the transaction.</div>
+                            <h3>Details (metadata)</h3>
+                            <p class="muted">This is what people see on the asset's page: its name, picture, description and links. DeFi Tome saves it as a file on IPFS, a public file network, and writes the file's address into the asset on the blockchain. The file is public and can't be changed once it is published. Keep IPFS running afterwards, because people can only open the file while a computer that holds it is online.</p>
+                            {% if not storage_ready %}
+                            <div class="alert alert-warning" role="alert">
+                                <strong>File storage (IPFS) is not running, so details and images can't be saved yet.</strong>
+                                On the computer that runs this site, install and open <a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">IPFS Desktop</a>, then reload this page. No settings need to change.
+                            </div>
+                            {% endif %}
+                            <fieldset class="choices">
+                                <legend>What should this asset carry?</legend>
+                                <label><input type="radio" name="details_mode" value="write"{% if details_mode == 'write' %} checked{% endif %}> Details I fill in here</label>
+                                <label><input type="radio" name="details_mode" value="file"{% if details_mode == 'file' %} checked{% endif %}> A details file already on IPFS</label>
+                                <label><input type="radio" name="details_mode" value="none"{% if details_mode == 'none' %} checked{% endif %}> No details</label>
+                            </fieldset>
+                            <div data-details="write">{% include "portfolio/asset_details_fields.html" %}</div>
+                            <div class="field" data-details="file">
+                                <label for="ipfs_hash">File address (IPFS CID)</label>
+                                <input id="ipfs_hash" name="ipfs_hash" maxlength="255" value="{{ form_values.ipfs_hash }}" placeholder="Qm...">
+                            </div>
+                            <p class="muted" data-details="none">The asset's page will say that the creator did not attach any details.</p>
+                        </div>
+                    </div>
+
+                    <div class="step">
+                        <div class="step-number">4</div>
+                        <div>
+                            <div class="notice">Every submission is signed and checked with <code>testmempoolaccept</code>. Preflight does not publish the transaction or save the details.</div>
                             <div class="actions">
                                 <button type="submit" name="execution_mode" value="preflight" {% if not is_testnet %}disabled{% endif %}>Preflight only</button>
                                 <button type="submit" name="execution_mode" value="broadcast" {% if not is_testnet %}disabled{% endif %}>Preflight and Broadcast</button>
@@ -211,17 +283,18 @@
         <section class="panel" style="margin-top: 20px">
             <h2>Recent requests</h2>
             <div class="table-scroll"><table class="history">
-                <thead><tr><th>Asset</th><th>Type</th><th>Status</th><th>Transaction</th><th>Error</th></tr></thead>
+                <thead><tr><th>Asset</th><th>Type</th><th>Status</th><th>Details file</th><th>Transaction</th><th>Error</th></tr></thead>
                 <tbody>
                     {% for item in recent_requests %}
                     <tr>
-                        <td><code title="{{ item.asset_name|asset_tooltip }}">{{ item.asset_name|market_symbol }}</code></td>
+                        <td>{% if item.broadcast_txid %}<a href="{% url 'explorer_asset_detail' item.asset_name %}"><code title="{{ item.asset_name|asset_tooltip }}">{{ item.asset_name|market_symbol }}</code></a>{% else %}<code title="{{ item.asset_name|asset_tooltip }}">{{ item.asset_name|market_symbol }}</code>{% endif %}</td>
                         <td>{{ item.get_asset_kind_display }}</td>
                         <td class="status">{{ item.get_status_display }}</td>
+                        <td>{% if item.broadcast_txid and item.parameters.ipfs_hash %}<code>{{ item.parameters.ipfs_hash }}</code>{% else %}-{% endif %}</td>
                         <td><code>{{ item.broadcast_txid|default:item.mempool_txid|default:"-" }}</code></td>
                         <td>{{ item.error_message|default:"-" }}</td>
                     </tr>
-                    {% empty %}<tr><td colspan="5" class="muted">No creation requests on this network.</td></tr>{% endfor %}
+                    {% empty %}<tr><td colspan="6" class="muted">No creation requests on this network.</td></tr>{% endfor %}
                 </tbody>
             </table></div>
         </section>
@@ -248,5 +321,67 @@
         }
         kind.addEventListener('change', updateFields);
         updateFields();
+
+        function updateDetails() {
+            const mode = document.querySelector('[name="details_mode"]:checked').value;
+            document.querySelectorAll('[data-details]').forEach(part => { part.hidden = part.dataset.details !== mode; });
+        }
+        document.querySelectorAll('[name="details_mode"]').forEach(choice => choice.addEventListener('change', updateDetails));
+        updateDetails();
+
+        const form = document.getElementById('asset-form');
+        const imageFile = document.getElementById('image-file');
+        const imageStatus = document.getElementById('image-status');
+        const imageUrl = document.getElementById('id_details-image_url');
+        const icon = document.getElementById('id_details-icon');
+        const iconPreview = document.getElementById('icon-preview');
+        const submitButtons = [...form.querySelectorAll('button[type="submit"]')].filter(button => !button.disabled);
+
+        function showIcon() {
+            iconPreview.hidden = !icon.value;
+            if (icon.value) iconPreview.src = 'data:image/png;base64,' + icon.value;
+        }
+        icon.addEventListener('input', showIcon);
+        showIcon();
+
+        // The Evrmore format wants a 32x32 PNG, so the chosen image is fitted into one.
+        async function makeIcon(file) {
+            const image = await createImageBitmap(file);
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 32;
+            const scale = 32 / Math.max(image.width, image.height);
+            const width = image.width * scale, height = image.height * scale;
+            const context = canvas.getContext('2d');
+            context.imageSmoothingQuality = 'high';
+            context.drawImage(image, (32 - width) / 2, (32 - height) / 2, width, height);
+            return canvas.toDataURL('image/png').split(',')[1];
+        }
+
+        // Uploaded right away, because the password question after this form can't carry a file along.
+        imageFile.addEventListener('change', async () => {
+            const file = imageFile.files[0];
+            if (!file) return;
+            submitButtons.forEach(button => { button.disabled = true; });
+            imageStatus.textContent = 'Storing the image...';
+            try {
+                const body = new FormData();
+                body.append('file', file);
+                const response = await fetch("{% url 'media_upload_image' %}", {
+                    method: 'POST', body,
+                    headers: {'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value},
+                });
+                const answer = await response.json();
+                if (!response.ok) throw new Error(answer.error);
+                imageUrl.value = answer.url;
+                imageStatus.textContent = 'Image stored.';
+                icon.value = await makeIcon(file);
+                showIcon();
+            } catch (error) {
+                imageStatus.textContent = `Something went wrong with this image: ${error.message}`;
+            } finally {
+                imageFile.value = '';
+                submitButtons.forEach(button => { button.disabled = false; });
+            }
+        });
     </script>
 {% endblock %}

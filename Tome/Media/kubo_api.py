@@ -19,6 +19,18 @@ class KuboUploadResult:
     size: int
 
 
+class StorageUnavailable(ValueError):
+    """The IPFS node that stores uploads did not answer or refused the file."""
+
+
+def storage_is_ready(timeout: float = 2.0) -> bool:
+    """Tell whether the IPFS node that stores uploads answers."""
+    try:
+        return httpx.post(f'{settings.IPFS_STORAGE_API_URL.rstrip("/")}/version', timeout=timeout).is_success
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return False
+
+
 class KuboAPIUploader:
     """Small client object for uploading content to a Kubo node."""
 
@@ -57,6 +69,7 @@ class KuboAPIUploader:
         wrap_with_directory: bool = False,
         cid_version: int | None = None,
         hash_algorithm: str | None = None,
+        only_hash: bool = False,
     ) -> KuboUploadResult:
         """Upload raw bytes with a provided virtual file name."""
         return self.upload_fileobj(
@@ -66,6 +79,7 @@ class KuboAPIUploader:
             wrap_with_directory=wrap_with_directory,
             cid_version=cid_version,
             hash_algorithm=hash_algorithm,
+            only_hash=only_hash,
         )
 
     def upload_fileobj(
@@ -77,8 +91,12 @@ class KuboAPIUploader:
         wrap_with_directory: bool = False,
         cid_version: int | None = None,
         hash_algorithm: str | None = None,
+        only_hash: bool = False,
     ) -> KuboUploadResult:
-        """Upload any binary file-like object supported by IPFS/Kubo."""
+        """Upload any binary file-like object supported by IPFS/Kubo.
+
+        only_hash: work out the CID without storing the file.
+        """
         params = {
             "pin": str(pin).lower(),
             "wrap-with-directory": str(wrap_with_directory).lower(),
@@ -88,6 +106,9 @@ class KuboAPIUploader:
             params["cid-version"] = str(cid_version)
         if hash_algorithm:
             params["hash"] = hash_algorithm
+
+        if only_hash:
+            params["only-hash"] = "true"
 
         if hasattr(file_obj, "seek"):
             file_obj.seek(0)

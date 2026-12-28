@@ -146,7 +146,10 @@ the Discord bot, and what it costs to run.
 - A Python virtual environment
 - Optional: a local EVRMore node for signing, broadcasting, wallet-local RPC,
   and complete testnet validation
-- Optional: a local Kubo daemon for IPFS uploads and metadata retrieval
+- For asset details and images: a local IPFS node. The simplest is
+  [IPFS Desktop](https://docs.ipfs.tech/install/ipfs-desktop/): install it, open it, and
+  leave it running (macOS 13 or newer). No settings need to change. Files stay
+  reachable only while an IPFS node that holds them is running.
 
 The application can use the configured public RPC endpoints for supported read
 operations. Settlement-critical and node-wallet operations require a local node.

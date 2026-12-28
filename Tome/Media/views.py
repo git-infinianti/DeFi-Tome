@@ -1,8 +1,10 @@
+from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.views.decorators.http import require_http_methods, require_POST
 import json
+import logging
 import mimetypes
 
 from .address_metadata import (
@@ -24,6 +26,12 @@ from Wallet.rip10 import (
     build_generic_tag,
     build_identity_tag,
 )
+
+logger = logging.getLogger(__name__)
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+# How the image formats that browsers show begin. SVG is left out because it can hold scripts.
+_IMAGE_SIGNATURES = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff', b'GIF87a', b'GIF89a')
 
 
 def _unpin_from_ipfs(ipfs_hash):
@@ -102,6 +110,32 @@ def media_upload(request):
             return render(request, 'media/upload.html')
     
     return render(request, 'media/upload.html')
+
+
+def _is_image(uploaded_file):
+    start = uploaded_file.read(12)
+    uploaded_file.seek(0)
+    return start.startswith(_IMAGE_SIGNATURES) or (start[:4] == b'RIFF' and start[8:] == b'WEBP')
+
+
+@login_required
+@require_POST
+def media_upload_image(request):
+    """Store an image from another page's form on IPFS and return its address as JSON."""
+    uploaded_file = request.FILES.get('file')
+    if not uploaded_file:
+        return JsonResponse({'error': 'Choose an image first.'}, status=400)
+    if uploaded_file.size > MAX_UPLOAD_BYTES:
+        return JsonResponse({'error': 'The image is larger than 10 MB.'}, status=400)
+    if not _is_image(uploaded_file):
+        return JsonResponse({'error': 'Use a PNG, JPEG, GIF or WebP image.'}, status=400)
+    try:
+        result = KuboAPIUploader().upload_fileobj(uploaded_file, file_name=uploaded_file.name, cid_version=0)
+    except Exception:
+        logger.exception('An image could not be stored on IPFS.')
+        return JsonResponse({'error': 'File storage (IPFS) did not accept the image. Is it running?'}, status=503)
+    IPFSUpload.objects.create(user=request.user, original_filename=result.name, ipfs_hash=result.cid)
+    return JsonResponse({'url': f'ipfs://{result.cid}'})
 
 
 @login_required
