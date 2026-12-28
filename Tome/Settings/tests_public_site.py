@@ -1,4 +1,5 @@
 import importlib.util
+from unittest import mock
 
 from cryptography.fernet import Fernet
 from django.conf import settings
@@ -51,3 +52,14 @@ class PublicSiteSettingsTests(SimpleTestCase):
     def test_only_a_plain_domain_name_is_accepted(self):
         for host, valid in (('defitome.com', True), ('https://defitome.com', False), ('a b.com', False), ('com', False)):
             self.assertEqual(bool(self.script.HOST_PATTERN.fullmatch(host)), valid, host)
+
+    def test_a_missing_package_stops_the_script_before_it_changes_anything(self):
+        find_spec = importlib.util.find_spec
+        with (
+            mock.patch('sys.argv', ['public_site.py', 'tome.example']),
+            mock.patch('importlib.util.find_spec', lambda name: None if name == 'waitress' else find_spec(name)),
+            mock.patch.object(self.script, 'prepare') as prepare,
+            self.assertRaisesRegex(SystemExit, 'Nothing was changed.*waitress'),
+        ):
+            self.script.main()
+        prepare.assert_not_called()
