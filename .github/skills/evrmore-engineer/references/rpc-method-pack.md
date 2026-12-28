@@ -47,8 +47,6 @@ Use these methods as a practical baseline for market-research and DEX architectu
 - getrawtransaction
 
 ## Reliability Notes
-- Public endpoints are JSON-RPC over HTTPS at /rpc.
-- Root path / may reject POST with Cannot POST /.
 - Always verify chain field in getblockchaininfo:
   - mainnet endpoint should return chain=main
   - testnet endpoint should return chain=test

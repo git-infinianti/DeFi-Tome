@@ -48,7 +48,7 @@ never reaches a wallet, the network or spending limits.
 
 ## RTP Evidence
 
-DEC Poker accepts EVR wagers and pays a separate reward asset. A percentage RTP is published only when a direct, active `REWARD_ASSET/EVR` market has recent `OrderExecution` records with canonical 64-hex settlement transaction IDs that the selected public `/rpc` endpoint can independently resolve with at least one confirmation.
+DEC Poker accepts EVR wagers and pays a separate reward asset. A percentage RTP is published only when a direct, active `REWARD_ASSET/EVR` market has recent `OrderExecution` records with canonical 64-hex settlement transaction IDs that the site's own node can resolve with at least one confirmation.
 
 The valuation service uses the most recent 24 hours of eligible executions and stores an immutable volume-weighted average price:
 
@@ -70,7 +70,7 @@ The configured active DEC audit-authority account must also be the game manager.
 
 The bid workflow:
 
-1. Verifies the authority’s restricted asset, verifier string, qualifier tag, and minimum balance directly against the selected public `/rpc` endpoint.
+1. Verifies the authority’s restricted asset, verifier string, qualifier tag, and minimum balance against the site's own node.
 2. Creates the direct `REWARD_ASSET/EVR` pair when one does not already exist.
 3. Rejects any price at or above the best open ask, so creation cannot take liquidity immediately.
 4. Verifies live EVR availability and creates the normal `BalanceLock` reservation.
@@ -87,7 +87,7 @@ The authority configuration is network-scoped and records:
 - authority account and wallet-owned address;
 - restricted asset name, expected verifier string, and required qualifier tag;
 - minimum restricted-asset balance;
-- last direct-public-RPC verification evidence;
+- last verification evidence from the node;
 - an optional flag that requires verification for each new payout-ledger entry.
 
 DEX valuation bids and DEX-valued payout-policy publications always require a currently authorized active authority. When settlement enforcement is enabled, every new ledger event records the authority evidence that permitted it.

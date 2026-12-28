@@ -19,9 +19,7 @@ from Wallet.rpc import create_raw_evr_transaction, sign_raw_transaction
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -45,13 +43,7 @@ def main():
         'results': [],
     }
 
-    original_get_backends = RPC._get_backends
-    RPC._get_backends = lambda network_mode, rpc_endpoint_mode: [
-        ('public', RPC._get_public_client(network_mode))
-    ]
-
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('public')
 
     try:
         for fee in fees:
@@ -84,9 +76,7 @@ def main():
             report['results'].append(row)
 
     finally:
-        RPC._get_backends = original_get_backends
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(report, indent=2, sort_keys=True))
 

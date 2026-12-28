@@ -32,7 +32,7 @@ collection of disconnected protocol demos. The near-term priorities are:
 - EVRMore address authentication using signed, one-time challenges.
 - HD wallet creation, derived address profiles, backup, QR receive, and
   transaction history views.
-- Mainnet/testnet selection and public/local RPC endpoint routing.
+- Mainnet/testnet selection, each served by your own node.
 - Stored balance snapshots so normal page rendering does not depend on a live
   node response.
 - Optional SafeTrade credential storage and member-profile synchronization.
@@ -144,16 +144,17 @@ the Discord bot, and what it costs to run.
 
 - Python 3.12 or newer
 - A Python virtual environment
-- Optional: a local EVRMore node for signing, broadcasting, wallet-local RPC,
-  and complete testnet validation
+- Your own Evrmore node for each network you use. The app reads, signs and sends only
+  through it; no public server is used
 - For asset details and images: a local IPFS node. The simplest is
   [IPFS Desktop](https://docs.ipfs.tech/install/ipfs-desktop/): install it, open it, and
   leave it running (macOS 13 or newer). No settings need to change. Files stay
   reachable only while an IPFS node that holds them is running. Its Files page lists them
   under "DeFi Tome"; `python Tome/manage.py ipfs_files` checks that each one is pinned.
 
-The application can use the configured public RPC endpoints for supported read
-operations. Settlement-critical and node-wallet operations require a local node.
+Without a node, pages open but balances, blocks and sending do not work. The node can be
+on another computer in your network. The [operator runbook](.github/docs/OPERATOR_RUNBOOK.md)
+lists the node settings it needs.
 
 ### Setup
 
@@ -192,9 +193,8 @@ CHAIN_BROADCAST_PAUSED=False
 MAINNET_BROADCAST_ENABLED=False
 
 DEFAULT_EVRMORE_NETWORK=testnet
-DEFAULT_EVRMORE_RPC_ENDPOINT_MODE=public
 
-# Local testnet node, required for full transaction operations
+# Your own testnet node; RPC_MAINNET_... does the same for mainnet
 RPC_TESTNET_HOST=127.0.0.1
 RPC_TESTNET_PORT=18819
 RPC_TESTNET_USER=your-rpc-user
@@ -251,7 +251,7 @@ Roadmap status reflects repository implementation, not production readiness.
 - [x] Multi-app Django architecture and database migrations
 - [x] Account, email, and EVRMore wallet authentication
 - [x] Wallet creation, address management, balances, and transaction history
-- [x] Mainnet/testnet and public/local RPC routing
+- [x] Mainnet/testnet RPC routing
 - [x] Responsive dashboard, canonical URLs, and shared navigation system
 
 ### Milestone 2: Native Asset Infrastructure - Reached
@@ -315,8 +315,8 @@ The application also serves its current API catalog at `/api/docs/`.
   local-development defaults only.
 - Never commit RPC credentials, wallet secrets, passphrases, API secrets, or
   production `.env` files.
-- Use a local node for signing, broadcast, UTXO-critical decisions, and methods
-  unavailable through restricted public RPC endpoints.
+- Point the `RPC_` settings only at nodes you run: private keys are sent to them when a
+  transaction is signed.
 - Preserve raw-transaction mempool preflight and source-change invariants when
   extending transaction code.
 - Do not use this alpha with funds you cannot afford to lose.

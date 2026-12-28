@@ -161,15 +161,6 @@
     .switch input:checked + .slider:before {
         transform: translateX(26px);
     }
-
-    .network-note {
-        margin-top: 0.25rem;
-        font-size: 0.8rem;
-        color: var(--app-muted);
-        text-align: right;
-        max-width: 280px;
-        margin-left: auto;
-    }
 </style>
 {% endblock %}
 
@@ -267,27 +258,6 @@
                         <input type="hidden" id="network_mode_value" name="network_mode" value="{{ user_profile.network_mode|default:'testnet' }}">
                     </form>
                 </div>
-                <div class="settings-item">
-                    <div>
-                        <label>Connection</label>
-                        <div class="description">Advanced. Use the public Evrmore servers, or your own if you run one.</div>
-                    </div>
-                    <form method="post" action="{% url 'change_rpc_endpoint_mode' %}" class="network-toggle-form">
-                        {% csrf_token %}
-                        <span class="network-label">Public</span>
-                        <label class="switch" aria-label="Toggle RPC endpoint preference">
-                            <input
-                                type="checkbox"
-                                {% if user_profile.rpc_endpoint_mode == 'local' %}checked{% endif %}
-                                onchange="document.getElementById('rpc_endpoint_mode_value').value = this.checked ? 'local' : 'public'; this.form.submit();"
-                            >
-                            <span class="slider"></span>
-                        </label>
-                        <span class="network-label">Local</span>
-                        <input type="hidden" id="rpc_endpoint_mode_value" name="rpc_endpoint_mode" value="{{ user_profile.rpc_endpoint_mode|default:'public' }}">
-                    </form>
-                </div>
-                <div class="network-note">The app uses only the connection you choose. If it does not answer, switch to the other one.</div>
                 <div class="settings-item">
                     <div>
                         <label>Language</label>

@@ -52,8 +52,8 @@ def attempt(request, function, *args, **kwargs):
     except Exception as exc:
         if not isinstance(exc, PracticeError):
             # A programming error must not look like a refusal by the network.
-            from Tome.rpc_client import BroadcastBlockedError, KeyExposureError
-            if not isinstance(exc, (BroadcastBlockedError, KeyExposureError)):
+            from Tome.rpc_client import BroadcastBlockedError
+            if not isinstance(exc, BroadcastBlockedError):
                 raise
         messages.error(request, explain(exc))
         return None

@@ -19,8 +19,8 @@ Apply these rules to EVRMore wallet logic, RPC integrations, asset flows, templa
 - Do not call raw RPC methods directly from ad hoc code paths unless the command is explicitly approved and added to the project wrapper first.
 - Keep RPC access centralized through the established wrapper interface instead of introducing new one-off clients or duplicate command helpers.
 - For every blockchain operation, prefer the repository's canonical RPC abstraction and validation flow over direct low-level calls.
-- Runtime routing supports only `public` and `local` endpoint modes; do not add a third endpoint mode or force a single backend from application logic.
-- For live test validation, instantiate the canonical `PublicRpcClient` against the selected public `/rpc` endpoint and execute the validation commands directly, so the evidence cannot come from a local fallback.
+- All RPC calls go to the operator's own nodes, one for each network. Do not add public RPC servers or a fallback to another node.
+- For live test validation, run the commands through `Tome.rpc_client.RPC` with `using_network_mode`.
 
 ## EVR Address and Key Management
 - Always use `HDWallet` from the `hdwallet` package for EVR address generation, derivation, and key management in Python.

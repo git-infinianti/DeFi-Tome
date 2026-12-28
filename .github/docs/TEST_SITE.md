@@ -130,9 +130,8 @@ If the page does not open, run `./test-site.sh logs domain`.
 #### Without Docker
 
 A copy you run with Python can use the same tunnel, but the node, IPFS, scheduled jobs and
-daily backups are then yours to run. To send coins, the site needs your own Evrmore node:
-fill in the `RPC_` settings in `.env`, then choose **Local** as the RPC endpoint in
-**Settings**. Mainnet sending also needs `MAINNET_BROADCAST_ENABLED=True`.
+daily backups are then yours to run. The site reads the blockchain only through your own Evrmore node, so
+fill in the `RPC_` settings in `.env`. Mainnet sending also needs `MAINNET_BROADCAST_ENABLED=True`.
 
 1. Run `pip install -r requirements.txt`, then, in place of `manage.py runserver`:
 

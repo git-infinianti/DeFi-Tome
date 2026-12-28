@@ -15,7 +15,6 @@ from Wallet.asset_creation import build_asset_operation, create_asset_for_user
 from Wallet.models import AssetCreationRequest, TrackedAsset, TrackedAssetHolding, UserWallet, WalletAddress, WalletProfile, WalletPreferences
 from API.models import MessageChannelPolicy
 from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
-from Settings.models import UserProfile
 from Listings.models import DecPokerGameInstance, DecPokerHand
 from Wallet.rip10 import (
     RIP10ValidationError,
@@ -91,11 +90,11 @@ class RIP10AddressMetadataTests(TestCase):
             parse_address_metadata_asset('TOMETAGS#ANT_NOT-A-CRC')
 
 
-class PublicTransactionEvidenceTests(TestCase):
-    @patch('Wallet.rpc.PublicRpcClient')
-    def test_public_transaction_evidence_requires_and_records_confirmation(self, mock_client_class):
+class TransactionEvidenceTests(TestCase):
+    @patch('Wallet.rpc.RPC')
+    def test_transaction_evidence_requires_and_records_confirmation(self, mock_rpc):
         transaction_id = 'a' * 64
-        mock_client_class.return_value.getrawtransaction.return_value = {
+        mock_rpc.getrawtransaction.return_value = {
             'txid': transaction_id.upper(),
             'confirmations': 2,
             'blockhash': 'b' * 64,
@@ -103,7 +102,7 @@ class PublicTransactionEvidenceTests(TestCase):
             'time': 99,
         }
 
-        evidence = rpc.get_public_transaction_evidence(
+        evidence = rpc.get_transaction_evidence(
             transaction_id.upper(),
             network_mode='testnet',
         )
@@ -111,20 +110,20 @@ class PublicTransactionEvidenceTests(TestCase):
         self.assertEqual(evidence['transaction_id'], transaction_id)
         self.assertEqual(evidence['confirmations'], 2)
         self.assertEqual(evidence['block_hash'], 'b' * 64)
-        mock_client_class.return_value.getrawtransaction.assert_called_once_with(transaction_id, True)
+        mock_rpc.getrawtransaction.assert_called_once_with(transaction_id, True)
 
-    @patch('Wallet.rpc.PublicRpcClient')
-    def test_public_transaction_evidence_rejects_unconfirmed_and_malformed_ids(self, mock_client_class):
+    @patch('Wallet.rpc.RPC')
+    def test_transaction_evidence_rejects_unconfirmed_and_malformed_ids(self, mock_rpc):
         transaction_id = 'a' * 64
-        mock_client_class.return_value.getrawtransaction.return_value = {
+        mock_rpc.getrawtransaction.return_value = {
             'txid': transaction_id,
             'confirmations': 0,
         }
 
         with self.assertRaisesMessage(ValueError, 'at least 1 are required'):
-            rpc.get_public_transaction_evidence(transaction_id)
+            rpc.get_transaction_evidence(transaction_id)
         with self.assertRaisesMessage(ValueError, 'canonical 64-character'):
-            rpc.get_public_transaction_evidence('not-a-transaction-id')
+            rpc.get_transaction_evidence('not-a-transaction-id')
 
 
 class UniqueAssetIssuanceTests(TestCase):
@@ -1472,7 +1471,6 @@ class SendFundsViewTests(TestCase):
     @patch('Wallet.views.RPC.importprivkey')
     def test_create_profile_derives_next_external_address(self, mock_importprivkey, mock_network_mode):
         self.client.force_login(self.user)
-        UserProfile.objects.update_or_create(user=self.user, defaults={'rpc_endpoint_mode': 'local'})
         WalletProfile.objects.create(
             wallet=self.user_wallet,
             address=WalletAddress.objects.get(wallet=self.user_wallet, index=0, is_change=False),

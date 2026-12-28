@@ -1,9 +1,4 @@
-"""Network-aware Evrmore RPC routing with explicit endpoint selection.
-
-Each request is sent only to its selected endpoint. Public and local RPC
-backends never retry through one another. Both endpoint modes support mainnet
-and testnet when explicitly selected.
-"""
+"""Evrmore RPC routing to the operator's own nodes, one for each network."""
 
 import logging
 import threading
@@ -18,22 +13,7 @@ logger = logging.getLogger(__name__)
 
 NETWORK_MAINNET = 'mainnet'
 NETWORK_TESTNET = 'testnet'
-RPC_ENDPOINT_PUBLIC = 'public'
-RPC_ENDPOINT_LOCAL = 'local'
 _thread_local = threading.local()
-
-# RPC methods whose parameters always carry a private key, seed, or wallet passphrase.
-PRIVATE_KEY_RPC_METHODS = frozenset({
-    'encryptwallet',
-    'importmulti',
-    'importprivkey',
-    'importwallet',
-    'sethdseed',
-    'signmessagewithprivkey',
-    'signrawtransactionwithkey',
-    'walletpassphrase',
-    'walletpassphrasechange',
-})
 
 # RPC methods that submit, or cause the node wallet to submit, a transaction.
 BROADCAST_RPC_METHODS = frozenset({
@@ -64,31 +44,8 @@ BROADCAST_RPC_METHODS = frozenset({
 })
 
 
-class KeyExposureError(Exception):
-    """Raised when a call would send private key material to a public RPC server."""
-
-
 class BroadcastBlockedError(Exception):
     """Raised when an operator setting forbids submitting transactions."""
-
-
-def _carries_private_key(method_name, args, kwargs):
-    normalized = str(method_name).lower()
-    if normalized in PRIVATE_KEY_RPC_METHODS:
-        return True
-    if normalized != 'signrawtransaction':
-        return False
-    # signrawtransaction "hexstring" ( prevtxs privkeys sighashtype )
-    return (len(args) > 2 and bool(args[2])) or any(bool(value) for value in kwargs.values())
-
-
-def assert_key_safe_call(method_name, args=(), kwargs=None):
-    """Refuse to send private key material to a public endpoint."""
-    if _carries_private_key(method_name, args, kwargs or {}):
-        raise KeyExposureError(
-            f'{method_name} needs a private key, and private keys are never sent to a public RPC server. '
-            'Switch the RPC endpoint to Local in Settings and connect your own Evrmore node.'
-        )
 
 
 def assert_broadcast_allowed(method_name, network_mode):
@@ -138,90 +95,38 @@ def using_network_mode(network_mode):
         set_active_network_mode(previous_mode)
 
 
-def normalize_rpc_endpoint_mode(rpc_endpoint_mode):
-    normalized = str(rpc_endpoint_mode or '').strip().lower()
-    if normalized == RPC_ENDPOINT_LOCAL:
-        return RPC_ENDPOINT_LOCAL
-    return RPC_ENDPOINT_PUBLIC
-
-
-def set_active_rpc_endpoint_mode(rpc_endpoint_mode):
-    _thread_local.rpc_endpoint_mode = normalize_rpc_endpoint_mode(rpc_endpoint_mode)
-
-
-def get_default_rpc_endpoint_mode():
-    """Return the operator's endpoint for new accounts, visitors, and scheduled jobs."""
-    return normalize_rpc_endpoint_mode(
-        getattr(django_settings, 'DEFAULT_EVRMORE_RPC_ENDPOINT_MODE', RPC_ENDPOINT_PUBLIC)
-    )
-
-
-def get_active_rpc_endpoint_mode():
-    return normalize_rpc_endpoint_mode(
-        getattr(_thread_local, 'rpc_endpoint_mode', get_default_rpc_endpoint_mode())
-    )
-
-
-def clear_active_rpc_endpoint_mode():
-    if hasattr(_thread_local, 'rpc_endpoint_mode'):
-        delattr(_thread_local, 'rpc_endpoint_mode')
-
-
-@contextmanager
-def using_rpc_endpoint_mode(rpc_endpoint_mode):
-    """Temporarily route calls through one configured RPC endpoint mode."""
-    previous_mode = get_active_rpc_endpoint_mode()
-    set_active_rpc_endpoint_mode(rpc_endpoint_mode)
-    try:
-        yield get_active_rpc_endpoint_mode()
-    finally:
-        set_active_rpc_endpoint_mode(previous_mode)
-
-
 class RoutedEvrmoreClient:
-    """Proxy client that sends each RPC call to exactly one selected backend."""
+    """Proxy client that sends each RPC call to the node of the active network."""
 
     def __init__(self):
         self._clients = {}
 
     def __getattr__(self, method_name):
         def _wrapped(*args, **kwargs):
-            return self._call_selected_endpoint(method_name, *args, **kwargs)
+            return self._call_node(method_name, *args, **kwargs)
 
         return _wrapped
 
-    def _call_selected_endpoint(self, method_name, *args, **kwargs):
+    def _call_node(self, method_name, *args, **kwargs):
         network_mode = get_active_network_mode()
-        endpoint_mode = get_active_rpc_endpoint_mode()
-        if endpoint_mode == RPC_ENDPOINT_PUBLIC:
-            assert_key_safe_call(method_name, args, kwargs)
         assert_broadcast_allowed(method_name, network_mode)
-        backend_name, client = self._get_backend(network_mode, endpoint_mode)
-        method = getattr(client, method_name, None)
+        method = getattr(self._get_node_client(network_mode), method_name, None)
         if method is None:
-            raise AttributeError(f'{backend_name.title()} RPC method {method_name!r} is unavailable.')
+            raise AttributeError(f'RPC method {method_name!r} is unavailable.')
         try:
             return method(*args, **kwargs)
         except Exception as exc:
             logger.warning(
-                'RPC call failed. network=%s endpoint_mode=%s backend=%s method=%s error=%s',
+                'RPC call failed. network=%s method=%s error=%s',
                 network_mode,
-                endpoint_mode,
-                backend_name,
                 method_name,
                 str(exc),
             )
             raise
 
-    def _get_backend(self, network_mode, rpc_endpoint_mode):
-        if rpc_endpoint_mode == RPC_ENDPOINT_LOCAL:
-            return 'local', self._get_local_client(network_mode)
-        return 'public', self._get_public_client(network_mode)
-
-    def _get_local_client(self, network_mode):
-        cache_key = ('local', network_mode)
-        if cache_key in self._clients:
-            return self._clients[cache_key]
+    def _get_node_client(self, network_mode):
+        if network_mode in self._clients:
+            return self._clients[network_mode]
 
         timeout = getattr(django_settings, 'RPC_TIMEOUT_SECONDS', 10)
         default_datadir = getattr(django_settings, 'RPC_DATADIR', '/tmp/evrmore')
@@ -265,7 +170,7 @@ class RoutedEvrmoreClient:
                 username=rpcuser,
                 password=rpcpassword,
             )
-            self._clients[cache_key] = client
+            self._clients[network_mode] = client
             return client
 
         kwargs = {
@@ -282,80 +187,12 @@ class RoutedEvrmoreClient:
             kwargs['rpcport'] = int(rpcport)
 
         client = EvrmoreClient(**kwargs)
-        self._clients[cache_key] = client
+        self._clients[network_mode] = client
         return client
-
-    def _get_public_client(self, network_mode):
-        cache_key = ('public', network_mode)
-        if cache_key in self._clients:
-            return self._clients[cache_key]
-
-        timeout = getattr(django_settings, 'RPC_PUBLIC_TIMEOUT_SECONDS', 10)
-        if network_mode == NETWORK_MAINNET:
-            url = getattr(
-                django_settings,
-                'EVRMORE_PUBLIC_RPC_MAINNET_URL',
-                'https://evr-rpc-mainnet.evrmorecoin.org/rpc',
-            )
-        else:
-            url = getattr(
-                django_settings,
-                'EVRMORE_PUBLIC_RPC_TESTNET_URL',
-                'https://evr-rpc-testnet.evrmorecoin.org/rpc',
-            )
-
-        client = PublicRpcClient(url=url, timeout=timeout, network_mode=network_mode)
-        self._clients[cache_key] = client
-        return client
-
-
-class PublicRpcClient:
-    """Minimal JSON-RPC client for HTTPS public endpoints."""
-
-    def __init__(self, url, timeout=10, network_mode=None):
-        self.url = str(url).rstrip('/')
-        self.timeout = timeout
-        self.network_mode = network_mode
-
-    def _resolve_network_mode(self):
-        if self.network_mode:
-            return normalize_network_mode(self.network_mode)
-        mainnet_url = str(getattr(django_settings, 'EVRMORE_PUBLIC_RPC_MAINNET_URL', '') or '').rstrip('/')
-        if mainnet_url and self.url == mainnet_url:
-            return NETWORK_MAINNET
-        return get_active_network_mode()
-
-    def __getattr__(self, method_name):
-        def _call(*args, **kwargs):
-            assert_key_safe_call(method_name, args, kwargs)
-            assert_broadcast_allowed(method_name, self._resolve_network_mode())
-            params = list(args)
-            if kwargs:
-                params.append(kwargs)
-
-            payload = {
-                'jsonrpc': '1.0',
-                'id': 'defitome-public-rpc',
-                'method': method_name,
-                'params': params,
-            }
-
-            response = requests.post(
-                self.url,
-                json=payload,
-                timeout=self.timeout,
-            )
-            body = response.json()
-            if body.get('error'):
-                raise Exception(str(body['error']))
-            response.raise_for_status()
-            return body.get('result')
-
-        return _call
 
 
 class AuthRpcClient:
-    """JSON-RPC client for authenticated local/remote Evrmore node endpoints."""
+    """JSON-RPC client for the Evrmore node at a configured address."""
 
     def __init__(self, url, timeout=10, username=None, password=None):
         normalized_url = str(url).strip()
@@ -399,7 +236,3 @@ RPC = RoutedEvrmoreClient()
 
 def get_current_network_mode():
     return get_active_network_mode()
-
-
-def get_current_rpc_endpoint_mode():
-    return get_active_rpc_endpoint_mode()

@@ -26,8 +26,7 @@ README refers to swap settlement, not to key storage.
 | Boundary | Trust |
 | --- | --- |
 | Browser to app | Untrusted input |
-| App to local node | Trusted; receives private keys for signing |
-| App to public RPC | Untrusted for secrets; can lie about chain state |
+| App to the operator's nodes | Trusted; receives private keys for signing |
 | App to IPFS and on-chain metadata | Untrusted content, written by anyone |
 | App to SafeTrade | Third party; receives API credentials |
 | Staff and operators | Trusted; operators can reach every key |
@@ -41,7 +40,7 @@ compromised staff account, dishonest operator.
 | # | Threat | Mitigation now | Remaining gap | Risk |
 | --- | --- | --- | --- | --- |
 | 1 | Server compromise exposes every wallet | Encryption at rest | Key and data are on the same host. Needs an external signer or user-held keys | Critical |
-| 2 | Seeds and keys leaked by earlier versions, to node labels and possibly the public RPC server | Newer code keeps keys away from the public endpoint and seeds out of labels. Affected users see a notice and can replace their wallet and move everything out | Old wallets stay exposed until their owners do that ([runbook](OPERATOR_RUNBOOK.md#nodes-used-with-older-versions)) | Critical for old wallets |
+| 2 | Seeds and keys leaked by earlier versions, to node labels and possibly the public RPC server | The public server is no longer used, and seeds stay out of labels. Affected users see a notice and can replace their wallet and move everything out | Old wallets stay exposed until their owners do that ([runbook](OPERATOR_RUNBOOK.md#nodes-used-with-older-versions)) | Critical for old wallets |
 | 3 | Rigged poker hand, by learning the server seed before play | The seed is replaced in the same step that records a hand, even when payment fails. The seed and hidden cards of an open hand stay out of pages, the hand check, staff admin and channel events until the player has chosen | The operator can read seeds of current and open hands in the database | Medium |
 | 4 | Stolen session reveals the recovery phrase or spends | The password is asked for every time for the recovery phrase, sending and replacing the wallet, and at most every 15 minutes for trading, minting, poker and API keys. Five wrong passwords lock the check for 15 minutes | The 15 minutes belong to the session, so a thief sharing it can trade in that time. No second factor or spending limit | Medium |
 | 5 | Price manipulation by whoever can submit prices | Only staff, or users given the price permissions, can submit prices or manage sources | Staff can still set any price | Medium if used |
@@ -50,7 +49,7 @@ compromised staff account, dishonest operator.
 | 8 | Poker takes the wager but fails to pay the reward, since these are two transactions | Reserve check; hand flagged for reconciliation | Manual payout | Medium |
 | 9 | Staff account takeover opens the admin | Django permissions. Wallet records are read-only there, so they cannot be handed to another account | No second factor. A superuser can set any password, including their own, without the old one. Staff also skip feature gates | Medium |
 | 10 | API callers sign with keys held by the node, or send private keys | Signing methods are not in the API catalog, and creating a key needs the password | Users should delete API keys they do not recognise | Low |
-| 11 | Public RPC returns false balances or confirmations | Users can pick a local node | Settlement should always use the operator's node | Medium |
+| 11 | A node returns false balances or confirmations | Only the operator's own nodes are used | Nothing compares them with a second node, so evidence checks trust the same node that settles | Low |
 | 12 | Unauthenticated API reads flood the node (`assets_list` has no upper limit on `count`) | None | Rate limits and caps | Medium |
 | 13 | Hostile metadata or uploads | Templates escape output, schema checks, 2 MB preview cap | Uploads are public on IPFS for good; tell users | Low |
 | 14 | Internal details in error messages shown to users | None | Many views show the raw exception; log it instead | Low |

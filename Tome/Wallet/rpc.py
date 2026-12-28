@@ -5,14 +5,14 @@ from collections import OrderedDict
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
 
 from base58 import b58decode, b58decode_check, b58encode_check
-from django.conf import settings
 
 from Tome.rpc_client import (
     NETWORK_MAINNET,
+    NETWORK_TESTNET,
     RPC,
     BroadcastBlockedError,
-    PublicRpcClient,
     get_active_network_mode,
+    using_network_mode,
 )
 from Wallet.asset_names import normalize_asset_name
 
@@ -2380,62 +2380,33 @@ def get_restricted_asset_authority_evidence(
     required_qualifier_name,
     authority_address,
     minimum_restricted_asset_balance=Decimal('1'),
-):
-    """Return restricted-authority evidence using the active routed RPC client."""
-    return _get_restricted_asset_authority_evidence(
-        RPC,
-        restricted_asset_name,
-        required_verifier_string,
-        required_qualifier_name,
-        authority_address,
-        minimum_restricted_asset_balance,
-    )
-
-
-def get_public_restricted_asset_authority_evidence(
-    restricted_asset_name,
-    required_verifier_string,
-    required_qualifier_name,
-    authority_address,
-    minimum_restricted_asset_balance=Decimal('1'),
     network_mode='testnet',
 ):
-    """Return restricted-authority evidence directly from the configured public endpoint."""
-    normalized_network = str(network_mode or 'testnet').strip().lower()
-    if normalized_network == 'mainnet':
-        endpoint = getattr(
-            settings,
-            'EVRMORE_PUBLIC_RPC_MAINNET_URL',
-            'https://evr-rpc-mainnet.evrmorecoin.org/rpc',
+    """Return restricted-authority evidence from this site's node for the given network."""
+    with using_network_mode(_evidence_network(network_mode)):
+        return _get_restricted_asset_authority_evidence(
+            RPC,
+            restricted_asset_name,
+            required_verifier_string,
+            required_qualifier_name,
+            authority_address,
+            minimum_restricted_asset_balance,
         )
-    elif normalized_network == 'testnet':
-        endpoint = getattr(
-            settings,
-            'EVRMORE_PUBLIC_RPC_TESTNET_URL',
-            'https://evr-rpc-testnet.evrmorecoin.org/rpc',
-        )
-    else:
-        raise ValueError('Restricted authority evidence requires a supported Evrmore network.')
-
-    return _get_restricted_asset_authority_evidence(
-        PublicRpcClient(
-            endpoint,
-            timeout=getattr(settings, 'RPC_PUBLIC_TIMEOUT_SECONDS', 10),
-        ),
-        restricted_asset_name,
-        required_verifier_string,
-        required_qualifier_name,
-        authority_address,
-        minimum_restricted_asset_balance,
-    )
 
 
-def get_public_transaction_evidence(
+def _evidence_network(network_mode):
+    network = str(network_mode or NETWORK_TESTNET).strip().lower()
+    if network not in (NETWORK_MAINNET, NETWORK_TESTNET):
+        raise ValueError('Chain evidence requires a supported Evrmore network.')
+    return network
+
+
+def get_transaction_evidence(
     transaction_id,
     network_mode='testnet',
     minimum_confirmations=1,
 ):
-    """Return direct public-RPC evidence that a transaction is confirmed on the selected network."""
+    """Return evidence from this site's node that a transaction is confirmed on the selected network."""
     txid = str(transaction_id or '').strip().lower()
     if len(txid) != 64 or any(character not in '0123456789abcdef' for character in txid):
         raise ValueError('A canonical 64-character hexadecimal transaction id is required.')
@@ -2446,35 +2417,17 @@ def get_public_transaction_evidence(
     if required_confirmations < 1:
         raise ValueError('At least one transaction confirmation is required.')
 
-    normalized_network = str(network_mode or 'testnet').strip().lower()
-    if normalized_network == 'mainnet':
-        endpoint = getattr(
-            settings,
-            'EVRMORE_PUBLIC_RPC_MAINNET_URL',
-            'https://evr-rpc-mainnet.evrmorecoin.org/rpc',
-        )
-    elif normalized_network == 'testnet':
-        endpoint = getattr(
-            settings,
-            'EVRMORE_PUBLIC_RPC_TESTNET_URL',
-            'https://evr-rpc-testnet.evrmorecoin.org/rpc',
-        )
-    else:
-        raise ValueError('Transaction evidence requires a supported Evrmore network.')
-
-    transaction_data = PublicRpcClient(
-        endpoint,
-        timeout=getattr(settings, 'RPC_PUBLIC_TIMEOUT_SECONDS', 10),
-    ).getrawtransaction(txid, True)
+    with using_network_mode(_evidence_network(network_mode)):
+        transaction_data = RPC.getrawtransaction(txid, True)
     if not isinstance(transaction_data, dict):
-        raise ValueError('Public RPC returned invalid transaction evidence.')
+        raise ValueError('The node returned invalid transaction evidence.')
     observed_txid = str(transaction_data.get('txid') or '').strip().lower()
     if observed_txid != txid:
-        raise ValueError('Public RPC transaction evidence did not match the requested transaction id.')
+        raise ValueError('Transaction evidence did not match the requested transaction id.')
     try:
         confirmations = int(transaction_data.get('confirmations') or 0)
     except (TypeError, ValueError) as exc:
-        raise ValueError('Public RPC transaction evidence contained invalid confirmations.') from exc
+        raise ValueError('Transaction evidence contained invalid confirmations.') from exc
     if confirmations < required_confirmations:
         raise ValueError(
             f'Transaction {txid} has {confirmations} confirmations; '

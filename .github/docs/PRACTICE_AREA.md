@@ -29,7 +29,7 @@ metadata on IPFS, under `practice`, next to the fields of the
 
 ## Setting it up
 
-You need a testnet node that this site can reach (Settings, RPC endpoint, Local), IPFS
+You need a testnet node that this site can reach (`RPC_TESTNET_` settings), IPFS
 running, and test EVR in a staff account. The network burns the cost of new assets.
 
 | Step | Page | Test EVR |

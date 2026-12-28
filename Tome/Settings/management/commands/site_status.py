@@ -4,7 +4,7 @@ from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
 from API.models import MessageChannelPolicy
-from Tome.rpc_client import RPC, get_default_rpc_endpoint_mode
+from Tome.rpc_client import RPC
 
 
 def node_report():
@@ -60,7 +60,6 @@ class Command(BaseCommand):
         rows = [
             ('Testnet node', synced, node),
             ('IPFS', ipfs_ok, ipfs),
-            ('Node for new accounts', get_default_rpc_endpoint_mode() == 'local', get_default_rpc_endpoint_mode()),
             ('Sending', not settings.CHAIN_BROADCAST_PAUSED, 'paused' if settings.CHAIN_BROADCAST_PAUSED else 'on'),
             ('Admin account', User.objects.filter(is_superuser=True).exists(), ''),
             ('Swap channel', channel, 'active' if channel else 'not set up; swaps are refused until it is'),

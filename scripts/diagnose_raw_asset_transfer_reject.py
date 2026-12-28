@@ -22,9 +22,7 @@ from Wallet.rpc import (
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -54,7 +52,6 @@ def main():
     }
 
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('local')
 
     try:
         raw = create_raw_asset_transfer_transaction(
@@ -92,7 +89,6 @@ def main():
         report['error'] = str(exc)
     finally:
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(report, indent=2, sort_keys=True))
 

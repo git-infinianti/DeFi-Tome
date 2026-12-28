@@ -15,9 +15,7 @@ django.setup()
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 
 
@@ -39,13 +37,7 @@ def main():
     address = 'msmLKdT7nnGGZocTVajs2W6ohjy13gxDyz'
     result = {'address': address}
 
-    original_get_backends = RPC._get_backends
-    RPC._get_backends = lambda network_mode, rpc_endpoint_mode: [
-        ('public', RPC._get_public_client(network_mode))
-    ]
-
     set_active_network_mode('testnet')
-    set_active_rpc_endpoint_mode('public')
 
     try:
         calls = [
@@ -63,9 +55,7 @@ def main():
             result[key] = payload
 
     finally:
-        RPC._get_backends = original_get_backends
         clear_active_network_mode()
-        clear_active_rpc_endpoint_mode()
 
     print(json.dumps(result, indent=2, sort_keys=True))
 

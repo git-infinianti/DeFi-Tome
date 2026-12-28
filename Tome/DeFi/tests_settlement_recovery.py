@@ -51,7 +51,7 @@ class FakeNode:
         return answer
 
     def use(self):
-        return patch.object(type(RPC), '_call_selected_endpoint', side_effect=self)
+        return patch.object(type(RPC), '_call_node', side_effect=self)
 
 
 class BroadcastOutcomeTests(TestCase):

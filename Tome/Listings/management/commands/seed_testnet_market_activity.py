@@ -14,9 +14,7 @@ from Listings.views import _sync_order_balance_lock
 from Tome.rpc_client import (
     RPC,
     clear_active_network_mode,
-    clear_active_rpc_endpoint_mode,
     set_active_network_mode,
-    set_active_rpc_endpoint_mode,
 )
 from Wallet.models import (
     TrackedAsset,
@@ -50,7 +48,6 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         set_active_network_mode(NETWORK_MODE)
-        set_active_rpc_endpoint_mode('local')
         try:
             system_user = User.objects.get(username='system')
             system_wallet = Wallet(
@@ -77,7 +74,6 @@ class Command(BaseCommand):
             market_report = self._seed_market_records(system_user, simulation_users)
         finally:
             clear_active_network_mode()
-            clear_active_rpc_endpoint_mode()
 
         report = {
             'network': NETWORK_MODE,

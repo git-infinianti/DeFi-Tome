@@ -6,12 +6,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
-from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase, TestCase, override_settings
-
-from Settings.models import UserProfile
+from django.test import SimpleTestCase, TestCase
 
 STATUS = 'Settings.management.commands.site_status'
 
@@ -22,20 +19,6 @@ def load_deploy_script(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-class DefaultEndpointTests(TestCase):
-    def test_new_accounts_start_with_the_operators_endpoint(self):
-        for configured in ('local', 'public'):
-            with override_settings(DEFAULT_EVRMORE_RPC_ENDPOINT_MODE=configured):
-                user = User.objects.create_user(f'starts-{configured}')
-                self.assertEqual(UserProfile.objects.create(user=user).rpc_endpoint_mode, configured)
-
-    @override_settings(DEFAULT_EVRMORE_RPC_ENDPOINT_MODE='local')
-    def test_visitors_use_the_operators_endpoint(self):
-        with patch('Settings.middleware.set_active_rpc_endpoint_mode') as selected:
-            self.client.get('/learn/')
-        selected.assert_called_once_with('local')
 
 
 class SiteStatusTests(TestCase):

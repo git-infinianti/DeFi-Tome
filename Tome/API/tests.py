@@ -210,7 +210,7 @@ class ChannelHistoryIngestionTests(TestCase):
             'API.channel_reconciliation.PublicIPFSGatewayResolver.download_json'
         )
         self.mock_transaction_evidence = self._start_patch(
-            'API.channel_reconciliation.get_public_transaction_evidence'
+            'API.channel_reconciliation.get_transaction_evidence'
         )
 
     def _start_patch(self, target):
@@ -319,7 +319,7 @@ class ChannelHistoryIngestionTests(TestCase):
         issue = self.policy.reconciliation_issues.get(code='invalid_channel_observation')
         self.assertEqual(issue.severity, 'critical')
 
-    def test_ingestion_records_mismatched_public_transaction_evidence(self):
+    def test_ingestion_records_mismatched_transaction_evidence(self):
         self._configure_lineage()
         self.mock_download_json.return_value = self.payload
         self.mock_transaction_evidence.return_value = {'block_hash': 'd' * 64}
@@ -1181,7 +1181,6 @@ class ChannelConsoleServiceTestCase(TestCase):
         self.assertTrue(result['has_more'])
 
     @patch('API.channel_console_service.evrmore_rpc.view_all_message_channels', return_value=['ROOT~OPS'])
-    @patch('API.channel_console_service.get_active_rpc_endpoint_mode', return_value='local')
     @patch('API.channel_console_service.KuboAPIUploader.download_json')
     @patch('API.channel_console_service.evrmore_rpc.get_asset_data', return_value={'ipfs_hash': 'QmConsoleCid'})
     @patch('API.channel_console_service.evrmore_rpc.list_assets', return_value=[])
@@ -1190,7 +1189,6 @@ class ChannelConsoleServiceTestCase(TestCase):
         _mock_list_assets,
         _mock_get_asset_data,
         mock_download_json,
-        _mock_endpoint_mode,
         _mock_subscriptions,
     ):
         from API.channel_console_service import scan_channel_console_assets
@@ -1226,18 +1224,16 @@ class ChannelConsoleServiceTestCase(TestCase):
             2,
         )
 
-    @patch('API.channel_console_service.evrmore_rpc.view_all_message_channels')
-    @patch('API.channel_console_service.get_active_rpc_endpoint_mode', return_value='public')
+    @patch('API.channel_console_service.evrmore_rpc.view_all_message_channels', side_effect=Exception('off'))
     @patch('API.channel_console_service.KuboAPIUploader.download_json')
     @patch('API.channel_console_service.evrmore_rpc.get_asset_data', return_value={'ipfs_hash': 'QmConsoleCid'})
     @patch('API.channel_console_service.evrmore_rpc.list_assets', return_value=['ROOT~OPS'])
-    def test_public_channel_scan_skips_node_local_subscription_rpc(
+    def test_channel_scan_works_when_subscriptions_cannot_be_read(
         self,
         _mock_list_assets,
         _mock_get_asset_data,
         mock_download_json,
-        _mock_endpoint_mode,
-        mock_subscriptions,
+        _mock_subscriptions,
     ):
         from API.channel_console_service import scan_channel_console_assets
 
@@ -1253,7 +1249,6 @@ class ChannelConsoleServiceTestCase(TestCase):
 
         result = scan_channel_console_assets(network_mode='testnet')
 
-        mock_subscriptions.assert_not_called()
         self.assertFalse(result['subscription_state_available'])
         self.assertIsNone(result['valid_channels'][0]['is_subscribed'])
 

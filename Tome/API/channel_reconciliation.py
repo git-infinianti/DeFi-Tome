@@ -13,7 +13,7 @@ from API.models import ChannelEvent, ChannelReconciliationIssue, MessageChannelP
 from API.rpc import evrmore_rpc
 from Media.kubo_api import PublicIPFSGatewayResolver
 from Tome.rpc_client import using_network_mode
-from Wallet.rpc import get_public_transaction_evidence
+from Wallet.rpc import get_transaction_evidence
 
 
 MAX_CHANNEL_LINEAGE_DEPTH = 10_000
@@ -365,14 +365,14 @@ def ingest_channel_history(policy):
             if payload['network_mode'] != policy.network_mode:
                 raise ValueError('Channel event network does not match its policy.')
 
-            evidence = get_public_transaction_evidence(
+            evidence = get_transaction_evidence(
                 observation.channel_txid,
                 network_mode=policy.network_mode,
                 minimum_confirmations=1,
             )
             evidence_block_hash = str(evidence.get('block_hash') or '').strip().lower()
             if evidence_block_hash and evidence_block_hash != observation.block_hash:
-                raise ValueError('Public transaction evidence does not match the channel observation block hash.')
+                raise ValueError('Transaction evidence does not match the channel observation block hash.')
 
             existing = ChannelEvent.objects.filter(policy=policy, event_id=payload['event_id']).first()
             if existing is not None:

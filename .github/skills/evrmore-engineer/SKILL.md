@@ -26,8 +26,7 @@ This skill is for engineering, analysis, and planning across EVRMore surfaces, i
 Use market research as an additional capability, not the default identity.
 
 ## Resources
-- RPC health script: [rpc_health_check.py](./scripts/rpc_health_check.py)
-- Local node backup probe: [local_rpc_backup_probe.py](./scripts/local_rpc_backup_probe.py)
+- Node health probe: [local_rpc_backup_probe.py](./scripts/local_rpc_backup_probe.py)
 - Trading session report template: [trading-session-report-template.md](./assets/trading-session-report-template.md)
 - DEX architecture template: [dex-architecture-template.md](./assets/dex-architecture-template.md)
 - DEX threat model template: [dex-threat-model-template.md](./assets/dex-threat-model-template.md)
@@ -49,14 +48,8 @@ Use market research as an additional capability, not the default identity.
 - `risk`: `low`, `medium`, `high` when market analysis or trading plans are part of the task
 - Optional watchlist pairs, target addresses/assets, and session window
 
-## Required Public Endpoints
-Use these as first choice endpoints:
-- `https://evr-rpc-mainnet.evrmorecoin.org/rpc`
-- `https://evr-rpc-testnet.evrmorecoin.org/rpc`
-
-Important:
-- The host root (`/`) returns `Cannot POST /`.
-- JSON-RPC is served at `/rpc`.
+## Required Nodes
+Use only the operator's own nodes, set with `RPC_MAINNET_` and `RPC_TESTNET_` in `.env`. Never use public RPC servers.
 
 ## Procedure
 
@@ -91,32 +84,17 @@ Important:
   - `getbestblockhash`
   - `getmempoolinfo`
 - Confirm the chain (`main` or `test`) matches requested scope.
-- In DeFiTome, runtime routing uses only `public` and `local` modes. For live validation, invoke the selected public `/rpc` endpoint through the canonical `PublicRpcClient` directly; do not add or depend on a third runtime mode.
+- Run checks through `Tome.rpc_client.RPC`, which talks to the node of the active network.
 - Retrieve command discovery via `help` when uncertain about method names.
-- Prefer script-based checks for repeatability:
-  - `python .github/skills/evrmore-engineer/scripts/rpc_health_check.py --network both`
-  - if local CA trust is missing, temporary fallback:
-    - `python .github/skills/evrmore-engineer/scripts/rpc_health_check.py --network both --insecure`
-- Interpret health output explicitly:
-  - `access_mode=full`: read access available for health and telemetry calls.
-  - `access_mode=restricted`: endpoint is reachable but method access is whitelist-restricted.
-  - `access_mode=unreachable`: endpoint could not be reached.
-
-Example command:
-```bash
-curl -sS -X POST https://evr-rpc-mainnet.evrmorecoin.org/rpc \
-  -H 'content-type: application/json' \
-  --data '{"jsonrpc":"1.0","id":"scan","method":"getblockchaininfo","params":[]}'
-```
+- Prefer the script for repeatability: `python .github/skills/evrmore-engineer/scripts/local_rpc_backup_probe.py`
 
 4. Branch by engineering goal
 - `wallet-ops`:
   - validate address, asset, balance, and UTXO data paths
   - confirm signing and broadcast flows use the correct trust boundary
-  - block changes that rely only on public RPC for settlement-critical operations
 - `rpc-implementation`:
-  - confirm wrapper behavior, timeout handling, and fallback rules
-  - document method coverage and restricted-access behavior
+  - confirm wrapper behavior, and timeout handling
+  - document method coverage
   - preserve existing interfaces where possible
 - `market-scan` or `trade-plan`:
   - build the EVRMore knowledge map from official and third-party sources
@@ -137,15 +115,13 @@ curl -sS -X POST https://evr-rpc-mainnet.evrmorecoin.org/rpc \
 - Example branches:
   - if chain liveness is stable and mempool pressure normal, proceed with implementation or plan drafting
   - if mempool pressure spikes or node health degrades, reduce scope or defer execution
-  - if public RPC lacks required methods, switch to local node RPC for full telemetry or state-changing work
   - if data conflicts across sources, mark as unresolved and block action until reconciled
 
 7. Apply domain-specific safeguards
 - source-document review
 - For wallet and RPC changes:
-  - treat local node RPC as required for signing, broadcasting, and UTXO-critical decision paths
+  - use the operator's node for signing, broadcasting, and UTXO-critical decision paths
   - keep interfaces stable unless the change is intentional and documented
-  - make fallback and restricted-access behavior explicit
 - For market and trading changes:
   - use simple default sizing policy:
     - `low`: risk <= 0.5% per trade
@@ -270,7 +246,6 @@ curl -sS -X POST https://evr-rpc-mainnet.evrmorecoin.org/rpc \
 - Endpoint instability:
   - If timeout/error rate exceeds threshold, switch to alternate network endpoint or pause.
 - Whitelist restriction:
-  - If endpoint is reachable but returns whitelist restrictions for required methods, use local node RPC for full telemetry, wallet-critical checks, and settlement-critical checks.
 - Network mismatch:
   - If `chain` is not expected (`main` vs `test`), abort data collection and correct endpoint.
 - Evidence conflict:

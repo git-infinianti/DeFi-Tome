@@ -27,7 +27,7 @@ from Wallet.rip10 import (
 )
 from Wallet.rpc import RPC, create_and_send_issue_unique_transaction
 from Wallet.wallet import Wallet
-from Tome.rpc_client import KeyExposureError, get_current_network_mode
+from Tome.rpc_client import get_current_network_mode
 
 
 class AddressMetadataTagError(Exception):
@@ -429,8 +429,6 @@ def _sign_metadata_message(address: str, wif: str, message: str) -> str:
         signature = RPC.signmessagewithprivkey(wif, message)
         if signature:
             return str(signature)
-    except KeyExposureError as exc:
-        raise AddressMetadataTagError(str(exc)) from exc
     except Exception as exc:
         signing_errors.append(exc)
 

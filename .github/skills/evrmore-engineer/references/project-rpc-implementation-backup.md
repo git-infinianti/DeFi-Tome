@@ -45,11 +45,11 @@
   - wrapper-driven in API
   - helper-function-driven in Wallet
   - direct RPC calls in multiple views
-- Public RPC endpoints may be reachable but whitelist-restricted, so relying on them for full app behavior is unsafe.
+- Public RPC servers are not used. The app talks only to the operator's own nodes.
 
 ## Backup Strategy
 
-### Tier 1: Local node as authoritative fallback
+### Tier 1: The operator's own node
 1. Ensure a local Evrmore node is running and synced.
 2. Ensure evrmore.conf has rpcuser, rpcpassword, and rpcport.
 3. Set RPC_DATADIR to the matching node datadir for Django and tooling.
@@ -57,8 +57,7 @@
 
 ### Tier 2: Wrapper-preserving fallback mode
 1. Keep existing module interfaces unchanged.
-2. Use local node RPC only, not public RPC, for state-changing operations.
-3. Restrict public endpoints to optional observational checks.
+2. Use only the operator's own node.
 
 ### Tier 3: Read-only degradation mode
 1. For explorer-like surfaces, provide non-blocking fallback messaging.

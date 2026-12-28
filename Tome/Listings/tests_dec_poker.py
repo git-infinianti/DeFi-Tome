@@ -512,7 +512,7 @@ class DecPokerDisplayTests(TestCase):
 
     @patch("Listings.dec_service.record_market_stage_event")
     @patch("Listings.views._fetch_user_token_balance", return_value=(Decimal("5"), ""))
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_valuation_bid_is_post_only_and_reserves_evr(
         self,
         mock_authority_evidence,
@@ -540,7 +540,7 @@ class DecPokerDisplayTests(TestCase):
 
     @patch("Listings.dec_service.record_market_stage_event")
     @patch("Listings.views._fetch_user_token_balance", return_value=(Decimal("5"), ""))
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_superuser_operator_reserves_manager_evr_for_valuation_bid(
         self,
         mock_authority_evidence,
@@ -601,7 +601,7 @@ class DecPokerDisplayTests(TestCase):
         self.assertContains(response, 'value="create_valuation_bid"')
         self.assertContains(response, 'value="publish_market_valuation"')
 
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_valuation_bid_rejects_a_crossing_price(self, mock_authority_evidence):
         self._create_active_audit_authority()
         mock_authority_evidence.return_value = self._authorized_authority_evidence()
@@ -662,9 +662,9 @@ class DecPokerDisplayTests(TestCase):
                 reward_asset_quantity="1.00",
             )
 
-    @patch("Listings.dec_service.get_public_transaction_evidence")
+    @patch("Listings.dec_service.get_transaction_evidence")
     @patch("Listings.dec_service.broadcast_dec_stage")
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_execution_vwap_publishes_a_versioned_rtp_policy(
         self,
         mock_authority_evidence,
@@ -765,7 +765,7 @@ class DecPokerDisplayTests(TestCase):
 
     @patch("Listings.dec_service.record_market_stage_event")
     @patch("Listings.views._fetch_user_token_balance", return_value=(Decimal("5"), ""))
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_open_valuation_bid_does_not_establish_rtp(
         self,
         mock_authority_evidence,
@@ -784,7 +784,7 @@ class DecPokerDisplayTests(TestCase):
         with self.assertRaisesMessage(ValueError, "requires at least one recent"):
             publish_dec_poker_market_valuation(self.user, self.instance)
 
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_market_valuation_rejects_a_noncanonical_execution_transaction_id(
         self,
         mock_authority_evidence,
@@ -808,8 +808,8 @@ class DecPokerDisplayTests(TestCase):
         with self.assertRaisesMessage(ValueError, "requires at least one recent"):
             publish_dec_poker_market_valuation(self.user, self.instance)
 
-    @patch("Listings.dec_service.get_public_transaction_evidence")
-    @patch("Listings.dec_service.get_public_restricted_asset_authority_evidence")
+    @patch("Listings.dec_service.get_transaction_evidence")
+    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
     def test_market_valuation_requires_confirmed_transaction_evidence(
         self,
         mock_authority_evidence,

@@ -169,15 +169,11 @@ def configure_django(node, workdir):
         'DJANGO_SECRET_KEY': secrets.token_hex(32),
         'DJANGO_DEBUG': 'True',
         'DEFAULT_EVRMORE_NETWORK': 'testnet',
-        'DEFAULT_EVRMORE_RPC_ENDPOINT_MODE': 'local',
         'RPC_TESTNET_URL': node.url,
         'RPC_TESTNET_USER': node.user,
         'RPC_TESTNET_PASSWORD': node.password,
         'RPC_TIMEOUT_SECONDS': '60',
         'EVRMORE_AUTH_DATABASE_PATH': str(workdir / 'auth.sqlite3'),
-        # Nothing in these scenarios may leave the machine.
-        'EVRMORE_PUBLIC_RPC_TESTNET_URL': 'http://127.0.0.1:9/',
-        'EVRMORE_PUBLIC_RPC_MAINNET_URL': 'http://127.0.0.1:9/',
     })
     sys.path.insert(0, str(TOME_DIR))
 
@@ -214,7 +210,7 @@ class World:
 
         user = User.objects.create_user(name, password='e2e-only', is_staff=staff)
         UserProfile.objects.update_or_create(
-            user=user, defaults={'network_mode': 'testnet', 'rpc_endpoint_mode': 'local'},
+            user=user, defaults={'network_mode': 'testnet'},
         )
         stored = UserWallet.objects.create(
             user=user, name=name, entropy=BIP39Entropy.generate(128), passphrase='',

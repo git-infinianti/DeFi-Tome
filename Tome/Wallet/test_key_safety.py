@@ -16,8 +16,6 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
-from Media.address_metadata import AddressMetadataTagError, _sign_metadata_message
-from Settings.models import UserProfile
 from Tome import rpc_client
 from Wallet.encryption import CIPHERTEXT_PREFIX, SecretDecryptionError, decrypt_secret
 from Wallet.models import SafeTradeCredentials, UserWallet, WalletAddress
@@ -38,43 +36,9 @@ def raw_values(model, *columns):
 class RpcGuardTests(SimpleTestCase):
     def tearDown(self):
         rpc_client.clear_active_network_mode()
-        rpc_client.clear_active_rpc_endpoint_mode()
 
-    @patch('Tome.rpc_client.requests.post')
-    def test_public_endpoint_never_receives_private_keys(self, mock_post):
-        clients = (rpc_client.RoutedEvrmoreClient(), rpc_client.PublicRpcClient('https://public.example/rpc'))
-        calls = (
-            ('importprivkey', (SECRET_WIF, 'label', False)),
-            ('signmessagewithprivkey', (SECRET_WIF, 'message')),
-            ('signrawtransaction', ('00', None, [SECRET_WIF], 'ALL')),
-            ('SignRawTransaction', ('00', [], [SECRET_WIF])),
-            ('signrawtransactionwithkey', ('00', [SECRET_WIF])),
-            ('importmulti', ([{'keys': [SECRET_WIF]}],)),
-        )
-        for client in clients:
-            for method, args in calls:
-                with self.subTest(client=type(client).__name__, method=method):
-                    with self.assertRaises(rpc_client.KeyExposureError) as raised:
-                        getattr(client, method)(*args)
-                    self.assertNotIn(SECRET_WIF, str(raised.exception))
-                    self.assertIn('Local', str(raised.exception))
-        mock_post.assert_not_called()
-
-    @patch('Tome.rpc_client.requests.post')
-    def test_public_endpoint_still_serves_calls_without_keys(self, mock_post):
-        mock_post.return_value.json.return_value = {'result': 5}
-        self.assertEqual(rpc_client.RoutedEvrmoreClient().getblockcount(), 5)
-        self.assertEqual(rpc_client.RoutedEvrmoreClient().signrawtransaction('00'), 5)
-
-    @patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
-    def test_local_endpoint_may_sign_with_keys(self, mock_local):
-        rpc_client.set_active_rpc_endpoint_mode('local')
-        rpc_client.RoutedEvrmoreClient().signrawtransaction('00', None, [SECRET_WIF], 'ALL')
-        mock_local.return_value.signrawtransaction.assert_called_once()
-
-    @patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
+    @patch('Tome.rpc_client.RoutedEvrmoreClient._get_node_client')
     def test_broadcast_gates(self, mock_local):
-        rpc_client.set_active_rpc_endpoint_mode('local')
         client = rpc_client.RoutedEvrmoreClient()
         rpc_client.set_active_network_mode('mainnet')
         for method in ('sendrawtransaction', 'sendtoaddress', 'transferfromaddress', 'issue'):
@@ -89,74 +53,43 @@ class RpcGuardTests(SimpleTestCase):
         client.sendrawtransaction('00')
         self.assertEqual(mock_local.return_value.sendrawtransaction.call_count, 2)
 
-    @patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client')
+    @patch('Tome.rpc_client.RoutedEvrmoreClient._get_node_client')
     def test_a_paused_broadcast_is_known_not_to_be_sent(self, mock_local):
-        rpc_client.set_active_rpc_endpoint_mode('local')
         with override_settings(CHAIN_BROADCAST_PAUSED=True), self.assertRaises(rpc_client.BroadcastBlockedError):
             broadcast_signed_transaction('00')
         mock_local.return_value.sendrawtransaction.assert_not_called()
 
-    @patch('Tome.rpc_client.requests.post')
-    def test_direct_mainnet_client_is_gated_even_when_the_thread_is_on_testnet(self, mock_post):
-        rpc_client.set_active_network_mode('testnet')
-        client = rpc_client.PublicRpcClient(settings.EVRMORE_PUBLIC_RPC_MAINNET_URL)
-        with self.assertRaises(rpc_client.BroadcastBlockedError):
-            client.sendrawtransaction('00')
-        mock_post.assert_not_called()
-
 
 class NodeKeyImportTests(SimpleTestCase):
-    def tearDown(self):
-        rpc_client.clear_active_rpc_endpoint_mode()
-
     @patch('Wallet.node_keys.RPC')
-    def test_public_mode_skips_the_import(self, mock_rpc):
-        rpc_client.set_active_rpc_endpoint_mode('public')
-        self.assertFalse(import_key_to_node(SECRET_WIF, 'EAddress'))
-        mock_rpc.importprivkey.assert_not_called()
-
-    @patch('Wallet.node_keys.RPC')
-    def test_local_mode_labels_the_key_with_its_address(self, mock_rpc):
-        rpc_client.set_active_rpc_endpoint_mode('local')
+    def test_import_labels_the_key_with_its_address(self, mock_rpc):
         self.assertTrue(import_key_to_node(SECRET_WIF, 'EAddress'))
         mock_rpc.importprivkey.assert_called_once_with(SECRET_WIF, 'defitome-EAddress', False)
 
     @patch('Wallet.node_keys.RPC')
     def test_failed_import_logs_no_secret(self, mock_rpc):
-        rpc_client.set_active_rpc_endpoint_mode('local')
         mock_rpc.importprivkey.side_effect = RuntimeError(f'rejected {SECRET_WIF}')
         with self.assertLogs('Wallet.node_keys', 'WARNING') as logs:
             self.assertFalse(import_key_to_node(SECRET_WIF, 'EAddress'))
         self.assertNotIn(SECRET_WIF, ' '.join(logs.output))
 
-    @patch('Tome.rpc_client.requests.post')
-    def test_metadata_signing_explains_that_a_local_node_is_needed(self, mock_post):
-        rpc_client.set_active_rpc_endpoint_mode('public')
-        with self.assertRaisesRegex(AddressMetadataTagError, 'Local'):
-            _sign_metadata_message('EAddress', SECRET_WIF, 'message')
-        mock_post.assert_not_called()
-
 
 class WalletCreationTests(TestCase):
-    def _create(self, endpoint_mode):
+    def _create(self):
         user = User.objects.create_user('creator', password='testpass123')
-        UserProfile.objects.update_or_create(user=user, defaults={'rpc_endpoint_mode': endpoint_mode})
         self.client.force_login(user)
         with patch('Tome.rpc_client.requests.post', side_effect=ConnectionError('no node')) as mock_post, \
-                patch('Tome.rpc_client.RoutedEvrmoreClient._get_local_client') as mock_local:
+                patch('Tome.rpc_client.RoutedEvrmoreClient._get_node_client') as mock_local:
             mock_local.return_value.importprivkey.side_effect = ConnectionError('no node')
             response = self.client.post(reverse('portfolio'), {'wallet_name': 'Mine', 'passphrase': 'extra words'})
         return user, response, mock_post
 
     def test_wallet_creation_works_without_a_node(self):
-        for endpoint_mode in ('public', 'local'):
-            with self.subTest(endpoint_mode=endpoint_mode):
-                User.objects.filter(username='creator').delete()
-                user, response, mock_post = self._create(endpoint_mode)
-                self.assertRedirects(response, reverse('portfolio'), fetch_redirect_response=False)
-                wallet = UserWallet.objects.get(user=user)
-                self.assertEqual(wallet.addresses.count(), 1)
-                mock_post.assert_not_called()
+        user, response, mock_post = self._create()
+        self.assertRedirects(response, reverse('portfolio'), fetch_redirect_response=False)
+        wallet = UserWallet.objects.get(user=user)
+        self.assertEqual(wallet.addresses.count(), 1)
+        mock_post.assert_not_called()
 
 
 class EncryptedFieldTests(TestCase):

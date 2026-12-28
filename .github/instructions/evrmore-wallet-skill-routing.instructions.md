@@ -19,7 +19,7 @@ Use the evrmore-engineer skill whenever the request or edited files involve any 
 4. For asset-changing operations related to issuance, reissuance, transfers, settlement, or channel creation, prefer manual raw transaction construction and signing helpers over node-side convenience RPC methods when a raw path exists.
 5. Treat this raw-transaction preference as the default design choice for future EVRMore RPC work in this workspace unless the user explicitly requests otherwise.
 6. Use the skill assets and script when applicable:
-- .github/skills/evrmore-engineer/scripts/rpc_health_check.py
+- .github/skills/evrmore-engineer/scripts/local_rpc_backup_probe.py
 - .github/skills/evrmore-engineer/scripts/local_rpc_backup_probe.py
 - .github/skills/evrmore-engineer/assets/trading-session-report-template.md
 - .github/skills/evrmore-engineer/assets/dex-architecture-template.md
@@ -30,5 +30,5 @@ Use the evrmore-engineer skill whenever the request or edited files involve any 
 ## Quality Bar
 - Outputs should be evidence-backed with reproducible commands or references.
 - Risk and failure modes must be explicit for trading and DEX changes.
-- If public RPC access is restricted, document constraints and use local node RPC for full checks.
+- Use only the operator's own nodes, never public RPC servers.
 - For RPC implementation incidents, follow the backup runbook and local probe before introducing new RPC plumbing.
