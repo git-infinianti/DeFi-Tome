@@ -1,9 +1,11 @@
+import logging
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 import base58
 import requests
+from django.db import DatabaseError
 
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, read_asset_metadata, store_asset_metadata
 from Tome.rpc_client import get_current_network_mode
@@ -13,13 +15,14 @@ from .asset_tracking import classify_asset_type
 from .models import AssetCreationRequest, TrackedAsset
 from .rpc import (
     BroadcastUncertain,
-    _owner_token_name,
     _resolve_burn_address,
     broadcast_signed_transaction,
     create_raw_asset_operation_transaction,
     sign_raw_transaction,
     test_mempool_accept_signed_transaction,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -28,49 +31,68 @@ class AssetKind:
 
     value: str
     label: str
+    core_name: str  # What Evrmore's own wallet calls it.
     example: str
     about: str
     burn_key: str
     cost: Decimal
+    parent: str = ''  # What it goes under: 'main', 'any' (main or sub) or 'label'.
+    before_name: str = ''  # Goes between the parent and the typed part.
+    is_common: bool = False
+    has_supply: bool = True  # Otherwise there is always exactly one.
+    has_units: bool = True
+    max_quantity: int = 21_000_000_000
+
+    def full_name(self, parent, typed):
+        """Put a name together from the chosen parent and the part someone typed."""
+        parent, typed = str(parent or '').strip(), str(typed or '').strip()
+        if self.value == AssetCreationRequest.KIND_RESTRICTED:
+            return f'${parent}' if parent else typed
+        if self.parent:
+            return f'{parent}{self.before_name}{typed.removeprefix(self.before_name)}' if parent else typed
+        return f'{self.before_name}{typed.removeprefix(self.before_name)}'
 
 
 # The network destroys the cost of a new asset. These amounts are Evrmore's own rules.
 ASSET_KINDS = {
     kind.value: kind for kind in (
         AssetKind(
-            AssetCreationRequest.KIND_MAIN, 'Coin or item', 'LEMONADE',
-            'A new name of your own. You also get its control token, LEMONADE!, which lets you add more under it.',
-            'issue_asset', Decimal('500'),
+            AssetCreationRequest.KIND_MAIN, 'Coin or item', 'Main asset', 'LEMONADE',
+            'A new name of your own. Start here if this is your first one.',
+            'issue_asset', Decimal('500'), is_common=True,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_SUB, 'Coin or item under your name', 'LEMONADE/LARGE',
-            'A version of something you made. You need the control token of the first name.',
-            'issue_sub_asset', Decimal('100'),
+            AssetCreationRequest.KIND_SUB, 'Version of something you made', 'Sub asset', 'LEMONADE/LARGE',
+            'Goes under a main asset you own, such as a size, a season or a ticket type.',
+            'issue_sub_asset', Decimal('100'), parent='main', before_name='/', is_common=True,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_UNIQUE, 'One-of-a-kind item', 'LEMONADE#FIRST',
-            'Only one will ever exist. You need the control token of the first name.',
-            'issue_unique_asset', Decimal('5'),
+            AssetCreationRequest.KIND_UNIQUE, 'One-of-a-kind item', 'Unique asset (NFT)', 'LEMONADE#FIRST',
+            'Only one will ever exist. Goes under an asset you own.',
+            'issue_unique_asset', Decimal('5'), parent='any', before_name='#', is_common=True,
+            has_supply=False, has_units=False,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_MESSAGING, 'Message channel', 'LEMONADE~NEWS',
-            'A channel for sending messages. You need the control token of the first name.',
-            'issue_msg_channel_asset', Decimal('100'),
+            AssetCreationRequest.KIND_MESSAGING, 'Message channel', 'Messaging channel', 'LEMONADE~NEWS',
+            'For sending messages to the people who hold it. Goes under an asset you own.',
+            'issue_msg_channel_asset', Decimal('100'), parent='any', before_name='~',
+            has_supply=False, has_units=False,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_QUALIFIER, 'Label for addresses', '#MEMBER',
-            'A tag you can put on addresses, for example to mark members.',
-            'issue_qualifier_asset', Decimal('1000'),
+            AssetCreationRequest.KIND_QUALIFIER, 'Label for addresses', 'Qualifier', '#MEMBER',
+            'A tag that can be put on addresses, for example to mark members.',
+            'issue_qualifier_asset', Decimal('1000'), before_name='#', has_units=False, max_quantity=10,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_SUB_QUALIFIER, 'Label under your label', '#MEMBER/#GOLD',
-            'A more precise tag. You need to hold the first label.',
-            'issue_sub_qualifier_asset', Decimal('100'),
+            AssetCreationRequest.KIND_SUB_QUALIFIER, 'Label under your label', 'Sub qualifier', '#MEMBER/#GOLD',
+            'A more precise tag. Goes under a label you own.',
+            'issue_sub_qualifier_asset', Decimal('100'), parent='label', before_name='/#', has_units=False,
+            max_quantity=10,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_RESTRICTED, 'Coin with a holder rule', '$LEMONADE',
-            'You decide which labels an address needs to hold it. You need the control token of the same name.',
-            'issue_restricted_asset', Decimal('1500'),
+            AssetCreationRequest.KIND_RESTRICTED, 'Coin with a holder rule', 'Restricted asset', '$LEMONADE',
+            'You decide who may hold it. It takes the name of a main asset you own.',
+            'issue_restricted_asset', Decimal('1500'), parent='main', before_name='$',
         ),
     )
 }
@@ -78,6 +100,79 @@ ASSET_KINDS = {
 ASSET_NAME_PATTERN = re.compile(r'^[A-Z0-9._$/#~]+$')
 # Unlike every other name, a unique asset's tag may use lower case and symbols.
 UNIQUE_NAME_PATTERN = re.compile(r'^[A-Z0-9._/]+#[-A-Za-z0-9@$%&*()\[\]{}_.?:]+$')
+
+# From src/assets/assets.cpp in Evrmore. The app writes some of these scripts itself, so it has to check them.
+RESERVED_NAMES = {'EVR', 'EVER', 'EVRMORE', 'EVERMORE', 'EVRMORECOIN', 'EVERMORECOIN'}
+
+
+def name_problem(asset_kind, name):
+    """Say in plain words why Evrmore would refuse this name, or return an empty string."""
+    kind = ASSET_KINDS[asset_kind]
+    # Main and sub assets leave room for the "!" of their control token.
+    longest = 30 if kind.value in (AssetCreationRequest.KIND_MAIN, AssetCreationRequest.KIND_SUB) else 31
+    if len(name) > longest:
+        return f'That is {len(name) - longest} too long. The whole name can have {longest} characters.'
+    if kind.value == AssetCreationRequest.KIND_UNIQUE:
+        above, _, tag = name.partition('#')
+        if not tag:
+            return 'Type a name.'
+        if not re.fullmatch(r'[-A-Za-z0-9@$%&*()\[\]{}_.?:]+', tag):
+            return 'Use letters, numbers and simple symbols, without spaces.'
+        parts = above.split('/')
+    elif kind.value == AssetCreationRequest.KIND_MESSAGING:
+        above, _, tag = name.partition('~')
+        if len(tag) > 12:
+            return 'The channel part can have 12 characters.'
+        if tag and not re.fullmatch(r'[A-Z0-9_]+', tag):
+            return 'Use letters, numbers and _ only, without spaces.'
+        parts = [*above.split('/'), tag]
+    else:
+        parts = [part.lstrip('#$') for part in name.split('/')]
+    for position, part in enumerate(parts):
+        if not part:
+            return 'Type a name.'
+        if not re.fullmatch(r'[A-Z0-9._]+', part):
+            return 'Use letters, numbers, dots and _ only, without spaces.'
+        if re.search(r'^[._]|[._]$|[._]{2}', part):
+            return 'A dot or _ can only go between letters or numbers, one at a time.'
+        if position == 0 and len(part) < 3:
+            return 'Use at least 3 characters.'
+        if position == 0 and part in RESERVED_NAMES:
+            return 'Evrmore keeps that name for itself.'
+    return ''
+
+
+def control_token_name(asset_kind, asset_name):
+    """The token that allows making this name: the one of the name directly above it."""
+    if asset_kind == AssetCreationRequest.KIND_RESTRICTED:
+        return f'{asset_name[1:]}!'
+    separator = ASSET_KINDS[asset_kind].before_name
+    return f'{asset_name.rpartition(separator)[0]}!'
+
+
+def possible_parents(balances):
+    """List what someone can create under, given the balances of their address.
+
+    Holding a coin is not enough: only its control token, or for labels the label itself, allows it.
+    """
+    parents = []
+    for symbol, quantity in balances.items():
+        if quantity <= 0:
+            continue
+        if symbol.endswith('!'):
+            name = symbol[:-1]
+            parents.append({
+                'name': name,
+                'group': 'sub' if '/' in name else 'main',
+                'held': balances.get(name, Decimal('0')),
+                'under': sum(1 for other in balances if re.match(re.escape(name) + r'[/#~][^!]*$', other)),
+            })
+        elif symbol.startswith('#') and '/' not in symbol:
+            parents.append({
+                'name': symbol, 'group': 'label', 'held': quantity,
+                'under': sum(1 for other in balances if other.startswith(f'{symbol}/')),
+            })
+    return sorted(parents, key=lambda parent: (parent['group'], parent['name']))
 
 
 def _positive_decimal(value, field_name, default=None):
@@ -114,6 +209,9 @@ def _normalized_asset_name(asset_kind, value):
     }
     if not rules.get(asset_kind, False):
         raise ValueError(f'Asset name does not match the selected {asset_kind} type.')
+    problem = name_problem(asset_kind, name)
+    if problem:
+        raise ValueError(f'{name} is not a possible name. {problem}')
     return name
 
 
@@ -161,6 +259,15 @@ def build_asset_operation(asset_kind, asset_name, parameters):
     if units < 0 or units > 8:
         raise ValueError('Units must be a whole number from 0 through 8.')
 
+    if ASSET_KINDS[kind].has_supply:
+        if quantity > ASSET_KINDS[kind].max_quantity:
+            raise ValueError(f'You can make at most {ASSET_KINDS[kind].max_quantity:,}.')
+        places = units if ASSET_KINDS[kind].has_units else 0
+        if quantity != round(quantity, places):
+            raise ValueError(
+                f'The amount can have {places} decimal places.' if places else 'The amount must be a whole number.'
+            )
+
     reissuable = bool(parameters.get('reissuable'))
     ipfs_hash = _file_address(parameters.get('ipfs_hash'))
     authorization_asset_name = None
@@ -169,7 +276,7 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         operation_payload = _issue_payload(name, quantity, units, reissuable, ipfs_hash)
     elif kind == AssetCreationRequest.KIND_SUB:
         operation_payload = _issue_payload(name, quantity, units, reissuable, ipfs_hash)
-        authorization_asset_name = _owner_token_name(name)
+        authorization_asset_name = control_token_name(kind, name)
     elif kind == AssetCreationRequest.KIND_MESSAGING:
         operation_payload = {
             '_issue_new_asset': {
@@ -182,7 +289,7 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         }
         if ipfs_hash:
             operation_payload['_issue_new_asset']['ipfs_hash'] = ipfs_hash
-        authorization_asset_name = _owner_token_name(name)
+        authorization_asset_name = control_token_name(kind, name)
         quantity, units, reissuable = Decimal('1'), 0, False
     elif kind == AssetCreationRequest.KIND_UNIQUE:
         operation_payload = {
@@ -196,8 +303,7 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         }
         if ipfs_hash:
             operation_payload['_issue_new_asset']['ipfs_hash'] = ipfs_hash
-        root_name = name.split('#', 1)[0]
-        authorization_asset_name = _owner_token_name(root_name)
+        authorization_asset_name = control_token_name(kind, name)
         quantity, units, reissuable = Decimal('1'), 0, False
     elif kind in {AssetCreationRequest.KIND_QUALIFIER, AssetCreationRequest.KIND_SUB_QUALIFIER}:
         operation_payload = {
@@ -230,7 +336,7 @@ def build_asset_operation(asset_kind, asset_name, parameters):
         }
         if ipfs_hash:
             operation_payload['issue_restricted']['ipfs_hash'] = ipfs_hash
-        authorization_asset_name = _owner_token_name(name)
+        authorization_asset_name = control_token_name(kind, name)
 
     return {
         'asset_name': name,
@@ -357,19 +463,26 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
             txid = str(broadcast_signed_transaction(signed_hex) or '')
             request_record.broadcast_txid = txid
             request_record.status = AssetCreationRequest.STATUS_BROADCAST
-            TrackedAsset.objects.update_or_create(
-                symbol=operation['asset_name'],
-                network_mode=network_mode,
-                defaults={
-                    'asset_type': classify_asset_type(operation['asset_name']),
-                    'total_quantity': operation['quantity'],
-                    'ipfs_hash': operation['ipfs_hash'] or None,
-                    'is_reissuable': operation['reissuable'],
-                    'units': operation['units'],
-                },
-            )
 
-        request_record.save()
+        # Once it is sent, it exists. A problem here must not read as "it was not created".
+        try:
+            request_record.save()
+            if broadcast:
+                TrackedAsset.objects.update_or_create(
+                    symbol=operation['asset_name'],
+                    network_mode=network_mode,
+                    defaults={
+                        'asset_type': classify_asset_type(operation['asset_name']),
+                        'total_quantity': operation['quantity'],
+                        'ipfs_hash': operation['ipfs_hash'] or None,
+                        'is_reissuable': operation['reissuable'],
+                        'units': operation['units'],
+                    },
+                )
+        except DatabaseError:
+            if not broadcast:
+                raise
+            logger.exception('%s was sent in %s but could not be recorded.', operation['asset_name'], txid)
         return {
             'request': request_record,
             'asset_name': operation['asset_name'],

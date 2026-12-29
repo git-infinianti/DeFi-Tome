@@ -12,6 +12,7 @@ urlpatterns = [
     path('portfolio/send/', views.send_funds, name='send_funds'),
     path('portfolio/receive/', views.recieve_funds, name='recieve_funds'),
     path('portfolio/assets/create/', views.asset_creation_wizard, name='asset_creation_wizard'),
+    path('portfolio/assets/check-name/', views.check_asset_name, name='check_asset_name'),
     path('portfolio/admin/assets/create/', RedirectView.as_view(pattern_name='asset_creation_wizard')),
     path('portfolio/admin/messaging-channels/', views.messaging_channel_management, name='messaging_channel_management'),
     path('portfolio/sync-balance/', views.sync_balance, name='sync_balance'),

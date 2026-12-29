@@ -70,6 +70,18 @@
         font-size: 0.9rem;
     }
 
+    .more-tools {
+        margin-top: 1.5rem;
+    }
+
+    .more-tools summary {
+        cursor: pointer;
+    }
+
+    .more-tools .muted-note {
+        margin-top: 0.75rem;
+    }
+
     .action-buttons {
         display: flex;
         gap: 1rem;
@@ -104,8 +116,8 @@
 
             <div class="address-display">
                 <div class="address-label">Wallet address</div>
-                <div class="address-value">{{ address }}</div>
-                <button class="btn btn-secondary" onclick="copyAddress()">Copy address</button>
+                <div class="address-value" id="own-address">{{ address }}</div>
+                <button class="btn btn-secondary" data-copy-from="#own-address">Copy address</button>
             </div>
 
             {% if wallet_preferences.show_receive_qr|default:True %}
@@ -119,18 +131,19 @@
             </div>
             {% endif %}
 
-            <div class="qr-placeholder">
-                <p style="margin-bottom: 0.75rem">Make a QR code for another address</p>
+            <details class="more-tools">
+                <summary>Make a QR code for another address</summary>
                 <p class="muted-note" style="margin-bottom: 1rem">Paste any address to turn it into a code that a phone camera can read.</p>
                 <div class="clipboard-tools">
                     <button class="btn btn-secondary" onclick="pasteAddressAndGenerateQr()">Paste address from clipboard</button>
                     <input id="clipboard-address" class="clipboard-address" type="text" placeholder="Address from clipboard will appear here" aria-label="Clipboard address">
                     <button class="btn btn-secondary" onclick="generateQrFromInput()">Make QR code</button>
                 </div>
+                <p id="qr-status" role="status"></p>
                 <div id="clipboard-qr-result" style="display: none; margin-top: 1rem">
                     <img id="clipboard-qr-image" alt="QR code generated from pasted address" class="qr-image">
                 </div>
-            </div>
+            </details>
 
             <div class="action-buttons">
                 <a href="{% url 'send_funds' %}" class="btn">Send funds</a>
@@ -140,14 +153,8 @@
     </div>
 
     <script>
-        function copyAddress() {
-            const address = '{{ address }}';
-            navigator.clipboard.writeText(address).then(() => {
-                alert('Address copied to clipboard!');
-            }).catch(err => {
-                console.error('Failed to copy:', err);
-                alert('Failed to copy address');
-            });
+        function say(words) {
+            document.getElementById('qr-status').textContent = words;
         }
 
         async function requestAddressQr(address) {
@@ -163,19 +170,19 @@
             const input = document.getElementById('clipboard-address');
             try {
                 if (!navigator.clipboard || !navigator.clipboard.readText) {
-                    alert('Clipboard read is not supported in this browser.');
+                    say('Clipboard read is not supported in this browser.');
                     return;
                 }
                 const clipboardText = (await navigator.clipboard.readText()).trim();
                 if (!clipboardText) {
-                    alert('Clipboard is empty.');
+                    say('Clipboard is empty.');
                     return;
                 }
                 input.value = clipboardText;
                 await generateQrFromInput();
             } catch (err) {
                 console.error('Failed to read clipboard:', err);
-                alert('Clipboard access failed. You can paste manually into the field.');
+                say('Clipboard access failed. You can paste manually into the field.');
             }
         }
 
@@ -183,7 +190,7 @@
             const input = document.getElementById('clipboard-address');
             const address = input.value.trim();
             if (!address) {
-                alert('Enter or paste an address first.');
+                say('Enter or paste an address first.');
                 return;
             }
 
@@ -192,9 +199,10 @@
                 const image = document.getElementById('clipboard-qr-image');
                 image.src = qrDataUri;
                 document.getElementById('clipboard-qr-result').style.display = 'block';
+                say('');
             } catch (err) {
                 console.error('Failed generating QR:', err);
-                alert(err.message || 'Failed to generate QR code.');
+                say(err.message || 'Failed to generate QR code.');
             }
         }
     </script>

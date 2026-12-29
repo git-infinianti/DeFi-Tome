@@ -10,10 +10,10 @@
         {{ field.label_tag }}
         {% if field.name == 'image_url' %}
         <div class="image-picker">
-            <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload an image">
+            <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload a picture">
             <img id="icon-preview" width="32" height="32" alt="Icon preview" hidden>
         </div>
-        <p class="help-text" id="image-status" role="status">The image is stored publicly as soon as you choose it. PNG, JPEG, GIF or WebP, up to 10 MB.</p>
+        <p class="help-text" id="image-status" role="status">It is stored publicly as soon as you choose it. PNG, JPEG, GIF or WebP, up to 10 MB.</p>
         {% endif %}
         {{ field }}
         {% endif %}

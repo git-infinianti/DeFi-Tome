@@ -100,29 +100,27 @@
                     <input type="hidden" name="action" value="send_funds">
 
                     <div class="form-group">
-                        <label for="currency">Currency *</label>
-                        <select id="currency" name="currency" required>
+                        <label for="currency">What do you want to send?</label>
+                        <select id="currency" name="currency" data-picks required>
                             <option value="EVR" data-balance="{{ evr_balance|default:'0' }}" data-units="8" data-step="0.00000001" data-min="0.00000001" {% if default_send_currency|default:'EVR' == 'EVR' %}selected{% endif %}>EVR</option>
                             {% for asset in asset_options %}
                                 <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-balance="{{ asset.balance_value }}" data-units="{{ asset.units }}" data-step="{{ asset.step }}" data-min="{{ asset.min_value }}" {% if default_send_currency == asset.symbol %}selected{% endif %}>{{ asset.symbol|market_symbol }}</option>
                             {% endfor %}
                         </select>
-                        <small>Select the currency you want to send</small>
+                        {% if wallet_preferences.auto_sync_balance %}<small role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"></small>{% endif %}
                     </div>
 
                     <div class="form-group">
-                        <label for="recipient_address">Recipient address *</label>
-                        <div style="display: flex; align-items: center; gap: 0.5rem">
-                            <input type="text" id="recipient_address" name="recipient_address" required placeholder="Enter recipient's wallet address" style="flex: 1">
-                            <span id="address-status" title="Address validation" style="width: 12px; height: 12px; border-radius: 50%; background: var(--app-surface-raised); display: inline-block"></span>
-                        </div>
-                        <small>The wallet address where you want to send funds</small>
+                        <label for="recipient_address">Who gets it?</label>
+                        <input type="text" id="recipient_address" name="recipient_address" required placeholder="Their wallet address" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="address-status">
+                        <small id="address-status" role="status">Ask them for the address on their Receive page.</small>
                     </div>
 
                     <div class="form-group">
-                        <label for="amount">Amount * <span id="amount-balance" style="margin-left: 0.5rem; color: var(--app-muted); font-weight: 500"></span></label>
+                        <label for="amount">How much?</label>
                         <input type="number" id="amount" name="amount" step="0.00000001" min="0.00000001" required placeholder="0.00">
-                        <small id="balance-hint">The amount to send (must be greater than 0)</small>
+                        <small id="balance-hint"></small>
+                        <button type="button" class="btn btn-small" id="send-all" hidden>Send all of it</button>
                     </div>
 
                     <div class="alert">
@@ -158,7 +156,7 @@
                 <div class="address-display">
                     <div class="address-label">Your Wallet Address:</div>
                     <div class="address-value" id="wallet-address">{{ receive_address|default:"Address unavailable" }}</div>
-                    <button class="btn btn-secondary" onclick="copyAddress()">Copy address</button>
+                    <button class="btn btn-secondary" data-copy-from="#wallet-address">Copy address</button>
                 </div>
 
                 <div class="qr-placeholder">
@@ -214,7 +212,7 @@
                         <div class="address-value">{{ profile.address.address }}</div>
 
                         <div class="action-buttons" style="margin-top: 1rem; justify-content: flex-start">
-                            <button type="button" class="btn btn-secondary" onclick="copyText('{{ profile.address.address|escapejs }}')">Copy address</button>
+                            <button type="button" class="btn btn-secondary" data-copy="{{ profile.address.address }}">Copy address</button>
                             {% if not profile.is_main %}
                             <form method="post" action="{% url 'send_funds' %}" style="display: inline; margin: 0">
                                 {% csrf_token %}
@@ -257,34 +255,21 @@
             window.location.hash = `#${tab}`;
         }
 
-        function copyAddress() {
-            const address = document.getElementById('wallet-address').textContent;
-            if (address && address !== 'Address unavailable') {
-                copyText(address);
-            }
-        }
-
-        function copyText(value) {
-            navigator.clipboard.writeText(value).then(() => {
-                alert('Address copied to clipboard!');
-            }).catch(err => {
-                console.error('Failed to copy:', err);
-            });
-        }
-
         const addressInput = document.getElementById('recipient_address');
         const addressStatus = document.getElementById('address-status');
         const shouldAutoValidateRecipient = {{ wallet_preferences.auto_validate_recipient|yesno:'true,false' }};
         let addressTimer = null;
 
+        const addressHelp = addressStatus.textContent;
+        const addressWords = {
+            valid: ['This is a valid address.', 'var(--app-accent)'],
+            invalid: ["This doesn't look like an Evrmore address on this network. Check it before you send.", 'var(--app-danger)'],
+            unknown: ["The address can't be checked right now.", 'var(--app-warning)'],
+        };
         function setAddressStatus(state) {
-            if (state === 'valid') {
-                addressStatus.style.background = '#22c55e';
-            } else if (state === 'invalid') {
-                addressStatus.style.background = '#ef4444';
-            } else {
-                addressStatus.style.background = '#9ca3af';
-            }
+            const [words, color] = addressWords[state] || [addressHelp, ''];
+            addressStatus.textContent = words;
+            addressStatus.style.color = color;
         }
 
         async function validateAddress(value) {
@@ -296,13 +281,11 @@
             try {
                 const response = await fetch(`{% url 'validate_address' %}?address=${encodeURIComponent(value)}`);
                 const data = await response.json();
-                if (data && data.isvalid === true) {
-                    setAddressStatus('valid');
-                } else {
-                    setAddressStatus('invalid');
-                }
+                // The person may have typed on while this was being checked.
+                if (addressInput.value.trim() !== value) return;
+                setAddressStatus(!response.ok || data.error ? 'unknown' : data.isvalid === true ? 'valid' : 'invalid');
             } catch (e) {
-                setAddressStatus('invalid');
+                setAddressStatus('unknown');
             }
         }
 
@@ -321,7 +304,7 @@
         const currencySelect = document.getElementById('currency');
         const amountInput = document.getElementById('amount');
         const balanceHint = document.getElementById('balance-hint');
-        const amountBalance = document.getElementById('amount-balance');
+        const sendAll = document.getElementById('send-all');
 
         function updateAmountLimit() {
             if (!currencySelect || !amountInput || !balanceHint) return;
@@ -338,11 +321,13 @@
             const precisionHint = units === 0
                 ? 'Whole units only'
                 : `Up to ${units} decimal place${units === 1 ? '' : 's'}`;
-            balanceHint.textContent = `Max available: ${balance} ${symbol}. ${precisionHint}.`;
-            if (amountBalance) {
-                amountBalance.textContent = `(Balance: ${balance} ${symbol})`;
-            }
+            balanceHint.textContent = `You have ${Number(balance).toLocaleString(undefined, {maximumFractionDigits: 8})} ${symbol}. ${precisionHint}.`;
+            // Sending every EVR would leave nothing for the network fee.
+            sendAll.hidden = symbol === 'EVR' || Number(balance) <= 0;
         }
+        sendAll.addEventListener('click', () => {
+            amountInput.value = amountInput.max.includes('.') ? amountInput.max.replace(/\.?0+$/, '') : amountInput.max;
+        });
 
         if (currencySelect) {
             currencySelect.addEventListener('change', updateAmountLimit);
@@ -358,7 +343,7 @@
         }
 
         if (initialTab === 'receive' && {{ wallet_preferences.auto_copy_receive_address|yesno:'true,false' }}) {
-            copyText(document.getElementById('wallet-address').textContent.trim());
+            navigator.clipboard?.writeText(document.getElementById('wallet-address').textContent.trim()).catch(() => {});
         }
     </script>
 {% endblock %}

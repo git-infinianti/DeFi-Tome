@@ -1,0 +1,10 @@
+{% comment %}One choice in the first step of the create form. Expects "item", an AssetKind.{% endcomment %}
+<label class="pick">
+    <input type="radio" name="asset_kind" value="{{ item.value }}" data-label="{{ item.label }}" data-example="{{ item.example }}" data-cost="{{ item.cost }}" data-parent="{{ item.parent }}" data-before="{{ item.before_name }}" data-max="{{ item.max_quantity }}"{% if item.has_supply %} data-supply{% endif %}{% if item.has_units %} data-units{% endif %}{% if item.value == form_values.asset_kind %} checked{% endif %}>
+    <span class="pick-text">
+        <strong>{{ item.label }}</strong>
+        <small>{{ item.core_name }}</small>
+        <span>{{ item.about }}</span>
+        <small><code>{{ item.example }}</code> costs {{ item.cost }} EVR</small>
+    </span>
+</label>

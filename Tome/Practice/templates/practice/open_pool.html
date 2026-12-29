@@ -12,11 +12,11 @@
         <div class="form-row">
             <div class="form-group">
                 <label for="first">First coin</label>
-                <input type="text" name="first" id="first" list="coins" maxlength="31" value="{{ form.first|default:'EVR' }}" autocomplete="off" required>
+                <input type="text" name="first" id="first" list="coins" data-picks maxlength="31" value="{{ form.first|default:'EVR' }}" autocomplete="off" required>
             </div>
             <div class="form-group">
                 <label for="second">Second coin</label>
-                <input type="text" name="second" id="second" list="coins" maxlength="31" value="{{ form.second }}" placeholder="Its name on Evrmore" autocomplete="off" required>
+                <input type="text" name="second" id="second" list="coins" data-picks maxlength="31" value="{{ form.second }}" placeholder="Its name on Evrmore" autocomplete="off" required>
             </div>
             <div class="form-group">
                 <label for="fee">Swap fee in percent</label>

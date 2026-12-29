@@ -1,176 +1,17 @@
 {% extends "site/base.html" %}
-{% load l10n market_tags site_tags %}
+{% load l10n market_tags site_tags static %}
 
 {% block title %}Create a coin or item{% endblock %}
 
-{% block styles %}
-<style>
-    .layout {
-        display: grid;
-        grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
-        gap: 20px;
-    }
-
-    .panel {
-        padding: 22px;
-    }
-
-    .step {
-        display: grid;
-        grid-template-columns: 34px minmax(0, 1fr);
-        gap: 12px;
-        padding: 17px 0;
-        border-top: 1px solid var(--app-line);
-    }
-
-    .step:first-of-type {
-        border-top: 0;
-        padding-top: 0;
-    }
-
-    .step-number {
-        width: 30px;
-        height: 30px;
-        display: grid;
-        place-items: center;
-        color: var(--app-text);
-        background: var(--app-accent);
-        border-radius: 50%;
-        font-weight: 600;
-    }
-
-    .fields {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 14px;
-    }
-
-    .check {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 42px;
-    }
-
-    .check input {
-        width: 18px;
-        min-height: 18px;
-    }
-
-    .check label {
-        margin: 0;
-    }
-
-    .notice {
-        border-left: 4px solid var(--app-warning);
-        padding: 12px 14px;
-        margin-bottom: 18px;
-    }
-
-    .notice.error {
-        border-color: var(--app-danger);
-        background: var(--app-surface-raised);
-        color: var(--app-danger);
-    }
-
-    .full {
-        grid-column: 1 / -1;
-    }
-
-    .choices {
-        display: grid;
-        gap: 6px;
-        margin: 0 0 18px;
-        padding: 0;
-        border: 0;
-    }
-
-    .choices legend {
-        margin-bottom: 6px;
-        padding: 0;
-        font-weight: 600;
-    }
-
-    .choices label {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin: 0;
-    }
-
-    .more-details {
-        padding: 12px 0;
-        border-top: 1px solid var(--app-line);
-    }
-
-    .more-details summary {
-        cursor: pointer;
-    }
-
-    .more-details .fields {
-        margin-top: 14px;
-    }
-
-    .image-picker {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-
-    .field-error {
-        display: block;
-        margin-top: 0.4rem;
-        color: var(--app-danger);
-    }
-
-    .history {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    .history th,
-    .history td {
-        padding: 10px 8px;
-        text-align: left;
-        border-bottom: 1px solid var(--app-line);
-        font-size: 13px;
-        vertical-align: top;
-    }
-
-    .history th {
-        color: var(--app-muted);
-        font-size: 11px;
-    }
-
-    @media (max-width: 850px) {
-        .layout {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    @media (max-width: 620px) {
-        .fields {
-            grid-template-columns: 1fr;
-        }
-
-        .panel {
-            padding: 16px;
-        }
-
-        .history {
-            display: block;
-            overflow-x: auto;
-        }
-    }
-</style>
-{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/create-asset.css' %}">
+<script src="{% static 'js/create-asset.js' %}" defer></script>{% endblock %}
 
 {% block content %}
     <div class="shell">
         <div class="page-head">
             <div>
                 <h1>Create a coin or item</h1>
-                <p class="lead">Make something of your own, such as a coin, a ticket or a collectible, and record it on the blockchain. It goes to your wallet, and you can send, swap or sell it.</p>
+                <p class="lead">Make something of your own, such as a coin, a ticket or a collectible. It goes to your wallet, and you can send, swap or sell it.</p>
             </div>
             <div class="page-actions"><a class="btn" href="{% url 'portfolio' %}">Wallet</a></div>
         </div>
@@ -185,232 +26,182 @@
                 <button type="submit">Switch to Testnet</button>
             </form>
         </div>
-        {% elif not has_wallet %}
+        {% elif not can_create %}
         <div class="alert alert-warning">
             <p><strong>You need a wallet first.</strong> What you create goes there, and it pays the cost.</p>
             <a class="btn" href="{% url 'portfolio' %}">Make a wallet</a>
         </div>
-        {% endif %}
+        {% else %}
 
-        <div class="layout">
-            <section class="panel">
-                <h2>Describe it</h2>
-                <form method="post" id="asset-form">
-                    {% csrf_token %}
-                    <div class="step">
-                        <div class="step-number">1</div>
-                        <div class="fields">
-                            <div class="field">
-                                <label for="asset_kind">Kind</label>
-                                <select id="asset_kind" name="asset_kind" required>
-                                    {% for item in asset_kinds %}<option value="{{ item.value }}" data-example="{{ item.example }}" data-about="{{ item.about }}" data-cost="{{ item.cost }}"{% if item.value == form_values.asset_kind %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
-                                </select>
-                                <small class="help-text" id="kind-about"></small>
-                            </div>
-                            <div class="field">
-                                <label for="asset_name">Name on the blockchain</label>
-                                <input id="asset_name" name="asset_name" maxlength="255" value="{{ form_values.asset_name }}" required autocomplete="off">
-                                <small class="help-text">Nobody else can use this name afterwards, and it can't be changed.</small>
-                            </div>
-                        </div>
-                    </div>
+        <form method="post" action="{% url 'asset_creation_wizard' %}" id="asset-form" class="panel create-box"
+              data-check-url="{% url 'check_asset_name' %}" data-upload-url="{% url 'media_upload_image' %}"
+              {% if request.method == 'POST' %}data-return{% endif %} novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="details_mode" id="details_mode" value="none">
+            <div class="create-progress">
+                <span id="step-count" role="status"></span>
+                <progress id="step-progress" max="6" value="1" aria-label="Progress"></progress>
+            </div>
 
-                    <div class="step">
-                        <div class="step-number">2</div>
-                        <div class="fields">
-                            <div class="field" data-field="quantity">
-                                <label for="quantity">How many</label>
-                                <input id="quantity" name="quantity" type="number" min="0.00000001" step="0.00000001" value="{{ form_values.quantity|default:'1' }}">
-                            </div>
-                            <div class="field" data-field="units">
-                                <label for="units">Decimal places</label>
-                                <input id="units" name="units" type="number" min="0" max="8" step="1" value="{{ form_values.units|default:'0' }}">
-                                <small class="help-text">0 means whole pieces only. 2 allows amounts like 1.25.</small>
-                            </div>
-                            <div class="field full" data-field="verifier" hidden>
-                                <label for="verifier_string">Who can hold it</label>
-                                <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string }}" placeholder="true">
-                                <small class="help-text">Write true for anyone, or the labels an address needs, such as #MEMBER. Your own address needs them too.</small>
-                            </div>
-                            <div class="field" data-field="reissuable">
-                                <div class="check">
-                                    <input id="reissuable" name="reissuable" type="checkbox"{% if form_values.reissuable %} checked{% endif %}>
-                                    <label for="reissuable">Let me make more later</label>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            {% if spendable_evr is not None %}
+            <div class="alert alert-warning" id="too-little" data-balance="{{ spendable_evr|unlocalize }}" hidden>
+                <strong>You need more EVR for this.</strong> It costs <span id="needed-evr"></span> EVR plus a small network fee, and your wallet has {{ spendable_evr|amount }}. Get your address from <a href="{% url 'recieve_funds' %}">Receive</a> and ask someone with test EVR to send you some.
+            </div>
+            {% endif %}
 
-                    <div class="step">
-                        <div class="step-number">3</div>
-                        <div>
-                            <h3>Details (metadata)</h3>
-                            <p class="muted">This is what people see on the asset's page: its name, picture, description and links. DeFi Tome saves it as a file on IPFS, a public file network, and writes the file's address into the asset on the blockchain. The file is public and can't be changed once it is published.</p>
-                            {% if not storage_ready %}
-                            <div class="alert alert-warning" role="alert">
-                                <strong>File storage (IPFS) is not running, so details and images can't be saved yet.</strong>
-                                {% if not user.is_staff %}Please try again later. You can also create something without details now.{% else %}On the computer that runs this site, install and open <a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">IPFS Desktop</a>, then reload this page. No settings need to change. Keep it running, because people can only open the files while a computer that holds them is online.{% endif %}
-                            </div>
-                            {% endif %}
-                            <fieldset class="choices">
-                                <legend>What should this asset carry?</legend>
-                                <label><input type="radio" name="details_mode" value="write"{% if details_mode == 'write' %} checked{% endif %}> Details I fill in here</label>
-                                <label><input type="radio" name="details_mode" value="file"{% if details_mode == 'file' %} checked{% endif %}> A details file already on IPFS</label>
-                                <label><input type="radio" name="details_mode" value="none"{% if details_mode == 'none' %} checked{% endif %}> No details</label>
-                            </fieldset>
-                            <div data-details="write">{% include "portfolio/asset_details_fields.html" %}</div>
-                            <div class="field" data-details="file">
-                                <label for="ipfs_hash">File address (IPFS CID)</label>
-                                <input id="ipfs_hash" name="ipfs_hash" maxlength="255" value="{{ form_values.ipfs_hash }}" placeholder="Qm...">
-                            </div>
-                            <p class="muted" data-details="none">The asset's page will say that the creator did not attach any details.</p>
-                        </div>
+            <section class="create-step" data-step="kind">
+                <h2 tabindex="-1">What do you want to make?</h2>
+                <p class="muted">Pick one. You can look around first, because nothing is created until the last step.</p>
+                <div class="picks" role="radiogroup" aria-label="What to make">
+                    {% for item in asset_kinds %}{% if item.is_common %}{% include "portfolio/asset_kind_card.html" %}{% endif %}{% endfor %}
+                </div>
+                <details class="more-kinds">
+                    <summary>More kinds: channels, labels and coins with a holder rule</summary>
+                    <div class="picks" role="radiogroup" aria-label="More kinds">
+                        {% for item in asset_kinds %}{% if not item.is_common %}{% include "portfolio/asset_kind_card.html" %}{% endif %}{% endfor %}
                     </div>
-
-                    <div class="step">
-                        <div class="step-number">4</div>
-                        <div>
-                            <div class="notice">Creating this costs <strong><span id="kind-cost"></span> EVR</strong> from your wallet, plus a small network fee. Evrmore destroys that EVR, so you can't get it back. "Check first" asks the network whether it would work, without creating or paying anything.</div>
-                            {% if spendable_evr is not None %}
-                            <p class="muted">Your wallet has {{ spendable_evr|amount }} EVR.</p>
-                            <div class="alert alert-warning" id="too-little" data-balance="{{ spendable_evr|unlocalize }}" hidden>
-                                <strong>That is not enough for this kind.</strong> You need a little more than <span id="needed-evr"></span> EVR. Get your address from <a href="{% url 'recieve_funds' %}">Receive</a> and ask someone with test EVR to send you some.
-                            </div>
-                            {% elif can_create %}
-                            <p class="muted">Your balance can't be checked right now, because the Evrmore node is not answering.</p>
-                            {% endif %}
-                            <div class="actions">
-                                <button type="submit" name="execution_mode" value="preflight" {% if not can_create %}disabled{% endif %}>Check first</button>
-                                <button type="submit" name="execution_mode" value="broadcast" {% if not can_create %}disabled{% endif %}>Create it</button>
-                            </div>
-                        </div>
-                    </div>
-                </form>
+                </details>
             </section>
 
-            <aside class="panel">
-                <h2>What you can create</h2>
-                <div class="table-scroll"><table class="history">
-                    <thead><tr><th>Kind</th><th>Example</th><th>Cost</th></tr></thead>
-                    <tbody>
-                        {% for item in asset_kinds %}<tr><td>{{ item.label }}</td><td><code>{{ item.example }}</code></td><td>{{ item.cost }} EVR</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table></div>
-                <p class="muted">A control token is a name ending in "!". Whoever holds it can create more under that name, so keep it safe.</p>
-            </aside>
-        </div>
+            <section class="create-step" data-step="parent" hidden>
+                <h2 tabindex="-1" id="parent-title">Which of your assets does it go under?</h2>
+                <p class="muted" id="parent-note">These are the ones you own and can add to.</p>
+                <div class="field" id="parent-search-box" hidden>
+                    <label for="parent-search">Find one</label>
+                    <input id="parent-search" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                </div>
+                <div class="picks" role="radiogroup" aria-labelledby="parent-title">
+                    {% for parent in parents %}
+                    <label class="pick" data-group="{{ parent.group }}">
+                        <input type="radio" name="parent_asset" value="{{ parent.name }}"{% if parent.waiting %} disabled{% elif parent.name == form_values.parent_asset %} checked{% endif %}>
+                        <span class="pick-text">
+                            <strong>{{ parent.name }}</strong>
+                            {% if parent.waiting %}<small>Just created. You can use it once the network confirms it, usually within a few minutes. Reload the page to check.</small>
+                            {% else %}<small>You hold {{ parent.held|amount }}{% if parent.under %}, with {{ parent.under }} of yours under it{% endif %}</small>{% endif %}
+                        </span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <div class="empty-state" id="no-parents" hidden>
+                    <p id="no-parents-text"></p>
+                    <button type="button" class="btn" id="make-parent"></button>
+                </div>
+                <p class="name-status" id="parent-status" role="status"></p>
+            </section>
 
-        <section class="panel" style="margin-top: 20px">
-            <h2>What you made</h2>
-            <div class="table-scroll"><table class="history">
-                <thead><tr><th>Asset</th><th>Type</th><th>Status</th><th>Details file</th><th>Transaction</th><th>Error</th></tr></thead>
-                <tbody>
-                    {% for item in recent_requests %}
-                    <tr>
-                        <td>{% if item.broadcast_txid %}<a href="{% url 'explorer_asset_detail' item.asset_name %}"><code title="{{ item.asset_name|asset_tooltip }}">{{ item.asset_name|market_symbol }}</code></a>{% else %}<code title="{{ item.asset_name|asset_tooltip }}">{{ item.asset_name|market_symbol }}</code>{% endif %}</td>
-                        <td>{{ item.get_asset_kind_display }}</td>
-                        <td class="status">{{ item.get_status_display }}</td>
-                        <td>{% if item.broadcast_txid and item.parameters.ipfs_hash %}<code>{{ item.parameters.ipfs_hash }}</code>{% else %}-{% endif %}</td>
-                        <td><code>{{ item.broadcast_txid|default:item.mempool_txid|default:"-" }}</code></td>
-                        <td>{{ item.error_message|default:"-" }}</td>
-                    </tr>
-                    {% empty %}<tr><td colspan="6" class="muted">Nothing yet.</td></tr>{% endfor %}
-                </tbody>
-            </table></div>
+            <section class="create-step" data-step="name" hidden>
+                <h2 tabindex="-1">What is it called?</h2>
+                <p class="muted">This is its name on the blockchain. Nobody else can use it afterwards, and it can't be changed.</p>
+                <label for="asset_name">Name</label>
+                <div class="name-box"><span id="name-before"></span><input id="asset_name" name="asset_name" maxlength="255" value="{{ form_values.asset_name }}" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="name-status"></div>
+                <p class="name-status" id="name-status" role="status"></p>
+            </section>
+
+            <section class="create-step" data-step="amount" hidden>
+                <h2 tabindex="-1">How many should there be?</h2>
+                <p class="muted" id="amount-note">All of them go to your wallet.</p>
+                <div class="field">
+                    <label for="quantity">Amount</label>
+                    <input id="quantity" name="quantity" type="number" inputmode="decimal" min="1" step="1" value="{{ form_values.quantity|default:'1' }}">
+                    <small class="field-error" id="quantity-error" role="alert"></small>
+                </div>
+                <div class="field" data-only="units">
+                    <label for="units">Can one be split into smaller parts?</label>
+                    <select id="units" name="units">
+                        {% for places, label in decimal_choices %}<option value="{{ places }}"{% if places|stringformat:"d" == form_values.units %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                    <small class="help-text">Tickets are whole pieces. For something like money, choose 0.01.</small>
+                </div>
+                <div class="field" data-only="units">
+                    <div class="check">
+                        <input id="reissuable" name="reissuable" type="checkbox"{% if form_values.reissuable %} checked{% endif %}>
+                        <label for="reissuable">Leave room to make more later</label>
+                    </div>
+                    <small class="help-text">If you leave this off, there can never be more than this.</small>
+                </div>
+                <div data-only="rule">
+                    <h3 id="rule-title">Who can hold it?</h3>
+                    <div class="picks" role="radiogroup" aria-labelledby="rule-title">
+                        <label class="pick"><input type="radio" name="holder_rule" value="anyone"{% if form_values.holder_rule != 'labels' %} checked{% endif %}><span class="pick-text"><strong>Anyone</strong><small>You can still freeze addresses later with Evrmore's own tools.</small></span></label>
+                        <label class="pick"><input type="radio" name="holder_rule" value="labels"{% if form_values.holder_rule == 'labels' %} checked{% endif %}><span class="pick-text"><strong>Only addresses with certain labels</strong><small>Your own address needs them too, or the network refuses.</small></span></label>
+                    </div>
+                    <div id="rule-labels" hidden>
+                        <div class="button-row" id="own-labels" style="margin: 1rem 0">
+                            {% for parent in parents %}{% if parent.group == 'label' %}<button type="button" class="filter-btn" data-label="{{ parent.name }}">{{ parent.name }}</button>{% endif %}{% endfor %}
+                        </div>
+                        <label for="verifier_string">Labels needed</label>
+                        <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string|default:'true' }}" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                        <small class="help-text">Tap your labels above to add them, or type any label, such as #MEMBER. &amp; means and, | means or, ! means not.</small>
+                    </div>
+                </div>
+            </section>
+
+            <section class="create-step" data-step="details" hidden>
+                <h2 tabindex="-1">Add a picture and description</h2>
+                <p class="muted">Optional, but it is what people see on its page. It is public and can't be changed on DeFi Tome afterwards.</p>
+                {% if not storage_ready %}
+                <div class="alert alert-warning" role="alert">
+                    <strong>Pictures and details can't be saved right now, because file storage (IPFS) is not running.</strong>
+                    {% if not user.is_staff %}You can go on without them, or come back later.{% else %}On the computer that runs this site, open <a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">IPFS Desktop</a>, then reload this page. No settings need to change. Keep it running, because people can only open the files while a computer that holds them is online.{% endif %}
+                </div>
+                {% endif %}
+                <div id="details-fields"{% if not storage_ready %} hidden{% endif %}>{% include "portfolio/asset_details_fields.html" %}</div>
+                <details class="more-details"{% if form_values.ipfs_hash %} open{% endif %}>
+                    <summary>Use a details file that is already on IPFS</summary>
+                    <div class="field" style="margin-top: 0.75rem">
+                        <label for="ipfs_hash">File address (CID)</label>
+                        <input id="ipfs_hash" name="ipfs_hash" maxlength="255" value="{{ form_values.ipfs_hash }}" placeholder="Qm..." autocomplete="off" autocapitalize="none" spellcheck="false">
+                        <small class="help-text">It is used instead of anything filled in above.</small>
+                    </div>
+                </details>
+            </section>
+
+            <section class="create-step" data-step="review" hidden>
+                <h2 tabindex="-1">Does this look right?</h2>
+                <p class="muted">Once it is created, it is on the blockchain for good.</p>
+                <dl class="review">
+                    <div><dt>Making</dt><dd id="review-kind"></dd><button type="button" data-go="kind">Change</button></div>
+                    <div><dt>Name</dt><dd><code id="review-name"></code></dd><button type="button" data-go="name">Change</button></div>
+                    <div data-review="amount"><dt>Amount</dt><dd id="review-amount"></dd><button type="button" data-go="amount">Change</button></div>
+                    <div><dt>Details</dt><dd id="review-details"></dd><button type="button" data-go="details">Change</button></div>
+                    <div><dt>Cost</dt><dd><strong><span id="review-cost"></span> EVR</strong> plus a small network fee</dd></div>
+                    {% if spendable_evr is not None %}<div><dt>Your wallet has</dt><dd>{{ spendable_evr|amount }} EVR</dd></div>{% endif %}
+                </dl>
+                <p class="muted">Evrmore destroys the cost, so you can't get it back. "Check first" asks the network whether it would work, without creating or paying anything.</p>
+                {% if spendable_evr is None %}<p class="muted">Your balance can't be checked right now, because the Evrmore node is not answering.</p>{% endif %}
+                <p class="name-status" id="review-status" role="status"></p>
+            </section>
+
+            <div class="create-buttons">
+                <button type="button" class="btn back" id="back" hidden>Back</button>
+                <button type="button" class="btn btn-primary" id="next">Next</button>
+                <button type="submit" class="secondary" name="execution_mode" value="preflight" data-final hidden>Check first</button>
+                <button type="submit" name="execution_mode" value="broadcast" data-final hidden>Create it</button>
+            </div>
+        </form>
+        {% endif %}
+
+        {% if recent_requests %}
+        <section class="panel create-box" aria-labelledby="made-title">
+            <h2 id="made-title">What you made</h2>
+            <ul class="made">
+                {% for item in recent_requests %}
+                <li>
+                    {% if item.broadcast_txid %}
+                    <a href="{% url 'explorer_asset_detail' item.asset_name %}"><strong>{{ item.asset_name }}</strong></a>
+                    <p class="muted">{{ item.get_asset_kind_display }}, sent {{ item.created_at|timesince }} ago</p>
+                    <details><summary>Technical details</summary>
+                        <p>Transaction: <code>{{ item.broadcast_txid }}</code></p>
+                        {% if item.parameters.ipfs_hash %}<p>Details file: <code>{{ item.parameters.ipfs_hash }}</code></p>{% endif %}
+                    </details>
+                    {% else %}
+                    <strong>{{ item.asset_name }}</strong>
+                    <p class="muted">Not created. {{ item.error_message }}</p>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
         </section>
+        {% endif %}
     </div>
-    <script>
-        const kind = document.getElementById('asset_kind');
-        const name = document.getElementById('asset_name');
-        const verifier = document.querySelector('[data-field="verifier"]');
-        const units = document.querySelector('[data-field="units"]');
-        const reissuable = document.querySelector('[data-field="reissuable"]');
-        const quantity = document.querySelector('[data-field="quantity"]');
-        const tooLittle = document.getElementById('too-little');
-        function updateFields() {
-            const value = kind.value;
-            const chosen = kind.selectedOptions[0].dataset;
-            name.placeholder = chosen.example;
-            document.getElementById('kind-about').textContent = chosen.about;
-            document.getElementById('kind-cost').textContent = chosen.cost;
-            if (tooLittle) {
-                // The network fee comes on top, so exactly the cost is not enough.
-                tooLittle.hidden = Number(tooLittle.dataset.balance) > Number(chosen.cost);
-                document.getElementById('needed-evr').textContent = chosen.cost;
-            }
-            verifier.hidden = value !== 'restricted';
-            const fixed = ['unique', 'messaging_channel', 'qualifier', 'sub_qualifier'].includes(value);
-            units.hidden = fixed;
-            reissuable.hidden = fixed;
-            quantity.hidden = ['unique', 'messaging_channel'].includes(value);
-            // One-of-a-kind items have no amounts to choose, so that step disappears.
-            quantity.closest('.step').hidden = quantity.hidden;
-            document.querySelectorAll('.step:not([hidden]) .step-number').forEach((number, index) => { number.textContent = index + 1; });
-        }
-        kind.addEventListener('change', updateFields);
-        updateFields();
-
-        function updateDetails() {
-            const mode = document.querySelector('[name="details_mode"]:checked').value;
-            document.querySelectorAll('[data-details]').forEach(part => { part.hidden = part.dataset.details !== mode; });
-        }
-        document.querySelectorAll('[name="details_mode"]').forEach(choice => choice.addEventListener('change', updateDetails));
-        updateDetails();
-
-        const form = document.getElementById('asset-form');
-        const imageFile = document.getElementById('image-file');
-        const imageStatus = document.getElementById('image-status');
-        const imageUrl = document.getElementById('id_details-image_url');
-        const icon = document.getElementById('id_details-icon');
-        const iconPreview = document.getElementById('icon-preview');
-        const submitButtons = [...form.querySelectorAll('button[type="submit"]')].filter(button => !button.disabled);
-
-        function showIcon() {
-            iconPreview.hidden = !icon.value;
-            if (icon.value) iconPreview.src = 'data:image/png;base64,' + icon.value;
-        }
-        icon.addEventListener('input', showIcon);
-        showIcon();
-
-        // The Evrmore format wants a 32x32 PNG, so the chosen image is fitted into one.
-        async function makeIcon(file) {
-            const image = await createImageBitmap(file);
-            const canvas = document.createElement('canvas');
-            canvas.width = canvas.height = 32;
-            const scale = 32 / Math.max(image.width, image.height);
-            const width = image.width * scale, height = image.height * scale;
-            const context = canvas.getContext('2d');
-            context.imageSmoothingQuality = 'high';
-            context.drawImage(image, (32 - width) / 2, (32 - height) / 2, width, height);
-            return canvas.toDataURL('image/png').split(',')[1];
-        }
-
-        // Uploaded right away, because the password question after this form can't carry a file along.
-        imageFile.addEventListener('change', async () => {
-            const file = imageFile.files[0];
-            if (!file) return;
-            submitButtons.forEach(button => { button.disabled = true; });
-            imageStatus.textContent = 'Storing the image...';
-            try {
-                const body = new FormData();
-                body.append('file', file);
-                const response = await fetch("{% url 'media_upload_image' %}", {
-                    method: 'POST', body,
-                    headers: {'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value},
-                });
-                const answer = await response.json();
-                if (!response.ok) throw new Error(answer.error);
-                imageUrl.value = answer.url;
-                imageStatus.textContent = 'Image stored.';
-                icon.value = await makeIcon(file);
-                showIcon();
-            } catch (error) {
-                imageStatus.textContent = `Something went wrong with this image: ${error.message}`;
-            } finally {
-                imageFile.value = '';
-                submitButtons.forEach(button => { button.disabled = false; });
-            }
-        });
-    </script>
 {% endblock %}

@@ -178,7 +178,9 @@
                 <div class="grid">
                     <div class="form-group">
                         <label for="default_send_currency">Coin to send by default</label>
-                        <input type="text" id="default_send_currency" name="default_send_currency" value="{{ preferences.default_send_currency }}" placeholder="EVR or an asset symbol">
+                        <select id="default_send_currency" name="default_send_currency">
+                            {% for symbol in send_currency_options %}<option value="{{ symbol }}"{% if symbol == preferences.default_send_currency %} selected{% endif %}>{{ symbol }}</option>{% endfor %}
+                        </select>
                     </div>
                     <div class="form-group">
                         <label for="default_receive_qr_style">QR code style</label>
@@ -262,7 +264,7 @@
                     </label>
                     <label class="toggle">
                         <input type="checkbox" name="auto_sync_balance" {% if preferences.auto_sync_balance %}checked{% endif %}>
-                        <span class="toggle-copy"><span>Update balance automatically</span><small>Check your EVR balance when you open the Send page.</small></span>
+                        <span class="toggle-copy"><span>Update balance automatically</span><small>Look up what you hold when you open your wallet or the Send page.</small></span>
                     </label>
                     <label class="toggle">
                         <input type="checkbox" name="auto_validate_recipient" {% if preferences.auto_validate_recipient %}checked{% endif %}>
