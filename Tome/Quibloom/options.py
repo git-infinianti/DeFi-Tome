@@ -23,6 +23,12 @@ class Option:
     help: str = ''
     # For games from before there was this option, when that is not the default.
     missing: object = None
+    # Decimal places of a percentage. One that has them is a Decimal, like an amount.
+    places: int = 0
+
+    @property
+    def is_decimal(self):
+        return self.kind == COIN or self.places > 0
 
 
 REWARDS, SHOP, PET, QUIBS, UPKEEP = 'Rewards', 'Shop', 'Pet', 'Quibs', 'Upkeep'
@@ -38,8 +44,8 @@ OPTIONS = (
     Option('min_collect', REWARDS, 'Smallest amount to collect', COIN, Decimal(10), Decimal('0.00000001')),
     *(Option(f'price_{item}', SHOP, rules.ITEMS[item][0], COIN, Decimal(price), Decimal('0.00000001'),
              help=rules.ITEMS[item][1]) for item, price in rules.PRICES.items()),
-    Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, 50, 0, 100,
-           help='The rest goes back to the reward fund.'),
+    Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, Decimal(0), 0, 100, places=2,
+           help='The rest goes back to the reward fund. With 0, all of it does.'),
     Option('daily_gift', PET, 'Free drops and a cloth every day', YES_NO, True),
     Option('needs_speed', PET, 'How fast needs drop', PERCENT, 100, 25, 400, help='100 is the normal speed.'),
     Option('grow_hours', PET, 'Hours until a baby grows up', WHOLE, 72, 1, 720),
@@ -91,6 +97,11 @@ def _read_one(option, value, units):
         raise OptionError(f'{option.label}: enter a number from {option.low:f} to {option.high:,}.'
                           if isinstance(option.low, Decimal) else
                           f'{option.label}: enter a number from {option.low} to {option.high:,}.')
+    if option.places:
+        if number != round(number, option.places):
+            raise OptionError(f'{option.label}: use at most {option.places} decimal places.')
+        # 2.50 and 2.5 are the same rule, so they are stored the same.
+        return Decimal(f'{number.normalize():f}')
     if option.kind != COIN:
         if number != int(number):
             raise OptionError(f'{option.label}: enter a whole number.')
@@ -114,5 +125,5 @@ def from_json(stored):
         for option in OPTIONS
     }
     return {
-        option.key: Decimal(chosen[option.key]) if option.kind == COIN else chosen[option.key] for option in OPTIONS
+        option.key: Decimal(chosen[option.key]) if option.is_decimal else chosen[option.key] for option in OPTIONS
     }

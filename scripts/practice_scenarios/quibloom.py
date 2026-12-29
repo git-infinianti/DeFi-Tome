@@ -165,7 +165,7 @@ def open_games(world):
     from Quibloom.models import Garden
     node, operator = world.node, world.operator
     before = node.evr(operator.address), node.asset(operator.address, 'APPLES')
-    meadow = coin.create_garden(operator.user, title='Meadow', coin_choice='new', options=values())
+    meadow = coin.create_garden(operator.user, title='Meadow', coin_choice='new', options=values(burn_percent='50'))
     orchard = coin.create_garden(
         operator.user, title='Orchard', coin_choice='existing', coin='APPLES', deposit='300.25', options=values(
             care_per_hour='1.5', per_catch='0.25', min_collect='1', burn_percent='25', price_cloth='0.75',
@@ -759,6 +759,128 @@ def leaving(world):
     return action.fee_evr
 
 
+def coin_supply(world, meadow, river):
+    """A new coin with all its details, making more of it and of an admin's own coin, and the last time."""
+    import base64
+    from Media.asset_metadata import PLAIN_TEXT_MIME, SPEC_FIELDS, read_asset_metadata
+    from Practice import chain
+    from Quibloom import art, coin
+    from Quibloom.models import Quib
+    from Wallet import rpc
+    node, operator = world.node, world.operator
+    icon = art.icon(Quib.objects.exclude(traits={}).first().traits, 'egg')
+    details = {
+        **coin.default_details('Mint', 'PRACTICE/GLOW'), 'name': 'Glow of the mint', 'issuer': 'Mint and sons',
+        'description_mime': PLAIN_TEXT_MIME, 'keywords': 'glow, pet', 'website_url': 'https://example.com/glow',
+        'image_url': f'ipfs://{world.ipfs.upload(icon).cid}', 'icon': base64.b64encode(icon).decode(),
+        'domain': 'example.com', 'contract_url': 'https://example.com/terms.pdf', 'contract_hash': 'ab' * 32,
+        'contract_signature': 'signed', 'contract_address': operator.address, 'contact_name': 'Jo',
+        'contact_email': 'jo@example.com', 'contact_address': 'Mint|1 Main Street', 'contact_phone': '123',
+        'forsale': True, 'forsale_price': '5000 EVR', 'restricted': 'rule144',
+    }
+    check({*details, 'symbol'} == set(SPEC_FIELDS), 'a field of the specification is missing here')
+    garden = coin.create_garden(
+        operator.user, title='Mint', coin_choice='new', new_name='GLOW', new_supply='1000', new_units='2',
+        reissuable=True, details=details, options=values(burn_percent='2.5'),
+    )
+    world.confirm('quibloom_open')
+    play, token = Play(world, garden), f'{garden.coin}!'
+
+    def on_the_network(supply, reissuable):
+        """Everything that the network and the metadata it points to say about the coin."""
+        data = node.rpc('getassetdata', garden.coin)
+        check((Decimal(str(data['amount'])), data['reissuable'], data['units']) == (supply, int(reissuable), 2),
+              f'the coin is {data}')
+        metadata = world.ipfs.json(data['ipfs_hash'])
+        read = read_asset_metadata(metadata, garden.coin)
+        check(not read.problems and read.fields == {**details, 'symbol': garden.coin}, f'the details are {read}')
+        terms = read.extra['practice']
+        check((Decimal(terms['supply']), terms['more_can_be_made']) == (supply, reissuable), f'the terms are {terms}')
+        garden.refresh_from_db()
+        check(garden.metadata_cid == data['ipfs_hash'], 'the game shows other details')
+        check(node.asset(play.pot, token) == 1, 'the owner token is not in the fund')
+        return terms
+    check('2.5 percent' in on_the_network(1000, True)['spending'], 'the terms do not say how much is destroyed')
+
+    # More, to the last satoshi.
+    info, evr = coin.supply_info(garden, operator.user), node.evr(operator.address)
+    check(info['can_make_more'] and info['cost'] == 100, f'the site says {info}')
+    refused('at most 20999999000 more', coin.make_more, operator.user, garden, '20999999000.01')
+    coin.make_more(operator.user, garden, '250.55')
+    refused('being made right now', coin.make_more, operator.user, garden, '1')
+    made = world.confirm('quibloom_reissue')
+    check(evr - node.evr(operator.address) == 100 + made.fee_evr, 'making more cost something else')
+    check(made.fee_evr * Decimal('0.9') <= info['fee'] <= 2 * made.fee_evr, f'{info["fee"]} was said, {made.fee_evr} paid')
+    check(play.held(play.pot) == Decimal('1250.55'), f'the fund has {play.held(play.pot)}')
+    check(on_the_network(Decimal('1250.55'), True)['first_supply'] == '1000', 'the first supply was forgotten')
+
+    # A transaction that does something else is not signed.
+    real = rpc._reissue_asset_script
+    for name, forged in {
+        'amount': lambda to, data: real(to, {**data, 'asset_quantity': 6}),
+        'flag': lambda to, data: real(to, {**data, 'reissuable': False}),
+        'details': lambda to, data: real(to, {**data, 'ipfs_hash': ''}),
+    }.items():
+        with patch.object(rpc, '_reissue_asset_script', forged):
+            refused('did not match', coin.make_more, operator.user, garden, '5')
+    create = chain.create_raw_transaction
+
+    def elsewhere(spent, outputs):
+        *rest, new = outputs
+        return create(spent, [*rest, {world.seller.address: next(iter(new.values()))}])
+    with patch.object(chain, 'create_raw_transaction', elsewhere):
+        refused('did not match', coin.make_more, operator.user, garden, '5')
+    world.mine()
+    on_the_network(Decimal('1250.55'), True)
+
+    # 2.5 percent of 6 is destroyed.
+    player = world.make_user('minter')
+    world.send_evr(operator, player, Decimal(1))
+    world.mine()
+    play.credit(player, 100)
+    play.collect(player)
+    world.confirm('quibloom_collect')
+    fund = play.held(play.pot)
+    play.buy(player, cloth=1)
+    world.confirm('quibloom_buy')
+    check((play.held(play.burn), play.held(play.pot) - fund) == (Decimal('0.15'), Decimal('5.85')), 'the split is wrong')
+
+    # More for the last time.
+    coin.make_more(operator.user, garden, '9.45', final=True)
+    world.confirm('quibloom_reissue')
+    on_the_network(1260, False)
+    refused('No more Glow can ever be made', coin.make_more, operator.user, garden, '1')
+    added = coin.supply_info(garden)['added']
+    check([(item['amount'], item['final']) for item in added] == [(Decimal('250.55'), False), (Decimal('9.45'), True)],
+          f'what was added is {added}')
+    for play_, reason in ((meadow, 'No more Spark can ever be made'), (river, 'belongs to the network')):
+        refused(reason, coin.make_more, operator.user, play_.garden, '1')
+
+    # A coin of the admin, whose owner token and details stay their own. Nothing is destroyed in this game.
+    own = Play(world, coin.create_garden(
+        operator.user, title='Own orchard', coin_choice='existing', coin='APPLES', deposit='10',
+        options=values(burn_percent='0', min_collect='1'),
+    ))
+    world.confirm('quibloom_open')
+    refused('Only someone who has APPLES!', coin.make_more, world.seller.user, own.garden, '1')
+    before, held = node.rpc('getassetdata', 'APPLES'), own.held(operator.address)
+    coin.make_more(operator.user, own.garden, '12.34')
+    world.confirm('quibloom_reissue')
+    after = node.rpc('getassetdata', 'APPLES')
+    check(Decimal(str(after['amount'])) - Decimal(str(before['amount'])) == Decimal('12.34'), 'the supply is wrong')
+    check(after.get('ipfs_hash') == before.get('ipfs_hash') and after['reissuable'] == 1, 'their coin was changed')
+    check((own.held(own.pot), own.held(operator.address)) == (Decimal('22.34'), held), 'the new coins went elsewhere')
+    check(node.asset(operator.address, 'APPLES!') == 1, 'the owner token was lost')
+    own.credit(player, 10)
+    own.collect(player)
+    world.confirm('quibloom_collect')
+    burned, fund = own.held(own.burn), own.held(own.pot)
+    own.buy(player, cloth=1)
+    world.confirm('quibloom_buy')
+    check((own.held(own.burn), own.held(own.pot) - fund) == (burned, 6), 'something was destroyed')
+    return made.fee_evr
+
+
 def upkeep_scene(world):
     """Paying to keep a quib, from the wallet and from earned coins, its stats in a wallet, and not paying."""
     from Practice.models import ChainAction
@@ -922,6 +1044,7 @@ def run(world):
     quib_fees = quibs_as_assets(meadow)
     leaving_fee = leaving(world)
     upkeep_fees = upkeep_scene(world)
+    more_fee = coin_supply(world, meadow, river)
     outage(meadow)
     check([world.node.evr(play.pot) for play in (meadow, orchard)] == [BAIT, BAIT], 'a game paid a fee')
     return (
@@ -930,5 +1053,6 @@ def run(world):
         f'{stats["burned"].normalize():f} Spark burned; '
         f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
         f'bring in {quib_fees[3]}, burn {leaving_fee}; '
-        f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}'
+        f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}; '
+        f'making more of a coin {more_fee}'
     )

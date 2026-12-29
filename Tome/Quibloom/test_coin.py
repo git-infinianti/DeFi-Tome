@@ -36,6 +36,9 @@ class CoinTestCase(TestCase):
         self.site = UserWallet.objects.create(user=User.objects.create_user('site'), name='site', entropy='00' * 16)
         PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.address('treasury'))
         self.units = {APPLES: 2}
+        # Coins that more can be made of, and coin -> CID and CID -> metadata.
+        self.reissuable, self.cids, self.published = set(), {}, {}
+        self.supply = {}
         self.stored = []
         # (address, coin) -> satoshis, and what the network answers to the next transactions.
         self.ledger = {
@@ -68,7 +71,7 @@ class CoinTestCase(TestCase):
             'Quibloom.coin.new_vault': lambda: self.address(f'pot{Garden.objects.count() + 1}'),
             'Quibloom.coin.store_asset_metadata': self.store,
             'Quibloom.coin._resolve_fee_satoshis': lambda *args, **kwargs: to_sats(FEE),
-            'Quibloom.coin.publish_metadata': self.publish,
+            'Quibloom.coin.fetch_metadata_json': lambda cid: self.published[cid],
             'Quibloom.coin.call': self.call,
             'Quibloom.coin._resolve_burn_address': lambda key: 'burn',
         }.items():
@@ -93,15 +96,19 @@ class CoinTestCase(TestCase):
     def call(self, method, coin_name):
         self.assertEqual(method, 'getassetdata')
         if coin_name in self.units:
-            return {'name': coin_name, 'units': self.units[coin_name], 'amount': 1000}
+            return {
+                'name': coin_name, 'units': self.units[coin_name], 'amount': self.supply.get(coin_name, 1000),
+                'reissuable': int(coin_name in self.reissuable), 'ipfs_hash': self.cids.get(coin_name, ''),
+            }
 
     def store(self, document):
+        if 'agreement' in document.get('practice', {}):
+            # The metadata of a coin.
+            cid = f'coin{len(self.published) + 1}'
+            self.published[cid] = document
+            return cid
         self.stored.append(document)
         return CID
-
-    def publish(self, asset, **metadata):
-        self.metadata = metadata
-        return 'cid'
 
     def submit(self, txid):
         answer = self.answers.pop(0) if self.answers else None
@@ -112,8 +119,7 @@ class CoinTestCase(TestCase):
         self.payers.append(payer)
         moves = [(sender.addresses[0], to, asset, sats) for sender, to, asset, sats, *_rest in transaction.moves]
         if transaction.issue:
-            self.units[transaction.issue['name']] = transaction.issue['units']
-            self.add(transaction.issue['to'], transaction.issue['name'], to_sats(transaction.issue['quantity']))
+            self.issue(transaction.issue)
         for sender, to, asset, sats in moves:
             self.add(sender, asset, -sats)
             self.add(to, asset, sats)
@@ -122,6 +128,18 @@ class CoinTestCase(TestCase):
             rest = self.ledger[payer, EVR]
             self.add(payer, EVR, -rest)
             self.add(transaction.payer.change, EVR, rest)
+
+    def issue(self, issue):
+        name = issue['name']
+        if issue['kind'] == 'reissue':
+            self.supply[name] = Decimal(self.supply.get(name, 1000)) + issue['quantity']
+        else:
+            self.units[name], self.supply[name] = issue['units'], issue['quantity']
+            if issue['kind'] == 'sub':
+                self.add(issue['to'], f'{name}!', to_sats(1))
+        self.cids[name] = issue['cid'] or self.cids.get(name, '')
+        (self.reissuable.add if issue['reissuable'] else self.reissuable.discard)(name)
+        self.add(issue['to'], name, to_sats(issue['quantity']))
 
     def issue_cost(self, transaction):
         return ISSUE_COSTS[transaction.issue['kind']][1] if transaction.issue else 0
@@ -138,7 +156,7 @@ class CoinTestCase(TestCase):
         ChainAction.objects.filter(status=ChainAction.STATUS_SENT).update(status=ChainAction.STATUS_CONFIRMED)
 
     def create(self, **changes):
-        values = {**options.to_json(options.defaults()), **changes.pop('options', {})}
+        values = {**options.to_json(options.defaults()), 'burn_percent': '50', **changes.pop('options', {})}
         garden = coin.create_garden(self.staff, **{'title': 'Meadow', 'coin_choice': 'new', 'options': values, **changes})
         self.confirm()
         coin.refresh_garden(garden)
@@ -193,12 +211,43 @@ class CreateTests(CoinTestCase):
         )
         self.assertEqual(garden.rules['per_catch'], Decimal('0.5'))
         self.assertEqual(self.held('pot1', 'PRACTICE/GLOW'), 5000)
-        terms = self.metadata['terms']
+        metadata = self.published[garden.metadata_cid]
+        terms = metadata['practice']
         self.assertEqual((terms['fund'], terms['options'], terms['rules_hash']), ('pot1', garden.options, garden.rules_hash))
+        self.assertEqual((metadata['symbol'], metadata['name'], metadata['type']), ('PRACTICE/GLOW', 'Glow', 'Tokens'))
+        self.assertEqual((terms['supply'], terms['more_can_be_made'], self.reissuable), ('5000', False, set()))
         self.assertEqual(garden.rules_hash, proof.rules_hash(garden.options, garden.coin))
         self.refuses('being set up', coin.require_open, garden)
         self.confirm()
         self.assertEqual(coin.require_open(garden).status, Garden.STATUS_OPEN)
+
+    def test_the_details_of_a_new_coin(self):
+        details = {**coin.default_details('Meadow', 'PRACTICE/SPARK'), 'name': 'Shiny', 'issuer': 'Anna', 'forsale': True}
+        garden = self.create(details=details, reissuable=True, options={'burn_percent': '0'})
+        metadata = self.published[garden.metadata_cid]
+        self.assertEqual({key: metadata[key] for key in details}, details)
+        self.assertNotIn('burn', str(metadata['practice']).replace('burn_percent', ''))
+        self.assertEqual((metadata['practice']['more_can_be_made'], self.reissuable), (True, {SPARK}))
+        count = len(self.published)
+        for wrong in ({'website_url': 'no'}, {'symbol': 'OTHER'}, {'colour': 'red'}):
+            self.refuses('etadata', lambda: self.create(title='Other', new_name='GLOW', details=wrong))
+        with patch('Quibloom.coin.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.refuses('Nothing was sent', lambda: self.create(title='Other', new_name='GLOW'))
+        self.assertEqual((len(self.published), self.payers, Garden.objects.count()), (count, [], 1))
+
+    def test_the_part_that_is_destroyed(self):
+        def read(value):
+            return options.to_json(options.read({**options.to_json(options.defaults()), 'burn_percent': value}, 0))
+        self.assertEqual(options.to_json(options.defaults())['burn_percent'], '0')
+        for typed, stored in (('0', '0'), ('0.00', '0'), ('2.50', '2.5'), (' 33.33 ', '33.33'), ('100', '100'), ('10', '10')):
+            self.assertEqual(read(typed)['burn_percent'], stored)
+        for wrong in ('', 'x', '-1', '100.01', '2.555', 'NaN'):
+            with self.assertRaises(options.OptionError):
+                read(wrong)
+        # A game from when it was a whole number keeps its fingerprint.
+        old = {**read('0'), 'burn_percent': 50}
+        self.assertEqual(options.from_json(old)['burn_percent'], 50)
+        self.assertNotEqual(proof.rules_hash(old, SPARK), proof.rules_hash({**old, 'burn_percent': '50'}, SPARK))
 
     def test_an_existing_coin_is_deposited(self):
         garden = self.orchard()
@@ -254,6 +303,84 @@ class CreateTests(CoinTestCase):
         })
         self.assertEqual(self.payers, ['anna', 'ben'])
         self.assertEqual(coin.wallet_amount(garden, self.anna), 88)
+
+
+class MakeMoreTests(CoinTestCase):
+    def setUp(self):
+        super().setUp()
+        self.garden = self.create(reissuable=True, new_supply='1000', details={'name': 'Shiny', 'issuer': 'Anna'})
+
+    def info(self, garden=None, user=None):
+        found = coin.supply_info(garden or self.garden, user or self.staff)
+        return found['supply'], found['reissuable'], found['can_make_more']
+
+    def test_more_goes_to_the_fund(self):
+        self.assertEqual(self.info(), (1000, True, True))
+        first, evr = self.garden.metadata_cid, self.held('staff', EVR)
+        action = coin.make_more(self.staff, self.garden, '250')
+        self.assertEqual((self.held('pot1'), self.held('pot1', f'{SPARK}!'), self.payers), (1250, 1, ['staff']))
+        self.assertEqual(evr - self.held('staff', EVR), 100 + FEE)
+        self.assertEqual(action.details['amount'], '250')
+        self.assertIn('being made right now', coin.supply_info(self.garden, self.staff)['why_not'])
+        self.refuses('being made right now', coin.make_more, self.staff, self.garden, '1')
+        self.assertEqual(coin.supply_info(self.garden)['added'], [])
+        self.confirm()
+        self.garden.refresh_from_db()
+        before, after = self.published[first], self.published[self.garden.metadata_cid]
+        self.assertEqual({**after, 'practice': None}, {**before, 'practice': None})
+        terms = after['practice']
+        self.assertEqual((terms['supply'], terms['first_supply'], terms['more_can_be_made']), ('1250', '1000', True))
+        self.assertEqual(terms['rules_hash'], self.garden.rules_hash)
+        [added] = coin.supply_info(self.garden)['added']
+        self.assertEqual((added['amount'], added['final'], self.info()), (250, False, (1250, True, True)))
+
+    def test_the_last_time(self):
+        self.refuses('more than zero', coin.make_more, self.staff, self.garden, '0')
+        coin.make_more(self.staff, self.garden, '0', final=True)
+        self.confirm()
+        self.garden.refresh_from_db()
+        self.assertFalse(self.published[self.garden.metadata_cid]['practice']['more_can_be_made'])
+        self.assertEqual((self.info(), self.held('pot1')), ((1000, False, False), 1000))
+        self.refuses('No more Spark can ever be made', coin.make_more, self.staff, self.garden, '5')
+
+    def test_what_cannot_be_made(self):
+        for amount, message in (
+            ('x', 'must be a number'), ('1.5', 'whole numbers'), ('-1', 'more than zero'),
+            ('20999999001', 'at most 20999999000 more'),
+        ):
+            self.refuses(message, coin.make_more, self.staff, self.garden, amount)
+        self.refuses('You need 100.01 EVR', coin.make_more, self.anna, self.garden, '5')
+        with patch('Quibloom.coin.fetch_metadata_json', side_effect=ValueError('off')):
+            self.refuses('could not be read', coin.make_more, self.staff, self.garden, '5')
+        with patch('Quibloom.coin.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.refuses('Nothing was sent', coin.make_more, self.staff, self.garden, '5')
+        first = self.garden.metadata_cid
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', coin.make_more, self.staff, self.garden, '5')
+        self.garden.refresh_from_db()
+        self.assertEqual((self.garden.metadata_cid, self.payers, self.held('pot1')), (first, [], 1000))
+
+    def test_a_coin_of_the_admin(self):
+        garden = self.orchard()
+        self.refuses('No more APPLES can ever be made', coin.make_more, self.staff, garden, '5')
+        self.reissuable.add(APPLES)
+        self.cids[APPLES] = 'theirs'
+        self.refuses('Only someone who has APPLES!', coin.make_more, self.staff, garden, '5')
+        self.ledger['staff', f'{APPLES}!'] = to_sats(1)
+        self.assertFalse(self.info(garden, self.anna)[2])
+        coin.make_more(self.staff, garden, '5.25')
+        self.assertEqual((self.held(garden.pot.address, APPLES), self.held('staff', APPLES)), (Decimal('505.25'), 500))
+        self.assertEqual((self.held('staff', f'{APPLES}!'), self.cids[APPLES], garden.metadata_cid), (1, 'theirs', ''))
+
+    def test_two_games_with_one_coin(self):
+        self.give(self.staff, 100)
+        second = self.create(title='Second', coin_choice='existing', coin=SPARK, deposit='50')
+        self.refuses('made for the game Meadow', coin.make_more, self.staff, second, '5')
+
+    def test_evr_belongs_to_the_network(self):
+        garden = self.create(title='River', coin_choice='existing', coin=EVR, deposit='20')
+        self.assertEqual(self.info(garden), (None, False, False))
+        self.refuses('belongs to the network', coin.make_more, self.staff, garden, '5')
 
 
 class CollectTests(CoinTestCase):
@@ -487,7 +614,7 @@ class BuyTests(CoinTestCase):
         self.assertEqual(self.bag(self.anna, 'sun_drop'), 7)
 
     def test_each_game_has_its_own_prices_and_burning(self):
-        for part, burned in ((0, 0), (100, Decimal('0.15')), (33, Decimal('0.04'))):
+        for part, burned in ((0, 0), (100, Decimal('0.15')), ('2.5', 0), ('33.33', Decimal('0.04'))):
             garden = self.create(
                 title=f'Burns {part}', coin_choice='existing', coin=APPLES, deposit='10',
                 options={'burn_percent': part, 'price_cloth': '0.15'},

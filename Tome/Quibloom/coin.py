@@ -15,12 +15,14 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from Media.asset_metadata import store_asset_metadata
+from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import perform, undo_for
 from Practice.chain import (
     EVR,
+    ISSUE_COSTS,
     MAX_INPUTS_PER_COIN,
+    NETWORK,
     AtomicTransaction,
     Party,
     PracticeError,
@@ -38,7 +40,7 @@ from Practice.chain import (
     user_addresses,
     user_party,
 )
-from Practice.issuer import get_issuer, publish_metadata, require_issuer, treasury_party
+from Practice.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
 from Practice.models import ChainAction
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
@@ -53,6 +55,8 @@ MAX_SUPPLY = 21_000_000_000
 JOIN_PIECES = 20
 # What each piece of EVR or of an asset adds to a transaction that spends it.
 INPUT_BYTES = 148
+# What a transaction that makes more of a coin gives.
+REISSUE_BYTES = 360
 
 
 class GameTransaction(AtomicTransaction):
@@ -84,13 +88,15 @@ def _round_down(amount, units):
 @practice_network()
 def create_garden(
     user, *, title, coin_choice, coin='', new_name='SPARK', new_supply=rules.SUPPLY, new_units=0, deposit=None,
-    options=None,
+    options=None, reissuable=False, details=None,
 ):
     """Open a game with a new coin or an existing one, paid by user. Returns the Garden.
 
     coin_choice: 'new' makes new_supply of a coin and puts all of it in the fund. 'existing'
     puts a deposit of the user's own coins in the fund.
     options: key -> what was typed for it. See options.py.
+    reissuable: whether more of a new coin can be made later. details: the metadata of a new coin,
+    as fields of the specification. default_details() is used without them.
     """
     title = _read_title(title)
     if coin_choice not in ('new', 'existing'):
@@ -111,16 +117,11 @@ def create_garden(
     rules_hash, cid = proof.rules_hash(values, coin), ''
     build = AtomicTransaction(payer)
     if is_new:
-        cid = publish_metadata(
-            coin, name=coin_title(coin), type='Tokens',
-            description=(
-                f'The coin of {title}, a game about looking after a pet. Players earn it by looking after '
-                'their pet well and by playing, and pay for items in the game with it.'
-            ),
-            terms=_economy(title, pot.address, amount, values, rules_hash),
-        )
+        details = default_details(title, coin) if details is None else details
+        cid = _publish(coin, details, _economy(title, pot.address, amount, values, rules_hash, reissuable))
         build.issue_asset(
             'sub', coin, pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer),
+            reissuable=reissuable,
         )
         summary = f'Opened {title} with the new coin {coin}'
     else:
@@ -185,27 +186,74 @@ def coin_title(coin):
     return coin
 
 
-def _economy(title, pot_address, supply, values, rules_hash):
+def default_details(title, coin):
+    """The metadata of a new coin, for an admin to change."""
+    return {
+        'name': coin_title(coin),
+        'type': 'Tokens',
+        'description': (
+            f'The coin of {title}, a game about looking after a pet. Players earn it by looking after '
+            'their pet well and by playing, and pay for items in the game with it.'
+        ),
+    }
+
+
+def _publish(coin, details, terms):
+    """Store the metadata of a coin on IPFS, with the rules of its game. Returns the CID."""
+    try:
+        metadata = build_asset_metadata(coin, details)
+    except ValueError as exc:
+        raise PracticeError(str(exc)) from exc
+    return _store_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': NETWORK, **terms}})
+
+
+def _store_metadata(metadata):
+    try:
+        return store_asset_metadata(metadata)
+    except StorageUnavailable as exc:
+        raise PracticeError(
+            'The details of the coin could not be stored, because file storage (IPFS) is off. '
+            'Nothing was sent. Try again later.'
+        ) from exc
+
+
+def _economy(title, pot_address, supply, values, rules_hash, reissuable):
     """The rules of a new coin, for its metadata."""
+    burned = values['burn_percent']
+    burning = {'spending': 'Everything that players pay for items goes back to the fund.'}
+    if Decimal(burned):
+        burning = {
+            'burn_address': _resolve_burn_address('global_burn_address'),
+            'spending': (
+                f'{burned} percent of every purchase goes to the burn address, where nobody can spend it.'
+                + ('' if Decimal(burned) == 100 else ' The rest goes back to the fund.')
+            ),
+        }
     return {
         'agreement': 'game coin',
         'game': title,
-        'supply': proof.plain(supply),
-        'more_can_be_made': False,
+        **_supply_terms(supply, reissuable),
         'fund': pot_address,
-        'burn_address': _resolve_burn_address('global_burn_address'),
-        'start': 'The whole supply starts in the fund. Nobody received any beforehand.',
+        'start': 'The whole first supply starts in the fund. Nobody received any beforehand.',
         'earning': (
             'Paid from the fund, each time with a proof of game. When the fund is empty, nothing is paid '
             'until coins come back to it. What was earned stays earned until then.'
         ),
-        'spending': (
-            f'{values["burn_percent"]} percent of every purchase goes to the burn address, where nobody can '
-            'spend it. The rest goes back to the fund.'
-        ),
+        **burning,
         'upkeep': 'What players pay to keep their pet goes back to the fund, all of it.',
         'options': values,
         'rules_hash': rules_hash,
+    }
+
+
+def _supply_terms(supply, reissuable):
+    return {
+        'supply': proof.plain(supply),
+        'more_can_be_made': reissuable,
+        'making_more': (
+            'Whoever holds the owner token of this coin can make more of it. What is made in the game all goes to the '
+            'fund. They can also give this up for good.' if reissuable else 'No more can ever be made.'
+        ),
     }
 
 
@@ -271,6 +319,150 @@ def garden_stats(garden):
         'upkeep': Upkeep.objects.filter(**confirmed).aggregate(sum=Sum('amount'))['sum'] or Decimal(0),
         'players': garden.keepers.count(),
     }
+
+
+# ---------- Making more of a coin ----------
+
+@practice_network()
+def is_reissuable(coin):
+    """Whether the network allows that more of a coin is made."""
+    return coin != EVR and bool(int(coin_data(coin).get('reissuable') or 0))
+
+
+@practice_network()
+def supply_info(garden, user=None):
+    """Whether more of a game's coin can be made, by user when given, and what that costs in EVR."""
+    data = coin_data(garden.coin)
+    supply, reissuable = Decimal(str(data['amount'])), is_reissuable(garden.coin)
+    why_not = '' if user is None else _why_not_more(garden, user, supply, reissuable)
+    return {
+        'supply': None if garden.coin == EVR else supply, 'reissuable': reissuable,
+        'can_make_more': reissuable and supply < MAX_SUPPLY and not why_not, 'why_not': why_not,
+        'cost': to_amount(ISSUE_COSTS['reissue'][1]), 'fee': fee_for(REISSUE_BYTES + 3 * INPUT_BYTES),
+        'added': _coins_added(garden),
+    }
+
+
+def _coins_added(garden):
+    """When more was made for this game and is in a block: [{"at", "amount", "final"}], oldest first."""
+    made = ChainAction.objects.filter(
+        kind='quibloom_reissue', status=ChainAction.STATUS_CONFIRMED, details__garden=garden.pk,
+    ).order_by('created_at')
+    return [
+        {'at': action.created_at, 'amount': Decimal(action.details['amount']), 'final': action.details['final']}
+        for action in made
+    ]
+
+
+def _why_not_more(garden, user, supply, reissuable):
+    if garden.coin == EVR:
+        return 'EVR belongs to the network. Nobody can make more of it here.'
+    if not reissuable:
+        return f'No more {garden.coin_name} can ever be made.'
+    if _is_making_more(garden.coin):
+        return f'More {garden.coin_name} is being made right now. Try again in about a minute.'
+    if _owner_party(garden, user) is None:
+        home = Garden.objects.filter(coin=garden.coin, is_new_coin=True).exclude(status=Garden.STATUS_FAILED).first()
+        if home and home != garden and balance(home.pot.address, f'{garden.coin}!'):
+            return f'{garden.coin_name} was made for the game {home.title}. More of it can only be made there.'
+        return f'Only someone who has {garden.coin}! in their wallet can make more {garden.coin_name}.'
+    return ''
+
+
+def _is_making_more(coin):
+    return ChainAction.objects.filter(
+        kind='quibloom_reissue', status__in=ChainAction.OPEN_STATUSES, details__coin=coin,
+    ).exists()
+
+
+def _owner_party(garden, user):
+    """Who holds the owner token: the fund, for a coin that was made for this game, or else the user. Or None."""
+    token = f'{garden.coin}!'
+    if balance(garden.pot.address, token):
+        return Party(keys={garden.pot.address: garden.pot.wif}, change=garden.pot.address)
+    player = user_party(user)
+    return player if balance(player.addresses, token) else None
+
+
+@practice_network()
+def make_more(user, garden, amount, final=False):
+    """Make more of a game's coin, all for the fund, paid by user. Returns the ChainAction.
+
+    final: nobody can ever make more again. The amount can then also be 0.
+    """
+    _require_ready(garden)
+    data = coin_data(garden.coin)
+    supply = Decimal(str(data['amount']))
+    why_not = _why_not_more(garden, user, supply, is_reissuable(garden.coin))
+    if why_not:
+        raise PracticeError(why_not)
+    is_none = final and str(amount or 0).strip() in ('0', '')
+    amount = Decimal(0) if is_none else parse_amount(amount, garden.coin)
+    if supply + amount > MAX_SUPPLY:
+        raise PracticeError(
+            f'There can be at most {MAX_SUPPLY:,} of a coin, so you can make at most '
+            f'{proof.plain(MAX_SUPPLY - supply)} more.'
+        )
+    payer = user_party(user)
+    _check_can_pay(payer)
+    cid = _with_new_supply(data, supply + amount, not final)
+    build = AtomicTransaction(payer)
+    build.reissue_asset(
+        garden.coin, garden.pot.address, amount, owner=_owner_party(garden, user), metadata_cid=cid,
+        reissuable=not final,
+    )
+    made = f'Fixed the supply of {garden.coin}'
+    if amount:
+        made = f'Made {proof.plain(amount)} more {garden.coin} for {garden.title}{", the last ever" if final else ""}'
+    games = Garden.objects.filter(coin=garden.coin).exclude(metadata_cid='')
+
+    def record(action):
+        # The first write takes the lock, so of two at once only one gets here.
+        if _is_making_more_besides(action):
+            raise PracticeError('Someone was just ahead of you. Look again and retry.')
+        if cid:
+            games.update(metadata_cid=cid)
+    return perform(
+        user, 'quibloom_reissue', made, build, record=record,
+        details={
+            'garden': garden.pk, 'coin': garden.coin, 'amount': proof.plain(amount), 'final': final,
+            'metadata_cid': cid, 'metadata_before': data.get('ipfs_hash') or '',
+        },
+    )
+
+
+def _is_making_more_besides(action):
+    return ChainAction.objects.filter(
+        kind='quibloom_reissue', status__in=ChainAction.OPEN_STATUSES, details__coin=action.details['coin'],
+    ).exclude(pk=action.pk).exists()
+
+
+@undo_for('quibloom_reissue')
+def _undo_make_more(action):
+    if action.details['metadata_cid']:
+        Garden.objects.filter(
+            coin=action.details['coin'], metadata_cid=action.details['metadata_cid'],
+        ).update(metadata_cid=action.details['metadata_before'])
+
+
+def _with_new_supply(data, supply, reissuable):
+    """Publish the metadata of a coin that was made here again, with everything else as it was. Returns the CID.
+
+    That of any other coin says nothing about its supply that this site knows of, so it stays: ''.
+    """
+    cid = data.get('ipfs_hash')
+    if not cid or not Garden.objects.filter(coin=data['name'], is_new_coin=True).exists():
+        return ''
+    try:
+        metadata = fetch_metadata_json(cid)
+        terms = metadata['practice']
+    except (ValueError, KeyError) as exc:
+        raise PracticeError(
+            'The details of the coin could not be read from file storage (IPFS). They say how many coins there are, '
+            'so they have to change too. Nothing was sent. Try again later.'
+        ) from exc
+    terms = {'first_supply': terms['supply'], **terms, **_supply_terms(supply, reissuable)}
+    return _store_metadata({**metadata, 'practice': terms})
 
 
 # ---------- Sending ----------

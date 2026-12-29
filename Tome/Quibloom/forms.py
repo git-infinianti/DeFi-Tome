@@ -5,6 +5,7 @@ from django import forms
 
 from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin, parse_amount, to_amount, user_addresses
 from User.templatetags.site_tags import amount as shown_amount
+from Wallet.asset_details import AssetDetailsForm
 
 from . import coin as money, options, rules, upkeep
 from .models import Garden
@@ -41,11 +42,13 @@ class HeldCoins(forms.Select):
 
     def __init__(self, held):
         super().__init__(choices=[(name, f'{name}, you have {shown_amount(amount)}') for name, amount in held], attrs={'data-picks': ''})
-        self.held = dict(held)
+        self.held, self.reissuable = dict(held), {}
 
     def create_option(self, name, value, *args, **kwargs):
         option = super().create_option(name, value, *args, **kwargs)
         option['attrs']['data-balance'] = f'{self.held[value]:f}'
+        if value in self.reissuable:
+            option['attrs']['data-reissuable'] = 'yes' if self.reissuable[value] else 'no'
         return option
 
 
@@ -56,10 +59,12 @@ def _text(label, initial='', **options):
 def _option_field(option):
     if option.kind == options.YES_NO:
         return forms.BooleanField(label=option.label, help_text=option.help, initial=option.default, required=False)
-    mode = 'decimal' if option.kind == options.COIN else 'numeric'
+    widget = forms.TextInput(attrs={'inputmode': 'decimal' if option.is_decimal else 'numeric', 'autocomplete': 'off'})
+    if option.places:
+        step = Decimal(1).scaleb(-option.places)
+        widget = forms.NumberInput(attrs={'min': option.low, 'max': option.high, 'step': f'{step:f}'})
     return _text(
-        option.label, f'{option.default:f}' if option.kind == options.COIN else option.default,
-        help_text=option.help, widget=forms.TextInput(attrs={'inputmode': mode, 'autocomplete': 'off'}),
+        option.label, f'{option.default:f}' if option.is_decimal else option.default, help_text=option.help, widget=widget,
     )
 
 
@@ -73,11 +78,16 @@ class GameForm(forms.Form):
     )
     new_name = _text('Name of the coin', 'SPARK', help_text='2 to 13 letters or numbers. It can\'t be changed later.',
                      widget=forms.TextInput(attrs={'autocapitalize': 'characters', 'autocomplete': 'off'}))
-    new_supply = _text('How many to make', rules.SUPPLY, help_text='All of them go in the reward fund. No more can be made later.',
+    new_supply = _text('How many to make', rules.SUPPLY, help_text='All of them go in the reward fund.',
                        widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}))
     new_units = forms.TypedChoiceField(
         label='Decimal places', coerce=int, initial=0, required=False, empty_value=0,
         choices=[(0, '0, whole coins only')] + [(count, f'{count}, such as {Decimal(1).scaleb(-count):f}') for count in range(1, 9)],
+    )
+    reissuable = forms.BooleanField(
+        label='Let me make more later (reissuable)', required=False,
+        help_text='If you tick this, you can add to the supply later, and players are told so. '
+                  'If you leave it off, there can never be more than this.',
     )
     coin = forms.CharField(label='Coin', required=False)
     deposit = _text('How much to put in the reward fund', help_text='It moves from your wallet to the game. You can add more later, but not take it out again.',
@@ -91,15 +101,45 @@ class GameForm(forms.Form):
         for option in options.OPTIONS:
             self.fields[option.key] = _option_field(option)
         self.fields['coin'].widget = HeldCoins(held)
+        # What was typed is kept in initial when the node can't be reached. See views.create.
+        typed = self.initial
+        self.details = AssetDetailsForm(self.data if self.is_bound else None, initial={
+            **self.default_details(typed.get('title'), typed.get('new_name')),
+            **{key: typed[f'details-{key}'] for key in AssetDetailsForm.base_fields if f'details-{key}' in typed},
+        })
         for name, field in self.fields.items():
             if field.help_text:
                 field.widget.attrs['aria-describedby'] = f'id_{name}_help'
 
     @classmethod
     def names(cls):
-        return [*cls.base_fields, *options.BY_KEY]
+        return [*cls.base_fields, *options.BY_KEY, *(f'details-{key}' for key in AssetDetailsForm.base_fields)]
+
+    @staticmethod
+    def default_details(title, name):
+        """What people read about a new coin when the admin changes nothing. name: of the coin, as typed."""
+        name = _title_of(name or 'SPARK')
+        return {**money.default_details(str(title or '').strip() or 'Quibloom', name), 'name': name}
 
     # ---------- Checking ----------
+
+    def is_valid(self):
+        return super().is_valid() and not self.details_errors()
+
+    def details_errors(self):
+        """Only the details of a new coin matter."""
+        return self.details.errors if self.is_bound and self['coin_choice'].value() == NEW else {}
+
+    def show_reissuable(self, reissuable):
+        """coin -> whether more of it can be made, for the coins to choose from."""
+        self.fields['coin'].widget.reissuable = reissuable
+
+    def coin_details(self):
+        """The details for the network. Untouched ones follow the title and the coin, also without JavaScript."""
+        found, data = self.details.metadata(), self.cleaned_data
+        before = self.default_details('', '')
+        now = self.default_details(data['title'], data['new_name'])
+        return {key: now[key] if value == before.get(key) else value for key, value in found.items()}
 
     def clean_title(self):
         return self._checked(money._read_title, self.cleaned_data['title'])
@@ -174,7 +214,7 @@ class GameForm(forms.Form):
         """The coin's name as players will read it, as far as it is chosen."""
         if self['coin_choice'].value() == EXISTING:
             return money.coin_title(self['coin'].value() or next(iter(self.held), ''))
-        return str(self['new_name'].value() or '').strip().replace('_', ' ').capitalize()
+        return _title_of(self['new_name'].value())
 
     def groups(self):
         return [
@@ -187,16 +227,22 @@ class GameForm(forms.Form):
 
     def carried(self):
         """What was typed, for the hidden fields of the next step."""
-        return [(name, self.data[name]) for name in self.fields if self.data.get(name)]
+        return [(name, self.data[name]) for name in self.names() if self.data.get(name)]
 
     def create(self):
         """Open the game. Call when the form is valid."""
         data = self.cleaned_data
+        is_new = data['coin_choice'] == NEW
         return money.create_garden(
             self.user, title=data['title'], coin_choice=data['coin_choice'], coin=data['coin'],
             new_name=data['new_name'], new_supply=data['new_supply'], new_units=data['new_units'],
             deposit=data['deposit'], options={option.key: data[option.key] for option in options.OPTIONS},
+            reissuable=is_new and data['reissuable'], details=self.coin_details() if is_new else None,
         )
+
+
+def _title_of(name):
+    return str(name or '').strip().replace('_', ' ').capitalize()
 
 
 def _sentence(text):

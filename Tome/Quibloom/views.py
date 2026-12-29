@@ -26,9 +26,10 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
-from Media.kubo_api import KuboAPIUploader, StorageUnavailable
+from Media.asset_metadata import read_asset_metadata
+from Media.kubo_api import KuboAPIUploader, StorageUnavailable, storage_is_ready
 from Practice.actions import refresh_actions
-from Practice.chain import EVR, ISSUE_COSTS, NodeUnavailable, PracticeError, to_amount
+from Practice.chain import EVR, ISSUE_COSTS, NodeUnavailable, PracticeError, parse_amount, to_amount
 from Practice.issuer import get_issuer
 from Practice.models import ChainAction, LendingMarket, TokenPool
 from Practice.page import announce, attempt, practice_view
@@ -46,6 +47,9 @@ PAYOUTS_SHOWN = 5
 CHECK_KEPT_SECONDS = 24 * 60 * 60
 QUIBS_ON_A_PAGE = 24
 UPKEEP_NAMES = {'day': '1 day', 'week': '1 week', 'month': '30 days', 'year': '365 days'}
+REISSUE_COST = to_amount(ISSUE_COSTS['reissue'][1])
+# The form for a new game asks the node about each coin of an admin, up to so many.
+COINS_LOOKED_UP = 30
 QUIB_COST = to_amount(ISSUE_COSTS['unique'][1])
 # How often the visits to a game look for quibs that left, and how many are looked at and burned at a time.
 TIDY_SECONDS = 60
@@ -631,10 +635,20 @@ def coin_page(request, garden_id):
     }
     if context['is_ready']:
         try:
-            context['stats'] = coin.garden_stats(garden)
+            context['stats'], context['supply'] = coin.garden_stats(garden), _supply(garden)
         except PracticeError:
             context['no_numbers'] = True
     return render(request, 'quibloom/coin.html', context)
+
+
+def _supply(garden, user=None):
+    """How many coins there are, and whether that can change. See coin.supply_info."""
+    supply = coin.supply_info(garden, user)
+    added = sum(more['amount'] for more in supply['added'])
+    return {
+        **supply, 'fee': supply['fee'].quantize(Decimal('0.0001'), ROUND_UP),
+        'first': None if supply['supply'] is None else supply['supply'] - added,
+    }
 
 
 def _entry_line(entry):
@@ -716,9 +730,15 @@ def manage(request):
     })
 
 
+def _is_final(request):
+    return request.POST.get('final') == 'yes'
+
+
 STEPS = {
     'deposit': (lambda request, garden: coin.deposit(request.user, garden, request.POST.get('amount')),
                 'You added to the reward fund.'),
+    'make_more': (lambda request, garden: coin.make_more(
+        request.user, garden, request.POST.get('amount'), final=_is_final(request)), ''),
 }
 
 
@@ -726,8 +746,33 @@ def _sends_coins(request):
     return request.POST.get('step') in STEPS
 
 
+def _sending(request):
+    """One line for the password prompt."""
+    if request.POST.get('step') != 'make_more':
+        return ''
+    name, amount = _game(request.resolver_match.kwargs['garden_id']).coin_name, request.POST.get('amount', '').strip()
+    end = f'After that, no more {name} can ever be made.' if _is_final(request) else ''
+    return f'Make {amount or "0"} more {name}, for {shown_amount(REISSUE_COST)} test EVR and a small network fee. {end}'.strip()
+
+
+def _more_quote(request, garden):
+    """What an admin agrees to when they make more of a coin. Raises PracticeError when it can't be done."""
+    supply, is_final = _supply(garden, request.user), _is_final(request)
+    if not supply['can_make_more']:
+        raise PracticeError(supply['why_not'] or f'There is already as much {garden.coin_name} as there can be.')
+    typed = request.POST.get('amount', '').strip()
+    amount = Decimal(0) if is_final and typed in ('', '0') else parse_amount(typed, garden.coin)
+    total = supply['supply'] + amount
+    if total > coin.MAX_SUPPLY:
+        raise PracticeError(f'There can be at most {coin.MAX_SUPPLY:,} of a coin. There are {shown_amount(supply["supply"])} now.')
+    held, needed = coin.fee_estimates(garden, request.user)['wallet_evr'], supply['cost'] + supply['fee']
+    if held < needed:
+        raise PracticeError(f'You need about {shown_amount(needed)} test EVR for this, and you have {shown_amount(held)}.')
+    return {'amount': amount, 'typed': proofs.plain(amount), 'total': total, 'is_final': is_final, 'supply': supply}
+
+
 @admins_only
-@password_required('add coins to this game', recent_ok=True, when=_sends_coins)
+@password_required('add coins to this game', recent_ok=True, when=_sends_coins, summarize=_sending)
 @practice_view
 def manage_garden(request, garden_id):
     garden = _game(garden_id)
@@ -737,13 +782,24 @@ def manage_garden(request, garden_id):
             send, text = STEPS[step]
             action = attempt(request, send, request, garden)
             if action:
-                announce(request, action, text)
+                announce(request, action, text or f'{action.summary}.')
+        elif step == 'check_more':
+            quote = attempt(request, _more_quote, request, garden)
+            if quote:
+                return render(request, 'quibloom/make_more.html', {'garden': garden, 'quote': quote})
         elif step in ('pause', 'open'):
             attempt(request, _pause, request, garden, step == 'pause')
         return redirect('quibloom_manage_garden', garden.pk)
     _settle(garden)
     [(_garden, stats)], is_down = _stats([garden])
+    supply = None
+    if stats:
+        try:
+            supply = _supply(garden, request.user)
+        except PracticeError:
+            is_down = True
     return render(request, 'quibloom/manage_garden.html', {
+        'supply': supply,
         'garden': garden, 'stats': stats, 'is_down': is_down, 'is_evr': garden.coin == EVR,
         'is_ready': _is_ready(garden), 'groups': described(garden.rules, garden.coin_name),
         'most_per_day': most_per_day(garden.rules), 'open_actions': _open_actions(request.user),
@@ -774,15 +830,47 @@ def create(request):
     else:
         form = GameForm(typed, user=request.user, held=held)
     step = request.POST.get('step')
-    context = {'form': form, 'problem': problem, 'issuer': get_issuer(), 'open_actions': _open_actions(request.user)}
-    if step in ('check', 'confirm') and not problem and form.is_valid():
+    context = {
+        'form': form, 'problem': problem, 'issuer': get_issuer(), 'open_actions': _open_actions(request.user),
+        'is_stored': storage_is_ready(), 'followed': GameForm.default_details('{title}', '{coin}')['description'],
+    }
+    can_go_on = not problem and form.is_valid()
+    if can_go_on and form.cleaned_data['coin_choice'] == NEW and not context['is_stored']:
+        # The page says so, next to the details of the coin.
+        can_go_on = False
+        messages.error(request, 'A new coin needs file storage (IPFS), which is off right now. Nothing was sent.')
+    if step in ('check', 'confirm') and can_go_on:
         if step == 'check':
             return render(request, 'quibloom/create.html', {**context, 'quote': _quote(form)})
         garden = attempt(request, form.create)
         if garden:
             announce(request, garden.open_action, f'{garden.title} is being set up.')
             return redirect('quibloom_manage_garden', garden.pk)
+    form.show_reissuable(_reissuable([name for name in form.held if name != EVR][:COINS_LOOKED_UP]))
     return render(request, 'quibloom/create.html', context)
+
+
+def _reissuable(coins):
+    """coin -> whether more of it can be made. Without those that the node says nothing about."""
+    found = {}
+    for name in coins:
+        try:
+            found[name] = coin.is_reissuable(name)
+        except PracticeError:
+            break
+    return found
+
+
+def _more_text(form, is_new):
+    if is_new:
+        return 'You can make more later' if form.cleaned_data['reissuable'] else 'No more can ever be made'
+    if form.coin == EVR:
+        return 'Only by the network itself'
+    try:
+        can_grow = coin.is_reissuable(form.coin)
+    except PracticeError:
+        return 'Not known right now'
+    return f'Whoever has {form.coin}! can make more' if can_grow else 'No more can ever be made'
 
 
 def _quote(form):
@@ -798,5 +886,8 @@ def _quote(form):
         'most': f'{shown_amount(most)} {name}',
         'lasts': f'{int(form.fund / most):,}' if most else '',
         'groups': described(form.values, name),
+        'more': _more_text(form, is_new),
+        'coin_name': name,
+        'details': read_asset_metadata(form.coin_details()) if is_new else None,
         'button': 'Open the game for 100 test EVR' if is_new else f'Open the game with {fund}',
     }

@@ -1,7 +1,9 @@
 """The pages around the games. The network is replaced by stand-ins for Quibloom.coin."""
+import base64
 import re
 from datetime import datetime, timezone
 from decimal import Decimal
+from html import unescape
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -28,6 +30,13 @@ STATS = {
 
 NOW = 1_800_000_000
 DAY = 86400
+SUPPLY = {
+    'supply': Decimal(1_000_000_500), 'reissuable': True, 'can_make_more': True, 'why_not': '', 'cost': Decimal(100),
+    'fee': Decimal('0.012345'),
+    'added': [{'at': datetime(2026, 5, 4, tzinfo=timezone.utc), 'amount': Decimal(500), 'final': False}],
+}
+FIXED = {**SUPPLY, 'supply': Decimal(1_000_000_000), 'reissuable': False, 'can_make_more': False,
+         'why_not': 'No more Spark can ever be made.', 'added': []}
 COST = {
     'issue': Decimal(5), 'fee': Decimal('0.0125'), 'reserve': Decimal('0.04'), 'total': Decimal('5.0525'),
     'wallet': Decimal(20), 'enough': True,
@@ -54,6 +63,7 @@ class PageTestCase(TestCase):
         # No test may reach a node. Tests that need an answer replace these again.
         for name in ('garden_stats', 'wallet_amount', 'collect', 'buy', 'create_garden', 'deposit'):
             self.stand_in(f'coin.{name}', side_effect=NodeUnavailable('The node is off.'))
+        self.stand_in('coin.supply_info', side_effect=NodeUnavailable('The node is off.'))
         for name in ('cost', 'movable', 'adopt', 'take_out', 'bring_in', 'pay_upkeep'):
             self.stand_in(f'quibs.{name}', side_effect=NodeUnavailable('The node is off.'))
         self.fees = self.stand_in('coin.fee_estimates', return_value=FEES)
@@ -173,7 +183,7 @@ class PlayTests(PageTestCase):
         self.assertIn('<strong>Care</strong>', page)
         self.assertNotIn('<strong>Play</strong>', page)
         self.assertNotIn('<strong>Growing up</strong>', page)
-        self.assertIn('What you pay is destroyed for good.', page)
+        self.assertIn('Everything you pay is destroyed for good.', page)
 
     def test_collecting_starts_at_the_least_amount(self):
         garden = self.garden(min_collect=Decimal(12))
@@ -714,8 +724,9 @@ class PublicPageTests(PageTestCase):
         )
 
     def test_live_numbers(self):
-        garden = self.garden()
+        garden = self.garden(burn_percent=Decimal('2.5'))
         self.stand_in('coin.garden_stats', return_value=STATS)
+        self.stand_in('coin.supply_info', return_value=SUPPLY)
         page = self.page('quibloom_coin', garden.pk)
         for number in ('999,000,000', '250,000', '750,000.5', '4,321', '7'):
             self.assertIn(f'<dd class="stat-value">{number}</dd>', page)
@@ -730,14 +741,50 @@ class PublicPageTests(PageTestCase):
 
     def test_a_game_with_evr(self):
         self.stand_in('coin.garden_stats', return_value={**STATS, 'supply': None})
+        self.stand_in('coin.supply_info', return_value={**FIXED, 'supply': None})
         page = self.page('quibloom_coin', self.garden(coin='EVR', coin_name='EVR', units=8, burn_percent=0).pk)
         self.assertNotIn('destroyed</strong>', page)
         self.assertNotIn('None', page)
         self.assertIn(reverse('explorer'), page)
 
+    def test_what_is_destroyed(self):
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        self.stand_in('coin.supply_info', return_value=FIXED)
+        for percent, said in ((0, None), ('2.5', '2.5% of purchases is destroyed'), (100, '100% of purchases is destroyed')):
+            page = self.page('quibloom_coin', self.garden(f'Game {percent}', burn_percent=Decimal(percent)).pk)
+            self.assertIn(said or 'It goes back', page)
+            self.assertEqual('estroyed by this game' in page, said is not None)
+        shop = {
+            0: 'Everything you pay goes back to the rewards for players.',
+            '2.5': '2.5% of what you pay is destroyed for good. The rest goes back', 50: 'Half of what you pay',
+        }
+        for percent, text in shop.items():
+            self.client.force_login(self.user)
+            self.assertIn(text, self.page('quibloom', self.garden(f'Shop {percent}', burn_percent=Decimal(percent)).pk))
+
+    def test_whether_more_can_be_made(self):
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        supply = self.stand_in('coin.supply_info', return_value=FIXED)
+        garden = self.garden()
+        page = self.page('quibloom_coin', garden.pk)
+        self.assertIn('The first 1,000,000,000 Spark started here. No more can ever be made.', page)
+        self.assertIn('No more Spark can ever be made, so players', page)
+        self.assertNotIn('More was made', page)
+        supply.return_value = SUPPLY
+        page = self.page('quibloom_coin', garden.pk)
+        for text in ('The first 1,000,000,000 Spark started here. More can be made.', 'The people who run this game can make more Spark',
+                     '<dt>May 4, 2026</dt><dd>500 Spark added</dd>'):
+            self.assertIn(text, page)
+        Garden.objects.filter(pk=garden.pk).update(is_new_coin=False)
+        self.assertIn('Whoever holds PRACTICE/SPARK! can make more', self.page('quibloom_coin', garden.pk))
+        supply.side_effect = NodeUnavailable('The node is off.')
+        page = self.page('quibloom_coin', garden.pk)
+        self.assertNotIn('ever be made', page)
+        self.assertNotIn('can make more', page)
+
     def test_what_happens_when_the_coins_run_out(self):
         page = self.page('quibloom_coin', self.garden().pk)
-        for text in ('No more Spark is ever made', 'stays counted', 'still pay upkeep with it', 'leave for unpaid upkeep while'):
+        for text in ('stays counted', 'still pay upkeep with it', 'leave for unpaid upkeep while'):
             self.assertIn(text, page)
         self.assertNotIn('pkeep', self.page('quibloom_coin', self.garden('Free', **NO_UPKEEP).pk))
 
@@ -841,6 +888,51 @@ class ManageTests(PageTestCase):
         self.client.post(address, {'step': 'deposit', 'amount': '5'})
         deposit.assert_called_once_with(self.staff, garden, '5')
 
+    def make_more(self, garden, step='check_more', **typed):
+        return self.client.post(reverse('quibloom_manage_garden', args=[garden.pk]), {'step': step, **typed})
+
+    def test_making_more(self):
+        garden = self.garden()
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        self.stand_in('coin.supply_info', return_value=SUPPLY)
+        self.stand_in('coin.fee_estimates', return_value={**FEES, 'wallet_evr': Decimal(500)})
+        self.stand_in('views.parse_amount', side_effect=lambda typed, coin: Decimal(typed))
+        made = self.stand_in('coin.make_more', return_value=self.action(ChainAction.STATUS_SENT))
+        page = self.page('quibloom_manage_garden', garden.pk)
+        for text in ('Make more Spark', 'It costs 100 test EVR each time', 'about 0.0124', '500 Spark added'):
+            self.assertIn(text, page)
+        response = self.make_more(garden, amount='1000')
+        for text in ('Make 1,000 more Spark?', '1,000,001,500 Spark', 'Still possible', 'name="amount" value="1000"'):
+            self.assertContains(response, text)
+        self.assertNotContains(response, 'nobody can ever make more')
+        response = self.make_more(garden, amount='', final='yes')
+        for text in ('Fix the number of Spark for good?', 'nobody can ever make more Spark', 'name="final" value="yes"'):
+            self.assertContains(response, text)
+        made.assert_not_called()
+        asked = self.make_more(garden, 'make_more', amount='1000', final='yes')
+        self.assertContains(asked, 'Make 1000 more Spark, for 100 test EVR and a small network fee. After that, no more Spark can ever be made.')
+        made.assert_not_called()
+        confirm_password_recently(self.client)
+        self.make_more(garden, 'make_more', amount='1000', final='yes')
+        made.assert_called_once_with(self.staff, garden, '1000', final=True)
+
+    def test_when_more_cannot_be_made(self):
+        garden = self.garden()
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        supply = self.stand_in('coin.supply_info', return_value=FIXED)
+        self.stand_in('views.parse_amount', side_effect=lambda typed, coin: Decimal(typed))
+        page = self.page('quibloom_manage_garden', garden.pk)
+        self.assertIn('Can never be made', page)
+        self.assertNotIn('id="make-more"', page)
+        self.assertIn('No more Spark can ever be made.', self.said(self.make_more(garden, amount='5')))
+        supply.return_value = {**SUPPLY, 'can_make_more': False, 'why_not': 'Only someone else can.'}
+        page = self.page('quibloom_manage_garden', garden.pk)
+        self.assertIn('Only someone else can.', page)
+        self.assertNotIn('value="check_more"', page)
+        supply.return_value = SUPPLY
+        self.assertIn('at most 21,000,000,000', self.said(self.make_more(garden, amount='20999999999')))
+        self.assertIn('you have 3.', self.said(self.make_more(garden, amount='5')))
+
     def test_pausing_and_opening(self):
         garden = self.garden()
         for step, status in (('pause', Garden.STATUS_PAUSED), ('open', Garden.STATUS_OPEN)):
@@ -859,6 +951,8 @@ class CreateTests(PageTestCase):
         PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.pot)
         self.stand_in('views.held_coins', return_value=self.HELD)
         self.stand_in('coin.call', return_value=None)
+        self.stored = self.stand_in('views.storage_is_ready', return_value=True)
+        self.stand_in('coin.is_reissuable', side_effect=lambda coin: coin == 'APPLES')
         self.stand_in('forms.normalize_coin', side_effect=str)
         self.stand_in('forms.coin_units', side_effect={'APPLES': 2, 'EVR': 8}.get)
         # parse_amount asks for the decimal places itself.
@@ -870,6 +964,8 @@ class CreateTests(PageTestCase):
         """The form as it comes, with some fields filled in differently."""
         form = self.client.get(self.address).context['form']
         fields = {name: form[name].value() for name in form.fields}
+        fields |= {f'details-{name}': form.details[name].value() for name in form.details.fields}
+        fields = {name: None if value is False else value for name, value in fields.items()}
         typed = {**fields, 'daily_gift': 'on', 'step': 'check', **changes}
         return {name: value for name, value in typed.items() if value is not None}
 
@@ -884,6 +980,78 @@ class CreateTests(PageTestCase):
         self.assertEqual((quote['title'], quote['coin']), ('Quibloom', 'PRACTICE/SPARK, a new coin'))
         self.assertEqual((quote['fund'], quote['most']), ('1,000,000,000 Spark', '248 Spark'))
         self.assertIn('100 test EVR', quote['cost'])
+
+    ICON = base64.b64encode(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR' + (32).to_bytes(4, 'big') * 2 + b'x' * 60_000).decode()
+
+    def test_the_details_of_a_new_coin(self):
+        create = self.stand_in('coin.create_garden', return_value=self.garden())
+        confirm_password_recently(self.client)
+        text = 'Two lines,\r\n"quoted" & <b>bold</b>'
+        checked = self.client.post(self.address, self.typed(
+            title='Orchard', new_name='PLUMS', reissuable='on',
+            **{'details-description': text, 'details-icon': self.ICON, 'details-website_url': 'https://example.com', 'details-forsale': 'on'},
+        ))
+        for shown in ('You can make more later', '<dt>Name</dt><dd>Plums</dd>', 'https://example.com', '&lt;b&gt;bold', 'data:image/png;base64'):
+            self.assertContains(checked, shown)
+        carried = {
+            unescape(name): unescape(value)
+            for name, value in re.findall(r'<input type="hidden" name="([\w-]+)" value="([^"]*)">', checked.content.decode())
+        }
+        self.client.post(self.address, {**carried, 'step': 'confirm'})
+        sent = create.call_args.kwargs
+        self.assertTrue(sent['reissuable'])
+        self.assertEqual(sent['details'], {
+            'name': 'Plums', 'type': 'Tokens', 'description': text,
+            'icon': self.ICON, 'website_url': 'https://example.com', 'forsale': True,
+        })
+        edited = self.client.post(self.address, {**carried, 'step': 'edit'})
+        self.assertContains(edited, self.ICON)
+        self.assertTrue(edited.context['form']['reissuable'].value())
+
+    def test_untouched_details_follow_the_game(self):
+        checked = self.client.post(self.address, self.typed(title='Orchard', new_name='RED_PLUMS'))
+        details = checked.context['quote']['details'].fields
+        self.assertEqual(details['name'], 'Red plums')
+        self.assertIn('The coin of Orchard, a game', details['description'])
+        self.assertContains(checked, 'No more can ever be made')
+        page = self.page('quibloom_create')
+        self.assertIn('data-description="The coin of {title}, a game', page)
+        self.assertIn('name="details-type" value="Tokens"', page)
+
+    def test_a_mistake_in_the_details(self):
+        response = self.client.post(self.address, self.typed(**{'details-website_url': 'example'}))
+        self.assertNotIn('quote', response.context)
+        self.assertContains(response, 'Something needs another look')
+        self.assertContains(response, 'This must be an http, https or ipfs URL')
+        # They are not used for a coin that exists already.
+        response = self.client.post(self.address, self.typed(
+            coin_choice='existing', coin='APPLES', deposit='20', **{'details-website_url': 'example'},
+        ))
+        self.assertIsNone(response.context['quote']['details'])
+        self.assertContains(response, 'Whoever has APPLES! can make more')
+
+    def test_file_storage_is_off(self):
+        self.stored.return_value = False
+        self.assertIn('IPFS Desktop', self.page('quibloom_create'))
+        create = self.stand_in('coin.create_garden')
+        confirm_password_recently(self.client)
+        for step in ('check', 'confirm'):
+            response = self.client.post(self.address, self.typed(title='My own', step=step))
+            self.assertContains(response, 'value="My own"')
+            self.assertIn('Nothing was sent', self.said(response))
+        create.assert_not_called()
+        self.assertIn('quote', self.client.post(self.address, self.typed(coin_choice='existing', coin='APPLES', deposit='20')).context)
+
+    def test_the_part_that_is_destroyed(self):
+        page = self.page('quibloom_create')
+        box = re.search(r'<input[^>]*name="burn_percent"[^>]*>', page).group()
+        for text in ('type="number"', 'value="0"', 'min="0"', 'max="100"', 'step="0.01"'):
+            self.assertIn(text, box)
+        self.assertRegex(page, r'<option value="APPLES"[^>]*data-reissuable="yes"')
+        checked = self.client.post(self.address, self.typed(burn_percent='2.50'))
+        self.assertContains(checked, '2.5%')
+        self.assertIn('burn_percent', self.errors(burn_percent='2.555')[0])
+        self.assertIn('burn_percent', self.errors(burn_percent='101')[0])
 
     def test_every_option_has_a_field(self):
         page = self.page('quibloom_create')

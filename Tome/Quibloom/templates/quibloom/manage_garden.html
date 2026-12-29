@@ -23,10 +23,14 @@
             <h2>Coin and fund</h2>
             <dl class="quib-facts">
                 <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network=testnet">{{ garden.coin }}</a>{% endif %}</dd></div>
+                {% if supply and supply.supply is not None %}
+                <div><dt>There are</dt><dd>{{ supply.supply|amount }} {{ coin }}</dd></div>
+                <div><dt>More of it later</dt><dd>{% if supply.reissuable %}Can be made{% else %}Can never be made{% endif %}</dd></div>
+                {% endif %}
                 {% if stats %}
                 <div><dt>In the reward fund</dt><dd>{{ stats.pot|amount }} {{ coin }}</dd></div>
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
-                <div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>
+                {% if garden.rules.burn_percent %}<div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>{% endif %}
                 <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ coin }}</dd></div>
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
@@ -48,6 +52,30 @@
                 <button type="submit"{% if not is_ready %} disabled{% endif %}>Add {{ coin }}</button>
             </form>
         </section>
+
+        {% if supply.reissuable %}
+        <section class="panel" id="make-more">
+            <h2>Make more {{ coin }}</h2>
+            {% if supply.can_make_more %}
+            <p class="muted">All of it goes in the reward fund. It costs {{ supply.cost|amount }} test EVR each time, which the network destroys, and a network fee of about {{ supply.fee|amount }}.</p>
+            <form method="post">
+                {% csrf_token %}
+                <div class="form-group">
+                    <label for="more">{{ coin }} to make</label>
+                    <input type="text" name="amount" id="more" inputmode="decimal" autocomplete="off">
+                </div>
+                <div class="quib-field quib-check">
+                    <label><input type="checkbox" name="final" value="yes"> Never again after this</label>
+                    <small>Then nobody can ever make more {{ coin }}. With no number above, only this changes.</small>
+                </div>
+                <button type="submit" name="step" value="check_more">Check it first</button>
+            </form>
+            {% else %}<p>{{ supply.why_not|default:"There is already as much as there can be." }}</p>{% endif %}
+            {% include "quibloom/_added.html" %}
+        </section>
+        {% elif supply.added %}
+        <section class="panel"><h2>More was made</h2>{% include "quibloom/_added.html" %}</section>
+        {% endif %}
     </div>
 
     <section class="panel">

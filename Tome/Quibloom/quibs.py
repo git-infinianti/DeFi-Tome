@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 
 METADATA_VERSION = 1
 WORD_LENGTH = 64
-# EVR in the vault of a quib for the network fee of its burn. That took 0.013 to 0.017 when measured.
+# EVR in the vault of a quib for the network fee of its burn. That took 0.013 to 0.022 when measured.
 BURN_RESERVE = Decimal('0.04')
 # A piece of EVR below this hardly pays for being spent. Anyone could send some to a vault.
 CRUMB = Decimal('0.01')

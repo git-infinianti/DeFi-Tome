@@ -13,11 +13,16 @@ a testnet node that this site can reach, IPFS running, and test EVR in an admin'
 
 | Coin | What it costs |
 |---|---|
-| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 test EVR. The whole supply goes in the reward fund, and more can never be made |
+| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 test EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |
 | A coin in your wallet, or EVR | What you put in the reward fund |
 
-Rewards, limits, prices, the part of each purchase that is destroyed, how much care a pet needs
-and how rare the special looks are all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
+A new coin gets the details that people see in the explorer: name, description, picture, website and
+every other field of the [metadata specification](ASSET_METADATA_SPEC.md). The form fills in a name, a
+type and a description. The rules of the game are added. All of it is on IPFS, so without IPFS a new
+coin can't be made. A picture is stored as soon as you choose it, everything else when you confirm.
+
+Rewards, limits, prices, the part of each purchase that is destroyed (0% unless you change it, with
+up to 2 decimal places), how much care a pet needs and how rare the special looks are all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
 form checks everything and shows it once more before it sends anything. **The rules are fixed
 from then on**, so that nobody's rewards change halfway. The game opens after the next block.
 
@@ -114,17 +119,33 @@ be above 0. Games opened before there was upkeep have none.
 
 ## When a coin runs out
 
-The supply of a new coin is fixed. All of it starts in the fund, and no more can be made. Purchases
-return part of their price and destroy the rest, and upkeep returns all of it. If more is earned than
+All of a new coin starts in the fund. Purchases and upkeep return to it. If the game destroys a part of
+each purchase, that part doesn't come back. If more is earned than
 comes back, the fund can still run empty. Then nothing is lost:
 
 - Collecting waits. Earned coins stay counted, and are paid once the fund has enough again. That
-  takes upkeep from wallets, purchases, or a deposit by an admin on the page of the game.
+  takes upkeep from wallets, purchases, a deposit by an admin, or [making more](#making-more-of-a-coin).
 - Earned coins can still pay upkeep. That needs no coins from the fund.
 - No quib leaves for unpaid upkeep while the fund owes its player more than it holds. It gets 24 more
   hours each time.
 
 Destroyed coins never come back. A game with a high part destroyed therefore needs more deposits.
+
+### Making more of a coin
+
+This works only when the coin is **reissuable** on the network. For a new coin, tick "Let me make more
+later" when you open the game. Without it the number is fixed for good. A coin that already existed
+keeps what its maker chose, and the form shows which it is. EVR can't be made here.
+
+On the page of the game in Casino admin, type how much to make and check it. It costs 100 test EVR,
+which the network destroys, and a network fee. The admin pays both. All that is made goes in the
+reward fund, up to 21,000,000,000 in all. The page of the coin shows players that more can be made,
+and when it was.
+
+- The owner token of a coin made for a game stays in the fund of that game, so any casino admin can
+  make more there. For any other coin, the admin needs `NAME!` in their own wallet.
+- "Never again after this" fixes the number for good. It can't be undone, and works without making more.
+- What people read about a coin made here is stored again with the new number. That of other coins stays.
 
 ## How coins move
 
@@ -180,5 +201,5 @@ waiting for a visit.
     python scripts/e2e_practice.py --evrmored /path/to/evrmored --only quibloom
 
 Not tested yet: a real IPFS node (the checks use one in memory), the public test network (they use
-a private one), Evrmore 2.0, upkeep over real days (the checks move the clock), several web server processes under load, and a long outage of a
-server that is in use.
+a private one), Evrmore 2.0, upkeep over real days (the checks move the clock), several web server
+processes under load, and a long outage of a server that is in use.

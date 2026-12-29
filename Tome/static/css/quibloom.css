@@ -72,8 +72,6 @@
 .quib-stepper input::-webkit-inner-spin-button { display: none; }
 
 .quib-total {
-    position: sticky;
-    bottom: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -82,6 +80,10 @@
     border-top: 1px solid var(--app-line-strong);
     background: var(--app-surface);
 }
+
+/* Stays in sight once something is chosen, and never lies over a row that is being used. */
+.quib-shop:has(.is-chosen) .quib-total { position: sticky; bottom: 0; }
+.quib-stepper > * { scroll-margin-bottom: 11rem; }
 
 .quib-total p { margin: 0; font-variant-numeric: tabular-nums; }
 .quib-total small { display: block; color: var(--app-warning); }
@@ -93,7 +95,7 @@
 /* ---------- How Spark works ---------- */
 
 .quib-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin: 0 0 1.5rem; }
-.quib-stats dd { margin: 0; }
+.quib-stats dd { margin: 0; font-size: 1.3rem; }
 
 .quib-loop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr); align-items: center; gap: 2.25rem; margin: 0; padding: 0; list-style: none; }
 .quib-loop > li { position: relative; }
@@ -252,6 +254,12 @@
 .quib-gallery img { width: 100%; }
 .quib-gallery strong { overflow-wrap: anywhere; line-height: 1.3; }
 .quib-pages { display: flex; align-items: center; justify-content: center; gap: 1rem; }
+
+.quib-if-new > .quib-check { margin-top: 1.25rem; }
+.quibloom .panel ul + h3 { margin-top: 1.5rem; }
+#coin-details .field { margin-bottom: 1rem; }
+#make-more .quib-check { margin: 0 0 1rem; }
+.quib-added { margin-top: 1rem; }
 
 /* ---------- Upkeep ---------- */
 
