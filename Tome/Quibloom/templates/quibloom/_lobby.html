@@ -5,7 +5,7 @@
     <img src="{% static 'images/quibloom.webp' %}" alt="Four small pets on a hill at night" width="1024" height="500" loading="lazy">
     <div>
         <h2>Quibloom</h2>
-        <p>Hatch a small pet, look after it and earn coins to spend or trade. There is no betting here.</p>
+        <p>Hatch a quib, a small pet that looks like no other. Look after it and earn coins to spend or trade. There is no betting here. A quib costs a little over 5 test EVR, and one that is neglected leaves for good.</p>
         {% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'quibloom_create' %}">Open a new game</a><a class="btn" href="{% url 'quibloom_manage' %}">Manage games</a></div>{% endif %}
     </div>
     {% if games %}
@@ -16,6 +16,7 @@
             <p>{% if game.rules.care_per_hour %}Good care earns up to {{ game.rules.care_per_hour|amount }} {{ game.coin_name }} an hour.{% else %}Catch lights with your pet to earn {{ game.coin_name }}.{% endif %}</p>
             <div class="page-actions">
                 <a class="play-link" href="{% url 'quibloom' game.pk %}" aria-label="Play {{ game.title }}">Play</a>
+                <a class="btn" href="{% url 'quibloom_quibs' game.pk %}">Quibs</a>
                 <a class="btn" href="{% url 'quibloom_coin' game.pk %}">About {{ game.coin_name }}</a>
             </div>
         </li>

@@ -15,9 +15,9 @@ from django.urls import reverse
 from Practice.models import ChainAction
 from Wallet.models import UserWallet, WalletAddress
 
-from . import game, options, proof, rules
-from .care import BABY_FORMS, EGG, EVOLVED, GONE, HOUR, Pet
-from .models import Garden, Keeper, ProofEntry
+from . import art, draw, game, options, proof, rules
+from .care import EGG, EVOLVED, GONE, HOUR
+from .models import Garden, Keeper, ProofEntry, Quib, QuibMove
 from .test_round import play
 
 NOON = datetime(2026, 12, 28, 12, tzinfo=datetime_timezone.utc)
@@ -37,6 +37,21 @@ def open_garden(*, units=0, coin='PRACTICE/SPARK', **values):
         rules_hash=proof.rules_hash(chosen, coin), pot=pot, status=Garden.STATUS_OPEN, created_by=admin,
         open_action=ChainAction.objects.create(user=admin, kind='test', summary='test', txid=f'garden{number}'),
     )
+
+
+def give_quib(garden, user):
+    """A quib as it is once its asset was paid for. Its egg is in the game."""
+    asset = f'PRACTICE#QUIB-{next(_numbers):08}'
+    secret = draw.new_secret()
+    rarity, traits = draw.draw(secret, 'word', asset, draw.chances(garden.rules))
+    with transaction.atomic():
+        keeper = game.locked_keeper(garden, user)
+        quib = Quib.objects.create(
+            garden=garden, keeper=keeper, status=Quib.STATUS_MAKING, secret=secret, commitment=draw.commitment(secret),
+            word='word', rarity=rarity, traits=traits, looks_key=draw.looks_key(traits), asset=asset,
+        )
+        game.start_quib(keeper, quib)
+    return quib
 
 
 class PlayerMixin:
@@ -70,6 +85,9 @@ class PlayerMixin:
         return str(caught.exception)
 
     def hatch(self, utc_offset=0):
+        """Hatch a quib. A player who has none gets one first."""
+        if game.needs_quib(game.keeper_for(self.garden, self.user)):
+            give_quib(self.garden, self.user)
         return self.act('hatch', utc_offset=utc_offset)
 
     def play_round(self, **how):
@@ -93,37 +111,48 @@ class PlayerMixin:
         keeper.care_log = []
         keeper.save()
 
+    def quib(self):
+        return Quib.objects.filter(garden=self.garden, keeper__user=self.user).last()
+
+    def take_out(self):
+        """What taking a quib out means in the game, without a network."""
+        with transaction.atomic():
+            keeper = game.locked_keeper(self.garden, self.user)
+            quib = game.current_quib(keeper)
+            quib.pet, quib.status = game.stop_quib(keeper), Quib.STATUS_OUT
+            quib.save()
+        return quib
+
+    def bring_in(self, quib, user=None):
+        with transaction.atomic():
+            keeper = game.locked_keeper(self.garden, user or self.user)
+            number = next(_numbers)
+            QuibMove.objects.create(quib=quib, keeper=keeper, kind=QuibMove.KIND_BRING_IN, action=ChainAction.objects.create(
+                user=keeper.user, kind='test', summary='test', txid=f'bring{number}', status='sent',
+            ))
+            game.resume_quib(keeper, quib)
+
+    def let_go(self):
+        """The pet leaves for good, after days alone."""
+        self.wait(days=10)
+        return self.visit()
+
     def give(self, **items):
         with transaction.atomic():
             game.add_items(game.locked_keeper(self.garden, self.user), items)
 
 
 class CareTests(PlayerMixin, TestCase):
-    def test_a_new_player_gets_an_egg_and_a_starter_bag(self):
+    def test_a_new_player_needs_a_quib_and_gets_a_starter_bag(self):
         state = self.state()
+        self.assertEqual((state['needs_quib'], state['quib'], state['next_baby']), (True, None, ''))
         self.assertEqual(state['pet']['stage'], EGG)
-        self.assertIn(state['next_baby'], BABY_FORMS)
+        self.assertIn('24 hours', state['burn_rule'])
         self.assertEqual({item: n for item, n in state['bag'].items() if n}, rules.STARTER)
         self.assertEqual(state['now'], NOON.timestamp())
         self.assertEqual((state['earned'], state['catches_left_today']), ('0', 200))
         self.assertEqual((state['coin'], state['prices']['skip_hour'], state['per_catch']), ('SPARK', '250', '1'))
         self.assertEqual((state['round'], state['paused'], state['speed_percent']), (None, False, 100))
-
-    def test_the_announced_baby_hatches(self):
-        baby = self.state()['next_baby']
-        events, state = self.hatch(utc_offset=99 * HOUR)
-        self.assertEqual(events, ['hatched'])
-        self.assertEqual((state['pet']['form'], state['next_baby']), (baby, ''))
-        self.assertEqual(state['pet']['utc_offset'], 14 * HOUR)
-        self.refused('hatch', utc_offset=0)
-
-    def test_unseen_babies_are_twice_as_likely(self):
-        pet = Pet()
-        pet.babies = ['minquib']
-        with patch('Quibloom.game.random.choice', side_effect=lambda hat: hat) as choice:
-            game._next_baby(pet)
-        hat = choice.call_args.args[0]
-        self.assertEqual([hat.count(kind) for kind in BABY_FORMS], [1, 2, 2, 2])
 
     def test_feeding_and_wiping_use_up_items_unless_refused(self):
         self.hatch()
@@ -178,17 +207,6 @@ class CareTests(PlayerMixin, TestCase):
                                  ('round_start', {'width': 328, 'height': 500}), ('use', {'item': 'skip_day'})):
                 self.refused(action, **data)
 
-    def test_new_egg_keeps_the_bag_and_ends_the_round(self):
-        self.hatch()
-        self.wait(hours=1)
-        self.act('round_start', width=328, height=500)
-        state = self.act('new_egg')[1]
-        self.assertEqual(state['pet']['stage'], EGG)
-        self.assertIn(state['next_baby'], BABY_FORMS)
-        self.assertEqual(len(state['pet']['babies']), 1)
-        self.assertIsNone(state['round'])
-        self.refused('round_end', taps=[], end=1200)
-
 
 class HelpTests(PlayerMixin, TestCase):
     def test_one_gift_a_day_from_seven_in_the_morning(self):
@@ -213,20 +231,19 @@ class HelpTests(PlayerMixin, TestCase):
         self.hatch(-14 * HOUR)
         gifts = 0
         for offset in (14, -14, 14, -14, 14):
-            self.act('new_egg')
+            self.take_out()
             self.hatch(offset * HOUR)
             gifts += self.state()['gift']
         self.assertLessEqual(gifts, 2)
         self.assertLessEqual(self.keeper().bag['sun_drop'], 6)
 
-    def test_rescue_only_when_there_is_nothing_else(self):
+    def test_rescue_only_when_the_bag_has_nothing(self):
         self.hatch()
         empty = {'food': 0.0, 'joy': 0.0, 'clean': 0.0}
         self.change_pet(**empty)
         self.assertFalse(self.state()['rescue'])
-        self.change_keeper(bag={}, earned_sats=10 * proof.SATS)
-        self.assertFalse(self.state()['rescue'])
-        self.change_keeper(earned_sats=10 * proof.SATS - 1)
+        # Even a player who could collect may have no EVR for the network fee.
+        self.change_keeper(bag={}, earned_sats=1000 * proof.SATS)
         events, state = self.visit()
         self.assertEqual((events, state['rescue']), (['rescue'], True))
         self.assertEqual([state['bag'][item] for item in rules.STARTER], [1, 1, 1])
@@ -392,7 +409,7 @@ class RoundTests(PlayerMixin, TestCase):
 
     def test_the_daily_limit_starts_again_at_midnight_utc(self):
         self.moment = NOON - timedelta(minutes=5)
-        self.act('new_egg')
+        self.take_out()
         self.hatch(utc_offset=12 * HOUR - 6 * HOUR)
         self.moment = NOON
         self.change_pet(joy=50.0)
@@ -452,12 +469,144 @@ class PauseTests(PlayerMixin, TestCase):
         self.assertEqual((self.keeper().earned_sats, self.keeper().care_sats), (worth, 0))
 
 
+class QuibTests(PlayerMixin, TestCase):
+    def test_an_egg_keeps_its_secret_until_it_hatches(self):
+        quib = give_quib(self.garden, self.user)
+        state = self.state()
+        self.assertFalse(state['needs_quib'])
+        self.assertEqual(state['next_baby'], quib.traits['kind'])
+        shown = state['quib']
+        self.assertEqual((shown['asset'], shown['name'], shown['rarity'], shown['rarity_name']), (quib.asset, None, None, None))
+        self.assertEqual(list(shown['looks']), ['egg'])
+        events, state = self.act('hatch', utc_offset=99 * HOUR)
+        self.assertEqual(events, ['hatched'])
+        self.assertEqual((state['pet']['form'], state['next_baby']), (quib.traits['kind'], ''))
+        self.assertEqual(state['pet']['utc_offset'], 14 * HOUR)
+        shown = state['quib']
+        self.assertEqual((shown['rarity'], shown['rarity_name']), (quib.rarity, rules.RARITIES[quib.rarity]))
+        self.assertEqual((shown['name'], len(shown['looks'])), (art.title(quib.traits), 5))
+        self.refused('hatch', utc_offset=0)
+
+    def test_nothing_hatches_before_it_is_paid_for(self):
+        self.assertIn('need a quib', self.refused('hatch', utc_offset=0))
+        keeper = game.keeper_for(self.garden, self.user)
+        quib = Quib.objects.create(garden=self.garden, keeper=keeper, secret='s', commitment='c')
+        state = self.state()
+        self.assertEqual((state['needs_quib'], state['quib']), (True, None))
+        self.refused('hatch', utc_offset=0)
+        quib.status = Quib.STATUS_MAKING
+        quib.save()
+        state = self.state()
+        self.assertEqual((state['needs_quib'], state['quib']['status'], state['quib']['looks']), (False, 'making', {}))
+        self.assertIn('being made', self.refused('hatch', utc_offset=0))
+
+    def test_there_are_no_free_eggs(self):
+        self.hatch()
+        self.assertIn('new quib', self.refused('new_egg'))
+
+    def test_a_quib_that_leaves_is_written_down_once(self):
+        self.hatch()
+        events, state = self.let_go()
+        self.assertIn('left', events)
+        quib = self.quib()
+        self.assertEqual(quib.status, Quib.STATUS_LEFT)
+        # Empty after 9 and 11 hours or so, and then a day of neglect. Not when somebody looked.
+        self.assertLess(quib.left_at, NOON + timedelta(hours=40))
+        self.assertEqual(quib.left_entry.data['quib'], quib.asset)
+        self.assertEqual((state['needs_quib'], state['quib']['status'], state['quib']['asset']), (True, 'left', quib.asset))
+        self.assertGreater(self.keeper().earned_sats, 0)
+        self.wait(days=1)
+        self.state()
+        self.assertEqual(self.quib().left_entry, quib.left_entry)
+        self.assertIn('new one', self.refused('feed', kind='sun'))
+
+    def test_a_new_quib_follows_and_the_collection_stays(self):
+        self.hatch()
+        self.wait(hours=1)
+        self.act('round_start', width=328, height=500)
+        self.let_go()
+        bag = self.keeper().bag
+        baby = self.keeper().pet['babies']
+        second = give_quib(self.garden, self.user)
+        state = self.state()
+        self.assertEqual((state['pet']['stage'], state['quib']['asset'], state['round']), (EGG, second.asset, None))
+        self.assertEqual((state['pet']['babies'], self.keeper().bag), (baby, bag))
+
+    def test_a_pet_without_a_quib_lives_on(self):
+        self.hatch()
+        self.quib().delete()
+        self.wait(hours=4)
+        state = self.act('feed', kind='sun')[1]
+        self.assertEqual((state['needs_quib'], state['quib']), (False, None))
+        self.assertTrue(self.let_go()[1]['needs_quib'])
+        self.assertNotIn('quib', ProofEntry.objects.last().data)
+
+    def test_time_stands_still_outside_of_the_game(self):
+        self.hatch()
+        self.wait(hours=4)
+        quib = self.take_out()
+        self.assertAlmostEqual(quib.pet['food'], 44)
+        state = self.state()
+        self.assertEqual((state['needs_quib'], state['pet']['stage'], state['pet']['babies']), (True, EGG, quib.pet['babies']))
+        earned = self.keeper().earned_sats
+        self.assertGreater(earned, 0)
+        self.wait(days=30)
+        self.assertEqual(self.state()['earned'], proof.plain(earned // proof.SATS))
+        self.bring_in(quib)
+        state = self.state()
+        self.assertAlmostEqual(state['pet']['food'], 44)
+        self.assertEqual((state['quib']['asset'], state['needs_quib']), (quib.asset, False))
+        self.assertEqual(self.keeper().earned_sats, earned)
+        self.wait(hours=1)
+        self.assertAlmostEqual(self.state()['pet']['food'], 30)
+
+    def test_somebody_else_can_bring_it_in(self):
+        self.hatch()
+        self.wait(hours=1)
+        quib = self.take_out()
+        other = get_user_model().objects.create_user('omar')
+        self.bring_in(quib, other)
+        state = game.state(self.garden, other)
+        self.assertEqual((state['quib']['asset'], state['pet']['babies']), (quib.asset, [quib.traits['kind']]))
+        self.assertTrue(self.state()['needs_quib'])
+
+    def test_an_egg_can_go_out_and_in(self):
+        quib = give_quib(self.garden, self.user)
+        self.take_out()
+        self.assertEqual(self.state()['next_baby'], '')
+        self.bring_in(self.quib())
+        self.assertEqual(self.hatch()[1]['pet']['form'], quib.traits['kind'])
+
+    def test_a_quib_cannot_replace_a_pet_or_go_out_twice(self):
+        self.hatch()
+        quib = self.take_out()
+        with self.assertRaises(game.GameError):
+            self.take_out_again()
+        give_quib(self.garden, self.user)
+        self.act('hatch', utc_offset=0)
+        with self.assertRaises(game.GameError):
+            self.bring_in(quib)
+
+    def take_out_again(self):
+        with transaction.atomic():
+            game.stop_quib(game.locked_keeper(self.garden, self.user))
+
+    def test_a_quib_that_left_cannot_be_taken_out(self):
+        self.hatch()
+        self.wait(days=10)
+        with self.assertRaises(game.GameError):
+            self.take_out()
+        self.state()
+        self.assertEqual(self.quib().status, Quib.STATUS_LEFT)
+
+
 class TwoGamesTests(PlayerMixin, TestCase):
     def test_each_game_has_its_own_pet_bag_and_rules(self):
         self.hatch()
         self.wait(hours=2)
         other = open_garden(needs_speed=400, daily_gift=False)
         self.assertEqual(game.state(other, self.user)['pet']['stage'], EGG)
+        give_quib(other, self.user)
         game.act(other, self.user, 'hatch', {'utc_offset': 0})
         self.wait(hours=1)
         self.assertAlmostEqual(game.state(other, self.user)['pet']['food'], 44)
@@ -493,6 +642,7 @@ class ApiTests(PlayerMixin, TestCase):
         self.assertIn('no-store', response['Cache-Control'])
 
     def test_a_refused_action_still_gives_the_state_and_what_happened(self):
+        give_quib(self.garden, self.user)
         self.post('{"action": "hatch", "utc_offset": 0}')
         self.wait(hours=11)
         self.change_keeper(bag={'sun_drop': 1})
@@ -517,6 +667,7 @@ class ApiTests(PlayerMixin, TestCase):
             self.assertEqual(self.post(body).status_code, 400, body[:20])
 
     def test_hostile_values_change_nothing(self):
+        give_quib(self.garden, self.user)
         self.post('{"action": "hatch", "utc_offset": 0}')
         self.wait(hours=3)
         self.post('{"action": "round_start", "width": 328, "height": 500}')
@@ -538,6 +689,7 @@ class ApiTests(PlayerMixin, TestCase):
         self.assertEqual(after.round_seed, before.round_seed)
 
     def test_hostile_rounds_are_refused(self):
+        give_quib(self.garden, self.user)
         self.post('{"action": "hatch", "utc_offset": 0}')
         self.wait(hours=3)
         for taps, end in (('null', '1200'), ('[1]', '1200'), ('[[1,2]]', '1200'), ('[[1,2,true]]', '1200'), ('[[1,NaN,2]]', '1200'),
@@ -549,6 +701,7 @@ class ApiTests(PlayerMixin, TestCase):
         self.assertFalse(ProofEntry.objects.exists())
 
     def test_the_answer_to_a_round_has_its_result(self):
+        give_quib(self.garden, self.user)
         self.post('{"action": "hatch", "utc_offset": 0}')
         self.wait(hours=3)
         self.post('{"action": "round_start", "width": 328, "height": 500}')
@@ -561,6 +714,7 @@ class ApiTests(PlayerMixin, TestCase):
         self.assertEqual(self.client.get(reverse('quibloom_state', args=[0])).status_code, 404)
 
     def test_hostile_utc_offset_does_not_hatch(self):
+        give_quib(self.garden, self.user)
         for value in ('null', 'true', '"1"', 'NaN', '1e999', '9' * 500):
             self.assertFalse(self.post('{"action": "hatch", "utc_offset": %s}' % value).json()['ok'])
         self.assertEqual(self.keeper().pet['stage'], EGG)

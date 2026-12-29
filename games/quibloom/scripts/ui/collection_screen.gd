@@ -15,7 +15,6 @@ const SHADE := "shader_type canvas_item;
 void fragment() { COLOR = vec4(0.27, 0.28, 0.45, step(0.6, COLOR.a)); }"
 
 var back_button: Button
-var egg_button: Button
 var detail: Label
 var cards: Dictionary[String, Dictionary] = {}
 
@@ -41,8 +40,6 @@ func _ready() -> void:
 	detail.custom_minimum_size.y = 40
 	detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	v.add_child(detail)
-	egg_button = UiTheme.button("Start a new egg", "Button", go.emit.bind("confirm_egg"))
-	v.add_child(egg_button)
 
 
 ## A baby and its three grown forms in one row.

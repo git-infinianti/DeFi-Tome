@@ -14,7 +14,7 @@ from datetime import datetime, timezone as datetime_timezone
 from decimal import Decimal
 
 from . import options
-from .care import BABY, HOUR, NEEDS, WIPE, Pet, as_number
+from .care import BABY, GONE, HOUR, NEEDS, WIPE, Pet, as_number
 from .models import ProofEntry
 from .round import MAX_SIDE, MAX_TAPS, MAX_TICKS, MIN_SIDE, TICKS, RoundError, replay
 from .rules import SKIP_HOURS
@@ -23,6 +23,8 @@ VERSION = 1
 SATS = 100_000_000
 # Seconds that the clocks of the site and the browser may differ in a round.
 CLOCK_SLACK = 2
+# In the pet that care starts from, and in its entry: the transaction that brought a pet into the game.
+BROUGHT_IN = 'brought_in'
 # What may differ between the end of one care and the start of the next: time stands still while a game is paused.
 NOT_CHAINED = ('last_time',)
 
@@ -102,16 +104,18 @@ def seal_care(keeper):
     """Turn the open care of a locked keeper into an entry, up to their last visit.
 
     What it is worth comes from playing it again, so a check of the proof gets the same amount.
+    Returns the entry, or None when there was nothing to keep.
     """
     if not keeper.care_from:
-        return
+        return None
+    entry = None
     values, until = keeper.garden.rules, keeper.pet['last_time']
     pet = play_care(keeper.care_from, keeper.care_log, until, values)
     if until > keeper.care_from['last_time'] or keeper.care_log:
         amount = care_worth(pet.care_points, values)
-        ProofEntry.objects.create(
+        entry = ProofEntry.objects.create(
             keeper=keeper, kind=ProofEntry.KIND_CARE, amount_sats=amount,
-            data={'pet': keeper.care_from, 'until': until, 'log': keeper.care_log},
+            data=_care_data(keeper, until),
         )
         keeper.earned_sats += amount
         bonus = sats(values['grown_bonus'])
@@ -126,6 +130,19 @@ def seal_care(keeper):
     keeper.care_log = []
     keeper.care_sats = 0
     keeper.save()
+    return entry
+
+
+def _care_data(keeper, until):
+    start = dict(keeper.care_from)
+    brought_in = start.pop(BROUGHT_IN, '')
+    data = {'pet': start, 'until': until, 'log': keeper.care_log}
+    if brought_in:
+        data[BROUGHT_IN] = brought_in
+    quib = keeper.quibs.filter(status='playing').first()
+    if quib:
+        data['quib'] = quib.asset
+    return data
 
 
 # The proof of a payout
@@ -263,27 +280,38 @@ def ticks_allowed(started, ended):
 
 def _check_care(proof):
     values, cares = options.from_json(proof['rules']), _entries(proof, 'care')
-    before, earlier = None, bool(proof['previous'])
-    seconds, actions = 0, 0
+    before, before_quib, earlier = None, None, bool(proof['previous'])
+    seconds, actions, brought_in = 0, 0, 0
     for number, entry in enumerate(cares, 1):
         data, name = entry['data'], f'Care {number}'
         start, log, until = data['pet'], data['log'], data['until']
-        times = [start['last_time'], *(line[0] for line in log), until]
-        _need(all(as_number(time) is not None for time in times) and times == sorted(times), f'{name}: the times are not in order.')
-        if not _is_newborn(start):
+        _need_in_order(start, log, until, name)
+        quib = data.get('quib')
+        if data.get(BROUGHT_IN):
+            _need(isinstance(data[BROUGHT_IN], str) and quib, f'{name}: it does not say which quib was brought in.')
+            brought_in += 1
+        elif not _is_newborn(start):
             # A pet that was there before must be the one that the last care ended with.
-            _need(_same_pet(before, start) if before else earlier, f'{name}: the pet does not come from the care before.')
+            _need(before_quib == quib and _same_pet(before, start) if before else earlier,
+                  f'{name}: the pet does not come from the care before.')
         _need(before is None or start['last_time'] >= before['last_time'], f'{name}: it began before the last care had ended.')
         try:
             pet = play_care(start, log, until, values)
         except ValueError:
             raise Wrong(f'{name}: something was done that the pet would have refused.') from None
         _need(sats(_amount(entry['amount'])) == care_worth(pet.care_points, values), f'{name}: lived again, it is worth another amount.')
-        before = pet.to_dict()
+        before, before_quib = pet.to_dict(), quib
         seconds += until - start['last_time']
         actions += len(log)
     if cares:
-        return f'{_count(round(seconds / HOUR), "hour")} of care lived again, with {_count(actions, "action")}.'
+        return f'{_count(round(seconds / HOUR), "hour")} of care lived again, with {_count(actions, "action")}.' + (
+            f' {_count(brought_in, "quib")} came into the game from a wallet.' if brought_in else ''
+        )
+
+
+def _need_in_order(start, log, until, name):
+    times = [start['last_time'], *(line[0] for line in log), until]
+    _need(all(as_number(time) is not None for time in times) and times == sorted(times), f'{name}: the times are not in order.')
 
 
 def _is_newborn(pet):
@@ -323,3 +351,59 @@ def _check_total(proof):
         parts.append(f'{plain(carried_in)} left over from before')
     detail = f'{" and ".join(parts)}, {plain(amount)} {_coin(proof)} paid'
     return f'{detail}, {plain(carried_out)} kept for next time.' if carried_out else f'{detail}.'
+
+
+# The proof that a quib left
+
+def leaving_proof(quib):
+    """All that is needed to see for yourself that a quib left for good, before and after its asset is burned."""
+    garden, entry = quib.garden, quib.left_entry
+    return {
+        'version': VERSION, 'game': garden.title, 'asset': quib.asset, 'coin': garden.coin,
+        'rules': garden.options, 'rules_hash': rules_hash(garden.options, garden.coin),
+        'entry': {'kind': entry.kind, 'amount': plain(coins(entry.amount_sats)), 'data': entry.data},
+    }
+
+
+def check_leaving(document):
+    """Live the last care of a quib again. Returns (whether it really left, [(what, detail, whether it is right)])."""
+    findings = []
+    for label, check in (('Rules', _check_leaving_rules), ('Leaving', _check_left)):
+        try:
+            detail, ok = check(document), True
+        except Wrong as wrong:
+            detail, ok = str(wrong), False
+        except Exception:  # A forged document can hold anything.
+            detail, ok = 'This part cannot be read.', False
+        findings.append((label, detail, ok))
+    return all(ok for _label, _detail, ok in findings), findings
+
+
+def _check_leaving_rules(document):
+    return _check_rules({**document, 'entries': [document['entry']]})
+
+
+def _check_left(document):
+    values, entry = options.from_json(document['rules']), document['entry']
+    data, asset = entry['data'], document['asset']
+    _need(entry['kind'] == 'care', 'This is not a record of care.')
+    _need(isinstance(asset, str) and asset and data['quib'] == asset, 'The care was for another quib.')
+    start, log, until = data['pet'], data['log'], data['until']
+    _need_in_order(start, log, until, 'The care')
+    try:
+        pet = play_care(start, log, until, values)
+    except ValueError:
+        raise Wrong('Something was done that the pet would have refused.') from None
+    _need(Pet.from_dict(start).is_alive(), 'The pet was not alive when this care began.')
+    _need(pet.stage == GONE, 'Lived again, the pet is still there, so its asset must not be burned.')
+    # During a skip, all happens at the moment at which the skip was used.
+    left = [time for time, event in pet.happened if event == 'left'] or [log[-1][0]]
+    empty = ' and '.join(need for need in NEEDS if getattr(pet, need) <= 0)
+    return (
+        f'Lived again, the pet leaves on {_moment(left[-1])}, after {_count(values["leave_hours"], "hour")} '
+        f'in a row in which two or more needs were empty. At the end these were empty: {empty}.'
+    )
+
+
+def _moment(time):
+    return f'{datetime.fromtimestamp(time, datetime_timezone.utc):%d %b %Y, %H:%M} UTC'

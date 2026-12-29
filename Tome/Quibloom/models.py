@@ -102,6 +102,108 @@ class Keeper(models.Model):
         return f'Keeper(garden_id={self.garden_id}, user_id={self.user_id})'
 
 
+class Quib(models.Model):
+    """One pet as a one-of-a-kind asset with its own look, paid for by a player.
+
+    The draw is fixed before anybody can see it: commitment is shown first, the player adds a word,
+    and secret and word together decide the look. See draw.py.
+    """
+
+    STATUS_OFFERED = 'offered'
+    STATUS_MAKING = 'making'
+    STATUS_PLAYING = 'playing'
+    STATUS_LEFT = 'left'
+    STATUS_BURNED = 'burned'
+    STATUS_OUT = 'out'
+    STATUS_CHOICES = (
+        (STATUS_OFFERED, 'Not paid for yet'),
+        (STATUS_MAKING, 'Being made'),
+        (STATUS_PLAYING, 'In the game'),
+        (STATUS_LEFT, 'Left, about to be burned'),
+        (STATUS_BURNED, 'Left and burned'),
+        (STATUS_OUT, 'In a wallet'),
+    )
+    # A player has at most one of these in a game.
+    CURRENT_STATUSES = (STATUS_OFFERED, STATUS_MAKING, STATUS_PLAYING)
+
+    garden = models.ForeignKey(Garden, on_delete=models.PROTECT, related_name='quibs')
+    # Who looks after it, or did last. While it is out, its owner can be anyone.
+    keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='quibs')
+    status = models.CharField(max_length=8, choices=STATUS_CHOICES, default=STATUS_OFFERED, db_index=True)
+
+    secret = models.CharField(max_length=64)
+    commitment = models.CharField(max_length=64)
+    # Set once, by the first attempt to pay, so that trying again never gives another draw.
+    word = models.CharField(max_length=64, blank=True)
+    # The rest is empty until the draw.
+    rarity = models.PositiveSmallIntegerField(null=True, blank=True)
+    traits = models.JSONField(default=dict)
+    # Fingerprint of what can be seen of the traits. No two quibs share one.
+    looks_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    asset = models.CharField(max_length=32, unique=True, null=True, blank=True)
+    # Where the asset is while it plays, with the EVR its player put there for the fee of the next move or of
+    # the burn. What that does not use goes back to them.
+    vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    image_cid = models.CharField(max_length=100, blank=True)
+    metadata_cid = models.CharField(max_length=100, blank=True)
+
+    # The pet while it is out: time stands still for it.
+    pet = models.JSONField(default=dict)
+    left_at = models.DateTimeField(null=True, blank=True)
+    # The care in which it left, which is played again before the asset is burned.
+    left_entry = models.ForeignKey('ProofEntry', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    burn_proof_cid = models.CharField(max_length=100, blank=True)
+    burn_proof = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('id',)
+        constraints = [models.UniqueConstraint(
+            fields=('keeper',), condition=models.Q(status__in=('offered', 'making', 'playing')),
+            name='quibloom_one_current_quib',
+        )]
+
+    def __str__(self):
+        return self.asset or f'Quib {self.pk}'
+
+
+class QuibMove(models.Model):
+    """A transaction that makes, moves or burns the asset of a quib."""
+
+    KIND_MAKE = 'make'
+    KIND_BURN = 'burn'
+    KIND_TAKE_OUT = 'take_out'
+    KIND_BRING_IN = 'bring_in'
+    KIND_CHOICES = (
+        (KIND_MAKE, 'Made'), (KIND_BURN, 'Burned'), (KIND_TAKE_OUT, 'Taken out'), (KIND_BRING_IN, 'Brought in'),
+    )
+
+    quib = models.ForeignKey(Quib, on_delete=models.PROTECT, related_name='moves')
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES)
+    # Who takes care of it after bring_in, and who asked for the move otherwise.
+    keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='+')
+    action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
+    # When its result was put into effect in the game.
+    settled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('id',)
+
+
+class Heartbeat(models.Model):
+    """The last moment the site is known to have been running. One row, with id 1."""
+
+    beat_at = models.DateTimeField()
+
+
+class Outage(models.Model):
+    """A time in which the site was not running. Time stands still for every pet, so nobody loses a quib to it."""
+
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+
+
 class Payout(models.Model):
     """Earned coins sent to a player's wallet. Whether it went through is in its action."""
 
@@ -112,8 +214,6 @@ class Payout(models.Model):
     proof_cid = models.CharField(max_length=100)
     # The same proof, so that it can be checked while IPFS is off.
     proof = models.JSONField(default=dict)
-    # The game paid the network fee, rather than the player.
-    fee_paid_by_game = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -155,7 +255,6 @@ class Order(models.Model):
     total = models.DecimalField(max_digits=20, decimal_places=8)
     burned = models.DecimalField(max_digits=20, decimal_places=8)
     action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
-    fee_paid_by_game = models.BooleanField(default=False)
     # When the items were put in the bag. Empty while nobody knows whether the payment went through.
     delivered_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

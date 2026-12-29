@@ -10,14 +10,16 @@ from django.test import TestCase
 
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import fail_action, refresh_actions
-from Practice.chain import EVR, AtomicTransaction, NodeUnavailable, Output, Party, PracticeError, to_amount, to_sats
+from Practice.chain import (
+    EVR, ISSUE_COSTS, AtomicTransaction, NodeUnavailable, Output, Party, PracticeError, to_amount, to_sats,
+)
 from Practice.models import ChainAction, PracticeIssuer
 from Wallet.models import UserWallet, WalletAddress
 from Wallet.rpc import TRANSACTION_ABSENT, BroadcastUncertain, TransactionRejected
 
 from . import coin, game, options, proof
 from .models import Garden, Keeper, Order, Payout, ProofEntry
-from .test_game import NOON
+from .test_game import NOON, give_quib
 from .test_round import play
 
 SPARK, APPLES = 'PRACTICE/SPARK', 'APPLES'
@@ -38,6 +40,7 @@ class CoinTestCase(TestCase):
         # (address, coin) -> satoshis, and what the network answers to the next transactions.
         self.ledger = {
             ('staff', EVR): to_sats(500), ('staff', APPLES): to_sats(1000), ('treasury', 'PRACTICE!'): to_sats(1),
+            ('anna', EVR): to_sats(1), ('ben', EVR): to_sats(1),
         }
         self.answers = []
         self.signed = {}
@@ -46,6 +49,7 @@ class CoinTestCase(TestCase):
 
         def build(transaction):
             _picked, payer_evr = transaction._collect()
+            payer_evr += test.issue_cost(transaction)
             transaction._pick(transaction.payer, EVR, payer_evr + to_sats(FEE))
             txid = f'{len(test.signed) + 1:064x}'
             test.signed[txid] = transaction
@@ -63,7 +67,7 @@ class CoinTestCase(TestCase):
             'Quibloom.coin.user_addresses': lambda user: [user.username],
             'Quibloom.coin.new_vault': lambda: self.address(f'pot{Garden.objects.count() + 1}'),
             'Quibloom.coin.store_asset_metadata': self.store,
-            'Quibloom.coin._resolve_fee_satoshis': lambda *args: to_sats(FEE),
+            'Quibloom.coin._resolve_fee_satoshis': lambda *args, **kwargs: to_sats(FEE),
             'Quibloom.coin.publish_metadata': self.publish,
             'Quibloom.coin.call': self.call,
             'Quibloom.coin._resolve_burn_address': lambda key: 'burn',
@@ -104,15 +108,23 @@ class CoinTestCase(TestCase):
         if answer is not None:
             raise answer
         transaction = self.signed[txid]
-        self.payers.append(transaction.payer.change)
-        moves = [(sender.change, to, asset, sats) for sender, to, asset, sats, *_rest in transaction.moves]
+        payer = transaction.payer.addresses[0]
+        self.payers.append(payer)
+        moves = [(sender.addresses[0], to, asset, sats) for sender, to, asset, sats, *_rest in transaction.moves]
         if transaction.issue:
             self.units[transaction.issue['name']] = transaction.issue['units']
             self.add(transaction.issue['to'], transaction.issue['name'], to_sats(transaction.issue['quantity']))
         for sender, to, asset, sats in moves:
             self.add(sender, asset, -sats)
             self.add(to, asset, sats)
-        self.add(transaction.payer.change, EVR, -to_sats(FEE))
+        self.add(payer, EVR, -to_sats(FEE) - self.issue_cost(transaction))
+        if transaction.payer.spend_all:
+            rest = self.ledger[payer, EVR]
+            self.add(payer, EVR, -rest)
+            self.add(transaction.payer.change, EVR, rest)
+
+    def issue_cost(self, transaction):
+        return ISSUE_COSTS[transaction.issue['kind']][1] if transaction.issue else 0
 
     def add(self, address, asset, sats):
         self.ledger[address, asset] = self.ledger.get((address, asset), 0) + sats
@@ -125,13 +137,11 @@ class CoinTestCase(TestCase):
     def confirm(self):
         ChainAction.objects.filter(status=ChainAction.STATUS_SENT).update(status=ChainAction.STATUS_CONFIRMED)
 
-    def create(self, fees='10', **changes):
+    def create(self, **changes):
         values = {**options.to_json(options.defaults()), **changes.pop('options', {})}
         garden = coin.create_garden(self.staff, **{'title': 'Meadow', 'coin_choice': 'new', 'options': values, **changes})
         self.confirm()
-        if fees:
-            coin.fund_fees(self.staff, garden, fees)
-            self.confirm()
+        coin.refresh_garden(garden)
         self.payers.clear()
         return garden
 
@@ -240,8 +250,9 @@ class CreateTests(CoinTestCase):
         self.confirm()
         self.assertEqual(coin.garden_stats(garden), {
             'supply': 1000, 'pot': Decimal('493.5'), 'burned': 6, 'paid_out': Decimal('12.5'),
-            'fee_evr': 10 - 2 * FEE, 'players': 2,
+            'players': 2,
         })
+        self.assertEqual(self.payers, ['anna', 'ben'])
         self.assertEqual(coin.wallet_amount(garden, self.anna), 88)
 
 
@@ -254,7 +265,7 @@ class CollectTests(CoinTestCase):
         self.earn(self.anna, 12)
         self.earn(self.anna, 8)
         payout = coin.collect(self.garden, self.anna)
-        self.assertEqual((payout.amount, payout.proof_cid, payout.fee_paid_by_game), (20, CID, True))
+        self.assertEqual((payout.amount, payout.proof_cid, self.payers), (20, CID, ['anna']))
         self.assertEqual(self.held('anna'), 20)
         self.assertEqual((payout.entries.count(), self.open_entries(self.anna), self.earned(self.anna)), (2, 0, 0))
         self.assertEqual(self.stored, [payout.proof])
@@ -266,6 +277,7 @@ class CollectTests(CoinTestCase):
     def test_a_real_round_and_real_care(self):
         moment = [NOON]
         with patch('Quibloom.game.timezone.now', lambda: moment[0]):
+            give_quib(self.garden, self.anna)
             game.act(self.garden, self.anna, 'hatch', {'utc_offset': 0})
             moment[0] += timedelta(hours=5)
             drawn = game.act(self.garden, self.anna, 'round_start', {'width': 300, 'height': 400})[1]['round']
@@ -395,7 +407,7 @@ class CollectTests(CoinTestCase):
 class EvrGameTests(CoinTestCase):
     def setUp(self):
         super().setUp()
-        self.garden = self.create(coin_choice='existing', coin=EVR, deposit='20', fees='')
+        self.garden = self.create(coin_choice='existing', coin=EVR, deposit='20')
 
     def test_the_proof_goes_in_a_note(self):
         self.earn(self.anna, 15)
@@ -403,52 +415,51 @@ class EvrGameTests(CoinTestCase):
         sent = list(self.signed.values())[-1]
         self.assertEqual((sent.moves[0][4], sent.note), ('', coin.cid_digest(CID)))
         self.assertEqual(len(sent.note), 64)
-        self.assertEqual((self.held('anna', EVR), self.held('pot1', EVR)), (15, 5 - FEE))
+        self.assertEqual((self.held('anna', EVR), self.held('pot1', EVR)), (16 - FEE, 5))
 
-    def test_the_fund_keeps_enough_for_the_fee(self):
+    def test_the_whole_fund_is_for_rewards(self):
         self.earn(self.anna, 50)
-        payout = coin.collect(self.garden, self.anna)
-        self.assertEqual((payout.amount, payout.fee_paid_by_game), (20 - FEE, True))
-        self.assertEqual(self.held('pot1', EVR), 0)
+        self.assertEqual(coin.collect(self.garden, self.anna).amount, 20)
+        self.assertEqual((self.held('pot1', EVR), self.payers), (0, ['anna']))
 
     def test_buying_with_evr(self):
-        self.give(self.anna, 11, EVR)
+        self.give(self.anna, 10, EVR)
         coin.buy(self.garden, self.anna, {'cloth': 1})
-        self.assertEqual((self.held('anna', EVR), self.held('burn', EVR), self.held('pot1', EVR)), (5, 3, 23 - FEE))
+        self.assertEqual((self.held('anna', EVR), self.held('burn', EVR), self.held('pot1', EVR)), (5 - FEE, 3, 23))
 
     def test_a_player_without_change_for_the_fee(self):
-        garden = self.create(
-            title='Own fees', coin_choice='existing', coin=EVR, deposit='20', fees='', options={'free_fees_per_day': 0},
-        )
-        self.give(self.anna, 6, EVR)
-        self.refuses('leaves it to its players', coin.buy, garden, self.anna, {'cloth': 1})
+        self.give(self.anna, 5, EVR)
+        self.refuses('You need 6.01 EVR for this, including network costs', coin.buy, self.garden, self.anna, {'cloth': 1})
 
 
 class FeeTests(CoinTestCase):
     def setUp(self):
         super().setUp()
-        self.garden = self.create(options={'free_fees_per_day': 2})
+        self.garden = self.create()
         self.earn(self.anna, 50)
 
-    def test_the_player_pays_when_the_fund_cannot(self):
-        self.ledger['pot1', EVR] = 0
-        self.refuses('has no test EVR left', coin.collect, self.garden, self.anna)
-        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna)), (50, 1))
-        self.ledger['anna', EVR] = to_sats(1)
-        self.assertFalse(coin.collect(self.garden, self.anna).fee_paid_by_game)
-        self.assertEqual(self.payers, ['anna'])
-
-    def test_free_fees_run_out_for_one_player(self):
-        self.answers = [TransactionRejected('no')]
-        self.refuses('did not accept', coin.collect, self.garden, self.anna)
+    def test_the_player_pays_every_fee(self):
+        self.add('pot1', EVR, to_sats(7))
         coin.collect(self.garden, self.anna)
         coin.buy(self.garden, self.anna, {'cloth': 1})
-        self.refuses('already paid it 2 times', coin.buy, self.garden, self.anna, {'cloth': 1})
+        self.assertEqual((self.payers, self.held('anna', EVR), self.held('pot1', EVR)), (['anna'] * 2, 1 - 2 * FEE, 7))
+
+    def test_without_evr_the_coins_wait(self):
+        self.give(self.anna, 6)
+        for held, message in ((0, 'and you have none'), (FEE / 2, 'You need 0.01 EVR for this')):
+            self.ledger['anna', EVR] = to_sats(held)
+            self.refuses(message, coin.collect, self.garden, self.anna)
+            self.refuses(message, coin.buy, self.garden, self.anna, {'cloth': 1})
+            self.assertEqual((self.earned(self.anna), self.open_entries(self.anna), self.held('anna')), (50, 1, 6))
+        self.assertEqual(self.payers, [])
         self.ledger['anna', EVR] = to_sats(1)
-        self.assertFalse(coin.buy(self.garden, self.anna, {'cloth': 1}).fee_paid_by_game)
-        self.earn(self.ben, 10)
-        self.assertTrue(coin.collect(self.garden, self.ben).fee_paid_by_game)
-        self.assertEqual(self.payers, ['pot1', 'pot1', 'anna', 'pot1'])
+        self.assertEqual(coin.collect(self.garden, self.anna).amount, 50)
+
+    def test_fees_are_shown_before_paying(self):
+        shown = coin.fee_estimates(self.garden, self.anna)
+        self.assertEqual(set(shown), {'collect', 'buy', 'take_out', 'bring_in', 'wallet_evr'})
+        self.assertEqual((shown.pop('wallet_evr'), self.payers), (1, []))
+        self.assertTrue(all(0 < fee < FEE * 5 / 4 for fee in shown.values()))
 
     def test_no_answer_from_the_node_is_not_a_missing_fee(self):
         with patch('Practice.chain.spendable_outputs', side_effect=NodeUnavailable('no answer')):

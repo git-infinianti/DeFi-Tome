@@ -7,6 +7,7 @@ const PRICES := {
 	"sun_drop": "5", "moon_drop": "5", "cloth": "6", "big_sun": "12", "big_moon": "12", "soft_brush": "14",
 	"spark_net": "8", "night_timer": "40", "skip_hour": "250", "skip_six": "1200", "skip_day": "3000",
 }
+const LOOKS := "res://tests/looks.json"  # one quib of each level, made by art.py
 const GIFT: Array[String] = ["sun_drop", "moon_drop", "cloth"]
 
 var pet := Pet.new()
@@ -14,6 +15,7 @@ var bag := {}
 var net_armed := false
 var next_baby := ""
 var gift_day := 0
+var quib := {}  # {} while the player has none
 var earned := 0.0  # good enough for play money
 var wallet := 500.0
 var catches_left := 200
@@ -49,7 +51,8 @@ func fresh() -> void:
 	pet = _pet_from({})
 	pet.new_egg(now())
 	net_armed = false
-	next_baby = Pet.BABY_FORMS.pick_random()
+	next_baby = ""
+	quib = {}
 	gift_day = _today()
 	earned = 0.0
 	catches_left = 200
@@ -57,6 +60,18 @@ func fresh() -> void:
 
 func open() -> void:
 	pass
+
+
+## The player has paid for a quib, and gets its egg. `level` is how rare it is, or a surprise.
+func adopt(level := randi() % 5) -> void:
+	var samples: Array = JSON.parse_string(FileAccess.get_file_as_string(LOOKS))
+	quib = samples[level]
+	quib.merge({"id": 1, "status": "playing"})
+	next_baby = quib.traits.kind
+	pet.new_egg(now())
+	if follow:
+		follow.pet.new_egg(now())
+		follow.next_baby = next_baby
 
 
 func now() -> float:
@@ -93,6 +108,7 @@ func tell(message: Dictionary) -> void:
 		"collect":
 			wallet += earned
 			earned = 0.0
+		"adopt": adopt()
 		_: return
 	wallet_told.emit(str(wallet).trim_suffix(".0"))
 	refresh_asked.emit()
@@ -125,12 +141,27 @@ func _answer_to(action: Dictionary) -> Dictionary:
 	var reply := {"ok": ok, "problem": "" if ok else problem if problem else "That did not work.", "events": [], "state": {
 		"now": now(), "pet": JSON.parse_string(JSON.stringify(pet.to_dict(), "", true, true)), "next_baby": next_baby,
 		"bag": bag.duplicate(), "net_armed": net_armed, "gift": gift, "rescue": false, "round": _round, "paused": paused,
-		"earned": str(earned).trim_suffix(".0"), "catches_left_today": catches_left,
+		"earned": str(earned).trim_suffix(".0"), "catches_left_today": catches_left, "quib": _shown_quib(),
+		"needs_quib": not pet.is_alive() and quib.get("status") not in ["making", "playing"],
+		"burn_rule": "If two or more needs of your quib stay empty for %d hours in a row, it leaves for good, and its asset is destroyed. Nobody can bring it back." % options.leave_hours,
 	}}
 	reply.state.merge(options)
 	if ok and action.get("action") == "round_end":
 		reply.round_result = _result
 	return reply
+
+
+## What is in an egg stays a surprise.
+func _shown_quib() -> Variant:
+	if quib.is_empty():
+		return null
+	if pet.stage == Pet.Stage.GONE and quib.status == "playing":
+		quib.status = "left"
+	var shown := quib.duplicate(true)
+	shown.erase("traits")
+	if pet.stage == Pet.Stage.EGG:
+		shown.merge({"name": null, "rarity": null, "rarity_name": null, "looks": {"egg": quib.looks.egg}}, true)
+	return shown
 
 
 func _pet_from(d: Dictionary) -> Pet:
@@ -185,10 +216,6 @@ func _care(action: Dictionary) -> bool:
 			pet.set_light(action.on)
 			return true
 		"use": return _uses(action.item, _use.bind(action.item))
-		"new_egg":
-			pet.new_egg(now())
-			next_baby = Pet.BABY_FORMS.pick_random()
-			return true
 	return false
 
 

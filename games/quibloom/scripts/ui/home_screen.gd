@@ -16,6 +16,7 @@ var banner: PanelContainer
 var banner_time: Label
 var banner_help: Label
 var name_label: Label
+var quib_label: Label
 var age_label: Label
 var bubbles: VBoxContainer
 var feed_button: CareButton
@@ -100,7 +101,7 @@ func _pet_area() -> Control:
 	for s: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		pet_area.add_theme_stylebox_override(s, StyleBoxEmpty.new())
 	pet_area.pressed.connect(_on_pet)
-	view = creature(Game.pet.form)
+	view = own_quib(Game.pet.form)
 	view.set_anchors_preset(PRESET_FULL_RECT)
 	pet_area.add_child(view)
 	bubbles = UiTheme.column(6)
@@ -112,7 +113,17 @@ func _pet_area() -> Control:
 	bubbles.offset_right = 152
 	pet_area.add_child(bubbles)
 	pet_area.add_child(_bag_corner())
+	pet_area.add_child(_quib_line())
 	return pet_area
+
+
+## What kind of quib it is, small and at its feet.
+func _quib_line() -> Control:
+	quib_label = UiTheme.label("", UiTheme.SMALL)
+	quib_label.set_anchors_preset(PRESET_BOTTOM_WIDE)
+	quib_label.grow_vertical = GROW_DIRECTION_BEGIN
+	quib_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return quib_label
 
 
 ## The bag, and under it the items that are at work.
@@ -162,6 +173,7 @@ func refresh() -> void:
 	age_label.text = UiWords.age(pet)
 	for need in UiTheme.NEEDS:
 		meters[need].show_value(pet.get(need))
+	view.looks = Game.quib.get("looks", {})
 	view.form = pet.form
 	view.glow = clampf(pet.average() / 100.0, 0.0, 1.0)
 	view.mood = UiWords.mood(pet)
@@ -175,6 +187,7 @@ func refresh() -> void:
 	elif banner.visible:
 		banner_time.text = "%s will leave for good\nin %s" % [UiWords.pet_name(pet), UiWords.duration(left)]
 		banner_help.text = UiWords.leaving_line(pet)
+	_show_quib()
 	if Time.get_ticks_msec() >= _toast_until:
 		mood_label.text = UiWords.mood_line(pet)
 	feed_button.set_ready_look(pet.can_feed() and not Game.paused)
@@ -187,6 +200,14 @@ func refresh() -> void:
 	timer_sign.visible = pet.night_timer > 0
 	timer_sign.get_node("Word").text = UiWords.count(pet.night_timer, "night")
 	light_button.caption.text = "Light: on" if pet.light_on else "Light: off"
+
+
+## Hidden during a warning, which needs the room.
+func _show_quib() -> void:
+	quib_label.visible = Game.quib.get("name") != null and not banner.visible
+	if quib_label.visible:
+		quib_label.text = "%s, %s" % [Game.quib.name, str(Game.quib.rarity_name).to_lower()]
+		quib_label.add_theme_color_override("font_color", UiTheme.RARITY[int(Game.quib.rarity)])
 
 
 func _show_bubbles(low: Array[String]) -> void:

@@ -81,6 +81,7 @@ func _ready() -> void:
 	field.gui_input.connect(_on_field_input)
 	v.add_child(field)
 	view = PlayPet.new()
+	view.looks = Game.quib.get("looks", {})
 	view.form = Game.pet.form
 	view.mood = "happy"
 	view.delight = 0.0

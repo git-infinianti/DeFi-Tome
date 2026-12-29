@@ -5,5 +5,5 @@ class QuibloomConfig(AppConfig):
     name = 'Quibloom'
 
     def ready(self):
-        # Registers how to take back a payment that never happened.
-        from . import coin  # noqa: F401
+        # Registers how to take back a payment or a move that never happened.
+        from . import coin, quibs  # noqa: F401

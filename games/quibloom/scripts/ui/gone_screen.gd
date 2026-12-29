@@ -1,9 +1,10 @@
 class_name GoneScreen
 extends UiScreen
-## The pet has left for good. Kind and honest.
+## The pet has left for good, and its asset with it. Kind and honest.
 
 var heading: Label
-var egg_button: Button
+var adopt_button: Button
+var asset_line: Label
 var view: CreatureView
 var _time := 0.0
 
@@ -12,7 +13,7 @@ func _ready() -> void:
 	var who := UiWords.pet_name(Game.pet)
 	var v := fill(12)
 	v.add_child(UiTheme.spacer(0.4))
-	view = creature(Game.pet.left_form if Game.pet.left_form != "" else "minquib")
+	view = own_quib(Game.pet.left_form if Game.pet.left_form != "" else "minquib")
 	view.size_flags_vertical = SIZE_EXPAND_FILL
 	view.size_flags_stretch_ratio = 2.0
 	view.glow = 0.3
@@ -21,13 +22,23 @@ func _ready() -> void:
 	heading = UiTheme.title("Your %s\nhas left for good" % who)
 	v.add_child(heading)
 	v.add_child(UiTheme.label("Two or more of its needs were empty for %s, so it went to look for light somewhere else. It will not come back." % UiWords.duration(Game.pet.leave_seconds), 16))
-	v.add_child(UiTheme.label("You can raise another one whenever you are ready. Your collection is safe.", UiTheme.BODY, UiTheme.MUTED))
+	asset_line = UiTheme.label("", UiTheme.BODY, Color("ffd2c2"))
+	v.add_child(asset_line)
+	v.add_child(UiTheme.label("You can get another one whenever you are ready. Your collection is safe.", UiTheme.BODY, UiTheme.MUTED))
 	v.add_child(UiTheme.spacer(0.6))
-	egg_button = UiTheme.button("Start a new egg", "Primary", func() -> void: Game.new_egg())
-	egg_button.custom_minimum_size.y = 56
-	v.add_child(egg_button)
+	adopt_button = UiTheme.button("Get a new quib", "Primary", Game.adopt)
+	adopt_button.custom_minimum_size.y = 56
+	v.add_child(adopt_button)
+	refresh()
 	view.react.call_deferred("leave")
 	Sfx.play("left")
+
+
+func refresh() -> void:
+	asset_line.visible = not Game.quib.is_empty()
+	if asset_line.visible:
+		var state := "has been" if Game.quib.status == "burned" else "is being"
+		asset_line.text = "Its asset %s destroyed:\n%s" % [state, Game.quib.asset]
 
 
 func _process(delta: float) -> void:

@@ -25,6 +25,9 @@ class Command(RunserverCommand):
         # Sales for bitcoin must go on while nobody has a page open.
         from Lightning.worker import start_in_background
         start_in_background()
+        # The pets have to know that players can visit, even before anybody does.
+        from Quibloom import uptime
+        uptime.start()
         super().inner_run(*args, **options)
 
     def update_database(self):

@@ -1,37 +1,55 @@
-"""Pages around the games: play and shop, how a game's coin works, proofs, and running games.
+"""Pages around the games: play and shop, quibs, how a game's coin works, proofs, and running games.
 
 The game itself runs in a frame on the play page and talks to Quibloom.api.
 """
 import json
+import logging
 from datetime import datetime, timezone
+from decimal import ROUND_UP, Decimal
 from functools import wraps
+
+import httpx
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.db.models import Q
-from django.http import JsonResponse
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
+from Media.kubo_api import KuboAPIUploader, StorageUnavailable
 from Practice.actions import refresh_actions
-from Practice.chain import EVR, NodeUnavailable, PracticeError
+from Practice.chain import EVR, ISSUE_COSTS, NodeUnavailable, PracticeError, to_amount
 from Practice.issuer import get_issuer
 from Practice.models import ChainAction, LendingMarket, TokenPool
 from Practice.page import announce, attempt, practice_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import coin, game, proof as proofs, rules
+from . import art, coin, draw, game, proof as proofs, quibs, rules
+from .care import BABY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
-from .models import Garden, Payout
+from .models import Garden, Payout, Quib, QuibMove
+
+logger = logging.getLogger(__name__)
 
 PAYOUTS_SHOWN = 5
 CHECK_KEPT_SECONDS = 24 * 60 * 60
+QUIBS_ON_A_PAGE = 24
+QUIB_COST = to_amount(ISSUE_COSTS['unique'][1])
+# How often the visits to a game look for quibs that left, and how many are looked at and burned at a time.
+TIDY_SECONDS = 60
+VISITED_AT_ONCE = 10
+BURNED_AT_ONCE = 2
+# Words for the draws of the pictures that show what each level can look like.
+EXAMPLES = ('f', 'b', 'f', 'c', 'j')
 
 
 def _games():
@@ -96,6 +114,7 @@ def play(request, garden_id):
                                  .select_related('action')[:PAYOUTS_SHOWN],
         'open_actions': _open_actions(request.user),
         'can_manage': _can_manage_dec_admin(request.user),
+        **_card(keeper),
     })
 
 
@@ -121,23 +140,65 @@ def frame(request, garden_id):
 @never_cache
 @practice_view
 def wallet(request, garden_id):
-    """What the network says about this player's coins. Also hands out items that were just paid for."""
+    """What the network says about this player's coins and quibs. Also hands out what was just paid for."""
     garden = _game(garden_id)
     _settle(garden)
     answer = {'ready': _is_ready(garden), 'amount': None, 'problem': ''}
+    movable, fees = [], None
+    _notice_absent(garden)
     try:
         if answer['ready']:
             coin.deliver_paid(garden, request.user)
+            quibs.settle(garden, request.user)
             answer['amount'] = proofs.plain(coin.wallet_amount(garden, request.user))
+            fees = _fees(garden, request.user)
+            if game.needs_quib(game.keeper_for(garden, request.user)):
+                movable = quibs.movable(garden, request.user)
+            _tidy(garden)
     except PracticeError as exc:
         answer['problem'] = str(exc)
     keeper = game.keeper_for(garden, request.user)
+    card = render_to_string('quibloom/_card.html', {'garden': garden, **_card(keeper, movable, fees)}, request)
     return JsonResponse({
+        'card': card,
+        'fees': fees and {name: proofs.plain(fees[name]) for name in ('collect', 'buy', 'wallet_evr')},
         **answer,
         'earned': proofs.plain(game.earned(keeper)),
         'bag': {item['id']: {'have': item['have'], 'room': item['room']} for item in _shelf(keeper)},
         'waiting': _open_actions(request.user).count(),
     })
+
+
+def _fees(garden, user):
+    """What the network asks of a player for each thing, rounded up to be easy to read, and what they have."""
+    fees = coin.fee_estimates(garden, user)
+    return {
+        name: fee if name == 'wallet_evr' else fee.quantize(Decimal('0.0001'), ROUND_UP) for name, fee in fees.items()
+    }
+
+
+def _now_and_then(garden, name, do):
+    """Do something for everyone during a visit, because nothing on this site runs by the clock."""
+    if not cache.add(f'quibloom-{name}-{garden.pk}', True, TIDY_SECONDS):
+        return
+    try:
+        do()
+    except Exception:
+        # Whoever is looking has nothing to do with it, and a later visit tries again.
+        logger.exception('Quibloom game %s could not be kept up to date (%s).', garden.pk, name)
+
+
+def _notice_absent(garden):
+    """Find quibs that left while their player was away. This does not ask the network anything."""
+    if garden.status == Garden.STATUS_OPEN:
+        _now_and_then(garden, 'absent', lambda: quibs.visit_absent(garden, limit=VISITED_AT_ONCE))
+
+
+def _tidy(garden):
+    def tidy():
+        quibs.settle(garden)
+        quibs.burn_departed(garden, limit=BURNED_AT_ONCE)
+    _now_and_then(garden, 'tidy', tidy)
 
 
 def _try(request, function, *args):
@@ -202,6 +263,234 @@ def buy(request, garden_id):
     return redirect('quibloom', garden.pk)
 
 
+# ---------- Quibs ----------
+
+def _pet_of(quib):
+    """The pet of a quib as it was seen last."""
+    if quib.status == Quib.STATUS_PLAYING:
+        return quib.keeper.pet
+    if quib.status == Quib.STATUS_OUT:
+        return quib.pet
+    return quib.left_entry.data['pet'] if quib.left_entry else {}
+
+
+def _form_of(quib):
+    """What a quib looks like now. Until it hatches that is an egg, and nothing else about it may be shown."""
+    pet = _pet_of(quib)
+    return 'egg' if pet.get('stage', EGG) == EGG else pet['form']
+
+
+# In the database: the quibs of which everybody may see what they are.
+HATCHED = (
+    Q(status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED))
+    | Q(status=Quib.STATUS_PLAYING, keeper__pet__stage__gte=BABY)
+    | Q(status=Quib.STATUS_OUT, pet__stage__gte=BABY)
+)
+
+
+def _shown(quib):
+    """A quib for a page."""
+    form = _form_of(quib)
+    is_egg = form == 'egg'
+    return {
+        'quib': quib, 'form': form, 'is_egg': is_egg,
+        'name': 'An egg' if is_egg else art.title(quib.traits),
+        'level': None if is_egg else quib.rarity,
+        'rarity': '' if is_egg else rules.RARITIES[quib.rarity],
+    }
+
+
+def _bringing_in(movable, fees):
+    """Quibs in a wallet that can come in, and what that takes. fees: from _fees, or None while unknown."""
+    needed = fees and fees['bring_in'] + quibs.BURN_RESERVE
+    return {
+        'movable': [_shown(one) for one in movable], 'fees': fees, 'reserve': quibs.BURN_RESERVE,
+        'bring_in_needs': needed, 'can_bring_in': not fees or fees['wallet_evr'] >= needed,
+    }
+
+
+def _card(keeper, movable=(), fees=None):
+    """What the play page says about a player's quib."""
+    quib, needs_quib = game.current_quib(keeper), game.needs_quib(keeper)
+    if needs_quib:
+        # An offer is nothing to look at. Rather say what became of the last one.
+        quib = keeper.quibs.filter(
+            status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED),
+        ).order_by('-left_at').first() if keeper.pet['stage'] == GONE else None
+    return {
+        **_bringing_in(movable, fees), 'needs_quib': needs_quib, 'shown': quib and _shown(quib),
+        'quib_cost': QUIB_COST, 'burn_rule': game.burn_rule(keeper.garden),
+    }
+
+
+def _levels(garden):
+    """How rare each level is: (number, name, percent, how many different looks)."""
+    chances = draw.chances(garden.rules)
+    return [(level, name, chances[level], draw.count(level)) for level, name in enumerate(rules.RARITIES)]
+
+
+def _has_agreed(request):
+    return bool(request.POST.get('agree'))
+
+
+def _new_quib(request):
+    garden = _game(request.resolver_match.kwargs['garden_id'])
+    return f'A new quib in {garden.title}: {shown_amount(QUIB_COST)} test EVR, {quibs.BURN_RESERVE} test EVR set aside, and a small network fee.'
+
+
+@login_required
+@never_cache
+@password_required('pay for a new quib', recent_ok=True, when=_has_agreed, summarize=_new_quib)
+@practice_view
+def new_quib(request, garden_id):
+    """All that a player has to know before paying for a quib, and then paying for it."""
+    garden = _game(garden_id)
+    word = request.POST.get('word', '')
+    has_forgotten = request.method == 'POST' and not _has_agreed(request)
+    if request.method == 'POST' and not has_forgotten:
+        quib = _try(request, quibs.adopt, garden, request.user, word)
+        if quib:
+            announce(request, quib.moves.last().action, 'You got a new quib. Hatch its egg to see who is inside.')
+            return redirect('quibloom', garden.pk)
+    quib = _try(request, quibs.offer, garden, request.user)
+    if quib is None:
+        return redirect('quibloom', garden.pk)
+    cost, movable, fees, problem = None, [], None, ''
+    try:
+        cost = quibs.cost(garden, request.user)
+        movable = quibs.movable(garden, request.user)
+        fees = _fees(garden, request.user) if movable else None
+    except PracticeError as exc:
+        problem = str(exc)
+    return render(request, 'quibloom/new_quib.html', {
+        'garden': garden, 'offer': quib, 'word': quib.word or word, 'has_forgotten': has_forgotten,
+        'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(movable, fees),
+        'missing': cost and max(cost['total'] - cost['wallet'], 0),
+        'levels': _levels(garden), 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
+    })
+
+
+@login_required
+@require_POST
+@password_required('take your quib out of the game', recent_ok=True)
+@practice_view
+def take_out(request, garden_id):
+    garden = _game(garden_id)
+    quib = _try(request, quibs.take_out, garden, request.user)
+    if quib:
+        announce(request, quib.moves.last().action, 'Your quib is on its way to your wallet. Time stands still for it now.')
+    return redirect('quibloom', garden.pk)
+
+
+@login_required
+@require_POST
+@password_required('bring this quib into the game', recent_ok=True)
+@practice_view
+def bring_in(request, garden_id):
+    garden = _game(garden_id)
+    quib = _try(request, quibs.bring_in, garden, request.user, request.POST.get('asset', ''))
+    if quib:
+        announce(request, quib.moves.last().action, 'Your quib is back in the game, just as it was. It needs you again from now on.')
+    return redirect('quibloom', garden.pk)
+
+
+def _public_quib(quib_id):
+    """A quib that somebody paid for."""
+    found = Quib.objects.select_related('garden', 'keeper', 'left_entry').exclude(status=Quib.STATUS_OFFERED)
+    return get_object_or_404(found, pk=quib_id)
+
+
+@require_GET
+def quib_page(request, quib_id):
+    """Everything about one quib, for anyone. It names no player."""
+    quib = _public_quib(quib_id)
+    shown = _shown(quib)
+    context = {
+        **shown, 'garden': quib.garden,
+        'is_mine': request.user.is_authenticated and quib.keeper.user_id == request.user.pk,
+        'history': quib.moves.exclude(action__status=ChainAction.STATUS_FAILED).select_related('action'),
+        'burn': quib.moves.filter(
+            kind=QuibMove.KIND_BURN, action__status__in=(ChainAction.STATUS_SENT, ChainAction.STATUS_CONFIRMED),
+        ).first(),
+    }
+    if not shown['is_egg']:
+        context.update(
+            traits=[(label, name, level, rules.RARITIES[level]) for label, name, level in art.describe(quib.traits)],
+            draw=_draw_check(quib),
+        )
+    if quib.left_entry:
+        document = quib.burn_proof or proofs.leaving_proof(quib)
+        context['leaving'] = cache.get_or_set(
+            f'quibloom-leaving-{quib.pk}-{quib.left_entry_id}', lambda: proofs.check_leaving(document), CHECK_KEPT_SECONDS,
+        )
+        context['document'] = json.dumps(document, indent=1, sort_keys=True)
+    return render(request, 'quibloom/quib.html', context)
+
+
+def _draw_check(quib):
+    """The draw repeated from what is public about the asset, or None when that cannot be read now."""
+    key = f'quibloom-draw-{quib.pk}-{quib.metadata_cid}'
+    check = cache.get(key)
+    if check is None:
+        try:
+            # Not from the database, so that this is the check that anybody else could make.
+            record = KuboAPIUploader(timeout=3).download_json(quib.metadata_cid).get('quibloom')
+        except (OSError, ValueError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL):
+            return None
+        check = draw.check_draw(record, quib.asset)
+        cache.set(key, check, CHECK_KEPT_SECONDS)
+    return check
+
+
+def _png(key, paint):
+    """A picture that is painted once. The form is in the address, so browsers may keep it."""
+    return HttpResponse(cache.get_or_set(key, paint, CHECK_KEPT_SECONDS), content_type='image/png', headers={
+        'Cache-Control': f'private, max-age={CHECK_KEPT_SECONDS}',
+    })
+
+
+@require_GET
+def quib_picture(request, quib_id):
+    quib = _public_quib(quib_id)
+    form = _form_of(quib)
+    # The place is part of the surprise too.
+    return _png(f'quibloom-picture-{quib.pk}-{form}', lambda: art.picture(quib.traits, form, scene=form != 'egg'))
+
+
+@require_GET
+def example_picture(request, level):
+    """A quib of this level that nobody has, to show what can come out of an egg."""
+    if level >= len(rules.RARITIES):
+        raise Http404
+    chances = [100 if level == one else 0 for one in range(len(rules.RARITIES))]
+    _level, traits = draw.draw('An example', EXAMPLES[level], '', chances)
+    return _png(f'quibloom-example-{level}-{art.catalogue_hash()}', lambda: art.picture(traits, traits['kind']))
+
+
+@require_GET
+def gallery(request, garden_id):
+    """All quibs of a game, and how rare each level is."""
+    garden = _game(garden_id)
+    _notice_absent(garden)
+    made = garden.quibs.exclude(status=Quib.STATUS_OFFERED)
+    hatched = made.filter(HATCHED)
+    count = dict(hatched.order_by().values_list('rarity').annotate(Count('pk')))
+    chosen = request.GET.get('level', '')
+    chosen = int(chosen) if chosen in map(str, range(len(rules.RARITIES))) else None
+    # Which eggs are of a level stays a surprise, so they are only among all.
+    listed = made if chosen is None else hatched.filter(rarity=chosen)
+    page = Paginator(
+        listed.select_related('keeper', 'left_entry').order_by('-pk'), QUIBS_ON_A_PAGE,
+    ).get_page(request.GET.get('page'))
+    return render(request, 'quibloom/quibs.html', {
+        'garden': garden, 'page': page, 'quibs': [_shown(quib) for quib in page], 'chosen': chosen,
+        'chosen_name': '' if chosen is None else rules.RARITIES[chosen],
+        'levels': [(*level, count.get(level[0], 0)) for level in _levels(garden)],
+        'made': made.count(), 'eggs': made.count() - hatched.count(),
+        'gone': made.filter(status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED)).count(),
+    })
+
+
 # ---------- For everyone to read ----------
 
 def _places(garden):
@@ -222,6 +511,7 @@ def coin_page(request, garden_id):
     garden = _game(garden_id)
     context = {
         'garden': garden, 'rules': garden.rules, 'is_evr': garden.coin == EVR, 'is_ready': _is_ready(garden),
+        'quib_cost': QUIB_COST,
         **_places(garden),
     }
     if context['is_ready']:
@@ -311,8 +601,6 @@ def manage(request):
 STEPS = {
     'deposit': (lambda request, garden: coin.deposit(request.user, garden, request.POST.get('amount')),
                 'You added to the reward fund.'),
-    'fees': (lambda request, garden: coin.fund_fees(request.user, garden, request.POST.get('amount')),
-             'You added EVR for network fees.'),
 }
 
 

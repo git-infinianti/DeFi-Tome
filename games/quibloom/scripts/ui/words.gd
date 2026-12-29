@@ -142,7 +142,8 @@ static func skip_warning(pet: Pet, id: String) -> String:
 	var who := pet_name(pet)
 	var after := pet.after_skip(Game.SKIPS[id] * 3600.0)
 	if after.stage == Pet.Stage.GONE:
-		return "%s will leave for good. Two of its needs would be empty for %s before the skip is over, and it cannot be brought back." % [who, duration(pet.leave_seconds)]
+		var line := "%s will leave for good. Two of its needs would be empty for %s before the skip is over, and it cannot be brought back." % [who, duration(pet.leave_seconds)]
+		return line + ("" if Game.quib.is_empty() else " Its asset is then destroyed.")
 	var lines: Array[String] = ["%s gets no care during a skip, so its needs drop." % who]
 	if after.seconds_to_leaving() >= 0.0:
 		lines.append("Two or more will be empty, and you will have %s to help before it leaves for good." % duration(after.seconds_to_leaving()))
@@ -184,7 +185,8 @@ static func leaving_line(pet: Pet) -> String:
 				if asleep and pet.light_on:
 					help.append("turn the light off")
 	var line := join(help, "or" if empty <= 2 else "and")
-	return "To help it stay, %s." % line if line != "" else "It needs your care."
+	line = "To help it stay, %s." % line if line != "" else "It needs your care."
+	return line + ("" if Game.quib.is_empty() else " Once it has left, its asset is destroyed.")
 
 
 static func evolve_reason(pet: Pet) -> String:

@@ -7,17 +7,22 @@ counted twice.
 What care has earned is never added up along the way. It is worked out each time from the
 pet as it was at the start (care_from) and what was done since (care_log), exactly as a check
 of the proof does it, so how often somebody looks makes no difference. See proof.py.
+
+To have a pet, a player needs a quib: an asset of its own, which decides the look. It is made,
+moved and burned in quibs.py, and start_quib(), stop_quib() and resume_quib() are what that
+means in the game. A keeper without one has an egg that cannot be hatched.
 """
-import random
+import json
 import secrets
 from datetime import datetime, timezone as datetime_timezone
+from functools import lru_cache
 
 from django.db import transaction
 from django.utils import timezone
 
-from . import proof, rules
-from .care import BABY_FORMS, DAY, EGG, HOUR, Pet, as_number
-from .models import Garden, Keeper, ProofEntry
+from . import art, proof, rules, uptime
+from .care import DAY, EGG, EVOLVED, GONE, HOUR, Pet, as_number
+from .models import Garden, Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MIN_SIDE, RoundError, replay
 
 GIFT_HOUR = 7
@@ -35,7 +40,7 @@ class GameError(Exception):
 # The player's row
 
 def keeper_for(garden, user):
-    """The player's keeper in a game. A new player gets an egg and a starter bag."""
+    """The player's keeper in a game. A new player gets a starter bag, and still needs a quib."""
     keeper = Keeper.objects.filter(garden=garden, user=user).first()
     if keeper is None:
         now = timezone.now().timestamp()
@@ -43,7 +48,6 @@ def keeper_for(garden, user):
         pet.new_egg(now)
         keeper, _created = Keeper.objects.get_or_create(garden=garden, user=user, defaults={
             'pet': pet.to_dict(),
-            'next_baby': _next_baby(pet),
             'bag': dict(rules.STARTER),
             'gift_day': _gift_day(pet, now),
         })
@@ -85,10 +89,106 @@ def _held(keeper, item):
     return keeper.bag.get(item, 0)
 
 
+# Quibs. Call these with a locked keeper, in the transaction that puts a move of the asset into effect.
+
+def current_quib(keeper):
+    """The quib that a player pays for, waits for or plays with, or None."""
+    return keeper.quibs.filter(status__in=Quib.CURRENT_STATUSES).first()
+
+
+def needs_quib(keeper):
+    """Whether a player can and must get a quib to play. A pet from before there were quibs lives on without one."""
+    if keeper.pet['stage'] not in (EGG, GONE):
+        return False
+    quib = current_quib(keeper)
+    return quib is None or quib.status == Quib.STATUS_OFFERED
+
+
+def start_quib(keeper, quib):
+    """Give the player the egg of a quib that was just paid for."""
+    pet = _without_pet(keeper)
+    pet.new_egg(_now(keeper))
+    _settle_in(keeper, quib, pet)
+
+
+def stop_quib(keeper):
+    """Take the quib out of the game. Returns its pet, for which time stands still from now on.
+
+    The caller keeps the pet in quib.pet and changes the status. What was earned stays with the player.
+    """
+    uptime.ensure()
+    quib = current_quib(keeper)
+    if quib is None or quib.status != Quib.STATUS_PLAYING:
+        raise GameError('You have no quib in this game.')
+    turn = _Turn(keeper)
+    turn.save()
+    if turn.pet.stage == GONE:
+        raise GameError('Your quib has left for good, so it can no longer be taken out.')
+    proof.seal_care(keeper)
+    taken = keeper.pet
+    pet = Pet.from_dict(taken)
+    pet.new_egg(turn.now)
+    keeper.pet = pet.to_dict()
+    keeper.care_from, keeper.care_log, keeper.care_sats = {}, [], 0
+    keeper.next_baby = keeper.round_seed = ''
+    keeper.save()
+    return taken
+
+
+def resume_quib(keeper, quib):
+    """Let the pet of a quib live on with this player, from where time stopped for it."""
+    mine = _without_pet(keeper)
+    pet = Pet.from_dict(quib.pet, **proof.pet_rules(keeper.garden.rules))
+    pet.last_time = _now(keeper)
+    # The player's collection stays their own, and what this one is joins it.
+    pet.collection = mine.collection
+    pet.babies = mine.babies
+    if pet.is_alive():
+        pet.babies += [baby for baby in (pet.baby,) if baby not in pet.babies]
+        pet.collection += [form for form in (pet.form,) if pet.stage == EVOLVED and form not in pet.collection]
+    _settle_in(keeper, quib, pet)
+    if pet.is_alive():
+        keeper.next_baby = ''
+        keeper.care_from = {**keeper.pet, **_brought_in(quib)}
+        keeper.save()
+
+
+def _without_pet(keeper):
+    """The egg or the memory of a pet that a player has, which the pet of a quib may replace."""
+    pet = Pet.from_dict(keeper.pet)
+    if pet.is_alive():
+        raise GameError('You already look after a pet in this game.')
+    return pet
+
+
+def _settle_in(keeper, quib, pet):
+    keeper.pet = pet.to_dict()
+    keeper.care_from, keeper.care_log, keeper.care_sats = {}, [], 0
+    keeper.round_seed = ''
+    keeper.next_baby = quib.traits['kind']
+    keeper.save()
+    quib.keeper = keeper
+    quib.status = Quib.STATUS_PLAYING
+    quib.pet = {}
+    quib.save(update_fields=['keeper', 'status', 'pet'])
+
+
+def _brought_in(quib):
+    """For the proof: the transaction with which a pet that is not new came into the game."""
+    last = quib.moves.exclude(action__status='failed').last()
+    return {proof.BROUGHT_IN: last.action.txid} if last and last.kind == last.KIND_BRING_IN else {}
+
+
+def _now(keeper):
+    """The time for the pet. It never goes back, even when the clock of the site is corrected."""
+    return max(uptime.now().timestamp(), keeper.pet['last_time'])
+
+
 # What the site calls
 
 def visit(garden, user):
     """Bring the pet up to now. Returns (what happened, the state for the game)."""
+    uptime.ensure()
     with transaction.atomic():
         turn = _Turn(locked_keeper(garden, user))
         turn.save()
@@ -105,6 +205,7 @@ def act(garden, user, action, data):
     A GameError leaves everything as it was, as if the player had not come at all, except
     that a round with impossible taps is over.
     """
+    uptime.ensure()
     if action == 'round_end':
         return _end_round(garden, user, data)
     do = ACTIONS.get(action) if isinstance(action, str) else None
@@ -120,6 +221,7 @@ def act(garden, user, action, data):
 
 def pause(garden):
     """Close an open game for a while. Care up to now is kept. Time stands still for the pets until reopen()."""
+    uptime.ensure()
     with transaction.atomic():
         # Writing first takes the lock, so that no visit falls in between.
         if Garden.objects.filter(pk=garden.pk, status=Garden.STATUS_OPEN).update(status=Garden.STATUS_PAUSED):
@@ -132,14 +234,32 @@ def reopen(garden):
     """Open a paused game again. The pets go on from where they were."""
     with transaction.atomic():
         if Garden.objects.filter(pk=garden.pk, status=Garden.STATUS_PAUSED).update(status=Garden.STATUS_OPEN):
-            now = timezone.now().timestamp()
+            now = uptime.now().timestamp()
             for keeper in _keepers_with_care(garden):
-                proof.seal_care(keeper)
-                if keeper.care_from:
-                    keeper.pet['last_time'] = max(now, keeper.pet['last_time'])
-                    keeper.care_from = keeper.pet
-                    keeper.save()
+                _skip_time(keeper, now)
     garden.refresh_from_db(fields=['status'])
+
+
+def stand_still(garden, start, end):
+    """Make up for an outage: every pet lives up to its start, and then goes on from its end.
+
+    A pet that was already seen after the start only skips the rest, and one seen after the end skips nothing.
+    """
+    for keeper in _keepers_with_care(garden):
+        if keeper.pet['last_time'] < start:
+            _Turn(keeper, now=start).save()
+        if keeper.care_from and keeper.pet['last_time'] < end:
+            _skip_time(keeper, end)
+
+
+def _skip_time(keeper, until):
+    """Close the care of a locked keeper, and let the pet go on from `until`."""
+    proof.seal_care(keeper)
+    if keeper.care_from:
+        # A new dict: what the pet was before must not change with it.
+        keeper.pet = {**keeper.pet, 'last_time': max(until, keeper.pet['last_time'])}
+        keeper.care_from = keeper.pet
+        keeper.save()
 
 
 def _keepers_with_care(garden):
@@ -149,14 +269,13 @@ def _keepers_with_care(garden):
 class _Turn:
     """One call for one player, whose keeper is locked. Starts by bringing the pet up to now."""
 
-    def __init__(self, keeper, is_open=None):
+    def __init__(self, keeper, is_open=None, now=None):
         self.keeper = keeper
         self.garden = keeper.garden
         self.values = self.garden.rules
         self.is_open = self.garden.status == Garden.STATUS_OPEN if is_open is None else is_open
-        # Time never goes back, even when the clock of the site is corrected.
         seen = keeper.pet['last_time']
-        self.now = max(timezone.now().timestamp(), seen)
+        self.now = _now(keeper) if now is None else max(now, seen)
         self.events = []
         self.gift = self.rescue = False
         pet_rules = proof.pet_rules(self.values)
@@ -181,14 +300,30 @@ class _Turn:
         self.keeper.pet = self.pet.to_dict()
         self.keeper.save()
         if self.pet.grew_well or not self.pet.is_alive() or len(self.keeper.care_log) >= LONG_LOG:
-            proof.seal_care(self.keeper)
+            entry = proof.seal_care(self.keeper)
+            if entry and self.pet.stage == GONE:
+                self._let_quib_go(entry)
+
+    def _let_quib_go(self, entry):
+        """The pet left for good. Its asset is burned next, once the care was played again."""
+        quib = current_quib(self.keeper)
+        if quib and quib.status == Quib.STATUS_PLAYING:
+            left = [time for time, event in self.pet.happened if event == 'left']
+            quib.status = Quib.STATUS_LEFT
+            quib.left_at = datetime.fromtimestamp(left[-1] if left else self.now, datetime_timezone.utc)
+            quib.left_entry = entry
+            quib.save(update_fields=['status', 'left_at', 'left_entry'])
 
     def state(self):
         keeper, values = self.keeper, self.values
+        quib = self._shown_quib()
         return {
             'now': self.now,
             'pet': self.pet.to_dict(),
             'next_baby': keeper.next_baby,
+            'needs_quib': needs_quib(keeper),
+            'quib': quib and _quib_state(quib, self.pet),
+            'burn_rule': burn_rule(self.garden),
             'bag': {item: _held(keeper, item) for item in rules.PRICES},
             'net_armed': keeper.net_armed,
             'gift': self.gift,
@@ -205,6 +340,13 @@ class _Turn:
             'daily_gift': values['daily_gift'],
             **proof.pet_rules(values),
         }
+
+    def _shown_quib(self):
+        """The player's quib, or the one that just left."""
+        quib = current_quib(self.keeper)
+        if quib is None and self.pet.stage == GONE:
+            quib = self.keeper.quibs.filter(status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED)).order_by('-left_at').first()
+        return quib if quib and quib.status != Quib.STATUS_OFFERED else None
 
     def _round(self):
         keeper = self.keeper
@@ -258,12 +400,12 @@ class _Turn:
         return given
 
     def _rescue(self):
-        """One free helping for a pet that is about to leave, when the player has nothing to help it with.
+        """One free helping for a pet that is about to leave, when the bag has nothing to help it with.
 
-        Looking in the wallet would mean asking the network on every visit, so what the player
-        could collect right now counts instead.
+        What the player earned makes no difference: collecting and buying cost a network fee, and
+        nobody may lose a quib for want of EVR.
         """
-        if self.pet.seconds_to_leaving() < 0.0 or earned(self.keeper) >= self.values['min_collect']:
+        if self.pet.seconds_to_leaving() < 0.0:
             return False
         given = []
         if self.pet.food <= 0.0 and not self._holds_any('sun_drop', 'moon_drop', 'big_sun', 'big_moon'):
@@ -287,9 +429,17 @@ class _Turn:
 
     def need_pet(self):
         if self.pet.stage == EGG:
+            self.need_quib()
             raise GameError('Your egg has not hatched yet.')
         if not self.pet.is_alive():
-            raise GameError('Your pet has left. You can start a new egg.')
+            raise GameError('Your quib has left for good. You can get a new one.')
+
+    def need_quib(self):
+        quib = current_quib(self.keeper)
+        if quib is None or quib.status == Quib.STATUS_OFFERED:
+            raise GameError('You need a quib first.')
+        if quib.status == Quib.STATUS_MAKING:
+            raise GameError('Your quib is still being made. Its egg arrives in a moment.')
 
     def need(self, item):
         if not self._holds_any(item):
@@ -310,9 +460,33 @@ def _gift_day(pet, now):
     return int((now + pet.utc_offset - GIFT_HOUR * HOUR) // DAY)
 
 
-def _next_baby(pet):
-    """Any baby can come out of an egg, but one that has not been seen yet is twice as likely."""
-    return random.choice(BABY_FORMS + tuple(kind for kind in BABY_FORMS if kind not in pet.babies))
+def burn_rule(garden):
+    """What a player has to know before paying for a quib."""
+    hours = garden.rules['leave_hours']
+    return (
+        f'If two or more needs of your quib stay empty for {hours} hours in a row, it leaves for good, '
+        'and its asset is destroyed. Nobody can bring it back.'
+    )
+
+
+def _quib_state(quib, pet):
+    """A quib for the browser. What is in an egg stays a surprise."""
+    is_egg = quib.status == Quib.STATUS_MAKING or pet.stage == EGG
+    # Before the transaction is known there may be no draw yet.
+    traits = json.dumps(quib.traits, sort_keys=True) if quib.traits else ''
+    return {
+        'id': quib.pk, 'asset': quib.asset, 'status': quib.status,
+        'name': None if is_egg else art.title(quib.traits),
+        'rarity': None if is_egg else quib.rarity,
+        'rarity_name': None if is_egg else rules.RARITIES[quib.rarity],
+        'looks': _looks(traits, is_egg) if traits else {},
+    }
+
+
+@lru_cache(maxsize=256)
+def _looks(traits, is_egg):
+    """Traits as text, because the same quib is drawn on every visit."""
+    return (art.egg_looks if is_egg else art.looks)(json.loads(traits))
 
 
 # The actions. Each gets the turn and what the browser sent, which can be anything.
@@ -324,6 +498,7 @@ def _hatch(turn, data):
     pet, keeper = turn.pet, turn.keeper
     if pet.stage != EGG:
         raise GameError('There is no egg to hatch.')
+    turn.need_quib()
     is_first = not pet.babies
     pet.utc_offset = max(-MAX_UTC_OFFSET, min(offset, MAX_UTC_OFFSET))
     pet.add_hatch(1.0, turn.now, keeper.next_baby)
@@ -337,14 +512,7 @@ def _hatch(turn, data):
 
 
 def _new_egg(turn, data):
-    turn.save()
-    proof.seal_care(turn.keeper)
-    # A fresh object: the care of the old pet is paid.
-    turn.pet = Pet.from_dict(turn.keeper.pet, **proof.pet_rules(turn.values))
-    turn.pet.new_egg(turn.now)
-    turn.keeper.care_from = {}
-    turn.keeper.next_baby = _next_baby(turn.pet)
-    turn.keeper.round_seed = ''
+    raise GameError('Every egg is a quib of its own now. Get a new quib on the page of this game.')
 
 
 def _feed(turn, data):

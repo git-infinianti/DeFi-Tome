@@ -6,6 +6,7 @@
         .map((unit) => unit.parentElement.querySelector('input'))
         .filter((input) => input.name !== 'deposit');
     const estimate = document.getElementById('quib-estimate');
+    const common = document.getElementById('quib-common');
 
     function coinName() {
         if (field('coin_choice').value === 'existing' && field('coin')) {
@@ -24,6 +25,11 @@
         estimate.textContent = Number.isFinite(most)
             ? `One player can earn up to about ${most.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${coin} a day, without the bonus for growing up.`
             : '';
+        const left = ['uncommon', 'rare', 'epic', 'ultra'].reduce((rest, level) => rest - field(`chance_${level}`).value, 100);
+        common.textContent = left >= 0
+            ? `The other ${left}% are common.`
+            : `That is ${-left}% too much: together they can be 100% at most.`;
+        if (!Number.isInteger(left)) common.textContent = '';
     }
 
     // Moves the decimal point in the text itself, so that no digit gets lost.

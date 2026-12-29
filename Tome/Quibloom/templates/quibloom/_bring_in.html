@@ -1,0 +1,13 @@
+{% load site_tags %}
+{# Quibs in the player's wallet that can come into this game. Needs movable and garden. #}
+{% for one in movable %}
+<form method="post" action="{% url 'quibloom_bring_in' garden.pk %}" class="quib-row">
+    {% csrf_token %}
+    <input type="hidden" name="asset" value="{{ one.quib.asset }}">
+    <img src="{% url 'quibloom_picture' one.quib.pk %}?form={{ one.form }}" alt="" width="64" height="64">
+    <p><a href="{% url 'quibloom_quib' one.quib.pk %}">{{ one.name }}</a><small>{{ one.quib.asset }}</small></p>
+    <button type="submit"{% if not can_bring_in %} disabled{% endif %}>Bring it in</button>
+</form>
+{% endfor %}
+<small>Its asset moves from your wallet to the game, and it lives on from where it was. From then on it needs you again.{% if fees %} You pay a network fee of about {{ fees.bring_in|amount }} test EVR and set {{ reserve|amount }} aside for the day it leaves. What that doesn't use comes back to you.{% endif %}</small>
+{% if not can_bring_in %}<p class="quib-error">You need about {{ bring_in_needs|amount }} test EVR for this, and you have {{ fees.wallet_evr|amount }}. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}

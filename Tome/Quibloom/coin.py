@@ -2,7 +2,8 @@
 
 Each game has one coin and one address, the fund. Collecting moves earned coins from the fund
 to a player, and that payment carries the proof of what they were earned with. Buying burns
-part of the price and returns the rest to the fund. Balances are always read from the network.
+part of the price and returns the rest to the fund. The player pays the network fee of both:
+the fund is for rewards only. Balances are always read from the network.
 """
 import re
 from dataclasses import dataclass
@@ -20,7 +21,6 @@ from Practice.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
-    NodeUnavailable,
     Party,
     PracticeError,
     balance,
@@ -33,6 +33,7 @@ from Practice.chain import (
     practice_network,
     spendable_outputs,
     to_amount,
+    to_sats,
     user_addresses,
     user_party,
 )
@@ -49,28 +50,16 @@ MAX_SUPPLY = 21_000_000_000
 # Someone who collects often gets many small payments. This many are joined into one while
 # collecting, because one purchase can only use MAX_INPUTS_PER_COIN of them.
 JOIN_PIECES = 20
-
-
-class NoFee(PracticeError):
-    """Whoever should pay the network fee cannot. The message says why the game does not."""
+# What each piece of EVR or of an asset adds to a transaction that spends it.
+INPUT_BYTES = 148
 
 
 class GameTransaction(AtomicTransaction):
-    """A transaction of a game. note: 32 bytes as hex, stored with it for everyone to read."""
+    """A transaction of a game, paid by the player. note: 32 bytes as hex, stored with it for everyone to read."""
 
     def __init__(self, payer, note=''):
         super().__init__(payer)
         self.note = note
-
-    def _pick(self, party, coin, sats):
-        try:
-            return super()._pick(party, coin, sats)
-        except NodeUnavailable:
-            raise
-        except PracticeError as exc:
-            if coin == EVR and party is self.payer:
-                raise NoFee('The game has no test EVR left to pay it.') from exc
-            raise
 
     def _outputs(self, transfers):
         return super()._outputs(transfers) + ([{'data': self.note}] if self.note else [])
@@ -252,22 +241,13 @@ def set_paused(garden, paused):
 @practice_network()
 def deposit(user, garden, amount):
     """Put more of the coin in the fund."""
-    return _give(user, garden, garden.coin, amount, 'quibloom_deposit', 'to the reward fund')
-
-
-@practice_network()
-def fund_fees(user, garden, amount):
-    """Put EVR in the fund, from which the game pays network fees for its players."""
-    return _give(user, garden, EVR, amount, 'quibloom_fees', 'for network fees')
-
-
-def _give(user, garden, coin, amount, kind, purpose):
     _require_ready(garden)
-    amount = parse_amount(amount, coin)
+    amount = parse_amount(amount, garden.coin)
     payer = user_party(user)
     build = AtomicTransaction(payer)
-    build.move(payer, garden.pot.address, coin, amount)
-    return perform(user, kind, f'Gave {proof.plain(amount)} {coin} {purpose} of {garden.title}', build)
+    build.move(payer, garden.pot.address, garden.coin, amount)
+    summary = f'Gave {proof.plain(amount)} {garden.coin} to the reward fund of {garden.title}'
+    return perform(user, 'quibloom_deposit', summary, build)
 
 
 @practice_network()
@@ -285,7 +265,6 @@ def garden_stats(garden):
         'pot': balance(garden.pot.address, garden.coin),
         'burned': Order.objects.filter(**confirmed).aggregate(sum=Sum('burned'))['sum'] or Decimal(0),
         'paid_out': Payout.objects.filter(**confirmed).aggregate(sum=Sum('amount'))['sum'] or Decimal(0),
-        'fee_evr': balance(garden.pot.address, EVR),
         'players': garden.keepers.count(),
     }
 
@@ -293,44 +272,15 @@ def garden_stats(garden):
 # ---------- Sending ----------
 
 def _send(garden, user, player, kind, summary, prepare, record, note=''):
-    """Send coins, with the fee paid by the game if it can and by the player otherwise.
+    """Send coins between the fund and a player, who pays the network fee.
 
     prepare: puts the transfers in a transaction, given the party of the fund.
-    record: called with the action and whether the game pays the fee.
     """
     # Not a vault_party: that would spend the whole fund each time, so only one player at once could.
     pot = Party(keys={garden.pot.address: garden.pot.wif}, change=garden.pot.address)
-    problem = ''
-    for payer in (pot, player):
-        by_game = payer is pot
-
-        def save(action):
-            record(action, by_game)
-        build = GameTransaction(payer, note)
-        prepare(build, pot)
-        try:
-            return perform(user, kind, summary, build, record=save)
-        except NoFee as exc:
-            problem = problem or str(exc)
-    raise PracticeError(
-        f'Every transfer has a tiny network fee. {problem} Your wallet has too little EVR for it too. '
-        'Nothing was sent, so try again later or add a little test EVR to your wallet.'
-    )
-
-
-def _check_free_fee(keeper):
-    """The game pays only so many fees a day for one player. Call with the keeper locked."""
-    most = keeper.garden.rules['free_fees_per_day']
-    if not most:
-        raise NoFee('This game leaves it to its players.')
-    today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    used = sum(
-        records.filter(fee_paid_by_game=True, created_at__gte=today)
-        .exclude(action__status=ChainAction.STATUS_FAILED).count()
-        for records in (keeper.payouts, keeper.orders)
-    )
-    if used >= most:
-        raise NoFee(f'The game already paid it {used} times for you today, which is the most it does in a day.')
+    build = GameTransaction(player, note)
+    prepare(build, pot)
+    return perform(user, kind, summary, build, record=record)
 
 
 def _twice(send):
@@ -349,6 +299,43 @@ def _spendable(addresses, coin):
     return to_amount(sum(output.sats for output in outputs))
 
 
+# ---------- Network fees ----------
+
+@practice_network()
+def fee_estimates(garden, user):
+    """About what the network asks of a player for each thing, in EVR, and what they have. Nothing is sent."""
+    addresses = user_addresses(user)
+    evr = spendable_outputs(addresses, EVR)
+    coins = [] if garden.coin == EVR else spendable_outputs(addresses, garden.coin)
+    joined = min(len(coins), MAX_INPUTS_PER_COIN) if len(coins) >= JOIN_PIECES else 0
+    per_kb = fee_for(1000)
+
+    def about(inputs, output_bytes):
+        return to_amount(to_sats(per_kb) * (INPUT_BYTES * inputs + output_bytes) // 1000)
+    return {
+        # EVR for the fee, and the coins that move. Paying with a few pieces is normal.
+        'collect': about(2 + joined, 260), 'buy': about(1 + max(1, min(len(coins), 3)), 260),
+        'take_out': about(2, 130), 'bring_in': about(2, 165),
+        'wallet_evr': to_amount(sum(output.sats for output in evr)),
+    }
+
+
+def fee_for(size):
+    """At most about what a transaction of so many bytes costs in EVR."""
+    fee = _resolve_fee_satoshis(None, 1, 1, tx_size_bytes=size)
+    # The network can ask for a little more by the time the player pays. What is not needed stays theirs.
+    return to_amount(fee + fee // 4)
+
+
+def _check_can_pay(player):
+    """Say early that someone has no EVR at all, before anything is prepared for them."""
+    if not spendable_outputs(player.addresses, EVR):
+        raise PracticeError(
+            f'You need about {proof.plain(fee_for(600))} test EVR in your wallet for the network fee, and you have none. '
+            'Nothing was sent, and everything stays yours.'
+        )
+
+
 # ---------- Collecting ----------
 
 @practice_network()
@@ -360,7 +347,9 @@ def collect(garden, user):
 
 def _collect(garden, user):
     _check_enough(garden, Decimal(game.state(garden, user)['earned']))
-    player, fund = user_party(user), _fund_for_rewards(garden)
+    player = user_party(user)
+    _check_can_pay(player)
+    fund = _round_down(_spendable([garden.pot.address], garden.coin), garden.units)
     proven = _prove(garden, user, player.change, fund)
     # Slow, so not while the player's row is locked. record() checks that it still holds.
     cid = _store_proof(garden, proven.document)
@@ -373,16 +362,13 @@ def _collect(garden, user):
         if len(pieces) >= JOIN_PIECES:
             build.move(player, player.change, garden.coin, to_amount(sum(piece.sats for piece in pieces)))
 
-    def record(action, by_game):
+    def record(action):
         keeper = game.locked_keeper(garden, user)
         entries = proof.open_entries(keeper).filter(pk__in=proven.entries)
         if entries.count() != len(proven.entries) or _carried(keeper) != proven.carried:
             raise PracticeError(f'This {garden.coin_name} was already collected.')
-        if by_game:
-            _check_free_fee(keeper)
         payout = Payout.objects.create(
             keeper=keeper, amount=proven.amount, action=action, proof_cid=cid, proof=proven.document,
-            fee_paid_by_game=by_game,
         )
         entries.update(payout=payout)
         keeper.earned_sats -= proof.sats(proven.amount)
@@ -443,15 +429,6 @@ def _carried(keeper):
     return keeper.earned_sats - sum(proof.open_entries(keeper).values_list('amount_sats', flat=True))
 
 
-def _fund_for_rewards(garden):
-    """What the fund can pay in one transaction. In an EVR game it keeps enough for the network fee."""
-    fund = _spendable([garden.pot.address], garden.coin)
-    if garden.coin == EVR:
-        pieces = min(len(spendable_outputs([garden.pot.address], EVR)), MAX_INPUTS_PER_COIN)
-        fund = max(fund - to_amount(_resolve_fee_satoshis(None, pieces + 1, 5)), Decimal(0))
-    return _round_down(fund, garden.units)
-
-
 def _store_proof(garden, document):
     try:
         return store_asset_metadata(document)
@@ -504,6 +481,7 @@ def _buy(garden, user, items):
             f'This costs {proof.plain(total)} {garden.coin_name}, and you have {proof.plain(held)} in your wallet.'
         )
     player = user_party(user)
+    _check_can_pay(player)
 
     def prepare(build, pot):
         if burned:
@@ -511,14 +489,10 @@ def _buy(garden, user, items):
         if total > burned:
             build.move(player, pot.change, garden.coin, total - burned)
 
-    def record(action, by_game):
+    def record(action):
         keeper = game.locked_keeper(garden, user)
         _check_room(keeper, items)
-        if by_game:
-            _check_free_fee(keeper)
-        Order.objects.create(
-            keeper=keeper, items=items, total=total, burned=burned, action=action, fee_paid_by_game=by_game,
-        )
+        Order.objects.create(keeper=keeper, items=items, total=total, burned=burned, action=action)
     names = ', '.join(f'{count} {rules.ITEMS[item][0]}' for item, count in items.items())
     summary = f'Bought {names} for {proof.plain(total)} {garden.coin_name}'
     action = _send(garden, user, player, 'quibloom_buy', summary, prepare, record)

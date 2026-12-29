@@ -23,7 +23,7 @@ class Option:
     help: str = ''
 
 
-REWARDS, SHOP, PET = 'Rewards', 'Shop', 'Pet'
+REWARDS, SHOP, PET, QUIBS = 'Rewards', 'Shop', 'Pet', 'Quibs'
 
 OPTIONS = (
     Option('care_per_hour', REWARDS, 'Good care, per hour', COIN, Decimal(2),
@@ -34,8 +34,6 @@ OPTIONS = (
            help='Catches above this are for fun only.'),
     Option('grown_bonus', REWARDS, 'When a baby grows up after good care', COIN, Decimal(100)),
     Option('min_collect', REWARDS, 'Smallest amount to collect', COIN, Decimal(10), Decimal('0.00000001')),
-    Option('free_fees_per_day', REWARDS, 'Network fees the game pays per player and day', WHOLE, 20, 0, 1000,
-           help='After that, or when the fund has no EVR, players pay their own.'),
     *(Option(f'price_{item}', SHOP, rules.ITEMS[item][0], COIN, Decimal(price), Decimal('0.00000001'),
              help=rules.ITEMS[item][1]) for item, price in rules.PRICES.items()),
     Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, 50, 0, 100,
@@ -44,7 +42,12 @@ OPTIONS = (
     Option('needs_speed', PET, 'How fast needs drop', PERCENT, 100, 25, 400, help='100 is the normal speed.'),
     Option('grow_hours', PET, 'Hours until a baby grows up', WHOLE, 72, 1, 720),
     Option('leave_hours', PET, 'Hours of neglect before a pet leaves', WHOLE, 24, 2, 240,
-           help='The clock runs while two or more needs are empty.'),
+           help='The clock runs while two or more needs are empty. The pet then leaves for good, and its asset is destroyed.'),
+    Option('chance_uncommon', QUIBS, 'Chance of an uncommon quib', PERCENT, 25, 0, 100,
+           help='All other quibs are common. How rare a quib is changes its look, not what it earns.'),
+    Option('chance_rare', QUIBS, 'Chance of a rare quib', PERCENT, 13, 0, 100),
+    Option('chance_epic', QUIBS, 'Chance of an epic quib', PERCENT, 6, 0, 100),
+    Option('chance_ultra', QUIBS, 'Chance of an ultra rare quib', PERCENT, 1, 0, 100),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 
@@ -59,7 +62,10 @@ def defaults():
 
 def read(values, units):
     """Options typed into the form (key -> text), checked. units: decimal places of the coin."""
-    return {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
+    chosen = {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
+    if sum(chosen[option.key] for option in OPTIONS if option.group == QUIBS) > 100:
+        raise OptionError('Quibs: the four chances cannot be more than 100 together.')
+    return chosen
 
 
 def _read_one(option, value, units):
@@ -90,6 +96,8 @@ def to_json(values):
 
 
 def from_json(stored):
+    """Stored options. An older game can miss some, which then have their default, and have others that are gone."""
+    chosen = {option.key: stored.get(option.key, option.default) for option in OPTIONS}
     return {
-        option.key: Decimal(stored[option.key]) if option.kind == COIN else stored[option.key] for option in OPTIONS
+        option.key: Decimal(chosen[option.key]) if option.kind == COIN else chosen[option.key] for option in OPTIONS
     }

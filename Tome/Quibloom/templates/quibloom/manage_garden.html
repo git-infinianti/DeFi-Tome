@@ -16,7 +16,6 @@
         </div>
     </div>
     {% if is_down %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>The game can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
-    {% if stats and not is_evr and not stats.fee_evr and garden.rules.free_fees_per_day %}<div class="warning-box"><h3>No EVR for network fees</h3><p>Until you add some below, players pay their own network fees. New players usually have none, so they can't collect.</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}
 
     <div class="quib-columns">
@@ -28,7 +27,6 @@
                 <div><dt>In the reward fund</dt><dd>{{ stats.pot|amount }} {{ coin }}</dd></div>
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
                 <div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>
-                {% if not is_evr %}<div><dt>For network fees</dt><dd>{{ stats.fee_evr|amount }} EVR</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
                 <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>
@@ -38,7 +36,7 @@
 
         <section class="panel">
             <h2>Add to the reward fund</h2>
-            <p class="muted">{% if is_evr %}Also pays the network fees of players. {% endif %}It comes from your wallet and can't be taken out again.</p>
+            <p class="muted">It comes from your wallet and can't be taken out again. It is only for rewards: players pay their own network fees.</p>
             <form method="post">
                 {% csrf_token %}
                 <input type="hidden" name="step" value="deposit">
@@ -48,20 +46,6 @@
                 </div>
                 <button type="submit"{% if not is_ready %} disabled{% endif %}>Add {{ coin }}</button>
             </form>
-            {% if not is_evr %}
-            <hr>
-            <h2>Add EVR for network fees</h2>
-            <p class="muted">{% if garden.rules.free_fees_per_day %}The game pays the fee for a player's first {{ garden.rules.free_fees_per_day }} payments a day while it has EVR.{% else %}Not needed: in this game, players pay their own fees.{% endif %}</p>
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="step" value="fees">
-                <div class="form-group">
-                    <label for="fees">Test EVR to add</label>
-                    <input type="text" name="amount" id="fees" inputmode="decimal" autocomplete="off" value="10" required>
-                </div>
-                <button type="submit"{% if not is_ready %} disabled{% endif %}>Add EVR</button>
-            </form>
-            {% endif %}
         </section>
     </div>
 

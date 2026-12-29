@@ -52,8 +52,8 @@ func _wanted() -> String:
 	if not Game.known:
 		return "loading"
 	match Game.pet.stage:
-		Pet.Stage.EGG: return "hatch"
-		Pet.Stage.GONE: return "gone"
+		Pet.Stage.EGG: return "adopt" if Game.needs_quib or Game.is_making() else "hatch"
+		Pet.Stage.GONE: return "adopt" if Game.is_making() else "gone"
 		Pet.Stage.EVOLVED:
 			if seen_form != Game.pet.form:
 				return "evolve"
@@ -75,7 +75,7 @@ func _on_event(event: String) -> void:
 	if event == "round_refused" and screen is SparkGame and not (screen as SparkGame).finished:
 		_show(_wanted())
 		return
-	if not event in ["evolved", "left"]:  # those screens play their own when they open
+	if not event in ["hatched", "evolved", "left"]:  # those screens play their own when they open
 		Sfx.play("used" if event.begins_with("used_") else event)
 	# The screen that was up when it happened hears of it first.
 	if screen:
@@ -105,6 +105,7 @@ func _show(target: String) -> void:
 	screen_name = target
 	match target:
 		"loading": screen = LoadingScreen.new()
+		"adopt": screen = AdoptScreen.new()
 		"hatch": screen = HatchScreen.new()
 		"evolve": screen = EvolveScreen.new()
 		"gone": screen = GoneScreen.new()
@@ -127,7 +128,6 @@ func _on_go(target: String) -> void:
 		"feed": _open_feed()
 		"bag": _open_bag()
 		"settings": _open_settings()
-		"confirm_egg": _confirm_egg()
 		"evolve_seen":
 			_set_seen(Game.pet.form)
 			_show(_wanted())
@@ -266,13 +266,6 @@ func _confirm_skip(id: String) -> void:
 		s.body.add_child(needs)
 	s.add_button("Don't skip", "Primary", Callable())
 	s.add_button(name_of_skip if after.is_alive() else "Skip and lose %s" % UiWords.pet_name(Game.pet), "Danger", Game.use.bind(id))
-
-
-func _confirm_egg() -> void:
-	var who := UiWords.pet_name(Game.pet)
-	var s := _open("Start a new egg?", "Your %s will leave for good. The forms you have raised stay in your collection." % who)
-	s.add_button("Keep my %s" % who, "Primary", Callable())
-	s.add_button("Let it go and start a new egg", "Danger", func() -> void: Game.new_egg())
 
 
 # --- Back button and system -------------------------------------------------

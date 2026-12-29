@@ -30,7 +30,7 @@
         <h2>Where {{ coin }} goes</h2>
         <ol class="quib-loop">
             <li><strong>Reward fund</strong><span>{% if garden.is_new_coin %}All {% if stats %}{{ stats.supply|amount }} {% endif %}{{ coin }} started here. No more can ever be made.{% else %}Filled by the people who run this game.{% endif %}</span></li>
-            <li><strong>Players</strong><span>Earn it by looking after a pet.</span></li>
+            <li><strong>Players</strong><span>Earn it by looking after their quib.</span></li>
             <li><strong>Shop</strong><span>Spend it on food and treats.</span></li>
             <li class="quib-split">
                 {% if rules.burn_percent != 100 %}<div><strong>{% if rules.burn_percent %}The rest goes back{% else %}It goes back{% endif %}</strong><span>To the reward fund, for the next player.</span></div>{% endif %}
@@ -58,6 +58,8 @@
             <h2>Good to know</h2>
             <ul>
                 <li>This is a test network. Nothing here has money value.</li>
+                <li>Players pay {{ quib_cost|amount }} test EVR for a pet, a <a href="{% url 'quibloom_quibs' garden.pk %}">quib</a>. The network destroys it, so it doesn't go to the fund or to this site.</li>
+                <li>Players pay their own network fees in test EVR, when they collect, buy or move a quib. Looking after a quib costs nothing.</li>
                 <li>This site keeps the keys to the reward fund and to your wallet, so you trust whoever runs it.</li>
                 <li>A proof shows that a game was played by the rules and in real time. It can't show that a person played it, so there is a daily limit.</li>
                 <li>If the fund runs low, collecting has to wait.</li>

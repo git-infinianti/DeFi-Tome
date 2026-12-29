@@ -117,9 +117,9 @@ func fresh_baby(hour := 10.0) -> void:
 	site.catches_left = 200
 	site.wallet = 0
 	game.wallet = "0"
-	game.new_egg()
+	site.adopt(0)  # a minquib
+	game.fetch()
 	set_hour(hour)
-	game.next_baby = "minquib"
 	game.hatch(1.0)
 	main.screen._done = true
 	main._on_go("home")
@@ -163,6 +163,7 @@ func _run() -> void:
 	root.add_child(main)
 	await frames()
 	await test_loading()
+	await test_adopt()
 	await test_hatch()
 	await test_feed_and_care()
 	await test_mini_game()
@@ -201,8 +202,25 @@ func test_loading() -> void:
 	site.holding = false
 	site.prompt = true
 	site.release()
-	await until("hatch")
+	await until("adopt")
 	game.pet.collection.clear()
+
+
+func test_adopt() -> void:
+	check(main.screen.get_button.visible and "24 hours in a row" in main.screen._rule.text, "a quib is needed, and what can happen to it is said first")
+	await audit("adopt")
+	site.adopt(4)
+	site.quib.status = "making"
+	game.fetch()
+	check(main.screen_name == "adopt" and not main.screen.get_button.visible and "on its way" in main.screen.heading.text, "paid, and not there yet")
+	check(game._until_fetch <= 10.0, "looks for it more often")
+	await audit("adopt, being made")
+	site.fresh()
+	game.fetch()
+	seed(1)
+	await tap(main.screen.get_button)
+	check(site.told[-1] == {"quibloom": "adopt"}, "the page takes over")
+	await until("hatch")
 
 
 func test_hatch() -> void:
@@ -233,11 +251,49 @@ func test_hatch() -> void:
 	while hatched_view.is_reacting():
 		await process_frame
 	check(main.screen_name == "hatch" and hatched_view.form == game.pet.form, "baby stays on screen after the animation")
+	check(main.screen.heading.text == site.quib.name and main.screen.rarity.text == site.quib.rarity_name, "says what it is: " + main.screen.heading.text)
+	check(hatched_view.looks.has(game.pet.form), "in its own look")
+	await tap(main.screen.hello_button)
 	await until("home")
 	check(main.screen.name_label.text == game.pet.form.capitalize(), "names the baby")
+	check(site.quib.name in main.screen.quib_label.text and main.screen.view.looks.has(game.pet.form), "and home knows its look")
+	await test_reveals()
 	game.pet.form = "minquib"
 	game.pet.baby = "minquib"
 	game.pet.babies.assign(["minquib"])
+
+
+## An egg of every level, with the site slow to say what is in it.
+func test_reveals() -> void:
+	for level in 5:
+		site.adopt(level)
+		game.fetch()
+		await until("hatch")
+		set_hour(10)
+		site.prompt = false
+		site.holding = true
+		game.hatch(1.0)
+		await frames()
+		check(main.screen.view.form == "egg" and not main.screen.hello_button.visible, "still an egg until the site has said what is in it")
+		if level == 0:
+			site.refusal = "Your quib is still being made."
+			site.follow = null
+			site.pet.new_egg(site.now())
+			site._held[0] = site._answer_to({"action": "hatch"})
+			site.release()
+			site.follow = game
+			await frames()
+			check(main.screen_name == "hatch" and "Hold" in main.screen.hint.text and game.pet.stage == 0, "a refused egg can be held again")
+			game.hatch(1.0)
+		site.release()
+		site.holding = false
+		site.prompt = true
+		await frames()
+		check(main.screen.view.form == game.pet.form and main.screen._show.level == level and main.screen.rarity.text == site.quib.rarity_name, "out comes level %d" % level)
+		await audit("reveal %d" % level)
+		await tap(main.screen.hello_button)
+		check(main.screen_name == "home", "and home")
+		await audit("home, level %d" % level)
 
 
 func test_feed_and_care() -> void:
@@ -560,6 +616,7 @@ func test_warning_and_leave() -> void:
 	game.changed.emit()
 	check(home.banner.visible, "warning shows")
 	check("leave for good in 24 hours" in home.banner_time.text.replace("\n", " "), "time in words: " + home.banner_time.text)
+	check("asset is destroyed" in home.banner_help.text, "and what that means")
 	await audit("home warning")
 	for need: String in ["clean", "joy", "rest"]:
 		game.pet.set(need, 100.0)
@@ -569,14 +626,23 @@ func test_warning_and_leave() -> void:
 	game.pet.food = 0.0
 	game.pet.clean = 0.0
 	await tap(home.feed_button)
+	site.down = true
 	skip_hours(24.5)
-	await frames()
-	check(main.screen_name == "gone", "it left")
+	game.fetch()
+	check(main.screen_name == "home" and game.pet.is_alive(), "nobody is lost while the site cannot be reached")
+	site.down = false
+	game.fetch()
+	await until("gone")
 	check(not main.sheet_open(), "open panel closed")
 	check(main.screen.heading.text.replace("\n", " ") == "Your Minquib has left for good", "honest words")
+	check("is being destroyed" in main.screen.asset_line.text and site.quib.asset in main.screen.asset_line.text, "and says what happens to its asset")
 	await audit("gone")
-	await tap(main.screen.egg_button)
-	check(main.screen_name == "hatch" and game.pet.stage == 0, "new egg")
+	site.quib.status = "burned"
+	game.fetch()
+	check("has been destroyed" in main.screen.asset_line.text, "and that it happened")
+	await tap(main.screen.adopt_button)
+	await until("hatch")
+	check(site.told.has({"quibloom": "adopt"}), "a new one is paid for")
 
 
 func test_evolve() -> void:
@@ -626,16 +692,8 @@ func test_collection() -> void:
 	await tap(main.screen.cards.murkquib.button)
 	check("Not met yet" in main.screen.detail.text and not "Murkquib" in main.screen.detail.text, "keeps an unknown one's name")
 	await audit("collection detail")
-	await tap(main.screen.egg_button)
-	await audit("confirm egg")
-	await tap(sheet_button("Keep my Solquib"))
-	check(game.pet.stage == 2, "keeping it keeps it")
 	await tap(main.screen.back_button)
 	check(main.screen_name == "home", "back to home")
-	await tap(main.screen.collection_button)
-	await tap(main.screen.egg_button)
-	await tap(sheet_button("Let it go and start a new egg"))
-	check(main.screen_name == "hatch" and game.pet.collection == ["solquib"], "new egg keeps the collection")
 
 
 func test_skips_and_back() -> void:

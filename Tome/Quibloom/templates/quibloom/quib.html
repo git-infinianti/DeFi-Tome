@@ -1,0 +1,77 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}{{ name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>{{ name }}</h1>
+            <p class="lead">{% if quib.status == 'burned' %}It left for good on {{ quib.left_at|date:"F j, Y" }}, and its asset was destroyed.{% elif quib.status == 'left' %}It left for good on {{ quib.left_at|date:"F j, Y" }}. Its asset is being destroyed.{% elif quib.status == 'making' %}It is being made right now.{% elif quib.status == 'out' %}It rests in a wallet. Time stands still for it.{% elif is_egg %}It waits to be hatched in {{ garden.title }}.{% else %}It lives in {{ garden.title }}.{% endif %}</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a>
+            <a class="btn{% if is_mine %} btn-primary{% endif %}" href="{% url 'quibloom' garden.pk %}">Play {{ garden.title }}</a>
+        </div>
+    </div>
+
+    <div class="quib-portrait{% if quib.status == 'burned' or quib.status == 'left' %} is-gone{% endif %}">
+        <img src="{% url 'quibloom_picture' quib.pk %}?form={{ form }}" alt="{{ name }}" width="512" height="512">
+        <section class="panel">
+            {% if is_egg %}
+            <h2>Still a surprise</h2>
+            <p>What is inside was fixed when it was paid for. Hatching shows it.</p>
+            {% else %}
+            <p>{% include "quibloom/_level.html" with name=rarity %}</p>
+            <dl class="quib-facts">{% for label, thing, its_level, its_rarity in traits %}
+                <div><dt>{{ label }}</dt><dd>{{ thing }} <small class="quib-level level-{{ its_level }}">{{ its_rarity }}</small></dd></div>
+            {% endfor %}</dl>
+            {% endif %}
+            {% if quib.status == 'out' %}<p class="muted">Whoever holds its asset can bring it back into {{ garden.title }}.</p>{% endif %}
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>What happened to it</h2>
+        <ul class="quib-history">
+            {% for move in history %}
+            {% if move.kind == 'burn' and quib.left_at %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because it was neglected</span><span></span></li>{% endif %}
+            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% elif move.kind == 'take_out' %}Taken out to a wallet{% else %}Brought into the game{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network=testnet">See it on the network</a></li>
+            {% endfor %}
+            {% if quib.left_at and quib.status == 'left' and not burn %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because it was neglected</span><span></span></li>{% endif %}
+        </ul>
+        <dl class="quib-facts"><div><dt>Asset</dt><dd class="hash-value">{% if is_egg %}{{ quib.asset|default:"Not made yet" }}{% else %}<a href="{% url 'explorer_asset_detail' quib.asset %}?network=testnet">{{ quib.asset }}</a>{% endif %}</dd></div></dl>
+    </section>
+
+    {% if leaving %}
+    <section class="panel">
+        <h2>Why it was destroyed</h2>
+        <p>Nothing is destroyed on our word alone. The last days of its life are on record, and we lived them again:</p>
+        <ul class="quib-findings">{% for label, detail, ok in leaving.1 %}
+            <li><strong>{{ label }}</strong><span>{{ detail }}</span><span class="{{ ok|yesno:'positive,negative' }}">{{ ok|yesno:"Right,Wrong" }}</span></li>
+        {% endfor %}</ul>
+        {% if burn %}<dl class="quib-facts"><div><dt>Fingerprint of the record (IPFS)</dt><dd class="hash-value">{{ quib.burn_proof_cid }}</dd></div></dl>
+        <p class="muted">The transaction that destroyed it carries this fingerprint, so the record can't be changed later.</p>{% endif %}
+        <details class="explain quib-raw"><summary>The whole record</summary><pre tabindex="0">{{ document }}</pre></details>
+    </section>
+    {% endif %}
+
+    {% if not is_egg %}
+    <section class="panel">
+        <h2>Was the draw fair?</h2>
+        {% if draw %}
+        <ul class="quib-findings">{% for label, detail, ok in draw.1 %}
+            <li><strong>{{ label }}</strong><span>{{ detail }}</span><span class="{{ ok|yesno:'positive,negative' }}">{{ ok|yesno:"Right,Wrong" }}</span></li>
+        {% endfor %}</ul>
+        <dl class="quib-facts">
+            <div><dt>Fingerprint shown before paying</dt><dd class="hash-value">{{ quib.commitment }}</dd></div>
+            <div><dt>Our half of the draw</dt><dd class="hash-value">{{ quib.secret }}</dd></div>
+            <div><dt>The player's word</dt><dd class="hash-value">{{ quib.word }}</dd></div>
+        </dl>
+        {% else %}
+        <p>The public record of this quib can't be read right now. Try again in a moment.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

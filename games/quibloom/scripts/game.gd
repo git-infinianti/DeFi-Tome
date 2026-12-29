@@ -21,6 +21,8 @@ const PAUSED := "This game is paused. Your pet waits for you, just as it is now.
 const FETCH_EVERY := 120.0
 const FETCH_SOON := 3.0
 const FETCH_AGAIN := 5.0
+## The same while a new quib is being made.
+const FETCH_MAKING := 10.0
 ## Everyday care uses these up. The site gives a new player some.
 const BASICS: Array[String] = ["sun_drop", "moon_drop", "cloth"]
 ## Hours that the pet lives through at once with each time skip.
@@ -37,6 +39,13 @@ var bag: Dictionary[String, int] = {}
 var net_armed: bool = false
 ## Which baby comes out of the egg. Empty until the site has said so.
 var next_baby: String = ""
+## The player has no quib, and has to get one to play.
+var needs_quib: bool = false
+## The asset that the pet is: {"id", "asset", "status", "name", "rarity", "rarity_name", "looks"}. Name and
+## rarity are null while it is an egg. Empty for a pet from before there were quibs.
+var quib: Dictionary = {}
+## What happens to a quib that is not cared for, in the words of the site.
+var burn_rule: String = ""
 ## What the site says about this game. An admin chose it. Amounts of the coin are text, because
 ## a float cannot hold them all.
 var coin: String = ""
@@ -175,15 +184,6 @@ func _apply(id: String) -> bool:
 	return false
 
 
-func new_egg() -> void:
-	if not _may_act():
-		return
-	pet.new_egg(now())
-	next_baby = ""
-	_send({"action": "new_egg"})
-	_done("")
-
-
 ## Asks the site for a round in a field of this size. It is ready when `open_round` is filled, unless
 ## "round_refused" comes first. The armed net is used up.
 func start_round(width: int, height: int) -> void:
@@ -220,6 +220,16 @@ static func most(id: String) -> int:
 ## The page around the game sells the items and pays out.
 func open_shop(id := "") -> void:
 	site.tell({"quibloom": "shop", "item": id})
+
+
+## The page around the game shows what a new quib costs, and sells it.
+func adopt() -> void:
+	site.tell({"quibloom": "adopt"})
+
+
+## A new quib is paid for, and its egg is on the way.
+func is_making() -> bool:
+	return quib.get("status") == "making"
 
 
 func collect() -> void:
@@ -361,6 +371,11 @@ func _on_lost(action: Dictionary, why: String) -> void:
 
 ## Takes over what the site says about the game and the coins.
 func _read_game() -> void:
+	needs_quib = _state.needs_quib
+	burn_rule = _state.burn_rule
+	_read_quib(_state.quib if _state.quib else {})
+	if is_making():
+		_until_fetch = minf(_until_fetch, FETCH_MAKING)
 	coin = _state.coin
 	prices = _state.prices
 	grown_bonus = _state.grown_bonus
@@ -371,6 +386,13 @@ func _read_game() -> void:
 	if _state.earned != earned or not known:
 		earned = _state.earned
 		site.tell({"quibloom": "earned", "earned": earned})
+
+
+## The look is kept as it is while it stays the same, because drawing it anew takes time.
+func _read_quib(now_is: Dictionary) -> void:
+	if now_is.get("looks") == quib.get("looks") and not quib.is_empty():
+		now_is.looks = quib.looks
+	quib = now_is
 
 
 ## Takes over the pet and the bag from the site.
@@ -406,9 +428,13 @@ func _utc_offset() -> float:
 	return float(Time.get_time_zone_from_system().get("bias", 0)) * 60.0
 
 
-## Brings the pet up to date and passes on what happened.
+## Brings the pet up to date and passes on what happened. Without the site nobody knows whether time
+## goes on, and only the site can say that a pet has left.
 func _advance() -> void:
-	if not known or paused:
+	if not known or blocked() != "":
+		return
+	if pet.is_alive() and not pet.after_skip(now() - pet.last_time).is_alive():
+		_until_fetch = minf(_until_fetch, FETCH_SOON)
 		return
 	var events := pet.advance_to(now())
 	if not events.is_empty():

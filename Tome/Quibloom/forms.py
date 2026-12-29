@@ -15,7 +15,10 @@ GROUP_TEXTS = {
     options.REWARDS: 'What players earn, and the limits. Everything is paid from the reward fund.',
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
+    options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 test EVR for one, which the network destroys. Here you choose how rare the special looks are.',
 }
+
+CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
 
 
 def held_coins(user):
@@ -102,13 +105,18 @@ class GameForm(forms.Form):
         elif data.get('coin_choice') == EXISTING:
             units = self._clean_existing_coin(data)
         self.values = {}
+        # The chances are only too much together, which is checked after each of them.
+        fitting = {**options.defaults(), **dict.fromkeys(CHANCES, 0)}
         for option in options.OPTIONS:
             try:
                 # Without a usable coin nobody knows its decimal places, so only the numbers are checked.
-                read = options.read({**options.defaults(), option.key: data.get(option.key)}, 8 if units is None else units)
+                read = options.read({**fitting, option.key: data.get(option.key)}, 8 if units is None else units)
                 self.values[option.key] = read[option.key]
             except options.OptionError as exc:
                 self.add_error(option.key, _sentence(str(exc).removeprefix(f'{option.label}: ')))
+        together = sum(self.values.get(key, 0) for key in CHANCES)
+        if together > 100:
+            self.add_error(CHANCES[0], f'The four chances can\'t be more than 100 together. Yours make {together}.')
         return data
 
     def _clean_new_coin(self, data):
@@ -193,7 +201,9 @@ def described(values, coin_name):
             return 'Yes' if value else 'No'
         return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
             f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
-    return [
+    groups = [
         (group, [(option.label, shown(option)) for option in options.OPTIONS if option.group == group])
         for group in GROUP_TEXTS
     ]
+    dict(groups)[options.QUIBS].insert(0, ('Chance of a common quib', f'{100 - sum(values[key] for key in CHANCES)}%'))
+    return groups

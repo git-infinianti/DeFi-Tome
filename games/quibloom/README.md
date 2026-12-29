@@ -9,12 +9,17 @@ The pet game of the casino, made with Godot 4.7.2. The site keeps the pets, the 
 - `scripts/game.gd` applies an action at once, sends it, and then takes over what the site answers.
   Prices, rewards and the coin come from the site, because an admin chooses them for each game.
 - `scripts/site.gd` talks to the page, `Tome/Quibloom/templates/quibloom/frame.html`, which talks to the site.
-- In the Godot editor, `tests/stand_in_site.gd` plays the site. It sells and pays at once and keeps nothing.
+- Each quib has a look of its own. `Tome/Quibloom/art.py` draws it from the shapes in `scripts/creature_sprites.gd` and
+  `scripts/forms` (after changing those, run `tools/export_forms.gd`), and the site sends it as layers of pixels.
+  `scripts/creature.gd` draws them, with the face, the moods and the movements of the game.
+- In the Godot editor, `tests/stand_in_site.gd` plays the site. It sells and pays at once and keeps nothing. Its quibs are in
+  `tests/looks.json`, made with `art.looks()`.
 
 ## After a change
 
     godot --headless --path games/quibloom --import
     godot --headless --path games/quibloom -s tests/test_pet.gd     # also test_game, test_spark and test_ui
+    xvfb-run -a godot --path games/quibloom --rendering-driver opengl3 -s tests/shot_looks.gd    # pictures of dressed quibs
     python scripts/build_quibloom.py --godot /path/to/godot
 
 The last line writes `Tome/static/quibloom` and the two version files beside `frame.html`. Commit them:

@@ -19,6 +19,8 @@ const NEED_COLORS := {
 	"soft_brush": Color("86ecd2"), "spark_net": Color("ff9ecb"), "night_timer": Color("b5a8ff"),
 	"skip_hour": Color("a9c4ff"), "skip_six": Color("b5a8ff"), "skip_day": Color("ffe39a"),
 }
+## Common, uncommon, rare, epic and ultra rare.
+const RARITY: Array[Color] = [Color("c9cbe6"), Color("8fe6a2"), Color("7cc4ff"), Color("d49bff"), Color("ffd45e")]
 const SMALL := 13
 const BODY := 15
 const TITLE := 24
