@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load market_tags %}
+{% load l10n market_tags site_tags %}
 
 {% block title %}Create a coin or item{% endblock %}
 
@@ -176,7 +176,20 @@
         </div>
 
         {% if not is_testnet %}
-        <div class="notice error">Creating things only works on Testnet for now. You can switch networks in <a href="{% url 'settings' %}">Settings</a>.</div>
+        <div class="alert alert-warning">
+            <p><strong>Creating things only works on Testnet for now, and your account is on {{ active_network_mode|title }}.</strong></p>
+            <form method="post" action="{% url 'change_network_mode' %}">
+                {% csrf_token %}
+                <input type="hidden" name="network_mode" value="testnet">
+                <input type="hidden" name="next" value="{% url 'asset_creation_wizard' %}">
+                <button type="submit">Switch to Testnet</button>
+            </form>
+        </div>
+        {% elif not has_wallet %}
+        <div class="alert alert-warning">
+            <p><strong>You need a wallet first.</strong> What you create goes there, and it pays the cost.</p>
+            <a class="btn" href="{% url 'portfolio' %}">Make a wallet</a>
+        </div>
         {% endif %}
 
         <div class="layout">
@@ -258,9 +271,17 @@
                         <div class="step-number">4</div>
                         <div>
                             <div class="notice">Creating this costs <strong><span id="kind-cost"></span> EVR</strong> from your wallet, plus a small network fee. Evrmore destroys that EVR, so you can't get it back. "Check first" asks the network whether it would work, without creating or paying anything.</div>
+                            {% if spendable_evr is not None %}
+                            <p class="muted">Your wallet has {{ spendable_evr|amount }} EVR.</p>
+                            <div class="alert alert-warning" id="too-little" data-balance="{{ spendable_evr|unlocalize }}" hidden>
+                                <strong>That is not enough for this kind.</strong> You need a little more than <span id="needed-evr"></span> EVR. Get your address from <a href="{% url 'recieve_funds' %}">Receive</a> and ask someone with test EVR to send you some.
+                            </div>
+                            {% elif can_create %}
+                            <p class="muted">Your balance can't be checked right now, because the Evrmore node is not answering.</p>
+                            {% endif %}
                             <div class="actions">
-                                <button type="submit" name="execution_mode" value="preflight" {% if not is_testnet %}disabled{% endif %}>Check first</button>
-                                <button type="submit" name="execution_mode" value="broadcast" {% if not is_testnet %}disabled{% endif %}>Create it</button>
+                                <button type="submit" name="execution_mode" value="preflight" {% if not can_create %}disabled{% endif %}>Check first</button>
+                                <button type="submit" name="execution_mode" value="broadcast" {% if not can_create %}disabled{% endif %}>Create it</button>
                             </div>
                         </div>
                     </div>
@@ -306,12 +327,18 @@
         const units = document.querySelector('[data-field="units"]');
         const reissuable = document.querySelector('[data-field="reissuable"]');
         const quantity = document.querySelector('[data-field="quantity"]');
+        const tooLittle = document.getElementById('too-little');
         function updateFields() {
             const value = kind.value;
             const chosen = kind.selectedOptions[0].dataset;
             name.placeholder = chosen.example;
             document.getElementById('kind-about').textContent = chosen.about;
             document.getElementById('kind-cost').textContent = chosen.cost;
+            if (tooLittle) {
+                // The network fee comes on top, so exactly the cost is not enough.
+                tooLittle.hidden = Number(tooLittle.dataset.balance) > Number(chosen.cost);
+                document.getElementById('needed-evr').textContent = chosen.cost;
+            }
             verifier.hidden = value !== 'restricted';
             const fixed = ['unique', 'messaging_channel', 'qualifier', 'sub_qualifier'].includes(value);
             units.hidden = fixed;

@@ -64,7 +64,7 @@
                     </select>
                     <div class="help-text">Only one-of-a-kind items can be offered. Their names contain a #, such as GALLERY#SUNSET.</div>
                     {% if not asset_options %}
-                        <div class="help-text" style="color: var(--app-muted)">Your wallet has no one-of-a-kind items yet, so there is nothing to offer.</div>
+                        <div class="help-text" style="color: var(--app-muted)">Your wallet has no one-of-a-kind items yet, so there is nothing to offer. You can <a href="{% url 'asset_creation_wizard' %}">create one</a>.</div>
                     {% endif %}
                 </div>
 
@@ -120,9 +120,9 @@
                     <input type="hidden" name="action" value="mint_unique_asset">
 
                     <div class="form-group">
-                        <label for="mint_admin_asset">Admin asset</label>
+                        <label for="mint_admin_asset">Control token</label>
                         <select id="mint_admin_asset" name="mint_admin_asset" required>
-                            <option value="">Select admin asset</option>
+                            <option value="">Select a control token</option>
                             {% for admin_asset in admin_asset_options %}
                                 <option value="{{ admin_asset }}" {% if mint_admin_asset == admin_asset %}selected{% endif %}>{{ admin_asset }}</option>
                             {% endfor %}
