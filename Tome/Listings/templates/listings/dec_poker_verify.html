@@ -35,6 +35,7 @@
             </dl>
         </div>
         {% if shown_hand.on_hold %}<p class="help-text">We couldn't confirm one of this hand's payments, so it is on hold until someone has checked it.</p>
+        {% elif shown_hand.prize_needs_evr %}<p class="help-text">The prize for this hand is waiting. The winner's wallet has too little EVR for the network fee. It is sent automatically once there is enough.</p>
         {% elif shown_hand.prize_waiting %}<p class="help-text">The prize for this hand is on its way.</p>
         {% elif not shown_hand.settled %}<p class="help-text">The payment for this hand did not finish, so the cards above did not pay out.</p>{% endif %}
     </section>

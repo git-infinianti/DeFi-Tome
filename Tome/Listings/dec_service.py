@@ -1691,6 +1691,7 @@ def _build_dec_stage_payload(instance, stage, actor_user, details):
 
 
 def broadcast_dec_stage(instance, stage, actor_user, details):
+    """Publish one event of a game. actor_user, whose action it records, pays the network fee."""
     network_mode = _normalize_network_mode(instance.network_mode)
     policy = None
     payload_cid = ""
@@ -1713,6 +1714,9 @@ def broadcast_dec_stage(instance, stage, actor_user, details):
         payload_cid = str(upload.cid or "")
         with _using_dec_testnet_rpc():
             signer_address, signer_wif = _channel_signer(policy)
+            fee_address, fee_wif = signer_address, signer_wif
+            if actor_user is not None:
+                fee_address, fee_wif = _primary_address_and_wif(actor_user, network_mode)
             result = _broadcast_raw_transaction(
                 create_raw_asset_transfer_transaction(
                     from_address=signer_address,
@@ -1722,8 +1726,9 @@ def broadcast_dec_stage(instance, stage, actor_user, details):
                     message=upload.cid,
                     expire_time=0,
                     chain_unconfirmed=True,
+                    fee_address=fee_address,
                 ),
-                [signer_wif],
+                list(dict.fromkeys([signer_wif, fee_wif])),
             )
     except Exception as exc:
         return {

@@ -105,6 +105,8 @@
                     <div class="help-text">The offer expires after this many days.</div>
                 </div>
 
+                <p class="help-text">Offers are recorded publicly. You pay the network fee for that, usually about 0.01 EVR, and again if you take the offer down or it runs out. Whoever accepts it pays the fees for the swap.</p>
+
                 <div class="form-actions">
                     <a href="{% url 'available_swap_offers' %}" class="btn btn-secondary">Cancel</a>
                     <button type="submit" class="btn btn-primary" {% if not asset_options %}disabled{% endif %}>Publish offer</button>

@@ -27,7 +27,7 @@ from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from DeFi.message_channels import record_atomic_swap_stage_event, record_market_stage_event
 from DeFi.channel_reconciliation import reconcile_atomic_swap_subscription
 from Listings.models import LimitOrder, TradingPair
-from Wallet.rpc import BroadcastUncertain, signed_transaction_id
+from Wallet.rpc import BroadcastUncertain, InsufficientFeeBalance, signed_transaction_id
 from .models import (
     P2PSwapTransaction,
     SwapEscrow,
@@ -67,6 +67,9 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.mock_view_record_event = self.record_event_patcher.start()
         self.mock_view_record_event.return_value.status = 'broadcasted'
         self.addCleanup(self.record_event_patcher.stop)
+        fees_patcher = patch('DeFi.views._require_swap_fees')
+        self.mock_require_swap_fees = fees_patcher.start()
+        self.addCleanup(fees_patcher.stop)
         self.client = Client()
 
     def test_swap_offer_has_a_stable_reconciliation_identifier(self):
@@ -128,8 +131,46 @@ class AtomicSwapAcceptanceTestCase(TestCase):
             asset_quantity=Decimal('1'),
             message='QmSwapPayload',
             expire_time=0,
-            wif_keys=['L1ChannelWif'],
+            wif_keys=['L1ChannelWif', 'L1ChannelWif'],
+            fee_address='EChannelAddress',
         )
+
+    @patch('DeFi.message_channels.create_and_send_transfer_with_message_transaction')
+    @patch('DeFi.message_channels.KuboAPIUploader.upload_bytes', return_value=SimpleNamespace(cid='QmSwapPayload'))
+    @patch('DeFi.message_channels._get_channel_signer', return_value=('EChannelAddress', 'L1ChannelWif'))
+    def test_the_person_acting_pays_to_publish_a_swap_step(self, _mock_signer, _mock_upload, mock_raw_message):
+        wallet = UserWallet.objects.create(user=self.buyer, entropy='buyer-entropy', passphrase='')
+        WalletAddress.objects.create(
+            wallet=wallet, network_mode='testnet', address='EBuyerAddress', wif='L1BuyerWif',
+            account=0, index=0, is_change=False,
+        )
+        mock_raw_message.return_value = {'txid': 'raw-message-txid'}
+
+        for people in ({'actor_user': self.buyer}, {'actor_user': self.seller, 'payer': self.buyer}):
+            message = record_atomic_swap_stage_event(
+                self.swap_offer, stage='offer_created', actor_username='someone', **people,
+            )
+            self.assertEqual(message.status, 'broadcasted')
+            self.assertEqual(mock_raw_message.call_args.kwargs['fee_address'], 'EBuyerAddress')
+            self.assertEqual(mock_raw_message.call_args.kwargs['wif_keys'], ['L1ChannelWif', 'L1BuyerWif'])
+
+        # The channel address never steps in when nobody is there to pay.
+        mock_raw_message.reset_mock()
+        message = record_atomic_swap_stage_event(self.swap_offer, stage='offer_created', actor_username='nobody')
+        self.assertEqual(message.status, 'failed')
+        mock_raw_message.assert_not_called()
+
+    def test_a_buyer_without_evr_for_the_fees_is_told_before_anything_happens(self):
+        self.mock_require_swap_fees.side_effect = InsufficientFeeBalance('You need about 2.03 EVR')
+        self.client.login(username='buyer', password='testpass123')
+        confirm_password_recently(self.client)
+        with patch('DeFi.views._get_available_token_amount', return_value=Decimal('100')):
+            response = self.client.post(reverse('accept_swap_offer', args=[self.swap_offer.id]), follow=True)
+        self.assertContains(response, 'You need about 2.03 EVR')
+        self.swap_offer.refresh_from_db()
+        self.assertEqual(self.swap_offer.status, 'pending')
+        self.assertFalse(SwapFundingLock.objects.exists())
+        self.mock_view_record_event.assert_not_called()
 
     @patch('DeFi.message_channels.create_and_send_transfer_with_message_transaction')
     def test_explicit_dry_run_records_stage_without_broadcast(self, mock_raw_message):
@@ -199,7 +240,8 @@ class AtomicSwapAcceptanceTestCase(TestCase):
             asset_quantity=Decimal('1'),
             message='QmMarketPayload',
             expire_time=0,
-            wif_keys=['L1MarketChannelWif'],
+            wif_keys=['L1MarketChannelWif', 'L1MarketChannelWif'],
+            fee_address='EMarketChannelAddress',
         )
 
     @patch('DeFi.views.submit_signed_transaction', return_value='chain-transaction-id')

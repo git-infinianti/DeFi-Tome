@@ -82,13 +82,25 @@ def _get_channel_signer_for_active_network(policy):
     raise ValueError(f'No policy owner or manager address holds message channel {policy.channel_name}.')
 
 
-def _broadcast_channel_message(message, policy, payload, file_name):
+def _fee_payer_key(payer, network_mode):
+    """The address and key of the person whose action is being recorded."""
+    # Listings.dec_service imports this module.
+    from Listings.dec_service import _primary_address_and_wif
+
+    return _primary_address_and_wif(payer, network_mode)
+
+
+def _broadcast_channel_message(message, policy, payload, file_name, payer):
     with using_network_mode(policy.network_mode):
-        return _broadcast_channel_message_for_active_network(message, policy, payload, file_name)
+        return _broadcast_channel_message_for_active_network(message, policy, payload, file_name, payer)
 
 
-def _broadcast_channel_message_for_active_network(message, policy, payload, file_name):
+def _broadcast_channel_message_for_active_network(message, policy, payload, file_name, payer):
+    """Publish a record. payer pays the network fee; the site's channel address never does."""
     try:
+        if payer is None:
+            raise ValueError('Nobody was named to pay the network fee for this record.')
+        fee_address, fee_wif = _fee_payer_key(payer, policy.network_mode)
         payload_bytes = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('utf-8')
         upload_result = KuboAPIUploader().upload_bytes(
             payload_bytes,
@@ -104,7 +116,8 @@ def _broadcast_channel_message_for_active_network(message, policy, payload, file
             asset_quantity=Decimal('1'),
             message=upload_result.cid,
             expire_time=0,
-            wif_keys=[channel_wif],
+            wif_keys=[channel_wif, fee_wif],
+            fee_address=fee_address,
         )
         message.payload_ipfs_cid = upload_result.cid
         message.broadcast_result = str(broadcast_result.get('txid') or '')
@@ -139,7 +152,12 @@ def record_atomic_swap_stage_event(
     txid='',
     details=None,
     should_broadcast=None,
+    payer=None,
 ):
+    """Record one step of a swap and publish it.
+
+    payer pays the network fee for publishing. It defaults to actor_user.
+    """
     aggregate_sequence = _reserve_atomic_swap_event_sequence(swap_offer)
     payload = build_swap_transfer_payload(
         swap_offer=swap_offer,
@@ -179,6 +197,7 @@ def record_atomic_swap_stage_event(
         policy,
         payload,
         f'swap-{swap_offer.id}-{payload["stage"]}.json',
+        payer or actor_user,
     )
 
 
@@ -236,6 +255,7 @@ def record_market_stage_event(trading_pair, stage, actor_user, order=None, detai
             policy,
             policy_payload,
             f'market-{trading_pair.id}-{getattr(order, "id", "pair")}-{policy_payload["stage"]}.json',
+            actor_user,
         ))
 
     return messages

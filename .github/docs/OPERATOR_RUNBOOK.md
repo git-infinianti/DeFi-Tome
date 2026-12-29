@@ -196,6 +196,23 @@ block. Beyond that, or when IPFS or the node is down, a swap already sent still
 completes and its closing event is saved with status `failed`. A swap that cannot
 publish its opening event is refused and can be retried.
 
+## Who pays network fees
+
+People pay the network fees for what they do. The site's own addresses pay none of them.
+
+| Action | Who pays |
+|---|---|
+| Publishing a step of a swap, or a new market or order | The person who took that step |
+| The record that an offer expired | The person who made the offer |
+| Settling a swap or a trade | The buyer |
+| A dealer bet, the prize, and the public records of the hand | The player |
+| Refunds and prizes of a player-against-player table | Taken from the entries |
+
+The channel address and the dealer vaults still sign, but need no EVR for this. A
+person without enough EVR is told so before a swap or a hand starts. If a winner
+spends their EVR before the prize is sent, the hand stays `settling` until their
+wallet has a little EVR again. Nothing is needed from you.
+
 ## Poker hands
 
 A dealer hand has two steps: the bet is paid when the cards are dealt, then the

@@ -1013,6 +1013,7 @@ class DecPokerSettlementTests(TestCase):
         "Listings.dec_hands._pause_instance_for_insufficient_reward_reserve",
         new=MagicMock(return_value=Decimal("1000")),
     )
+    @patch("Listings.dec_hands.require_evr_with_fees", new=lambda *_args: None)
     @patch("Listings.dec_hands._claim_dec_poker_hand_slot")
     @patch("Listings.dec_hands._active_dec_policy")
     def test_play_binds_a_legacy_instance_to_the_verified_v4_policy(
@@ -1228,8 +1229,19 @@ class DecPokerSettlementTests(TestCase):
             message="QmDecEvent",
             expire_time=0,
             chain_unconfirmed=True,
+            fee_address="signer-address",
         )
         mock_sign_and_broadcast.assert_called_once_with("raw-message", wif_keys=["signer-wif"])
+
+        # A player's hand is recorded at the player's cost.
+        with patch("Listings.dec_service._primary_address_and_wif", return_value=("player-address", "player-wif")):
+            broadcast_dec_stage(instance, "game_spend_recorded", SimpleNamespace(username="player"), {
+                "wager_evr": "1",
+                "settlement_id": str(uuid.uuid4()),
+            })
+        self.assertEqual(mock_raw_transfer.call_args.kwargs["from_address"], "signer-address")
+        self.assertEqual(mock_raw_transfer.call_args.kwargs["fee_address"], "player-address")
+        mock_sign_and_broadcast.assert_called_with("raw-message", wif_keys=["signer-wif", "player-wif"])
 
     @patch("Listings.dec_service.sign_and_broadcast_raw_transaction", side_effect=Exception("txn-mempool-conflict"))
     @patch(
