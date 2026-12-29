@@ -37,6 +37,32 @@
             <form method="post">
                 {% csrf_token %}
 
+                <div class="form-group" id="token-offered-group">
+                    <label for="token_offered">Which item are you offering?</label>
+                    <select id="token_offered" name="token_offered" data-picks required>
+                        <option value="">Choose an item from your wallet</option>
+                        {% for asset in asset_options %}
+                            <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" {% if token_offered == asset.symbol %}selected{% endif %}>
+                                {{ asset.symbol|market_symbol }} (NFT) - {{ asset.balance_display }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    <div class="help-text">Only one-of-a-kind items can be offered. Their names contain a #, such as GALLERY#SUNSET.</div>
+                    {% if not asset_options %}
+                        <div class="help-text" style="color: var(--app-muted)">Your wallet has no one-of-a-kind items yet, so there is nothing to offer. You can <a href="{% url 'asset_creation_wizard' %}?kind=unique">create one</a>, then offer it once the network has confirmed it.</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-group">
+                    <label for="preferred_token">What you want to be paid in</label>
+                    <select id="preferred_token" name="preferred_token" data-step-url="{% url 'settlement_token_step' %}" required>
+                        {% for token_symbol in settlement_token_options %}
+                            <option value="{{ token_symbol }}" title="{{ token_symbol|asset_tooltip }}" {% if preferred_token == token_symbol %}selected{% endif %}>{{ token_symbol|market_symbol }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="help-text">EVR is the usual choice. You can also ask for another coin on this network.</div>
+                </div>
+
                 <div class="form-group">
                     <label for="price">How much you want</label>
                     <input 
@@ -49,33 +75,7 @@
                         value="{{ price|default:'' }}"
                         required
                     >
-                    <div class="help-text">The total price, in the coin you choose below.</div>
-                </div>
-
-                <div class="form-group" id="token-offered-group">
-                    <label for="token_offered">Item you are offering *</label>
-                    <select id="token_offered" name="token_offered" required>
-                        <option value="">Choose an item from your wallet</option>
-                        {% for asset in asset_options %}
-                            <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-balance="{{ asset.balance_value }}" {% if token_offered == asset.symbol %}selected{% endif %}>
-                                {{ asset.symbol|market_symbol }} (NFT) - {{ asset.balance_display }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                    <div class="help-text">Only one-of-a-kind items can be offered. Their names contain a #, such as GALLERY#SUNSET.</div>
-                    {% if not asset_options %}
-                        <div class="help-text" style="color: var(--app-muted)">Your wallet has no one-of-a-kind items yet, so there is nothing to offer. You can <a href="{% url 'asset_creation_wizard' %}">create one</a>.</div>
-                    {% endif %}
-                </div>
-
-                <div class="form-group">
-                    <label for="preferred_token">What you want to be paid in</label>
-                    <select id="preferred_token" name="preferred_token" data-step-url="{% url 'settlement_token_step' %}" required>
-                        {% for token_symbol in settlement_token_options %}
-                            <option value="{{ token_symbol }}" title="{{ token_symbol|asset_tooltip }}" {% if preferred_token == token_symbol %}selected{% endif %}>{{ token_symbol|market_symbol }}</option>
-                        {% endfor %}
-                    </select>
-                    <div class="help-text">EVR is the usual choice. You can also ask for another coin on this network.</div>
+                    <div class="help-text">The total price, in the coin you chose above.</div>
                 </div>
 
                 <div class="form-group">
@@ -112,92 +112,6 @@
                     <button type="submit" class="btn btn-primary" {% if not asset_options %}disabled{% endif %}>Publish offer</button>
                 </div>
             </form>
-
-            {% if not asset_options and admin_asset_options %}
-                <hr style="margin: 2rem 0; border: none; border-top: 1px solid var(--app-line)">
-                <h3 style="margin-bottom: 1rem; color: var(--app-text-secondary)">Create a new item</h3>
-                <p class="help-text" style="margin-bottom: 1rem">You control a name on the blockchain, so you can create one-of-a-kind items under it. Create one here, then offer it once the network has confirmed it.</p>
-                <form method="post" enctype="multipart/form-data">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="mint_unique_asset">
-
-                    <div class="form-group">
-                        <label for="mint_admin_asset">Control token</label>
-                        <select id="mint_admin_asset" name="mint_admin_asset" required>
-                            <option value="">Select a control token</option>
-                            {% for admin_asset in admin_asset_options %}
-                                <option value="{{ admin_asset }}" {% if mint_admin_asset == admin_asset %}selected{% endif %}>{{ admin_asset }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="mint_asset_tag">Unique tag</label>
-                        <input id="mint_asset_tag" name="mint_asset_tag" value="{{ mint_asset_tag|default:'' }}" placeholder="e.g., 001" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="mint_name">Metadata name</label>
-                        <input id="mint_name" name="mint_name" value="{{ mint_name|default:'' }}" placeholder="e.g., Collection Piece #001">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="mint_description">Metadata description</label>
-                        <textarea id="mint_description" name="mint_description" placeholder="What is this item?">{{ mint_description|default:'' }}</textarea>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="mint_image_file">Metadata image file</label>
-                        <input id="mint_image_file" name="mint_image_file" type="file" accept="image/*">
-                        <div class="help-text">Upload one image for metadata. The system stores it and links it for later display.</div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="mint_existing_upload_id">Use existing uploaded media (optional)</label>
-                        <select id="mint_existing_upload_id" name="mint_existing_upload_id">
-                            <option value="">Select previously uploaded image</option>
-                            {% for media_upload in media_upload_options %}
-                                <option value="{{ media_upload.pk }}" {% if mint_existing_upload_id|stringformat:"s" == media_upload.pk|stringformat:"s" %}selected{% endif %}>
-                                    {{ media_upload.display_filename }} ({{ media_upload.ipfs_hash }})
-                                </option>
-                            {% endfor %}
-                        </select>
-                        <div class="help-text">Metadata v1 supports one image only. Selecting an existing image disables new upload.</div>
-                    </div>
-
-                    <details class="form-group">
-                        <summary>More details (optional)</summary>
-                        <div class="help-text" style="margin: 0.5rem 0 1rem">Anything you enter here is stored with the asset on a public network and cannot be removed later.</div>
-                        {% for detail in mint_detail_fields %}
-                        <div class="form-group">
-                            <label for="mint_meta_{{ detail.key }}">{{ detail.label }}</label>
-                            {% if detail.key == 'forsale' %}
-                            <select id="mint_meta_forsale" name="mint_meta_forsale">
-                                <option value="">Not stated</option>
-                                <option value="true" {% if detail.value == 'true' %}selected{% endif %}>Yes</option>
-                                <option value="false" {% if detail.value == 'false' %}selected{% endif %}>No</option>
-                            </select>
-                            {% else %}
-                            <input id="mint_meta_{{ detail.key }}" name="mint_meta_{{ detail.key }}" value="{{ detail.value }}">
-                            {% endif %}
-                            {% if detail.key == 'forsale_price' %}<div class="help-text">A number, a space and a currency, such as 5000 EVR.</div>{% endif %}
-                            {% if detail.key == 'contact_address' %}<div class="help-text">Separate lines with the | character.</div>{% endif %}
-                            {% if detail.key == 'keywords' %}<div class="help-text">Separate keywords with commas.</div>{% endif %}
-                        </div>
-                        {% endfor %}
-                        <div class="form-group">
-                            <label for="mint_icon_file">Icon</label>
-                            <input id="mint_icon_file" name="mint_icon_file" type="file" accept="image/png">
-                            <div class="help-text">A PNG image of exactly 32 by 32 pixels.</div>
-                        </div>
-                    </details>
-
-                    <div class="form-actions">
-                        {% include "site/password_field.html" %}
-                        <button type="submit" class="btn btn-primary">Create item</button>
-                    </div>
-                </form>
-            {% endif %}
 
             {% if recent_mint_requests %}
                 <hr style="margin: 2rem 0; border: none; border-top: 1px solid var(--app-line)">
@@ -271,31 +185,6 @@
                 settlementSelect.addEventListener('change', applySettlementStep);
                 applySettlementStep();
             }
-
-            const mintImageFileInput = document.getElementById('mint_image_file');
-            const mintExistingUploadSelect = document.getElementById('mint_existing_upload_id');
-
-            const syncMintImageInputs = () => {
-                if (!mintImageFileInput || !mintExistingUploadSelect) return;
-
-                const existingSelected = (mintExistingUploadSelect.value || '').trim() !== '';
-                const hasNewFile = mintImageFileInput.files && mintImageFileInput.files.length > 0;
-
-                mintImageFileInput.disabled = existingSelected;
-                if (existingSelected) {
-                    mintImageFileInput.value = '';
-                }
-
-                mintExistingUploadSelect.disabled = hasNewFile;
-            };
-
-            if (mintExistingUploadSelect) {
-                mintExistingUploadSelect.addEventListener('change', syncMintImageInputs);
-            }
-            if (mintImageFileInput) {
-                mintImageFileInput.addEventListener('change', syncMintImageInputs);
-            }
-            syncMintImageInputs();
         });
     </script>
 {% endblock %}

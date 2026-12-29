@@ -275,6 +275,8 @@ class AssetCreationWizardTests(TestCase):
     def setUp(self):
         self.admin_user = User.objects.create_user(username='wizard-admin', password='testpass', is_staff=True)
         self.regular_user = User.objects.create_user(username='wizard-user', password='testpass')
+        for user in (self.admin_user, self.regular_user):
+            UserWallet.objects.create(user=user, name='Main', entropy='00' * 16)
 
     @patch('Wallet.views._active_network_mode', return_value='testnet')
     def test_page_shows_what_each_kind_costs(self, _mock_network):
@@ -293,7 +295,7 @@ class AssetCreationWizardTests(TestCase):
 
         response = self.client.get(reverse('asset_creation_wizard'))
 
-        self.assertContains(response, 'Create a coin or item')
+        self.assertContains(response, 'What do you want to make?')
         self.assertNotContains(response, 'Staff')
         self.assertRedirects(self.client.get('/wallet/portfolio/admin/assets/create/'), reverse('asset_creation_wizard'))
         self.client.logout()
@@ -328,6 +330,131 @@ class AssetCreationWizardTests(TestCase):
         self.assertContains(response, 'Nothing was created or paid yet')
         self.assertContains(response, 'value="WIZROOT"')
         self.assertFalse(mock_create_asset.call_args.kwargs['broadcast'])
+
+
+class AssetNameAndParentTests(TestCase):
+    """Picking an asset to create under, instead of typing its name."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('picker', password='testpass')
+        UserWallet.objects.create(user=self.user, name='Main', entropy='00' * 16)
+        self.client.force_login(self.user)
+        self.balances = {
+            'LEMONADE': 100, 'LEMONADE!': 1, 'LEMONADE/LARGE!': 1, 'LEMONADE#ONE': 1, 'BOUGHT': 7, '#MEMBER': 5,
+        }
+        for target, options in (
+            ('Wallet.views._active_network_mode', {'return_value': 'testnet'}),
+            ('Wallet.views._get_user_primary_address', {'return_value': 'source-address'}),
+            ('Wallet.views._sync_user_evr_balance', {'return_value': None}),
+            ('Wallet.views.storage_is_ready', {'return_value': True}),
+            ('Wallet.views.RPC.listassetbalancesbyaddress', {'side_effect': lambda address: self.balances}),
+        ):
+            patcher = patch(target, **options)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def parents(self, query=''):
+        response = self.client.get(reverse('asset_creation_wizard') + query)
+        return {parent['name']: parent for parent in response.context['parents']}
+
+    def check(self, kind, name, parent='', on_chain=None):
+        with patch('Wallet.views.RPC.getassetdata', return_value=on_chain) as lookup:
+            answer = self.client.get(reverse('check_asset_name'), {
+                'asset_kind': kind, 'parent_asset': parent, 'asset_name': name,
+            }).json()
+        return answer, lookup
+
+    def test_only_assets_with_a_control_token_and_labels_are_offered(self):
+        parents = self.parents()
+        self.assertEqual(
+            {name: parent['group'] for name, parent in parents.items()},
+            {'LEMONADE': 'main', 'LEMONADE/LARGE': 'sub', '#MEMBER': 'label'},
+        )
+        self.assertEqual((parents['LEMONADE']['held'], parents['LEMONADE']['under']), (100, 1))
+
+    def test_a_new_asset_is_listed_as_waiting_until_the_chain_has_it(self):
+        AssetCreationRequest.objects.create(
+            creator=self.user, asset_kind='main', asset_name='FRESH', source_address='a', status='broadcast',
+        )
+        self.assertTrue(self.parents()['FRESH']['waiting'])
+        self.balances['FRESH!'] = 1
+        self.assertNotIn('waiting', self.parents()['FRESH'])
+
+    def test_stored_holdings_are_used_while_the_node_is_silent(self):
+        asset = TrackedAsset.objects.create(symbol='STORED!', network_mode='testnet', asset_type='administrator')
+        TrackedAssetHolding.objects.create(asset=asset, user=self.user, quantity=1)
+        with patch('Wallet.views.RPC.listassetbalancesbyaddress', side_effect=Exception('down')):
+            self.assertEqual(list(self.parents()), ['STORED'])
+
+    def test_a_link_opens_the_form_with_the_asset_picked(self):
+        response = self.client.get(reverse('asset_creation_wizard'), {'kind': 'sub', 'under': 'LEMONADE'})
+        self.assertContains(response, 'value="LEMONADE" checked')
+
+    def test_names_are_put_together_from_the_pick(self):
+        for kind, parent, typed, expected in (
+            ('main', '', 'tea', 'TEA'),
+            ('sub', 'LEMONADE', 'small', 'LEMONADE/SMALL'),
+            ('unique', 'LEMONADE/LARGE', 'First', 'LEMONADE/LARGE#First'),
+            ('messaging_channel', 'LEMONADE', '~news', 'LEMONADE~NEWS'),
+            ('qualifier', '', 'staff', '#STAFF'),
+            ('sub_qualifier', '#MEMBER', 'gold', '#MEMBER/#GOLD'),
+            ('restricted', 'LEMONADE', '', '$LEMONADE'),
+        ):
+            with self.subTest(kind=kind):
+                answer, lookup = self.check(kind, typed, parent)
+                self.assertEqual((answer['name'], answer['state']), (expected, 'free'))
+                lookup.assert_called_once_with(expected)
+
+    def test_names_evrmore_refuses_are_explained(self):
+        for kind, parent, typed, words in (
+            ('main', '', 'AB', 'at least 3'),
+            ('main', '', 'EVR', 'keeps that name'),
+            ('main', '', 'A' * 31, '1 too long'),
+            ('main', '', 'TWO WORDS', 'without spaces'),
+            ('main', '', 'END.', 'between letters'),
+            ('sub', 'LEMONADE', '', 'Type a name'),
+            ('unique', 'LEMONADE', 'a b', 'without spaces'),
+            ('messaging_channel', 'LEMONADE', 'ABCDEFGHIJKLM', '12 characters'),
+            ('qualifier', '', 'AB', 'at least 3'),
+        ):
+            with self.subTest(kind=kind, typed=typed):
+                answer, lookup = self.check(kind, typed, parent)
+                self.assertEqual(answer['state'], 'problem')
+                self.assertIn(words, answer['message'])
+                lookup.assert_not_called()
+
+    def test_taken_names_and_a_silent_node(self):
+        self.assertIn('already taken', self.check('main', 'TEA', on_chain={'name': 'TEA'})[0]['message'])
+        with patch('Wallet.views.RPC.getassetdata', side_effect=Exception("host='192.168.0.9'")):
+            answer = self.client.get(reverse('check_asset_name'), {'asset_kind': 'main', 'asset_name': 'TEA'}).json()
+        self.assertEqual(answer['state'], 'unknown')
+        self.assertNotIn('192.168', answer['message'])
+        self.assertEqual(self.client.get(reverse('check_asset_name'), {'asset_kind': 'nope'}).status_code, 400)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('check_asset_name')).status_code, 302)
+
+    @patch('Wallet.asset_creation._resolve_burn_address', return_value='burn-address')
+    def test_the_control_token_is_the_one_of_the_name_directly_above(self, _mock_burn):
+        for kind, name, token in (
+            ('sub', 'LEMONADE/LARGE/COLD', 'LEMONADE/LARGE!'),
+            ('unique', 'LEMONADE/LARGE#ONE', 'LEMONADE/LARGE!'),
+            ('messaging_channel', 'LEMONADE~NEWS', 'LEMONADE!'),
+            ('restricted', '$LEMONADE', 'LEMONADE!'),
+        ):
+            with self.subTest(name=name):
+                operation = build_asset_operation(kind, name, {'verifier_string': 'true'})
+                self.assertEqual(operation['authorization_asset_name'], token)
+
+    @patch('Wallet.asset_creation._resolve_burn_address', return_value='burn-address')
+    def test_amounts_the_network_would_refuse(self, _mock_burn):
+        for kind, name, fields in (
+            ('main', 'TEA', {'quantity': '1.5', 'units': '0'}),
+            ('main', 'TEA', {'quantity': '21000000001'}),
+            ('qualifier', '#STAFF', {'quantity': '11'}),
+        ):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                build_asset_operation(kind, name, fields)
+        self.assertEqual(build_asset_operation('main', 'TEA', {'quantity': '1.5', 'units': '1'})['units'], 1)
 
 
 class WalletBalanceSyncTests(TestCase):

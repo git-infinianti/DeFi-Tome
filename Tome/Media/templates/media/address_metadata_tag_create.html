@@ -56,11 +56,18 @@
                 {% csrf_token %}
                 <div class="grid">
                     <div class="field">
-                        <label for="main-asset">Main asset</label>
-                        <input id="main-asset" name="main_asset" maxlength="10" pattern="[A-Za-z0-9._]{3,10}" required>
+                        <label for="main-asset">Which of your main assets is it for?</label>
+                        {% if main_assets %}
+                        <select id="main-asset" name="main_asset" data-picks required>
+                            {% for name in main_assets %}<option value="{{ name }}"{% if name == request.POST.main_asset %} selected{% endif %}>{{ name }}</option>{% endfor %}
+                        </select>
+                        {% else %}
+                        <input id="main-asset" name="main_asset" maxlength="10" pattern="[A-Za-z0-9._]{3,10}" value="{{ request.POST.main_asset }}" required>
+                        <small class="help-text">None found in your wallet. If you own one with up to 10 characters, type its name, or <a href="{% url 'asset_creation_wizard' %}?kind=main">create one</a>.</small>
+                        {% endif %}
                     </div>
                     <div class="field">
-                        <label for="target-address">Tagged address</label>
+                        <label for="target-address">Which address is it for?</label>
                         <select id="target-address" name="target_address" required>
                             {% for address in controlled_addresses %}
                             <option value="{{ address }}">{{ address }}</option>
@@ -77,8 +84,9 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label for="revision">Revision suffix</label>
+                        <label for="revision">Version (optional)</label>
                         <input id="revision" name="revision" maxlength="7" pattern="[A-Za-z0-9]{0,7}">
+                        <small class="help-text">Only needed when you replace an earlier profile.</small>
                     </div>
 
                     <div class="type-panel" data-type-panel="ANT">
@@ -86,6 +94,8 @@
                             <label for="address-name">Address name</label>
                             <input id="address-name" name="address_name" maxlength="256">
                         </div>
+                        <details class="field full">
+                            <summary>More options</summary>
                         <div class="field">
                             <label for="address-name-mime">Name MIME type</label>
                             <input id="address-name-mime" name="address_name_mime" value="text/x-markdown; charset=UTF-8" maxlength="128">
@@ -94,6 +104,7 @@
                             <label for="icon">Icon (base64 PNG)</label>
                             <textarea id="icon" name="icon" maxlength="131072"></textarea>
                         </div>
+                        </details>
                     </div>
 
                     <div class="type-panel" data-type-panel="PGP" hidden>

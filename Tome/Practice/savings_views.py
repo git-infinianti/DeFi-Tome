@@ -16,6 +16,7 @@ from . import savings
 from .chain import ISSUE_COSTS, PracticeError, call, to_amount
 from .models import LendingMarket, SavingsBond, SavingsDesk
 from .page import announce, attempt, practice_page, practice_view
+from .pool_views import coins_held
 
 # A share of a lending market is worth a little more every minute, so the receipts for a
 # deposit shrink slightly while someone reads the numbers.
@@ -112,6 +113,7 @@ def open_desk(request):
         return redirect('open_savings_desk')
     return practice_page(request, 'practice/open_desk.html', lambda: {
         'desks': savings.list_desks(),
+        'coins': coins_held(request.user),
         'default_terms': [
             {'days': days, 'label': savings.term_label(days), 'rate': rate}
             for days, rate in savings.DEFAULT_RATES.items()

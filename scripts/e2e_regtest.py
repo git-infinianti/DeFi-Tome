@@ -18,6 +18,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -927,6 +928,28 @@ def scenario_create(world):
         if control:
             check(node.asset(maker.address, control) == held, f'{control} did not come back after making {name}')
     check(node.asset(maker.address, 'MAKER!') == 1, 'the maker lost the control token')
+
+    # The form offers what the maker controls, and an item can go under a sub asset too.
+    def offered_to(account):
+        page = world.client(account).get(reverse('asset_creation_wizard')).content.decode()
+        return set(re.findall(r'name="parent_asset" value="([^"]+)"', page))
+
+    offered = offered_to(maker)
+    check(offered == {'MAKER', 'MAKER/SMALL', '#MAKERS'}, f'the maker was offered {offered}')
+    check(not offered_to(stranger), 'the stranger was offered something to create under')
+    for kind, parent, typed, name in (
+        ('sub', 'MAKER', 'big', 'MAKER/BIG'),
+        ('unique', 'MAKER/SMALL', 'one', 'MAKER/SMALL#one'),
+        ('messaging_channel', 'MAKER/SMALL', 'news', 'MAKER/SMALL~NEWS'),
+    ):
+        answer = world.client(maker).get(reverse('check_asset_name'), {
+            'asset_kind': kind, 'parent_asset': parent, 'asset_name': typed,
+        }).json()
+        check((answer['name'], answer['state']) == (name, 'free'), f'checking {name}: {answer}')
+        said = submit(maker, kind, typed, parent_asset=parent)
+        world.mine()
+        check(node.asset(maker.address, name) > 0, f'{name} was not made: {said}')
+        check(node.asset(maker.address, f'{parent}!') == 1, f'{parent}! did not come back')
 
     evr = node.evr(stranger.address)
     for kind, name in (('main', 'MAKER'), ('sub', 'MAKER/FAKE'), ('unique', 'MAKER#fake')):
