@@ -116,6 +116,19 @@ def _sellers_node(user):
     return node
 
 
+def _check_room(node, sats):
+    """Refuse an order that the site's node has no room to receive. The buyer's payment would only fail."""
+    watcher = lnd.wallet_node() if lnd.is_site_node(node) else None
+    if watcher is None:
+        return
+    try:
+        room = watcher.funds()[1]
+    except LightningError:
+        return
+    if room < sats:
+        raise LightningError('This site cannot receive that much bitcoin right now. Try a smaller number, or later.')
+
+
 def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, note='', is_shared=False):
     asset = chain.check_asset_name(asset_name, shared=is_shared)
     _whole(price_sats, 'The price')
@@ -208,6 +221,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
     sats = price(listing, quantity)
     node = _sellers_node(listing.seller)
     lnd.check_node(node)
+    _check_room(node, sats)
     details = node.details()
 
     try:
@@ -225,6 +239,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
                 invoice_expires_at=timezone.now() + timedelta(seconds=INVOICE_SECONDS),
                 node_url=details['url'], node_macaroon=details['macaroon_hex'],
                 node_certificate=details['certificate_pem'], node_is_private=details['allow_private'],
+                is_held_by_site=lnd.is_site_node(node) and not listing.seller.is_staff,
                 # Ours until the invoice is made, so that nobody takes its absence for a cancelled sale.
                 **new_lease(),
             )
@@ -489,7 +504,9 @@ def _while_settling(sale):
             raise
         save(
             sale, status=LightningSale.ATTENTION,
-            error='The buyer has the item, but your Lightning node did not confirm the payment. Look for it there.',
+            error='The buyer has the item, but the site did not get the payment. Ask the person who runs it.'
+            if sale.is_held_by_site else
+            'The buyer has the item, but your Lightning node did not confirm the payment. Look for it there.',
         )
         return
     save(sale, status=LightningSale.COMPLETED, error='')

@@ -26,7 +26,7 @@ from User.password_check import password_recently_confirmed, password_required
 from Wallet.asset_names import normalize_asset_name
 from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance, TransactionRejected
 
-from . import buyer, lnd, offers, relays, seller
+from . import buyer, earnings, lnd, offers, relays, seller
 from .errors import LightningError
 from .forms import MAX_SATS, NodeForm, QuantityForm, SellForm
 from .holdings import NETWORK, can_be_sold, held_assets
@@ -403,12 +403,22 @@ def _node_of(user):
         return None, str(exc)
 
 
+def _is_held(user, client):
+    """Whether the site receives the bitcoin for this person and owes it to them."""
+    return client is not None and not user.is_staff and lnd.is_site_node(client)
+
+
 @login_required
 @password_required('put this up for sale', recent_ok=True)
 @lightning_view
 def sell(request):
     node_client, node_problem = _node_of(request.user)
-    context = {'has_node': node_client is not None, 'node_problem': node_problem}
+    is_held = _is_held(request.user, node_client)
+    context = {
+        'has_node': node_client is not None, 'node_problem': node_problem, 'is_held': is_held,
+        'only_staff_can_sell': bool(settings.LIGHTNING_LND_URL) and not lnd.can_pay_out(),
+        'min_payout': earnings.MIN_PAYOUT,
+    }
     if node_client is None:
         return render(request, 'lightning/sell.html', context)
     held, is_live = held_assets(request.user)
@@ -465,7 +475,27 @@ def mine(request):
         'listings': listings,
         'sales': LightningSale.objects.filter(listing__seller=request.user)[:PAGE_SIZE],
         'purchases': LightningPurchase.objects.filter(buyer=request.user)[:PAGE_SIZE],
+        'balance': earnings.balance(request.user),
+        'payouts': request.user.bitcoin_payouts.all()[:PAGE_SIZE],
+        'min_payout': earnings.MIN_PAYOUT,
+        'has_own_node': LightningNode.objects.filter(user=request.user).exists(),
     })
+
+
+@login_required
+@require_POST
+@password_required('move this bitcoin to your wallet', recent_ok=True)
+@lightning_view
+def payout(request):
+    """Send what the site holds for this person to the bitcoin address in their own wallet."""
+    worked, sent = attempt(request, earnings.pay_out, request.user)
+    if worked and sent.is_open:
+        messages.info(request, 'We are still sending your bitcoin. You can leave this page, and it goes on by itself.')
+    elif worked:
+        messages.success(
+            request, f'{sent.arrives:,} sats are on their way to your wallet. They arrive with the next Bitcoin block.',
+        )
+    return redirect('lightning_mine')
 
 
 # ---------- A person's own Lightning node ----------
@@ -482,8 +512,7 @@ def _save_node(user, data):
     for sale in _open_sales(user).exclude(invoice=''):
         if client.lookup(sale.payment_hash) is None:
             raise LightningError(
-                'You have a sale in progress on the node you connected before. Wait until it is finished, '
-                'then connect another node.'
+                'You have a sale in progress on another node. Wait until it is finished, then connect this one.'
             )
     LightningNode.objects.update_or_create(user=user, defaults={
         'url': data['url'], 'macaroon': data['macaroon'], 'certificate': data['certificate'],
@@ -522,6 +551,7 @@ def node(request):
         'info': info,
         'problem': problem,
         'uses_site_node': uses_site_node,
+        'site_can_receive': lnd.can_pay_out(),
         'ask_password': not password_recently_confirmed(request),
     })
 

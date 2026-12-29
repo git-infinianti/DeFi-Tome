@@ -17,9 +17,9 @@ from django.utils import timezone
 
 from Tome.rpc_client import NETWORK_TESTNET, BroadcastBlockedError, using_network_mode
 
-from . import buyer, nostr, offers, relays, seller
+from . import buyer, earnings, nostr, offers, relays, seller
 from .errors import LightningError
-from .models import LightningListing, LightningPurchase, LightningSale, SharedOffer, WorkerState
+from .models import LightningListing, LightningPurchase, LightningSale, Payout, SharedOffer, WorkerState
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,8 @@ def run_once():
             _try(seller.step_sale, sale)
         for purchase in LightningPurchase.objects.filter(status__in=LightningPurchase.OPEN_STATUSES).order_by('id'):
             _try(buyer.step_purchase, purchase)
+        for payout in Payout.objects.filter(status__in=Payout.OPEN_STATUSES).order_by('id'):
+            _try(earnings.step_payout, payout)
         # A transaction that was given up can still turn up in a block. The item must come back then.
         given_up = LightningSale.objects.filter(
             status=LightningSale.CANCELLED, updated_at__gte=timezone.now() - WATCH_AFTER_CANCELLING,

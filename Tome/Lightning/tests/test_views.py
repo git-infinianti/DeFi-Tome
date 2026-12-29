@@ -359,7 +359,7 @@ class SellTests(PageTestCase):
 
     def test_explains_that_a_node_is_needed(self):
         self.node_for.return_value = None
-        self.assertContains(self.client.get(reverse('lightning_sell')), 'Connect a Lightning node')
+        self.assertContains(self.client.get(reverse('lightning_sell')), 'Connect my node')
         self.client.post(reverse('lightning_sell'), self.form)
         self.create.assert_not_called()
 

@@ -48,6 +48,13 @@ class LightningSaleAdmin(ReadOnlyAdmin):
     search_fields = ('asset_name', 'payment_hash', 'funding_txid', 'spend_txid', 'lock_address')
 
 
+@admin.register(models.Payout)
+class PayoutAdmin(ReadOnlyAdmin):
+    list_display = ('id', 'user', 'sats', 'status', 'txid', 'error', 'created_at')
+    list_filter = ('status',)
+    search_fields = ('user__username', 'address', 'txid')
+
+
 @admin.register(models.LightningPurchase)
 class LightningPurchaseAdmin(ReadOnlyAdmin):
     list_display = ('id', 'asset_name', 'quantity', 'sats', 'buyer', 'status', 'error', 'created_at')

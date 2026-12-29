@@ -2,7 +2,8 @@
 
 A held payment arrives at the node but is only kept once the secret behind it is known.
 Only invoices are ever made, looked up, accepted and cancelled. The site's own node also watches
-people's bitcoin addresses and passes on transactions. Nothing here can spend the node's money.
+people's bitcoin addresses and passes on transactions. Only send_coins spends the node's money, with a
+key of its own, to pay sellers what the site received for them.
 """
 import base64
 import hashlib
@@ -372,8 +373,15 @@ class LndClient:
 
     def coins(self, address):
         """The unspent coins on a watched address."""
+        return self._unspent('imported', 0, address)
+
+    def own_coins(self):
+        """The node's own unspent coins that are in a block."""
+        return self._unspent('default', 1)
+
+    def _unspent(self, account, min_confs, address=None):
         data = self._call('POST', '/v2/wallet/utxos', {
-            'min_confs': 0, 'max_confs': 2 ** 31 - 1, 'account': 'imported',
+            'min_confs': min_confs, 'max_confs': 2 ** 31 - 1, 'account': account,
         }, largest=MAX_TRANSACTIONS_ANSWER)
         try:
             return [
@@ -381,7 +389,7 @@ class LndClient:
                     _hex(item['outpoint']['txid_str'], 'transaction').hex(), int(item['outpoint'].get('output_index') or 0),
                     int(item['amount_sat']), int(item.get('confirmations') or 0),
                 )
-                for item in data.get('utxos') or [] if item['address'] == address
+                for item in data.get('utxos') or [] if address in (None, item['address'])
             ]
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise self._unclear() from exc
@@ -401,12 +409,36 @@ class LndClient:
         if data.get('publish_error'):
             raise LndRefused('The Bitcoin network refused this.', detail=str(data['publish_error'])[:300])
 
+    def send_coins(self, address, sats, fee_rate, outpoints, label):
+        """Pay from these coins of the node, and no others. Returns the transaction id.
+
+        LndUnavailable means that it may have gone out. The label then finds it in transactions().
+        """
+        data = self._call('POST', '/v1/transactions', {
+            'addr': address, 'amount': str(sats), 'sat_per_vbyte': str(fee_rate), 'label': label,
+            'outpoints': [
+                {'txid_str': txid, 'output_index': int(index)}
+                for txid, _, index in (outpoint.partition(':') for outpoint in outpoints)
+            ],
+        }, timeout=PUBLISH_TIMEOUT)
+        try:
+            return _hex(data.get('txid'), 'transaction').hex()
+        except LightningError as exc:
+            raise self._unclear() from exc
+
     def deposit_address(self):
         """An address of the node itself, for coins that go into channels."""
         address = self._call('GET', '/v1/newaddress?type=UNUSED_WITNESS_PUBKEY_HASH').get('address')
         if not isinstance(address, str):
             raise self._unclear()
         return address
+
+    def reserve(self):
+        """The sats the node must keep outside its channels, to be able to close them."""
+        try:
+            return int(self._call('GET', '/v1/balance/blockchain').get('reserved_balance_anchor_chan') or 0)
+        except (TypeError, ValueError) as exc:
+            raise self._unclear() from exc
 
     def funds(self):
         """What the node itself holds: (sats ready for channels, sats that can be received in sales)."""
@@ -438,30 +470,57 @@ def _setting(value, label):
         raise LightningError(f"The site's Lightning node is not set up correctly: {label} cannot be read.") from exc
 
 
+def _site_client(setting):
+    """The site's own node, with the key that a setting holds."""
+    return LndClient(
+        settings.LIGHTNING_LND_URL,
+        _setting(getattr(settings, setting), setting).hex(),
+        _setting(settings.LIGHTNING_LND_CERT, 'LIGHTNING_LND_CERT').decode('utf-8', 'replace'),
+        allow_private=True,
+    )
+
+
+def can_pay_out():
+    """Whether the site can hand sellers what it receives for them. Until then only staff sell through it."""
+    return bool(
+        settings.LIGHTNING_LND_URL and settings.LIGHTNING_LND_WALLET_MACAROON
+        and settings.LIGHTNING_LND_PAYOUT_MACAROON
+    )
+
+
 def node_for(user):
-    """The Lightning node that receives a person's sales, or None. Staff sell through the site's own."""
+    """The Lightning node that receives a person's sales, or None.
+
+    That is their own if they connected one, and otherwise the site's. Staff always use the site's.
+    """
     from .models import LightningNode
     if user.is_staff and settings.LIGHTNING_LND_URL:
-        return LndClient(
-            settings.LIGHTNING_LND_URL,
-            _setting(settings.LIGHTNING_LND_MACAROON, 'LIGHTNING_LND_MACAROON').hex(),
-            _setting(settings.LIGHTNING_LND_CERT, 'LIGHTNING_LND_CERT').decode('utf-8', 'replace'),
-            allow_private=True,
-        )
+        return _site_client('LIGHTNING_LND_MACAROON')
     node = LightningNode.objects.filter(user=user).first()
-    return node and LndClient(node.url, node.macaroon, node.certificate, allow_private=user.is_staff)
+    if node:
+        return LndClient(node.url, node.macaroon, node.certificate, allow_private=user.is_staff)
+    return _site_client('LIGHTNING_LND_MACAROON') if can_pay_out() else None
+
+
+def is_site_node(node):
+    if not settings.LIGHTNING_LND_URL:
+        return False
+    parts = urlsplit(settings.LIGHTNING_LND_URL.strip())
+    return node.place == (parts.hostname, parts.port or 443, parts.path.rstrip('/'))
+
+
+def payout_node():
+    """The site's own node, as the one that pays sellers. Its key can do nothing else."""
+    if not can_pay_out():
+        raise LightningError('Payouts are not switched on for this site.')
+    return _site_client('LIGHTNING_LND_PAYOUT_MACAROON')
 
 
 def wallet_node():
     """The site's own node, as the one that watches people's bitcoin addresses, or None if not set up."""
     if not (settings.LIGHTNING_LND_URL and settings.LIGHTNING_LND_WALLET_MACAROON):
         return None
-    return LndClient(
-        settings.LIGHTNING_LND_URL,
-        _setting(settings.LIGHTNING_LND_WALLET_MACAROON, 'LIGHTNING_LND_WALLET_MACAROON').hex(),
-        _setting(settings.LIGHTNING_LND_CERT, 'LIGHTNING_LND_CERT').decode('utf-8', 'replace'),
-        allow_private=True,
-    )
+    return _site_client('LIGHTNING_LND_WALLET_MACAROON')
 
 
 def check_node(client):

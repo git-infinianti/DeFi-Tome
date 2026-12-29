@@ -3,8 +3,30 @@
 {% block title %}My sales and purchases{% endblock %}
 {% block heading %}My sales and purchases{% endblock %}
 {% block lead %}Everything you sell or bought with Bitcoin.{% endblock %}
-{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a><a class="btn" href="{% url 'lightning_node' %}">My Lightning node</a>{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a>{% if has_own_node %}<a class="btn" href="{% url 'lightning_node' %}">My Lightning node</a>{% endif %}{% endblock %}
 {% block lightning %}
+{% if balance > 0 or payouts %}
+<section class="card" aria-labelledby="earnings-title">
+    <h2 id="earnings-title">Bitcoin from my sales</h2>
+    <p class="lightning-price is-large"><strong>{{ balance|amount }}</strong> sats</p>
+    {% if balance >= min_payout %}
+    <p>This site holds it for you until you move it. The Bitcoin network fee, usually about 300 sats, comes out of it.</p>
+    <form method="post" action="{% url 'lightning_payout' %}">{% csrf_token %}<button type="submit" class="btn btn-primary">Move all to my wallet</button></form>
+    {% elif balance > 0 %}
+    <p>This site holds it for you. You can move it to your wallet from {{ min_payout|amount }} sats, so that the network fee doesn't use most of it up.</p>
+    {% endif %}
+    {% for payout in payouts %}
+    <article class="lightning-row">
+        <div>
+            <h3>{{ payout.arrives|amount }} sats to <a href="{% url 'lightning_bitcoin' %}">my wallet</a></h3>
+            <p class="muted">{{ payout.created_at|date:"M j, Y, H:i" }} UTC, after a network fee of {{ payout.fee_sats|amount }} sats</p>
+            {% if payout.error %}<p class="lightning-error">{{ payout.error }}</p>{% endif %}
+        </div>
+        <span class="status-badge{% if payout.status == 'sent' %} status-completed{% else %} status-pending{% endif %}">{{ payout.get_status_display }}</span>
+    </article>
+    {% endfor %}
+</section>
+{% endif %}
 <section class="card" aria-labelledby="purchases-title">
     <h2 id="purchases-title">What I bought</h2>
     {% for purchase in purchases %}

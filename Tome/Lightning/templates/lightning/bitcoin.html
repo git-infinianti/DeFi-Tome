@@ -12,6 +12,7 @@
     <section class="card" aria-labelledby="receive-title">
         <h2 id="receive-title">Your balance and address</h2>
         {% include "lightning/_bitcoin_balance.html" %}
+        {% if from_sales > 0 %}<p>Your sales brought in {{ from_sales|amount }} more sats. <a href="{% url 'lightning_mine' %}">Move them here</a>.</p>{% endif %}
         <div class="lightning-share">
             <img class="qr-image" src="{{ address_qr }}" alt="QR code of your bitcoin test address" width="220" height="220">
             <p class="lightning-address"><code>{{ overview.address }}</code></p>
@@ -39,8 +40,10 @@
             <p>To be paid in a sale, the node needs a channel, and it opens channels with its own coins. Move some there first. Only staff see this.</p>
             <dl class="lightning-facts">
                 <div><dt>Ready for a channel</dt><dd>{{ node_funds.0|amount }} sats</dd></div>
+                {% if owed %}<div><dt>Belongs to sellers</dt><dd>{{ owed|amount }} sats</dd></div>{% endif %}
                 <div><dt>Can receive from sales</dt><dd>{{ node_funds.1|amount }} sats</dd></div>
             </dl>
+            {% if owed %}<p>The bitcoin that belongs to sellers came in through sales, and they can move it to their wallet at any time. Those payouts use the coins outside channels, so keep at least that much there.</p>{% endif %}
             <details class="explain"{% if node_form.errors %} open{% endif %}>
                 <summary>Move bitcoin to the node</summary>
                 <form method="post" action="{% url 'lightning_bitcoin_to_node' %}">

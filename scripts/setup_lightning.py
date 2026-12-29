@@ -110,6 +110,8 @@ WALLET_CALLS = (
     '/walletrpc.WalletKit/PublishTransaction', '/lnrpc.Lightning/GetTransactions', '/lnrpc.Lightning/GetInfo',
     '/lnrpc.Lightning/NewAddress', '/lnrpc.Lightning/WalletBalance', '/lnrpc.Lightning/ListChannels',
 )
+# Pays sellers what the node received for them. Kept apart, because this one can spend the node's coins.
+PAYOUT_CALLS = ('/lnrpc.Lightning/SendCoins',)
 READY = ('RPC_ACTIVE', 'SERVER_ACTIVE')
 PEER = re.compile(r'(0[23][0-9a-fA-F]{64})@([A-Za-z0-9.\-]+|\[[0-9a-fA-F:]+\]):(\d{1,5})')
 # Sats per virtual byte. Without this, the light client guesses 50, which a faucet cannot pay for.
@@ -394,6 +396,7 @@ class Node:
         self.admin = self.data / 'admin.macaroon'
         self.invoices = self.folder / 'invoices.macaroon'
         self.wallet = self.folder / 'wallet.macaroon'
+        self.payouts = self.folder / 'payouts.macaroon'
         self.pid_file = self.folder / 'lnd.pid'
         self.process = None
 
@@ -606,9 +609,10 @@ class Node:
         print('The wallet is created.')
 
     def bake_macaroons(self):
-        """Save the site's two keys: one for invoices only, one for the bitcoin in people's wallets."""
+        """Save the site's keys: for invoices, for the bitcoin in people's wallets, and for paying sellers."""
         for path, permissions in (
             (self.invoices, PERMISSIONS), (self.wallet, [('uri', call) for call in WALLET_CALLS]),
+            (self.payouts, [('uri', call) for call in PAYOUT_CALLS]),
         ):
             if path.exists():
                 continue
@@ -707,6 +711,7 @@ def own_settings(node):
         'LIGHTNING_LND_MACAROON': node.invoices.as_posix(),
         'LIGHTNING_LND_CERT': node.certificate.as_posix(),
         'LIGHTNING_LND_WALLET_MACAROON': node.wallet.as_posix(),
+        'LIGHTNING_LND_PAYOUT_MACAROON': node.payouts.as_posix(),
     }
 
 
@@ -825,6 +830,30 @@ def run_connect(node, args):
     print('Connected.')
 
 
+def owed_to_sellers():
+    """Return the sats that the site owes to sellers, or None when it can't be asked, as in Docker."""
+    manage = ROOT / 'Tome' / 'manage.py'
+    if not manage.exists():
+        return None
+    answer = subprocess.run([sys.executable, str(manage), 'lightning_owed'], capture_output=True, text=True)
+    last = answer.stdout.strip().rpartition('\n')[2]
+    return int(last) if not answer.returncode and last.isdecimal() else None
+
+
+def keep_for_sellers(node, sats):
+    """Refuse a channel that would use up the coins sellers are waiting for."""
+    owed = owed_to_sellers()
+    if owed is None:
+        print('Some coins in this node may belong to sellers. Staff see how much on the test bitcoin page.')
+        return
+    left = int(node.get('/v1/balance/blockchain').get('confirmed_balance', 0)) - sats
+    if owed and left < owed:
+        raise SetupError(
+            f'The site owes {owed:,} sats to sellers, and only {max(0, left):,} would be left to pay them. '
+            'Open a smaller channel, or add coins first.'
+        )
+
+
 def run_open(node, args):
     if not args.peer or not args.sats:
         raise SetupError('Use: python scripts/setup_lightning.py open KEY@HOST:PORT --sats 200000 --give 100000')
@@ -834,6 +863,7 @@ def run_open(node, args):
     if not 0 <= args.give < args.sats:
         raise SetupError('--give must be less than --sats.')
     require_sync(node.info())
+    keep_for_sellers(node, args.sats)
     print(f'Open a channel of {args.sats:,} test sats with\n    {args.peer}')
     if args.give:
         print(f'{args.give:,} of them are given to that node for good. You can then receive nearly as much.')
@@ -889,7 +919,7 @@ def run_check(node, args):
     def private():
         if os.name != 'nt':
             # LND's own files sit inside the first two folders, which nobody else can open.
-            for path in (home(), node.folder, node.password, node.invoices, node.wallet, ENV_FILE):
+            for path in (home(), node.folder, node.password, node.invoices, node.wallet, node.payouts, ENV_FILE):
                 if path.exists() and path.stat().st_mode & 0o077:
                     raise SetupError(f'other accounts on this computer can read {path}. Run: chmod go= "{path}"')
 
@@ -922,6 +952,17 @@ def run_check(node, args):
                 return "can watch bitcoin addresses and cannot spend the node's coins"
         raise SetupError(f'the key in {node.wallet} allows too much. Delete it and run the setup again')
 
+    def paying():
+        try:
+            # Without an address nothing is sent. The answer still tells whether the key would be let in.
+            node.call('POST', '/v1/transactions', {}, macaroon=node.payouts)
+        except NodeDown:
+            raise
+        except SetupError as exc:
+            if any(word in str(exc) for word in ('permission denied', 'missing', 'macaroon')):
+                raise SetupError(f'{node.payouts} does not work. Delete it and run the setup again') from None
+        return 'can pay sellers, so keep it private'
+
     def settings():
         current = current_env()
         wrong = [name for name, value in own_settings(node).items() if current.get(name) != value]
@@ -937,7 +978,8 @@ def run_check(node, args):
     for name, test in (
         ('Python packages', packages), ('LND program', program), ('Settings of the node', config),
         ('Private files', private), ('Node', running), ('Up to date', synced),
-        ('Key for sales', limited), ('Key for wallets', watching), ('.env', settings), ('Room to receive', room),
+        ('Key for sales', limited), ('Key for wallets', watching), ('Key for payouts', paying),
+        ('.env', settings), ('Room to receive', room),
     ):
         check(name, test)
     if problems:

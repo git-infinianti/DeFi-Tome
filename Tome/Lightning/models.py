@@ -164,10 +164,60 @@ class LightningSale(SwapRecord):
     node_macaroon = EncryptedTextField(blank=True, editable=False)
     node_certificate = models.TextField(blank=True, editable=False)
     node_is_private = models.BooleanField(default=False, editable=False)
+    # The payment arrives at the site's own node, which owes it to the seller. See earnings.py.
+    is_held_by_site = models.BooleanField(default=False, editable=False)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=WAITING, db_index=True)
 
     def __str__(self):
         return f'Sale of {self.quantity} {self.asset_name} ({self.status})'
+
+
+class Payout(models.Model):
+    """Bitcoin from sales on its way from the site's node to the seller's own address.
+
+    What a person still has here is never stored. It is the sum of their sales minus these.
+    """
+
+    SENDING = 'sending'
+    SENT = 'sent'
+    STATUS_CHOICES = ((SENDING, 'On the way'), (SENT, 'Sent'))
+    OPEN_STATUSES = (SENDING,)
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='bitcoin_payouts')
+    # Counts up for each person, so that two requests at once cannot both be saved.
+    number = models.PositiveIntegerField()
+    # Taken from the balance. The network fee comes out of it.
+    sats = models.PositiveBigIntegerField()
+    fee_sats = models.PositiveBigIntegerField()
+    address = models.CharField(max_length=90)
+    # The node's coins that pay for it, as txid:index. The same coins can't be spent twice.
+    coins = models.JSONField(default=list, editable=False)
+    # How the node's own list of transactions names this payout.
+    label = models.CharField(max_length=40, unique=True, editable=False)
+    # Set while it is not known whether the last attempt went out.
+    attempted_at = models.DateTimeField(null=True, blank=True, editable=False)
+    txid = models.CharField(max_length=64, blank=True)
+    error = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=SENDING, db_index=True)
+    busy_until = models.DateTimeField(null=True, blank=True, editable=False)
+    lease = models.CharField(max_length=16, blank=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('-id',)
+        constraints = [models.UniqueConstraint(fields=('user', 'number'), name='one_payout_per_number')]
+
+    def __str__(self):
+        return f'Payout of {self.sats} sats to {self.user} ({self.status})'
+
+    @property
+    def is_open(self):
+        return self.status in self.OPEN_STATUSES
+
+    @property
+    def arrives(self):
+        return self.sats - self.fee_sats
 
 
 class LightningPurchase(SwapRecord):

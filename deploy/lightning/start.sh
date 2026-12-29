@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start LND in its container, and hand the site its two keys. Neither can spend the node's coins.
+# Start LND in its container, and hand the site its three keys. Only the last can spend the node's coins.
 set -eu
 umask 077
 folder=/root/.lnd
@@ -17,7 +17,7 @@ fi
 
 # The site reads /access. The first key allows invoices only. The second watches the bitcoin addresses
 # in people's wallets and passes on what they signed: WALLET_CALLS in scripts/setup_lightning.py.
-# The node's own files stay here.
+# The third pays sellers: PAYOUT_CALLS there. The node's own files stay here.
 bake() {
     name=$1
     shift
@@ -31,7 +31,9 @@ bake() {
         uri:/walletrpc.WalletKit/PublishTransaction uri:/lnrpc.Lightning/GetTransactions \
         uri:/lnrpc.Lightning/GetInfo uri:/lnrpc.Lightning/NewAddress \
         uri:/lnrpc.Lightning/WalletBalance uri:/lnrpc.Lightning/ListChannels
-    install -m 644 "$folder/invoices.macaroon" "$folder/wallet.macaroon" "$folder/tls.cert" /access/
+    bake payouts.macaroon uri:/lnrpc.Lightning/SendCoins
+    install -m 644 "$folder/invoices.macaroon" "$folder/wallet.macaroon" "$folder/payouts.macaroon" \
+        "$folder/tls.cert" /access/
     echo "The site can use this Lightning node now."
 ) &
 

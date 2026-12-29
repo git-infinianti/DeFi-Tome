@@ -277,7 +277,7 @@ DEC_SYSTEM_FEE_ADDRESS_MAINNET = config('DEC_SYSTEM_FEE_ADDRESS_MAINNET', defaul
 DEC_SYSTEM_FEE_ADDRESS_TESTNET = config('DEC_SYSTEM_FEE_ADDRESS_TESTNET', default='')
 DEC_PLAYER_WAGER_TREASURY_BPS = config('DEC_PLAYER_WAGER_TREASURY_BPS', default=5000, cast=int)
 
-# Lightning sales (EvrLight). Your own LND node; the site's staff accounts sell through it.
+# Lightning sales (EvrLight). Your own LND node; everyone here sells through it.
 # scripts/setup_lightning.py installs one and fills these in.
 LIGHTNING_LND_URL = config('LIGHTNING_LND_URL', default='')
 # A file, or the value in hex. Only invoices:read invoices:write info:read is needed.
@@ -286,6 +286,9 @@ LIGHTNING_LND_CERT = config('LIGHTNING_LND_CERT', default='')
 # The key for the test bitcoin on the Wallet page. It can watch addresses and pass on transactions,
 # but not spend the node's own coins. Empty = no bitcoin in wallets.
 LIGHTNING_LND_WALLET_MACAROON = config('LIGHTNING_LND_WALLET_MACAROON', default='')
+# Pays sellers what the node received for them. This key can spend the node's coins, so keep it private.
+# Empty = only staff sell through the node, and others have to connect their own.
+LIGHTNING_LND_PAYOUT_MACAROON = config('LIGHTNING_LND_PAYOUT_MACAROON', default='')
 # Relays that carry offers between EvrLight apps, comma-separated wss:// addresses. Empty = this site only.
 EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS')
 
