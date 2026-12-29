@@ -1,0 +1,116 @@
+{% extends "site/base.html" %}
+{% load static quibloom_tags %}
+{% block title %}Open a Quibloom game{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom quib-create">
+{% if quote %}
+    <div class="page-head"><div>
+        <h1>Check your game</h1>
+        <p class="lead">Nothing has been sent yet. Once the game is open, these rules can't be changed.</p>
+    </div></div>
+    <section class="panel">
+        <h2>{{ quote.title }}</h2>
+        <dl class="quib-facts">
+            <div><dt>Coin</dt><dd>{{ quote.coin }}</dd></div>
+            <div><dt>You pay</dt><dd>{{ quote.cost }}</dd></div>
+            <div><dt>The reward fund starts with</dt><dd>{{ quote.fund }}</dd></div>
+            <div><dt>One player earns at most</dt><dd>{{ quote.most }} a day</dd></div>
+            {% if quote.lasts and quote.lasts != '0' %}<div><dt>So the fund is enough for</dt><dd>{{ quote.lasts }} days of one such player</dd></div>{% endif %}
+        </dl>
+        {% if quote.lasts == '0' %}<p class="quib-error">The fund is smaller than what one player can earn in a day. Players may have to wait for you to add more.</p>{% endif %}
+    </section>
+    <section class="panel">{% include "quibloom/_options.html" with groups=quote.groups %}</section>
+    <form method="post" action="{% url 'quibloom_create' %}">
+        {% csrf_token %}
+        {% for name, value in form.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <div class="page-actions">
+            <button type="submit" name="step" value="confirm">{{ quote.button }}</button>
+            <button type="submit" name="step" value="edit" class="btn-secondary">Change something</button>
+        </div>
+    </form>
+{% else %}
+    <div class="page-head">
+        <div>
+            <h1>Open a Quibloom game</h1>
+            <p class="lead">Choose a coin and the rules. The numbers filled in are a good start, so you only have to change what you want to.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'quibloom_manage' %}">All games</a></div>
+    </div>
+    {% if problem %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>{{ problem }} What you type here is kept when you press the button again.</p></div>
+    {% elif form.is_bound and form.errors %}<div class="alert alert-error" role="alert">Something needs another look. It is marked below, and nothing was sent.</div>{% endif %}
+    {% include "quibloom/_waiting.html" %}
+    <form method="post" action="{% url 'quibloom_create' %}" id="quib-create" data-root="{{ issuer.root_name }}" novalidate>
+        {% csrf_token %}
+        {% with coin_name=form.coin_label %}
+        <section class="panel">
+            <h2>Game</h2>
+            {% include "quibloom/_field.html" with field=form.title %}
+        </section>
+
+        <section class="panel">
+            <h2>Coin</h2>
+            <p class="muted">What players earn and pay with.</p>
+            {% if form.coin_choice.errors %}<p class="quib-error" id="id_coin_choice_error">{{ form.coin_choice.errors.0 }}</p>{% endif %}
+            <div class="quib-choice" role="radiogroup" aria-label="Coin">
+                <label><input type="radio" name="coin_choice" value="new" id="coin_new"{% if form.coin_choice.value != 'existing' %} checked{% endif %}><span><strong>A new coin</strong>Made for this game. Costs 100 test EVR.</span></label>
+                <label><input type="radio" name="coin_choice" value="existing" id="coin_existing"{% if form.coin_choice.value == 'existing' %} checked{% endif %}><span><strong>A coin you have</strong>Any coin in your wallet, or EVR.</span></label>
+            </div>
+            <div class="quib-if-new">
+                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                <div class="quib-grid">
+                    {% include "quibloom/_field.html" with field=form.new_name %}
+                    {% include "quibloom/_field.html" with field=form.new_supply %}
+                    {% include "quibloom/_field.html" with field=form.new_units %}
+                </div>
+            </div>
+            <div class="quib-if-existing">
+                {% if form.held %}
+                <div class="quib-grid">
+                    {% include "quibloom/_field.html" with field=form.coin %}
+                    {% include "quibloom/_field.html" with field=form.deposit unit="coin" %}
+                </div>
+                {% elif problem %}
+                <p class="muted">Your coins can't be shown right now.</p>
+                <input type="hidden" name="coin" value="{{ form.coin.value|default_if_none:'' }}">
+                <input type="hidden" name="deposit" value="{{ form.deposit.value|default_if_none:'' }}">
+                {% else %}
+                <p class="quib-error">Your wallet has no coins on the test network yet. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        {% for group in form.groups %}
+        <section class="panel">
+            <h2>{{ group.name }}</h2>
+            <p class="muted">{{ group.text }}</p>
+            {% if group.name == 'Rewards' %}
+            <div class="quib-scale" hidden>
+                <span>Is your coin worth more or less? Change all rewards and prices at once:</span>
+                <button type="button" class="btn-small" data-scale="-1">10 times smaller</button>
+                <button type="button" class="btn-small" data-scale="1">10 times larger</button>
+            </div>
+            {% endif %}
+            <div class="quib-grid">
+                {% for option, field in group.fields %}
+                {% if option.kind == 'yes_no' %}
+                <div class="quib-field quib-check"><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>
+                {% elif option.kind == 'coin' %}{% include "quibloom/_field.html" with unit="coin" %}
+                {% elif option.kind == 'percent' %}{% include "quibloom/_field.html" with unit="%" %}
+                {% else %}{% include "quibloom/_field.html" with unit="" %}{% endif %}
+                {% endfor %}
+            </div>
+            {% if group.name == 'Rewards' %}<p class="quib-estimate" id="quib-estimate" role="status"></p>{% endif %}
+        </section>
+        {% endfor %}
+        {% endwith %}
+        <div class="quib-send">
+            <button type="submit" name="step" value="check">Check the game</button>
+            <span class="muted">Nothing is sent yet.</span>
+        </div>
+    </form>
+    <script src="{% static 'js/quibloom-create.js' %}"></script>
+{% endif %}
+</div>
+{% endblock %}

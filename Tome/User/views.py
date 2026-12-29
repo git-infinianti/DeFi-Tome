@@ -17,8 +17,8 @@ from .evrmore_auth import (
     verify_evrmore_signature,
 )
 from django.utils import timezone
-from django.utils.http import url_has_allowed_host_and_scheme
 from Settings.views import send_verification_email
+from .next_url import requested_next_url
 from DeFi.models import SwapOffer
 from Listings.models import LimitOrder, TradingPair
 from Tome.rpc_client import get_current_network_mode
@@ -30,24 +30,8 @@ WALLET_LINK_ADDRESS_SESSION_KEY = 'evrmore_wallet_link_address'
 WALLET_LINK_CHALLENGE_SESSION_KEY = 'evrmore_wallet_link_challenge'
 
 
-def _requested_next_url(request):
-    next_url = request.POST.get('next') or request.GET.get('next')
-    if (
-        next_url
-        and next_url.startswith('/')
-        and not next_url.startswith('//')
-        and url_has_allowed_host_and_scheme(
-            next_url,
-            allowed_hosts={request.get_host()},
-            require_https=request.is_secure(),
-        )
-    ):
-        return next_url
-    return None
-
-
 def _post_login_redirect(request):
-    return _requested_next_url(request) or reverse('home')
+    return requested_next_url(request) or reverse('home')
 
 
 def _clear_wallet_challenge(request, address_key, challenge_key):
@@ -59,7 +43,7 @@ def _wallet_authentication_context(request, address=None, challenge=None):
     return {
         'address': address,
         'challenge': challenge,
-        'next_url': _requested_next_url(request),
+        'next_url': requested_next_url(request),
     }
 
 
@@ -146,18 +130,18 @@ def login(request):
         
         if user is not None:
             # Login successful
-            return finish_sign_in(request, user, _requested_next_url(request))
+            return finish_sign_in(request, user, requested_next_url(request))
         else:
             locked = is_sign_in_locked(request, username)
             messages.error(request, LOCKED_MESSAGE if locked else 'Invalid password. Please try again.')
             return render(
                 request,
                 'login/index.html',
-                {'next_url': _requested_next_url(request)},
+                {'next_url': requested_next_url(request)},
                 status=429 if locked else 200,
             )
     
-    return render(request, 'login/index.html', {'next_url': _requested_next_url(request)})
+    return render(request, 'login/index.html', {'next_url': requested_next_url(request)})
 
 
 @require_http_methods(["GET", "POST"])
@@ -225,7 +209,7 @@ def wallet_login(request):
                     WALLET_LOGIN_CHALLENGE_SESSION_KEY,
                 )
                 return finish_sign_in(
-                    request, user, _requested_next_url(request), 'Wallet authentication successful!',
+                    request, user, requested_next_url(request), 'Wallet authentication successful!',
                 )
 
             messages.error(request, 'The wallet signature could not be verified. Please try again.')

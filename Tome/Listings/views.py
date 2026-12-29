@@ -762,7 +762,7 @@ def create_listing(request):
             })
 
         if not mint_admin_asset or mint_admin_asset not in admin_asset_balances:
-            messages.error(request, 'Select an admin asset from your wallet to mint a unique asset.')
+            messages.error(request, 'Choose a control token from your wallet first.')
             return _render({'mint_asset_tag': mint_asset_tag, 'mint_name': mint_name, 'mint_description': mint_description})
 
         if not mint_asset_tag:
@@ -799,7 +799,7 @@ def create_listing(request):
 
         root_name = mint_admin_asset[:-1]
         if not root_name:
-            messages.error(request, 'Invalid admin asset selected for unique minting.')
+            messages.error(request, 'That control token is not valid.')
             return _render({'mint_admin_asset': mint_admin_asset, 'mint_asset_tag': mint_asset_tag, 'mint_name': mint_name, 'mint_description': mint_description})
 
         unique_asset_name = f'{root_name}#{mint_asset_tag}'

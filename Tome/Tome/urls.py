@@ -26,6 +26,7 @@ urlpatterns = [
     path('wallet/', include('Wallet.urls')),
     path('settings/', include('Settings.urls')),
     path('announcements/', include('Announcements.urls')),
+    path('casino/quibloom/', include('Quibloom.urls')),
     path('casino/', include('Casino.urls')),
     path('companion/', include('Companion.urls')),
     path('lightning/', include('Lightning.urls')),

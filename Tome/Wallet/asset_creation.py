@@ -277,6 +277,10 @@ def _explain_failure(exc, operation):
     needed = (operation or {}).get('authorization_asset_name')
     if needed and str(exc).startswith('Authorization asset input not found'):
         return ValueError(f'Your wallet does not hold {needed}, which is needed to create this name.')
+    if str(exc).startswith('Insufficient EVR balance'):
+        return ValueError(
+            f'Your wallet does not have enough EVR. You need {operation["burn_amount_evr"]} EVR plus a small network fee.'
+        )
     if 'has already been used' in str(exc):
         return ValueError(f'The name {operation["asset_name"]} is already taken. Choose another one.')
     if 'verifier' in str(exc):

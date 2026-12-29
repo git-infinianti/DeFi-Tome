@@ -1,0 +1,42 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Quibloom games{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>Quibloom games</h1>
+            <p class="lead">Each game has its own coin, rules, reward fund and pets.</p>
+        </div>
+        <div class="page-actions"><a class="btn btn-primary" href="{% url 'quibloom_create' %}">Open a new game</a><a class="btn" href="{% url 'dec_poker_admin' %}">Casino admin</a></div>
+    </div>
+    {% if is_down %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>The games can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
+    {% include "quibloom/_waiting.html" %}
+    {% if games %}
+    <ul class="quib-manage">
+        {% for game, stats in games %}
+        <li class="panel">
+            <div class="section-heading">
+                <h2><a href="{% url 'quibloom_manage_garden' game.pk %}">{{ game.title }}</a></h2>
+                <span class="status status-{% if game.status == 'open' %}active{% else %}pending{% endif %}">{{ game.get_status_display }}</span>
+            </div>
+            <dl class="quib-facts">
+                <div><dt>Coin</dt><dd>{{ game.coin }}</dd></div>
+                <div><dt>Reward fund</dt><dd>{% if stats %}{{ stats.pot|amount }} {{ game.coin_name }}{% else %}–{% endif %}</dd></div>
+                {% if game.coin != 'EVR' %}<div><dt>For network fees</dt><dd>{% if stats %}{{ stats.fee_evr|amount }} EVR{% else %}–{% endif %}</dd></div>{% endif %}
+                <div><dt>Players</dt><dd>{% if stats %}{{ stats.players|amount }}{% else %}–{% endif %}</dd></div>
+            </dl>
+            <div class="page-actions"><a class="btn" href="{% url 'quibloom_manage_garden' game.pk %}" aria-label="Manage {{ game.title }}">Manage</a><a class="btn" href="{% url 'quibloom' game.pk %}" aria-label="Play {{ game.title }}">Play</a></div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+        <h3>No games yet</h3>
+        <p>Open the first one. You choose its coin, what players earn and what things cost.</p>
+        <a class="btn btn-primary" href="{% url 'quibloom_create' %}">Open a new game</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

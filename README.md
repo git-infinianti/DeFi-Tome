@@ -108,6 +108,9 @@ on the Evrmore test network with ordinary Evrmore assets and transactions; see
 audited, and the site holds the keys of the shared pots. Contract records are still
 research.
 
+[Quibloom](.github/docs/QUIBLOOM.md) is a pet game in the casino. Admins can open their own games with a coin and rules of
+their choice, and every payout carries a proof of game that anyone can replay.
+
 ## Architecture
 
 ```text

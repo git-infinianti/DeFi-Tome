@@ -1,0 +1,199 @@
+"""What an admin fills in to open a game. The options come from options.py, each with its own field."""
+from decimal import Decimal
+
+from django import forms
+
+from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin, parse_amount, to_amount, user_addresses
+from User.templatetags.site_tags import amount as shown_amount
+
+from . import coin as money, options, rules
+from .models import Garden
+
+NEW, EXISTING = 'new', 'existing'
+NEW_COIN_COST = 100
+GROUP_TEXTS = {
+    options.REWARDS: 'What players earn, and the limits. Everything is paid from the reward fund.',
+    options.SHOP: 'What items cost. Players pay from their own wallet.',
+    options.PET: 'How much looking after the pets need.',
+}
+
+
+def held_coins(user):
+    """What someone can open a game with: (name, amount), EVR first. No owner tokens or one-of-a-kind items."""
+    addresses = user_addresses(user)
+    if not addresses:
+        return []
+    held = {
+        entry['assetName']: to_amount(entry['balance'])
+        for entry in call('getaddressbalance', {'addresses': addresses}, True)
+        if entry['balance'] > 0 and not any(mark in entry['assetName'] for mark in '!#~$')
+    }
+    return sorted(held.items(), key=lambda item: (item[0] != EVR, item[0]))
+
+
+def _text(label, initial='', **options):
+    return forms.CharField(label=label, initial=initial, required=False, max_length=60, **options)
+
+
+def _option_field(option):
+    if option.kind == options.YES_NO:
+        return forms.BooleanField(label=option.label, help_text=option.help, initial=option.default, required=False)
+    mode = 'decimal' if option.kind == options.COIN else 'numeric'
+    return _text(
+        option.label, f'{option.default:f}' if option.kind == options.COIN else option.default,
+        help_text=option.help, widget=forms.TextInput(attrs={'inputmode': mode, 'autocomplete': 'off'}),
+    )
+
+
+class GameForm(forms.Form):
+    """user pays for the game. held: what held_coins() found."""
+
+    title = _text('Title', 'Quibloom', help_text='What players see in the casino.')
+    coin_choice = forms.ChoiceField(
+        choices=((NEW, 'A new coin'), (EXISTING, 'A coin you have')), initial=NEW, widget=forms.RadioSelect,
+        error_messages={'required': 'Choose a new coin or one you have.'},
+    )
+    new_name = _text('Name of the coin', 'SPARK', help_text='2 to 13 letters or numbers. It can\'t be changed later.',
+                     widget=forms.TextInput(attrs={'autocapitalize': 'characters', 'autocomplete': 'off'}))
+    new_supply = _text('How many to make', rules.SUPPLY, help_text='All of them go in the reward fund. No more can be made later.',
+                       widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}))
+    new_units = forms.TypedChoiceField(
+        label='Decimal places', coerce=int, initial=0, required=False, empty_value=0,
+        choices=[(0, '0, whole coins only')] + [(count, f'{count}, such as {Decimal(1).scaleb(-count):f}') for count in range(1, 9)],
+    )
+    coin = forms.CharField(label='Coin', required=False)
+    deposit = _text('How much to put in the reward fund', help_text='It moves from your wallet to the game. You can add more later, but not take it out again.',
+                    widget=forms.TextInput(attrs={'inputmode': 'decimal', 'autocomplete': 'off'}))
+
+    def __init__(self, *args, user, held, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user, self.held = user, dict(held)
+        if Garden.objects.filter(title__iexact=self.fields['title'].initial).exists():
+            self.fields['title'].initial = ''
+        for option in options.OPTIONS:
+            self.fields[option.key] = _option_field(option)
+        self.fields['coin'].widget = forms.Select(choices=[
+            (name, f'{name}, you have {shown_amount(amount)}') for name, amount in held
+        ])
+        for name, field in self.fields.items():
+            if field.help_text:
+                field.widget.attrs['aria-describedby'] = f'id_{name}_help'
+
+    @classmethod
+    def names(cls):
+        return [*cls.base_fields, *options.BY_KEY]
+
+    # ---------- Checking ----------
+
+    def clean_title(self):
+        return self._checked(money._read_title, self.cleaned_data['title'])
+
+    def _checked(self, function, *args):
+        try:
+            return function(*args)
+        except PracticeError as exc:
+            raise forms.ValidationError(str(exc)) from exc
+
+    def clean(self):
+        data = super().clean()
+        units = None
+        if data.get('coin_choice') == NEW:
+            units = self._clean_new_coin(data)
+        elif data.get('coin_choice') == EXISTING:
+            units = self._clean_existing_coin(data)
+        self.values = {}
+        for option in options.OPTIONS:
+            try:
+                # Without a usable coin nobody knows its decimal places, so only the numbers are checked.
+                read = options.read({**options.defaults(), option.key: data.get(option.key)}, 8 if units is None else units)
+                self.values[option.key] = read[option.key]
+            except options.OptionError as exc:
+                self.add_error(option.key, _sentence(str(exc).removeprefix(f'{option.label}: ')))
+        return data
+
+    def _clean_new_coin(self, data):
+        if self.held.get(EVR, 0) < NEW_COIN_COST:
+            self.add_error('coin_choice', f'A new coin costs {NEW_COIN_COST} test EVR, and you have '
+                                          f'{shown_amount(self.held.get(EVR, 0))} in your wallet.')
+        try:
+            data['new_supply'] = money._whole(data.get('new_supply'), 'This', 1, money.MAX_SUPPLY)
+        except PracticeError as exc:
+            self.add_error('new_supply', str(exc))
+        try:
+            self.coin, units, self.fund = money._read_new_coin(
+                money.require_issuer(), data.get('new_name'), data.get('new_supply') or 1, data.get('new_units') or 0,
+            )
+            return units
+        except PracticeError as exc:
+            self.add_error('new_name', str(exc))
+
+    def _clean_existing_coin(self, data):
+        if data.get('coin') not in self.held:
+            self.add_error('coin', 'Choose a coin from your wallet.')
+            return None
+        try:
+            self.coin = normalize_coin(data['coin'])
+            units = coin_units(self.coin)
+        except PracticeError as exc:
+            self.add_error('coin', str(exc))
+            return None
+        try:
+            self.fund = parse_amount(data.get('deposit'), self.coin, 'This')
+            if self.fund > self.held[self.coin]:
+                raise PracticeError(f'You have {shown_amount(self.held[self.coin])} {self.coin} in your wallet.')
+        except PracticeError as exc:
+            self.add_error('deposit', str(exc))
+        return units
+
+    # ---------- For the page ----------
+
+    def coin_label(self):
+        """The coin's name as players will read it, as far as it is chosen."""
+        if self['coin_choice'].value() == EXISTING:
+            return money.coin_title(self['coin'].value() or next(iter(self.held), ''))
+        return str(self['new_name'].value() or '').strip().replace('_', ' ').capitalize()
+
+    def groups(self):
+        return [
+            {
+                'name': name, 'text': text,
+                'fields': [(option, self[option.key]) for option in options.OPTIONS if option.group == name],
+            }
+            for name, text in GROUP_TEXTS.items()
+        ]
+
+    def carried(self):
+        """What was typed, for the hidden fields of the next step."""
+        return [(name, self.data[name]) for name in self.fields if self.data.get(name)]
+
+    def create(self):
+        """Open the game. Call when the form is valid."""
+        data = self.cleaned_data
+        return money.create_garden(
+            self.user, title=data['title'], coin_choice=data['coin_choice'], coin=data['coin'],
+            new_name=data['new_name'], new_supply=data['new_supply'], new_units=data['new_units'],
+            deposit=data['deposit'], options={option.key: data[option.key] for option in options.OPTIONS},
+        )
+
+
+def _sentence(text):
+    return text[:1].upper() + text[1:]
+
+
+def most_per_day(values):
+    """The most a player with one happy pet can earn in a day, without the bonus for growing up."""
+    return values['care_per_hour'] * 24 + values['per_catch'] * values['catches_per_day']
+
+
+def described(values, coin_name):
+    """The options as (group, [(label, value)]), for reading."""
+    def shown(option):
+        value = values[option.key]
+        if option.kind == options.YES_NO:
+            return 'Yes' if value else 'No'
+        return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
+            f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
+    return [
+        (group, [(option.label, shown(option)) for option in options.OPTIONS if option.group == group])
+        for group in GROUP_TEXTS
+    ]

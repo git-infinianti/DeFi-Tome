@@ -620,6 +620,12 @@ def asset_creation_wizard(request):
                 'press "Create it" when you are ready.',
             )
 
+    # What stands in the way is shown before the form is filled in, so ask the node for the balance now.
+    user_wallet = getattr(request.user, 'user_wallet', None)
+    balance_known = bool(
+        user_wallet and network_mode == 'testnet' and _sync_user_evr_balance(user_wallet) is not None
+    )
+
     # After a check or a mistake the page is shown again with everything that was typed.
     recent_requests = AssetCreationRequest.objects.filter(
         creator=request.user,
@@ -628,6 +634,8 @@ def asset_creation_wizard(request):
     return render(request, 'portfolio/asset_creation.html', {
         'active_network_mode': network_mode,
         'is_testnet': network_mode == 'testnet',
+        'can_create': bool(user_wallet) and network_mode == 'testnet',
+        'spendable_evr': _get_stored_network_balance(user_wallet) if balance_known else None,
         'asset_kinds': ASSET_KINDS.values(),
         'recent_requests': recent_requests,
         'details_form': details_form,

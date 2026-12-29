@@ -14,7 +14,7 @@ ASSET_TYPE_LABELS = {
     TrackedAsset.ASSET_TYPE_QUALIFIER: 'Qualifier asset',
     TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: 'Sub-qualifier asset',
     TrackedAsset.ASSET_TYPE_RESTRICTED: 'Restricted asset',
-    TrackedAsset.ASSET_TYPE_ADMIN: 'Administrator asset',
+    TrackedAsset.ASSET_TYPE_ADMIN: 'Control token',
 }
 
 

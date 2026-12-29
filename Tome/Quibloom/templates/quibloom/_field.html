@@ -1,0 +1,8 @@
+{% load quibloom_tags %}
+{# One field of a form with its help and error. unit: what stands behind the box. #}
+<div class="quib-field{% if field.errors %} has-error{% endif %}">
+    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {% if unit %}<div class="quib-with-unit">{{ field|widget_error }}<span{% if unit == 'coin' %} data-coin-name{% endif %}>{% if unit == 'coin' %}{{ coin_name }}{% else %}{{ unit }}{% endif %}</span></div>{% else %}{{ field|widget_error }}{% endif %}
+    {% if field.errors %}<p class="quib-error" id="{{ field.id_for_label }}_error">{{ field.errors.0 }}</p>{% endif %}
+    {% if field.help_text %}<small id="{{ field.id_for_label }}_help">{{ field.help_text }}</small>{% endif %}
+</div>

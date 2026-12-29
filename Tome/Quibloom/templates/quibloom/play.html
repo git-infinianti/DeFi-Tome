@@ -1,0 +1,104 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}{{ garden.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+{% with coin=garden.coin_name %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>{{ garden.title }}</h1>
+            <p class="lead">Look after your pet and earn {{ coin }}. Spend it on treats, or use it anywhere on this site.</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn" href="{% url 'quibloom_coin' garden.pk %}">How {{ coin }} works</a>
+            {% if can_manage %}<a class="btn" href="{% url 'quibloom_manage_garden' garden.pk %}">Manage</a>{% endif %}
+            <a class="btn" href="{% url 'dec_poker_lobby' %}">Casino</a>
+        </div>
+    </div>
+
+    {% if garden.status == 'paused' %}
+    <div class="warning-box"><h3>This game is paused</h3><p>Your pet waits for you, just as it is now. You can still collect what you earned.</p></div>
+    {% elif garden.status == 'setting_up' %}
+    <div class="warning-box"><h3>Being set up</h3><p>This game opens after the next block, in about a minute.</p></div>
+    {% endif %}
+
+    <div class="quib-layout" id="quibloom" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-least="{{ min_collect }}">
+        <div class="quib-game">
+            <iframe id="quib-frame" src="{% url 'quibloom_frame' garden.pk %}" title="Quibloom, the game" allow="autoplay"></iframe>
+        </div>
+
+        <div class="quib-side">
+            {% include "quibloom/_waiting.html" %}
+
+            <section class="panel" id="earnings">
+                <h2>Your {{ coin }}</h2>
+                <div class="quib-amounts">
+                    <div>
+                        <span class="stat-label">In your wallet</span>
+                        <strong class="stat-value" id="quib-wallet">…</strong>
+                    </div>
+                    <div>
+                        <span class="stat-label">Ready to collect</span>
+                        <strong class="stat-value" id="quib-earned" data-amount="{{ earned }}">{{ earned|amount }}</strong>
+                    </div>
+                </div>
+                <form method="post" action="{% url 'quibloom_collect' garden.pk %}" id="quib-collect">
+                    {% csrf_token %}
+                    <button type="submit"{% if not can_collect %} disabled{% endif %}>Collect</button>
+                    <small>You can collect from {{ min_collect|amount }} {{ coin }}.</small>
+                </form>
+                <p class="quib-note" id="quib-status" role="status"></p>
+                {% if payouts %}
+                <h3>Your last payouts</h3>
+                <ul class="quib-payouts">{% for payout in payouts %}
+                    <li><span>{{ payout.amount|amount }} {{ coin }}</span><span class="muted">{{ payout.created_at|date:"M j, H:i" }}</span><a href="{% url 'quibloom_proof' payout.pk %}">See the proof</a></li>
+                {% endfor %}</ul>
+                {% endif %}
+            </section>
+
+            <section class="panel">
+                <h2>How you earn</h2>
+                <ul class="quib-ways">
+                    {% if rules.care_per_hour %}<li><strong>Care</strong><span>Up to {{ rules.care_per_hour|amount }} {{ coin }} an hour, day and night. The happier your pet, the more. Below {{ good_care }} out of 100, it earns nothing. Skipped time doesn't count.</span></li>{% endif %}
+                    {% if rules.per_catch and rules.catches_per_day %}<li><strong>Play</strong><span>{{ rules.per_catch|amount }} {{ coin }} for each light you catch, and three times that for a golden one. Up to {{ rules.catches_per_day|amount }} lights a day.</span></li>{% endif %}
+                    {% if rules.grown_bonus %}<li><strong>Growing up</strong><span>{{ rules.grown_bonus|amount }} {{ coin }} when a baby you cared for well grows up.</span></li>{% endif %}
+                </ul>
+            </section>
+        </div>
+
+        <section class="panel quib-shop" id="shop">
+            <h2>Shop</h2>
+            <p class="muted">{% include "quibloom/_split.html" %}</p>
+            <form method="post" action="{% url 'quibloom_buy' garden.pk %}" id="quib-buy">
+                {% csrf_token %}
+                <ul class="quib-shelf">
+                    {% for item in shelf %}
+                    <li data-item="{{ item.id }}" data-price="{{ item.price }}">
+                        <div class="quib-item">
+                            <label for="{{ item.field }}">{{ item.name }}</label>
+                            <span>{{ item.text }}</span>
+                            <small>In your bag: <span class="quib-have">{{ item.have }}</span> of {{ item.most }}</small>
+                        </div>
+                        <span class="quib-price">{{ item.price|amount }} {{ coin }}</span>
+                        <div class="quib-stepper">
+                            <button type="button" data-step="-1" aria-label="One less: {{ item.name }}">−</button>
+                            <input type="number" id="{{ item.field }}" name="{{ item.field }}" value="0" min="0" max="{{ item.room }}" step="1" inputmode="numeric">
+                            <button type="button" data-step="1" aria-label="One more: {{ item.name }}">+</button>
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+                <div class="quib-total">
+                    <p><strong>Total: <span id="quib-total">0 {{ coin }}</span></strong><small id="quib-short" role="status"></small></p>
+                    <button type="submit"{% if garden.status != 'open' %} disabled{% endif %}>Buy</button>
+                </div>
+            </form>
+        </section>
+    </div>
+
+    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. {% if rules.free_fees_per_day %}The game pays the network fee for your first {{ rules.free_fees_per_day }} payments a day while it can. After that, a payment costs a little test EVR.{% else %}Each payment costs a little test EVR for the network.{% endif %}</p>
+</div>
+{% endwith %}
+<script src="{% static 'js/quibloom-page.js' %}"></script>
+{% endblock %}
