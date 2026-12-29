@@ -2,6 +2,8 @@ from django.db import models
 from django.contrib.auth.models import User
 import uuid
 
+from Wallet.encryption import EncryptedTextField
+
 # Create your models here.
 class EmailVerification(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='email_verification')
@@ -71,3 +73,33 @@ class SocialAccount(models.Model):
 
     def __str__(self):
         return f"SocialAccount(provider={self.provider}, user_id={self.user_id})"
+
+
+class TwoStepSignIn(models.Model):
+    """The authenticator app of an account. It exists only while two-step sign-in is on."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='two_step')
+    secret = EncryptedTextField()
+    # Each code belongs to a 30-second step. Codes up to this step are used up.
+    last_used_step = models.BigIntegerField(default=0)
+    failed_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"TwoStepSignIn(user_id={self.user_id})"
+
+
+class BackupCode(models.Model):
+    """A one-time sign-in code for someone without their phone. Deleted once used."""
+
+    two_step = models.ForeignKey(TwoStepSignIn, on_delete=models.CASCADE, related_name='backup_codes')
+    digest = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['two_step', 'digest'], name='unique_backup_code'),
+        ]
+
+    def __str__(self):
+        return f"BackupCode(two_step_id={self.two_step_id})"

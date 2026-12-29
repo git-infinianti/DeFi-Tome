@@ -23,6 +23,13 @@
         border-bottom: 1px solid var(--app-line);
     }
 
+    .settings-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        justify-content: flex-end;
+    }
+
     .settings-item:last-child {
         border-bottom: none;
     }
@@ -368,10 +375,29 @@
                 </div>
                 <div class="settings-item">
                     <div>
-                        <label>Two-Factor authentication</label>
-                        <div class="description">Add an extra layer of security</div>
+                        <label>Two-step sign-in (2FA)</label>
+                        <div class="description">
+                            {% if two_step %}<span class="verified-status">On.</span> Signing in also needs a code from your authenticator app. You have {{ backup_codes_left }} backup code{{ backup_codes_left|pluralize }} left.
+                            {% else %}Also ask for a code from an app on your phone, such as Authy or Google Authenticator, so a stolen password is not enough to get in{% endif %}
+                        </div>
                     </div>
-                    <span class="not-ready">Not available yet</span>
+                    {% if two_step %}
+                    <div class="settings-actions">
+                        <form method="post" action="{% url 'two_step_backup_codes' %}">
+                            {% csrf_token %}
+                            <button type="submit">New backup codes</button>
+                        </form>
+                        <form method="post" action="{% url 'two_step_turn_off' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn-danger" aria-label="Turn off two-step sign-in">Turn off</button>
+                        </form>
+                    </div>
+                    {% else %}
+                    <form method="post" action="{% url 'two_step_start' %}">
+                        {% csrf_token %}
+                        <button type="submit" aria-label="Set up two-step sign-in">Set up</button>
+                    </form>
+                    {% endif %}
                 </div>
                 {% for method in sign_in_methods %}
                 <div class="settings-item">

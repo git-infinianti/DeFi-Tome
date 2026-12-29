@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from .models import EmailVerification, EvrmoreAuthenticationAddress
 from .sign_in_limit import LOCKED_MESSAGE, is_sign_in_locked
+from .two_step import finish_sign_in
 from .evrmore_auth import (
     EvrmoreAuthenticationUnavailable,
     create_evrmore_challenge,
@@ -129,9 +130,7 @@ def login(request):
         
         if user is not None:
             # Login successful
-            auth_login(request, user)
-            messages.success(request, 'Login successful!')
-            return redirect(_post_login_redirect(request))
+            return finish_sign_in(request, user, requested_next_url(request))
         else:
             locked = is_sign_in_locked(request, username)
             messages.error(request, LOCKED_MESSAGE if locked else 'Invalid password. Please try again.')
@@ -209,9 +208,9 @@ def wallet_login(request):
                     WALLET_LOGIN_ADDRESS_SESSION_KEY,
                     WALLET_LOGIN_CHALLENGE_SESSION_KEY,
                 )
-                auth_login(request, user)
-                messages.success(request, 'Wallet authentication successful!')
-                return redirect(_post_login_redirect(request))
+                return finish_sign_in(
+                    request, user, requested_next_url(request), 'Wallet authentication successful!',
+                )
 
             messages.error(request, 'The wallet signature could not be verified. Please try again.')
             return render(

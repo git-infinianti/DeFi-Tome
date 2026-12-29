@@ -1,0 +1,38 @@
+{% extends "site/base.html" %}
+
+{% block title %}Enter your code{% endblock %}
+
+{% block content %}
+    <div class="container" style="max-width: 30rem; margin-inline: auto">
+        <div class="card">
+            <h1>Enter your code</h1>
+            <p class="lead" style="margin-bottom: 1.25rem">Open your authenticator app and type the 6-digit code it shows for DeFi Tome.</p>
+            {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+            <form method="post">
+                {% csrf_token %}
+                <div class="form-group">
+                    <label for="code">Code from your app</label>
+                    <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required{% if not backup_open %} autofocus{% endif %}>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn">Sign in</button>
+                    <a class="btn btn-secondary" href="{% url 'login' %}">Cancel</a>
+                </div>
+            </form>
+
+            <details style="margin-top: 1.5rem"{% if backup_open %} open{% endif %}>
+                <summary>I don't have my phone</summary>
+                <form method="post" style="margin-top: 1rem">
+                    {% csrf_token %}
+                    <input type="hidden" name="backup" value="1">
+                    <div class="form-group">
+                        <label for="backup_code">One of your backup codes</label>
+                        <input type="text" id="backup_code" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xxxx-xxxx-xxxx" maxlength="20" required{% if backup_open %} autofocus{% endif %}>
+                        <small>You saved these when you turned on two-step sign-in. Each one works once. If you have none left, ask the person who runs this site.</small>
+                    </div>
+                    <button type="submit" class="btn">Use backup code</button>
+                </form>
+            </details>
+        </div>
+    </div>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "site/base.html" %}
+
+{% block title %}Set up two-step sign-in{% endblock %}
+
+{% block content %}
+    <div class="container" style="max-width: 44rem">
+        <div class="page-head">
+            <div>
+                <h1>Set up two-step sign-in</h1>
+                <p class="lead">After this, signing in also needs a code from an app on your phone. A stolen password alone will not get anyone in.</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>1. Add DeFi Tome to your app</h2>
+            <p>Open Authy, Google Authenticator or any other authenticator app, choose to add an account, and scan this square.</p>
+            <p><img class="qr-image" src="{{ qr }}" alt="QR code for your authenticator app" width="220" height="220"></p>
+            <p>On your phone now? <a href="{{ uri }}">Open it in your authenticator app</a>.</p>
+            <details>
+                <summary>Can't scan it?</summary>
+                <p style="margin-top: 0.75rem">Type this key into the app instead. Keep it private.</p>
+                <p><code style="overflow-wrap: anywhere">{{ secret }}</code></p>
+            </details>
+        </div>
+
+        <div class="card">
+            <h2>2. Type the code it shows</h2>
+            {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+            <form method="post">
+                {% csrf_token %}
+                <div class="form-group">
+                    <label for="code">6-digit code</label>
+                    <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required{% if error %} autofocus{% endif %}>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn">Turn on</button>
+                    <a class="btn btn-secondary" href="{% url 'settings' %}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+{% endblock %}

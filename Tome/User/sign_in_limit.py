@@ -14,10 +14,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.signals import user_logged_in
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.dispatch import receiver
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
 from .models import SignInAttemptState
 from .password_check import LOCK_MINUTES, PASSWORD_LOCKED, count_attempt
+from .two_step import uses_two_step
 
 
 logger = logging.getLogger(__name__)
@@ -121,3 +124,16 @@ class LimitedAdminAuthenticationForm(AdminAuthenticationForm):
         if is_sign_in_locked(self.request, self.cleaned_data.get('username')):
             return ValidationError(LOCKED_MESSAGE, code='locked')
         return super().get_invalid_login_error()
+
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if uses_two_step(user):
+            # This form cannot ask for the code, so it must not let the account in.
+            raise ValidationError(
+                format_html(
+                    'This account uses two-step sign-in. <a href="{}?next={}">Sign in on the main site</a> '
+                    'and you will come back here.',
+                    reverse('login'), reverse('admin:index'),
+                ),
+                code='two_step',
+            )

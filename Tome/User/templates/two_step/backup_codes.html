@@ -1,0 +1,42 @@
+{% extends "site/base.html" %}
+
+{% block title %}Save your backup codes{% endblock %}
+
+{% block styles %}
+<style>
+    .backup-codes {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+        gap: 0.75rem;
+        margin: 1.25rem 0;
+        padding: 0;
+        list-style: none;
+        font-family: var(--app-mono);
+        font-size: 1.05rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+    <div class="container" style="max-width: 44rem">
+        <div class="page-head">
+            <div>
+                <h1>Save your backup codes</h1>
+                <p class="lead">{% if just_turned_on %}Two-step sign-in is on. {% else %}Your old backup codes no longer work. {% endif %}If you lose your phone, one of these codes gets you in.</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="alert alert-warning">We can't show these codes again. Save them somewhere other than your phone before you leave this page.</div>
+            <ul class="backup-codes">
+                {% for code in codes %}<li>{{ code }}</li>
+                {% endfor %}
+            </ul>
+            <p>Each code works once. Anyone who has your password and one of these can sign in, so keep them private.</p>
+            <div class="form-actions">
+                <a class="btn" download="defi-tome-backup-codes.txt" href="data:text/plain;charset=utf-8,DeFi%20Tome%20backup%20codes%0A{% for code in codes %}{{ code }}%0A{% endfor %}">Download</a>
+                <a class="btn btn-secondary" href="{% url 'settings' %}">I saved them</a>
+            </div>
+        </div>
+    </div>
+{% endblock %}

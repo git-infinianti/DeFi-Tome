@@ -137,6 +137,13 @@ Rehearse this on a separate machine at least once a quarter.
   Each sign-in line names an account someone is guessing at. The lock lifts by
   itself after 15 minutes, and signing in with a linked wallet still works.
 
+## Someone lost their phone
+
+If they also lost their backup codes, make sure the person asking really owns the
+account, because this removes a protection. Then run
+`python manage.py turn_off_two_step <username>`. They can sign in with their
+password alone and set it up again in Settings.
+
 ## Pausing all broadcasts
 
 Set `CHAIN_BROADCAST_PAUSED=True` and restart every app process and scheduled
