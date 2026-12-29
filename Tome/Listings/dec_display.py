@@ -107,6 +107,10 @@ def _choice_label(hand):
     return ''
 
 
+# Saved as settlement_error while a prize waits for the winner to cover its network fee.
+PRIZE_NEEDS_EVR = 'The winner has too little EVR to pay the network fee for the prize.'
+
+
 def finished_hands():
     """Hands whose cards may be shown to anyone."""
     return DecPokerHand.objects.exclude(server_seed_revealed='')
@@ -140,6 +144,7 @@ def describe_dec_poker_hand(hand):
         'dealer': dealer,
         'settled': known,
         'prize_waiting': prize_waiting,
+        'prize_needs_evr': prize_waiting and hand.settlement_error == PRIZE_NEEDS_EVR,
         'on_hold': hand.settlement_status == DecPokerHand.SETTLEMENT_STATUS_RECONCILIATION_REQUIRED,
         'won': won,
         # An unfinished payment never paid out, so it must not be shown as a win.
@@ -161,7 +166,11 @@ def result_felt(shown, prize, *, stage=''):
         reason = shown['reason']
     notes = [shown['choice'], shown['bonus'] if shown['won'] else '']
     if shown.get('prize_waiting'):
-        notes.append('Your prize is on its way')
+        notes.append(
+            'Your prize is safe, but your wallet has too little EVR for the network fee. '
+            'Add a little EVR and it is sent automatically'
+            if shown.get('prize_needs_evr') else 'Your prize is on its way'
+        )
     return {
         'state': 'done',
         'stage': stage,

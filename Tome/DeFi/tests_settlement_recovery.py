@@ -146,6 +146,7 @@ class SettlementFailureTests(SettlementTestCase):
             'create_raw_atomic_asset_evr_swap_transaction': {'return_value': {'raw_tx': 'raw'}},
             'sign_raw_transaction': {'return_value': SIGNED_TX},
             'record_atomic_swap_stage_event': {},
+            '_require_swap_fees': {},
         }.items():
             patcher = patch(f'DeFi.views.{target}', **kwargs)
             setattr(self, f'mock_{target.strip("_")}', patcher.start())

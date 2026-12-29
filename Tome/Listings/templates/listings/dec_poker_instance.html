@@ -32,6 +32,7 @@
             <dl class="bet-facts">
                 <div><dt>Prize for a win</dt><dd><span data-prize-multiple="1">{{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}</span></dd></div>
                 <div><dt>Bets</dt><dd>{{ instance.entry_fee_evr|amount }} to {{ maximum_wager|amount }} EVR</dd></div>
+                <div><dt>Network fees</dt><dd>Usually under 0.05 EVR a hand, paid by you</dd></div>
                 <div><dt>Chance to win</dt><dd>{{ win_percent }}% with the best choices</dd></div>
             </dl>
             {% endif %}
@@ -81,6 +82,7 @@
     <details class="explain">
         <summary>Odds, prizes and where your bet goes</summary>
         <div>
+            <p>You pay the network fees for your own hand: for your bet, for sending you a prize, and for the public record of the hand. Each is usually about 0.01 EVR and goes to the network, not to the site. Keep a little EVR in your wallet, or a prize has to wait.</p>
             <h3>Payout Policy</h3>
             <p>These odds are exact. They count every possible deal, for a player who always makes the best choice.</p>
             <div class="table-wrap">

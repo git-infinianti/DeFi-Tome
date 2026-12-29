@@ -26,11 +26,14 @@ from API.models import MessageChannelPolicy
 from Casino.limits import check_spend, release_spend
 from Wallet.rpc import (
     BroadcastUncertain,
+    InsufficientFeeBalance,
     create_raw_asset_transfer_transaction,
+    require_evr_with_fees,
     sign_and_broadcast_raw_transaction,
 )
 
 from . import dec_rules
+from .dec_display import PRIZE_NEEDS_EVR
 from .dec_payments import build_evr_payment
 from .dec_service import (
     DEC_CHOICE_SECONDS,
@@ -102,10 +105,20 @@ def _pay_wager(instance, player, amount):
         return _send(build_evr_payment(address, outputs), [wif])
 
 
+def _require_player_evr(instance, player, bet, transactions):
+    """Refuse a bet that would leave the player unable to pay this many network fees."""
+    with _using_dec_testnet_rpc():
+        address, _wif = _primary_address_and_wif(player, instance.network_mode)
+        try:
+            require_evr_with_fees(address, bet, transactions)
+        except InsufficientFeeBalance as exc:
+            raise ValueError(str(exc)) from exc
+
+
 def _send_prize(instance, player, amount):
     vault = instance.vault_profile.address
     with _using_dec_testnet_rpc():
-        player_address, _wif = _primary_address_and_wif(player, instance.network_mode)
+        player_address, player_wif = _primary_address_and_wif(player, instance.network_mode)
         vault_wif = str(vault.wif or "").strip()
         if not vault_wif:
             vault_wif = _wallet_for(
@@ -119,8 +132,10 @@ def _send_prize(instance, player, amount):
                 asset_quantity=amount,
                 # Two prizes in the same block would otherwise block each other.
                 chain_unconfirmed=True,
+                # Players cover their own network fees, also for being paid.
+                fee_address=player_address,
             ),
-            [vault_wif],
+            [vault_wif, player_wif],
         )
 
 
@@ -223,6 +238,8 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
     finish_waiting_hands(instance)
     if DecPokerHand.objects.filter(game_instance=instance, player=player).exclude(server_seed_secret="").exists():
         raise ValueError(OPEN_HAND_MESSAGE)
+    # The bet, the prize and two public records of the hand.
+    _require_player_evr(instance, player, wager, transactions=4)
     reservation = check_spend(player, wager)
     try:
         hand, wager_parts = _record_new_hand(player, instance, wager, normalized_client_seed, key)
@@ -351,6 +368,7 @@ def choose_dec_poker_hand(hand, choice, swap_index=None):
     if hand.choose_by is not None and hand.choose_by <= timezone.now():
         return _choose(hand, dec_rules.CHOICE_STAND, None, automatically=True)
     if choice == dec_rules.CHOICE_DOUBLE and _is_waiting(hand):
+        _require_player_evr(hand.game_instance, hand.player, hand.opening_wager_evr, transactions=4)
         reservation = check_spend(hand.player, hand.opening_wager_evr)
         try:
             return _choose(hand, choice, swap_index, automatically=False)
@@ -523,7 +541,7 @@ def _pay_prize(hand):
         # The network does not have this payment, so it is safe to try again later.
         logger.warning("Prize for DEC hand %s was not sent and will be retried: %s", hand.pk, exc)
         hand.reward_status = DecPokerHand.PAYMENT_DUE
-        hand.settlement_error = str(exc)
+        hand.settlement_error = PRIZE_NEEDS_EVR if isinstance(exc, InsufficientFeeBalance) else str(exc)
         hand.save(update_fields=["reward_status", "settlement_error"])
         return hand
 

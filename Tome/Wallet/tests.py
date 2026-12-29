@@ -853,7 +853,7 @@ class AtomicAssetSwapTransactionTests(TestCase):
             ],
         ]
 
-        def select_evr_inputs_side_effect(*, address, required_satoshis, locktime, replaceable, excluded_keys=None):
+        def select_evr_inputs_side_effect(*, address, required_satoshis, locktime, replaceable, excluded_keys=None, chain_unconfirmed=False):
             self.assertEqual(address, 'buyer-address')
             self.assertIn(('buyer-asset-tx', 1), excluded_keys)
             self.assertNotIn(('seller-asset-tx', 0), excluded_keys)

@@ -110,7 +110,7 @@ def release_swap_settlement(offer_id, *, error, started_at=None):
     return offer
 
 
-def _record_event(offer, stage, *, txid='', details=None, publish=False):
+def _record_event(offer, stage, *, payer, txid='', details=None, publish=False):
     from .message_channels import record_atomic_swap_stage_event
 
     try:
@@ -118,6 +118,7 @@ def _record_event(offer, stage, *, txid='', details=None, publish=False):
             offer,
             stage=stage,
             actor_username='settlement-recovery',
+            payer=payer,
             txid=txid,
             details=details,
             # Publishing an event is itself a chain transaction.
@@ -134,6 +135,7 @@ def _complete(offer, txid, publish):
     _record_event(
         completed,
         'settlement_broadcasted',
+        payer=offer.counterparty,
         txid=txid,
         details={'status': 'completed', 'source': 'settlement_recovery'},
         publish=publish,
@@ -149,7 +151,10 @@ def _release(offer, error, publish):
     )
     if released is None:
         return RESULT_UNCHANGED
-    _record_event(released, 'settlement_build_failed', details={'error': error}, publish=publish)
+    # Releasing can clear the counterparty, but it was still their attempt.
+    _record_event(
+        released, 'settlement_build_failed', payer=offer.counterparty, details={'error': error}, publish=publish,
+    )
     return RESULT_RELEASED
 
 

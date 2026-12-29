@@ -21,7 +21,14 @@ from django.utils import timezone
 from Casino.limits import SpendingLimitReached, check_spend, limits_for, set_daily_cap
 from Listings import dec_hands, dec_payments, dec_rules, practice
 from Listings.channel_reconciliation import _hand_mismatches
-from Listings.dec_display import BEST_PLAY_TIP, best_play_tip, card_name, parse_choice
+from Listings.dec_display import (
+    BEST_PLAY_TIP,
+    best_play_tip,
+    card_name,
+    describe_dec_poker_hand,
+    parse_choice,
+    result_felt,
+)
 from Listings.dec_service import (
     DEC_CHOICE_SECONDS,
     DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
@@ -43,7 +50,7 @@ from Listings.models import (
 )
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
-from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance
+from Wallet.rpc import BroadcastUncertain, InsufficientFeeBalance, InsufficientSpendableBalance
 
 
 def card(text):
@@ -207,6 +214,7 @@ class DealerGameTestCase(TestCase):
             "build_evr_payment": lambda address, outputs: {"raw_tx": ("bet", address, outputs)},
             "create_raw_asset_transfer_transaction": lambda **kwargs: {"raw_tx": ("prize", kwargs)},
             "sign_and_broadcast_raw_transaction": self.broadcast,
+            "require_evr_with_fees": lambda *_args: None,
             "check_spend": self.check_spend,
             "broadcast_dec_stage": self.publish,
         }.items():
@@ -269,6 +277,49 @@ class DealerGameTestCase(TestCase):
         hand = DecPokerHand.objects.get(pk=hand.pk)
         self.assertTrue(verify_dec_poker_hand(hand)["is_valid"], verify_dec_poker_hand(hand))
         self.assertTrue(verify_dec_poker_payout_ledger(hand)["is_valid"])
+
+
+class DealerFeeTests(DealerGameTestCase):
+    """Players cover the network fees of their own hands."""
+
+    def test_the_winner_pays_the_network_fee_for_the_prize(self):
+        self.use_seed(lambda play: play("stand")["won"])
+        dec_hands.choose_dec_poker_hand(self.deal(), "stand")
+
+        self.assertEqual(self.mock_create_raw_asset_transfer_transaction.call_args.kwargs["fee_address"], f"address-{self.player.pk}")
+        self.assertEqual(self.mock_sign_and_broadcast_raw_transaction.call_args.kwargs["wif_keys"], ["vault-wif", "wif"])
+
+    def test_no_hand_starts_without_evr_for_its_fees(self):
+        self.mock_require_evr_with_fees.side_effect = InsufficientFeeBalance("You need about 0.53 EVR")
+        with self.assertRaisesMessage(ValueError, "You need about 0.53 EVR"):
+            self.deal()
+        self.assertFalse(DecPokerHand.objects.exists())
+        self.assertEqual(self.sent, [])
+
+    def test_a_double_without_evr_for_its_fees_leaves_the_choice_open(self):
+        hand = self.deal()
+        self.mock_require_evr_with_fees.side_effect = InsufficientFeeBalance("You need about 0.53 EVR")
+        with self.assertRaisesMessage(ValueError, "You need about 0.53 EVR"):
+            dec_hands.choose_dec_poker_hand(hand, "double")
+        hand.refresh_from_db()
+        self.assertEqual(hand.settlement_status, "awaiting_choice")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_prize_waits_for_the_winner_to_have_evr(self):
+        self.use_seed(lambda play: play("stand")["won"])
+        hand = self.deal()
+        self.outcomes = [InsufficientFeeBalance("Insufficient EVR for fees.")]
+        hand = dec_hands.choose_dec_poker_hand(hand, "stand")
+
+        shown = describe_dec_poker_hand(hand)
+        self.assertTrue(shown["prize_needs_evr"])
+        self.assertIn("Add a little EVR", result_felt(shown, "10 TWOSTEP")["note"])
+
+        DecPokerHand.objects.update(last_step_at=timezone.now() - timedelta(minutes=5))
+        self.assertEqual(dec_hands.finish_waiting_hands()["paid"], 1)
+        hand.refresh_from_db()
+        self.assertEqual((hand.settlement_status, hand.settlement_error), ("settled", ""))
+        self.assertFalse(describe_dec_poker_hand(hand)["prize_needs_evr"])
 
 
 class DealerSettlementTests(DealerGameTestCase):

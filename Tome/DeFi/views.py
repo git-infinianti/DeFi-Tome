@@ -17,6 +17,7 @@ from Wallet.rpc import (
     create_raw_atomic_asset_asset_swap_transaction,
     create_raw_atomic_asset_evr_swap_transaction,
     BroadcastUncertain,
+    require_evr_with_fees,
     sign_raw_transaction,
     signed_transaction_id,
     submit_signed_transaction,
@@ -124,6 +125,13 @@ def _get_available_token_amount(user, token_symbol, network_mode, exclude_offer_
     return available
 
 
+def _require_swap_fees(buyer, token_symbol, amount):
+    """Refuse a swap whose network fees the buyer can't cover, before anything is published."""
+    price_evr = amount if token_symbol.upper() == 'EVR' else 0
+    # The agreement, the swap itself and its result are three transactions.
+    require_evr_with_fees(_get_user_primary_address(buyer), price_evr, transactions=3)
+
+
 def _release_offer_funding_locks(swap_offer):
     SwapFundingLock.objects.filter(
         swap_offer=swap_offer,
@@ -166,6 +174,8 @@ def accept_swap_offer(request, offer_id):
                     stage='swap_expired',
                     actor_username=request.user.username,
                     actor_user=request.user,
+                    # The visitor did nothing, so the person whose offer ended pays.
+                    payer=swap_offer.initiator,
                     details={'reason': 'offer_expired_before_acceptance'},
                 )
                 messages.error(request, 'This atomic swap has expired.')
@@ -226,6 +236,12 @@ def accept_swap_offer(request, offer_id):
             )
             if buyer_available_settlement < normalized_request_amount:
                 messages.error(request, f'You do not have enough unlocked {swap_offer.request_token} balance for this swap.')
+                return redirect('available_swap_offers')
+
+            try:
+                _require_swap_fees(request.user, swap_offer.request_token, normalized_request_amount)
+            except Exception as exc:
+                messages.error(request, str(exc))
                 return redirect('available_swap_offers')
 
             original_counterparty_id = swap_offer.counterparty_id

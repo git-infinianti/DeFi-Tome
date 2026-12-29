@@ -33,6 +33,10 @@ class InsufficientSpendableBalance(Exception):
     """Raised when confirmed, mempool-safe UTXOs cannot fund a raw transaction."""
 
 
+class InsufficientFeeBalance(InsufficientSpendableBalance):
+    """Raised when the wallet that has to pay a network fee holds too little EVR for it."""
+
+
 class TransactionRejected(Exception):
     """The node gave a definite answer that the transaction was not accepted."""
 
@@ -619,8 +623,52 @@ def _root_qualifier_name(asset_name):
     return normalized.split('/')[0]
 
 
-def _select_evr_inputs(address, required_satoshis, locktime=0, replaceable=False, excluded_keys=None):
-    utxos = sorted(_get_address_utxos(address), key=lambda item: int(item.get('satoshis', 0)), reverse=True)
+def _outpoint(utxo_item):
+    return utxo_item.get('txid'), int(utxo_item.get('outputIndex', utxo_item.get('vout', -1)))
+
+
+def _spendable_evr_utxos(address):
+    """EVR this address can spend now: confirmed coins first, then its own unconfirmed change.
+
+    Confirmed coins come first because the network limits how many unconfirmed
+    transactions may build on each other.
+    """
+    spent = _mempool_spent_outpoints()
+    coins = {}
+    for group in (_get_address_utxos(address), _own_unconfirmed_utxos(address)):
+        usable = [
+            item for item in group
+            if _is_evr_utxo(item) and int(item.get('satoshis', 0)) > 0 and _outpoint(item) not in spent
+        ]
+        for item in sorted(usable, key=lambda item: int(item['satoshis']), reverse=True):
+            coins.setdefault(_outpoint(item), item)
+    return list(coins.values())
+
+
+def estimate_network_fees(transactions):
+    """Roughly what this many ordinary asset transactions cost in network fees, in EVR."""
+    return _satoshis_to_evr(_resolve_fee_satoshis(None, 2, 3) * int(transactions))
+
+
+def require_evr_with_fees(address, amount_evr, transactions):
+    """Raise InsufficientFeeBalance unless address can pay amount_evr and this many network fees."""
+    fees = estimate_network_fees(transactions)
+    needed = _to_decimal_evr(amount_evr) + fees
+    available = _satoshis_to_evr(sum(int(item['satoshis']) for item in _spendable_evr_utxos(address)))
+    if available < needed:
+        raise InsufficientFeeBalance(
+            f'You need about {needed.normalize():f} EVR ready to spend, including about '
+            f'{fees.normalize():f} EVR for network fees. Your wallet has {available.normalize():f} EVR ready.'
+        )
+
+
+def _select_evr_inputs(address, required_satoshis, locktime=0, replaceable=False, excluded_keys=None,
+                       chain_unconfirmed=False):
+    """Pick coins worth required_satoshis. chain_unconfirmed also allows the address's own change."""
+    if chain_unconfirmed:
+        utxos = _spendable_evr_utxos(address)
+    else:
+        utxos = sorted(_get_address_utxos(address), key=lambda item: int(item.get('satoshis', 0)), reverse=True)
 
     total_selected = 0
     selected_inputs = []
@@ -1257,13 +1305,18 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
                                           fee_estimate_mode=DEFAULT_FEE_ESTIMATE_MODE,
                                           locktime=0, replaceable=False,
                                           asset_change_address=None, message=None,
-                                          expire_time=0, chain_unconfirmed=False):
+                                          expire_time=0, chain_unconfirmed=False,
+                                          fee_address=None):
     """
     Create a raw asset transfer transaction without signing or broadcasting it.
 
     chain_unconfirmed also spends the address's own change that is still in the
     mempool, so several transfers of one token fit into the same block.
+
+    fee_address pays the network fee and gets the EVR change. It defaults to
+    from_address. When it is another address, its key has to sign as well.
     """
+    fee_address = fee_address or from_address
     try:
         asset_quantity_decimal = Decimal(str(asset_quantity))
     except (InvalidOperation, TypeError, ValueError) as exc:
@@ -1289,27 +1342,23 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
 
     selected_asset_change = selected_asset_quantity - asset_quantity_decimal
 
-    utxos = [*_get_address_utxos(from_address), *unconfirmed_utxos]
+    pays_own_fee = fee_address == from_address
+    if pays_own_fee:
+        utxos = [*_get_address_utxos(from_address), *unconfirmed_utxos]
+    else:
+        utxos = _spendable_evr_utxos(fee_address) if chain_unconfirmed else _get_address_utxos(fee_address)
     selected_keys = {(item['txid'], item['vout']) for item in asset_inputs}
     mempool_spent = _mempool_spent_outpoints()
 
-    evr_candidates = sorted(
-        [
-            item for item in utxos
-            if _is_evr_utxo(item)
-            and int(item.get('satoshis', 0)) > 0
-            and (
-                item.get('txid'),
-                int(item.get('outputIndex', item.get('vout', -1)))
-            ) not in selected_keys
-            and (
-                item.get('txid'),
-                int(item.get('outputIndex', item.get('vout', -1)))
-            ) not in mempool_spent
-        ],
-        key=lambda item: int(item.get('satoshis', 0)),
-        reverse=True,
-    )
+    evr_candidates = [
+        item for item in utxos
+        if _is_evr_utxo(item)
+        and int(item.get('satoshis', 0)) > 0
+        and _outpoint(item) not in selected_keys
+        and _outpoint(item) not in mempool_spent
+    ]
+    if pays_own_fee or not chain_unconfirmed:
+        evr_candidates.sort(key=lambda item: int(item.get('satoshis', 0)), reverse=True)
 
     evr_inputs = []
     evr_total_satoshis = 0
@@ -1330,10 +1379,13 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
         if evr_total_satoshis < required_fee_sats:
             needed = _satoshis_to_evr(required_fee_sats)
             available = _satoshis_to_evr(evr_total_satoshis)
-            raise Exception(f'Insufficient EVR for fees. Needed: {needed}, available: {available}.')
+            raise InsufficientFeeBalance(
+                'Insufficient EVR for fees. Add a little EVR to the wallet that pays the network fee '
+                f'and try again. Needed: {needed}, available: {available}.'
+            )
 
     outputs = []
-    coin_change_address = from_address
+    coin_change_address = fee_address
     asset_change_target = from_address
     raw_tx = None
 
@@ -1426,7 +1478,8 @@ def create_and_send_asset_transfer_transaction(from_address, to_address, asset_n
                                                fee_estimate_mode=DEFAULT_FEE_ESTIMATE_MODE,
                                                locktime=0, replaceable=False, wif_keys=None,
                                                asset_change_address=None, message=None,
-                                               expire_time=0, chain_unconfirmed=False):
+                                               expire_time=0, chain_unconfirmed=False,
+                                               fee_address=None):
     """
     Create, sign, and broadcast an asset transfer transaction.
     """
@@ -1445,6 +1498,7 @@ def create_and_send_asset_transfer_transaction(from_address, to_address, asset_n
         message=message,
         expire_time=expire_time,
         chain_unconfirmed=chain_unconfirmed,
+        fee_address=fee_address,
     )
     txid = sign_and_broadcast_raw_transaction(tx_data['raw_tx'], wif_keys=wif_keys)
 
@@ -1519,6 +1573,8 @@ def create_raw_atomic_asset_evr_swap_transaction(
             required_satoshis=buyer_required_satoshis,
             locktime=locktime,
             replaceable=replaceable,
+            # The buyer has often just paid to record this trade, which leaves only change.
+            chain_unconfirmed=True,
         )
 
         seller_native_change = max(0, seller_input_satoshis - asset_output_satoshis)
@@ -1710,6 +1766,7 @@ def create_raw_atomic_asset_asset_swap_transaction(
             locktime=locktime,
             replaceable=replaceable,
             excluded_keys={(item['txid'], item['vout']) for item in buyer_asset_inputs},
+            chain_unconfirmed=True,
         )
 
         buyer_native_change = (
@@ -1828,8 +1885,12 @@ def create_and_send_transfer_with_message_transaction(
     locktime=0,
     replaceable=False,
     wif_keys=None,
+    fee_address=None,
 ):
-    """Send a message by passing a channel token on, reusing its unconfirmed change."""
+    """Send a message by passing a channel token on, reusing its unconfirmed change.
+
+    fee_address pays the network fee. See create_raw_asset_transfer_transaction.
+    """
     return create_and_send_asset_transfer_transaction(
         from_address=from_address,
         to_address=to_address,
@@ -1844,6 +1905,7 @@ def create_and_send_transfer_with_message_transaction(
         replaceable=replaceable,
         wif_keys=wif_keys,
         chain_unconfirmed=True,
+        fee_address=fee_address,
     )
 
 

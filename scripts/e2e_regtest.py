@@ -452,6 +452,118 @@ def scenario_same_block(world):
     return f'{len(events)} events in one block'
 
 
+def scenario_own_fees(world):
+    """The site's channel address pays nothing when people list, accept and take down swaps"""
+    from django.urls import reverse
+    from API.models import AtomicSwapTransferMessage
+
+    # Everything this buyer owns is one coin, so each step has to spend the last one's change.
+    buyer, world.buyer = world.buyer, world.make_user('onecoin')
+    try:
+        world.send_evr(world.operator, world.buyer, Decimal('10.2'))
+        world.mine()
+        offers = [world.offer(world.seller_unique(tag)) for tag in ('FEES1', 'FEES2')]
+        site, seller = world.node.evr(world.operator.address), world.node.evr(world.seller.address)
+        shown = world.accept(offers[0])
+        stored = world.reload(offers[0])
+        check(stored.status == 'completed', f'offer is {stored.status}: {shown} {stored.settlement_error}')
+        check(not world.unpublished_events(offers[0]), world.unpublished_events(offers[0]))
+        world.mine()
+        check(world.node.evr(world.operator.address) == site, 'the site paid a fee for a buyer')
+        spent = Decimal('0.2') - world.node.evr(world.buyer.address)
+        check(0 < spent < MAX_FEE, f'the buyer paid {spent} EVR in fees')
+
+        # The second one costs all the buyer has left, so the fees are missing. Nothing may happen.
+        offers[1].request_amount = world.node.evr(world.buyer.address)
+        offers[1].save(update_fields=['request_amount'])
+        shown = world.accept(offers[1])
+        check(any('for network fees' in message for message in shown), f'the shortage was not explained: {shown}')
+        check(world.reload(offers[1]).status == 'pending', 'the offer changed')
+        check(not AtomicSwapTransferMessage.objects.filter(swap_offer_id=offers[1].pk).exists(), 'something was recorded')
+
+        world.client(world.seller).post(reverse('cancel_swap_offer', args=[offers[1].pk]))
+        check(not world.unpublished_events(offers[1]), world.unpublished_events(offers[1]))
+        world.mine()
+        check(world.node.evr(world.operator.address) == site, 'the site paid a fee for a seller')
+        fee = seller + 10 - world.node.evr(world.seller.address)
+        check(0 < fee < MAX_FEE, f'the seller paid {fee} EVR to take the offer down')
+        return f'the buyer paid {spent} EVR for the swap and its records, the seller {fee} EVR'
+    finally:
+        world.buyer = buyer
+
+
+def scenario_dealer_fees(world):
+    """A dealer game from creation to a prize, with every fee of a hand paid by the player"""
+    from django.utils import timezone
+    from Listings import dec_hands, dec_rules, dec_service
+    from Listings.models import DecPokerGameInstance, DecPokerHand
+
+    instance = dec_service.create_dec_poker_instance(world.operator.user, {
+        'network_mode': 'testnet', 'title': 'Fees', 'reward_asset_name': 'E2EPRIZE',
+    })
+    for _ in range(6):
+        world.mine()
+        instance = dec_service.resume_dec_poker_instance(instance)
+        if instance.is_active:
+            break
+    check(instance.is_active, f'the table did not open: {instance.profile_tag_error}')
+    world.mine()
+
+    player = world.make_user('player')
+    world.send_evr(world.operator, player, Decimal('2'))
+    world.mine()
+    vault = instance.vault_profile.address.address
+    site = world.node.evr(world.operator.address)
+    income = Decimal(instance.wager_treasury_bps) / 10000
+
+    def deal():
+        # Find a secret number that lets the player win by standing.
+        instance.refresh_from_db()
+        seed = next(
+            f'seed-{number}' for number in range(1000)
+            if dec_rules.play_out(f'seed-{number}', 'lucky', instance.next_hand_nonce, 'stand', None)['won']
+        )
+        DecPokerHand.objects.update(created_at=timezone.now() - timedelta(hours=1))
+        DecPokerGameInstance.objects.filter(pk=instance.pk).update(
+            active_server_seed_secret=seed, active_server_seed_hash=dec_service._sha256_hex(seed),
+            hand_cooldown_until=None,
+        )
+        instance.refresh_from_db()
+        return dec_hands.deal_dec_poker_hand(player.user, instance, '0.5', 'lucky')
+
+    def vault_evr():
+        return world.node.evr(vault) + (0 if instance.system_fee_address == vault else
+                                        world.node.evr(instance.system_fee_address))
+
+    before = vault_evr()
+    hand = dec_hands.choose_dec_poker_hand(deal(), 'stand')
+    check(hand.settlement_status == 'settled', f'hand is {hand.settlement_status}: {hand.settlement_error}')
+    check((hand.spend_message_status, hand.reward_message_status) == ('broadcasted', 'broadcasted'),
+          f'records were not published: {hand.outcome_detail["message_events"]}')
+    world.mine()
+    check(world.node.confirmations(hand.reward_txid) == 1, 'the prize did not confirm')
+    check(world.node.asset(player.address, 'E2EPRIZE') == hand.reward_amount, 'the prize did not arrive')
+    check(world.node.evr(world.operator.address) == site, 'the site paid to record a hand')
+    check(vault_evr() == before + Decimal('0.5'), f'the vault paid for the prize (split {income})')
+    fees = Decimal('1.5') - world.node.evr(player.address)
+    check(0 < fees < MAX_FEE, f'the player paid {fees} EVR in fees')
+
+    # The player empties their wallet after betting. The prize waits, then arrives.
+    hand = deal()
+    world.mine()
+    world.send_evr(player, world.other, world.node.evr(player.address) - Decimal('0.006'))
+    world.mine()
+    hand = dec_hands.choose_dec_poker_hand(hand, 'stand')
+    check(hand.settlement_status == 'settling' and hand.settlement_error == dec_hands.PRIZE_NEEDS_EVR,
+          f'hand is {hand.settlement_status}: {hand.settlement_error}')
+    world.send_evr(world.operator, player, Decimal('1'))
+    world.mine()
+    DecPokerHand.objects.update(last_step_at=timezone.now() - timedelta(minutes=5))
+    counts = dec_hands.finish_waiting_hands()
+    check(counts['paid'] == 1, f'the waiting prize was not sent: {counts}')
+    return f'the player paid {fees} EVR in fees for a won hand'
+
+
 def scenario_announce(world):
     """Two announcements in one block, recognized by the node as owner messages"""
     import uuid
@@ -576,7 +688,9 @@ def scenario_double_spend(world):
     world.mine()
     check(world.node.confirmations(first) == 1, 'the first spend did not confirm')
     check(world.node.asset(world.other.address, asset) == 1, 'the asset is not with the first recipient')
-    check(world.node.evr(world.buyer.address) == buyer_evr, 'the buyer lost EVR on a refused swap')
+    # The buyer pays to record their own attempt, and nothing else.
+    lost = buyer_evr - world.node.evr(world.buyer.address)
+    check(0 <= lost < MAX_FEE, f'the buyer lost {lost} EVR on a refused swap')
     return rejection.splitlines()[0][:80]
 
 
@@ -664,7 +778,11 @@ def scenario_expired(world):
     check(stored is None or stored.status == 'expired', f'offer is {stored and stored.status}')
     check(world.locks(offer) == 0, 'funding locks were created')
     world.mine()
-    check(world.snapshot(asset) == before, 'balances changed for an expired offer')
+    after = world.snapshot(asset)
+    fee = before.seller_evr - after.seller_evr
+    check(0 < fee < MAX_FEE, f'the seller paid {fee} EVR to record that the offer ended')
+    after.seller_evr = before.seller_evr
+    check(after == before, 'balances changed for an expired offer')
 
 
 def tag_address(world, account, label):
@@ -834,6 +952,8 @@ SCENARIOS = {
     'restart': scenario_restart,
     'expired': scenario_expired,
     'announce': scenario_announce,
+    'own-fees': scenario_own_fees,
+    'dealer-fees': scenario_dealer_fees,
 }
 
 
