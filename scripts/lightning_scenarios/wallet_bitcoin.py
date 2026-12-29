@@ -185,19 +185,18 @@ def _payouts(world, node):
 
     # The answer gets lost, although the payment went out.
     sold(2, 6000)
-    send = lnd.LndClient.send_coins
+    publish = lnd.LndClient.publish
 
     def lose_answer(*args):
-        send(*args)
+        publish(*args)
         raise lnd.LndUnavailable('No answer.')
 
-    with patch.object(lnd.LndClient, 'send_coins', lose_answer):
+    with patch.object(lnd.LndClient, 'publish', lose_answer):
         second = earnings.pay_out(person)
     check(second.status == Payout.SENDING, 'a lost answer counts as sent')
-    # Even without looking for it first, the network takes these coins only once.
+    # Sending the same transaction again changes nothing.
     try:
-        send(lnd.payout_node(), second.address, second.arrives, bitcoin.FEE_RATE, second.coins, second.label)
-        raise AssertionError('the same payout went out twice')
+        publish(lnd.wallet_node(), bytes.fromhex(second.raw_tx))
     except lnd.LndRefused:
         pass
     worker.run_once()

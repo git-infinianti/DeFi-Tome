@@ -4,12 +4,10 @@ Someone who sells without a Lightning node of their own is paid through the site
 owes them that bitcoin until they move it to the bitcoin address in their wallet. The balance is
 worked out from finished sales and payouts each time, so there is no number that could drift.
 
-A payout is saved, with the exact coins that will pay for it, before the node hears about it. Every
-new attempt uses the same coins. If an earlier attempt did go out, they are spent, and the network
-can't accept a second one.
+A payout is a raw transaction: we choose the coins, the node signs, we check and save the result, and
+only then is it sent. Every new attempt sends the same transaction, so nobody can be paid twice.
 """
 import logging
-import secrets
 from datetime import timedelta
 
 from django.db import IntegrityError
@@ -26,9 +24,9 @@ logger = logging.getLogger(__name__)
 # Below this, the network fee would take too large a part.
 MIN_PAYOUT = 1000
 # Virtual bytes of a transaction with its payment and change, and of each coin in it. Rounded up.
-BASE_SIZE, COIN_SIZE = 86, 69
-# An attempt without an answer is surely over by then.
-ATTEMPT_PATIENCE = timedelta(hours=1)
+BASE_SIZE, COIN_SIZE = 74, 69
+# The node keeps the coins of a signed payment aside for ten minutes. After this, missing means spent.
+SIGN_AGAIN_AFTER = timedelta(hours=1)
 SHORT_OF_COINS = 'The site does not have enough coins ready to send this right now. The bitcoin is still yours.'
 
 
@@ -95,7 +93,6 @@ def pay_out(user):
     try:
         payout = Payout.objects.create(
             user=user, number=number, sats=sats, fee_sats=fee, address=overview.address, coins=coins,
-            label=f'defitome-payout-{secrets.token_hex(8)}',
         )
     except IntegrityError as exc:
         raise LightningError('Your bitcoin is already on its way.') from exc
@@ -115,38 +112,55 @@ def _while_sending(payout):
     node = lnd.wallet_node()
     if node is None:
         raise LightningError('Payouts are not switched on for this site.')
-    # The coins before the transactions: whatever spent a missing coin is then in the list.
-    ready = {_name(coin) for coin in node.own_coins()}
-    txid = next((item.get('tx_hash') for item in node.transactions() if item.get('label') == payout.label), None)
-    if txid:
-        _sent(payout, txid)
+    if payout.raw_tx and _is_out(node, payout):
         return
-    if not set(payout.coins) <= ready:
-        # Something else used them, such as another payout or a new channel.
-        if payout.attempted_at and timezone.now() < payout.attempted_at + ATTEMPT_PATIENCE:
-            raise LightningError('Waiting to see whether the last attempt went out.')
-        try:
-            coins, fee = _choose(node, payout.sats, payout)
-        except LightningError as exc:
-            save(payout, error=str(exc))
-            raise
-        save(payout, coins=coins, fee_sats=fee, attempted_at=None)
-    # An unclear attempt stays marked, also while others are refused.
-    was_unclear = payout.attempted_at
-    save(payout, attempted_at=timezone.now())
+    if not payout.raw_tx or _coins_are_gone(node, payout):
+        _sign(node, payout)
     try:
-        txid = lnd.payout_node().send_coins(
-            payout.address, payout.arrives, bitcoin.FEE_RATE, payout.coins, payout.label,
-        )
+        node.publish(bytes.fromhex(payout.raw_tx))
     except lnd.LndRefused as exc:
         logger.warning('Payout %s was refused: %s', payout.pk, exc.detail)
-        save(payout, attempted_at=was_unclear, error='The node could not send this yet. Trying again.')
+        save(payout, error='The Bitcoin network did not accept this yet. Trying again.')
         return
-    _sent(payout, txid)
+    _sent(payout)
 
 
-def _sent(payout, txid):
-    save(payout, status=Payout.SENT, txid=txid, error='')
+def _is_out(node, payout):
+    if any(item.get('tx_hash') == payout.txid for item in node.transactions()):
+        _sent(payout)
+        return True
+    return False
+
+
+def _coins_are_gone(node, payout):
+    """Whether something else, such as a new channel, spent the coins, so that our transaction never can."""
+    if timezone.now() < payout.signed_at + SIGN_AGAIN_AFTER:
+        return False
+    if set(payout.coins) <= {_name(coin) for coin in node.own_coins()}:
+        return False
+    # Looked up after the coins: if it was our own transaction that spent them, it is in the list by now.
+    return not any(item.get('tx_hash') == payout.txid for item in node.transactions())
+
+
+def _sign(node, payout):
+    try:
+        ready = {_name(coin) for coin in node.own_coins()}
+        if not set(payout.coins) <= ready:
+            coins, fee = _choose(node, payout.sats, payout)
+            save(payout, coins=coins, fee_sats=fee, raw_tx='', txid='', signed_at=None)
+        raw = lnd.payout_node().signed_payment(payout.address, payout.arrives, bitcoin.FEE_RATE, payout.coins)
+        txid, outputs = bitcoin.read_transaction(raw)
+        if (payout.arrives, bitcoin.output_script(payout.address, node.info().network)) not in outputs:
+            raise LightningError('The node signed something else.')
+    except LightningError as exc:
+        logger.warning('Payout %s could not be signed: %s', payout.pk, getattr(exc, 'detail', '') or exc)
+        save(payout, error='The node could not prepare this yet. Trying again.')
+        raise
+    save(payout, raw_tx=raw.hex(), txid=txid, signed_at=timezone.now(), error='')
+
+
+def _sent(payout):
+    save(payout, status=Payout.SENT, error='')
     # So that replacing the wallet warns about it, even before anyone has looked at the balance.
     BitcoinAddress.objects.filter(user=payout.user_id, address=payout.address).update(
         sats=F('sats') + payout.arrives,

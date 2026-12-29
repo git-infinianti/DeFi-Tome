@@ -192,10 +192,9 @@ class Payout(models.Model):
     address = models.CharField(max_length=90)
     # The node's coins that pay for it, as txid:index. The same coins can't be spent twice.
     coins = models.JSONField(default=list, editable=False)
-    # How the node's own list of transactions names this payout.
-    label = models.CharField(max_length=40, unique=True, editable=False)
-    # Set while it is not known whether the last attempt went out.
-    attempted_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # The signed transaction, saved before it is sent. Every attempt sends the same one.
+    raw_tx = models.TextField(blank=True, editable=False)
+    signed_at = models.DateTimeField(null=True, blank=True, editable=False)
     txid = models.CharField(max_length=64, blank=True)
     error = models.CharField(max_length=255, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=SENDING, db_index=True)

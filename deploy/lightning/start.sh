@@ -31,7 +31,7 @@ bake() {
         uri:/walletrpc.WalletKit/PublishTransaction uri:/lnrpc.Lightning/GetTransactions \
         uri:/lnrpc.Lightning/GetInfo uri:/lnrpc.Lightning/NewAddress \
         uri:/lnrpc.Lightning/WalletBalance uri:/lnrpc.Lightning/ListChannels
-    bake payouts.macaroon uri:/lnrpc.Lightning/SendCoins
+    bake payouts.macaroon uri:/walletrpc.WalletKit/FundPsbt uri:/walletrpc.WalletKit/FinalizePsbt
     install -m 644 "$folder/invoices.macaroon" "$folder/wallet.macaroon" "$folder/payouts.macaroon" \
         "$folder/tls.cert" /access/
     echo "The site can use this Lightning node now."

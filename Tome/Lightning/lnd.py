@@ -2,8 +2,8 @@
 
 A held payment arrives at the node but is only kept once the secret behind it is known.
 Only invoices are ever made, looked up, accepted and cancelled. The site's own node also watches
-people's bitcoin addresses and passes on transactions. Only send_coins spends the node's money, with a
-key of its own, to pay sellers what the site received for them.
+people's bitcoin addresses and passes on transactions. Only signed_payment can use the node's money, with
+a key of its own, to pay sellers what the site received for them.
 """
 import base64
 import hashlib
@@ -409,21 +409,25 @@ class LndClient:
         if data.get('publish_error'):
             raise LndRefused('The Bitcoin network refused this.', detail=str(data['publish_error'])[:300])
 
-    def send_coins(self, address, sats, fee_rate, outpoints, label):
-        """Pay from these coins of the node, and no others. Returns the transaction id.
+    def signed_payment(self, address, sats, fee_rate, outpoints):
+        """A signed transaction that pays from these coins of the node, and no others. It is not sent.
 
-        LndUnavailable means that it may have gone out. The label then finds it in transactions().
+        The node keeps the coins aside for ten minutes.
         """
-        data = self._call('POST', '/v1/transactions', {
-            'addr': address, 'amount': str(sats), 'sat_per_vbyte': str(fee_rate), 'label': label,
-            'outpoints': [
-                {'txid_str': txid, 'output_index': int(index)}
-                for txid, _, index in (outpoint.partition(':') for outpoint in outpoints)
-            ],
-        }, timeout=PUBLISH_TIMEOUT)
+        funded = self._call('POST', '/v2/wallet/psbt/fund', {
+            'raw': {
+                'inputs': [
+                    {'txid_str': txid, 'output_index': int(index)}
+                    for txid, _, index in (outpoint.partition(':') for outpoint in outpoints)
+                ],
+                'outputs': {address: str(sats)},
+            },
+            'sat_per_vbyte': str(fee_rate), 'min_confs': 1,
+        }).get('funded_psbt')
+        signed = self._call('POST', '/v2/wallet/psbt/finalize', {'funded_psbt': funded}).get('raw_final_tx')
         try:
-            return _hex(data.get('txid'), 'transaction').hex()
-        except LightningError as exc:
+            return base64.b64decode(signed, validate=True)
+        except (TypeError, ValueError) as exc:
             raise self._unclear() from exc
 
     def deposit_address(self):

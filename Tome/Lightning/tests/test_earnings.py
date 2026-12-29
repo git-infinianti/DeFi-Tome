@@ -3,13 +3,14 @@ from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
 
+from coincurve import PrivateKey
 from django.core.management import call_command
 from django.db import transaction
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from Lightning import earnings, lnd, seller, worker
+from Lightning import bitcoin, earnings, lnd, seller, worker
 from Lightning.errors import LightningError
 from Lightning.models import BitcoinAddress, LightningNode, LightningSale, Payout
 from User.testing import confirm_password_recently
@@ -17,7 +18,7 @@ from Wallet.models import UserWallet
 from Wallet.replacement import wallet_commitments
 
 from .fakes import TradeTestCase
-from .test_bitcoin import ADDRESS, coin
+from .test_bitcoin import ADDRESS, OTHER, coin
 
 # The base class replaces these two.
 node_for, RealClient = lnd.node_for, lnd.LndClient
@@ -34,6 +35,7 @@ class SiteNode:
 
     def __init__(self, *coins):
         self.found, self.listed, self.sent = list(coins), [], []
+        self.signed, self.cannot_sign = {}, False
         self.trouble, self.is_lost, self.kept, self.room = None, False, 0, 10 ** 6
 
     def info(self):
@@ -57,18 +59,27 @@ class SiteNode:
     def transactions(self):
         return self.listed
 
-    def send_coins(self, address, sats, fee_rate, outpoints, label):
+    def signed_payment(self, address, sats, fee_rate, outpoints):
+        if self.cannot_sign:
+            raise lnd.LndRefused('no')
+        coins = [item for item in self.found if earnings._name(item) in outpoints]
+        if len(coins) < len(outpoints):
+            raise lnd.LndRefused('No such coins.')
+        raw, txid = bitcoin._signed(coins, [(sats, bitcoin.output_script(address, 'signet'))], PrivateKey())
+        self.signed[raw] = (txid, outpoints, (address, sats))
+        return raw
+
+    def publish(self, raw):
         if self.trouble:
             raise self.trouble
+        txid, outpoints, payment = self.signed[raw]
         if not set(outpoints) <= {earnings._name(item) for item in self.found}:
-            raise lnd.LndRefused('No such coins.')
+            raise lnd.LndRefused('Already spent.')
         self.found = [item for item in self.found if earnings._name(item) not in outpoints]
-        txid = f'{len(self.sent) + 100:064x}'
-        self.sent.append((address, sats))
-        self.listed.append({'tx_hash': txid, 'label': label})
+        self.sent.append(payment)
+        self.listed.append({'tx_hash': txid})
         if self.is_lost:
             raise lnd.LndUnavailable('No answer.')
-        return txid
 
 
 @override_settings(**SITE)
@@ -177,14 +188,14 @@ class PayoutTests(EarningsCase):
         self.assertEqual((payout.status, payout.txid), (Payout.SENT, self.site.listed[0]['tx_hash']))
         self.assertEqual(len(self.site.sent), 1)
 
-    def test_a_lost_request_is_repeated_with_the_same_coins(self):
+    def test_a_lost_request_is_repeated_with_the_same_transaction(self):
         self.site.trouble = lnd.LndUnavailable('No answer.')
         payout = self.pay_out()
-        coins = payout.coins
+        raw = payout.raw_tx
         self.site.trouble = None
         worker.run_once()
         payout.refresh_from_db()
-        self.assertEqual((payout.status, payout.coins, len(self.site.sent)), (Payout.SENT, coins, 1))
+        self.assertEqual((payout.status, payout.raw_tx, len(self.site.sent)), (Payout.SENT, raw, 1))
 
     def test_other_coins_only_when_the_first_ones_are_surely_gone(self):
         self.site.trouble = lnd.LndUnavailable('No answer.')
@@ -193,7 +204,7 @@ class PayoutTests(EarningsCase):
         self.site.found = [coin(20_000, number=2)]  # a channel took the other one
         worker.run_once()
         self.assertEqual(self.site.sent, [])
-        Payout.objects.update(attempted_at=timezone.now() - timedelta(hours=2))
+        Payout.objects.update(signed_at=timezone.now() - timedelta(hours=2))
         worker.run_once()
         payout.refresh_from_db()
         self.assertEqual((payout.status, len(self.site.sent)), (Payout.SENT, 1))
@@ -201,12 +212,27 @@ class PayoutTests(EarningsCase):
     def test_a_refusal_is_tried_again(self):
         self.site.trouble = lnd.LndRefused('no')
         payout = self.pay_out()
-        self.assertEqual((payout.status, payout.attempted_at), (Payout.SENDING, None))
+        self.assertEqual(payout.status, Payout.SENDING)
         self.assertIn('Trying again', payout.error)
         self.site.trouble = None
         worker.run_once()
         payout.refresh_from_db()
         self.assertEqual((payout.status, payout.error), (Payout.SENT, ''))
+
+    def test_signing_fails_first(self):
+        self.site.cannot_sign = True
+        payout = self.pay_out()
+        self.assertEqual((payout.status, payout.raw_tx, earnings.balance(self.anna)), (Payout.SENDING, '', 0))
+        self.site.cannot_sign = False
+        worker.run_once()
+        payout.refresh_from_db()
+        self.assertEqual((payout.status, payout.error, len(self.site.sent)), (Payout.SENT, '', 1))
+
+    def test_a_transaction_that_pays_someone_else_is_not_sent(self):
+        real = self.site.signed_payment
+        self.site.signed_payment = lambda address, sats, *rest: real(OTHER, sats, *rest)
+        self.assertEqual(self.pay_out().raw_tx, '')
+        self.assertEqual(self.site.sent, [])
 
     def test_not_enough_coins_changes_nothing(self):
         for coins, kept in (([], 0), ([coin(self.sats)], 0), ([coin(50_000)], 49_000)):
@@ -217,7 +243,7 @@ class PayoutTests(EarningsCase):
 
     def test_coins_of_a_waiting_payout_are_left_alone(self):
         first = Payout.objects.create(
-            user=self.ben, number=1, sats=1000, fee_sats=300, address='x', label='b',
+            user=self.ben, number=1, sats=1000, fee_sats=300, address='x',
             coins=[earnings._name(coin(50_000))],
         )
         self.assertNotEqual(self.pay_out().coins, first.coins)

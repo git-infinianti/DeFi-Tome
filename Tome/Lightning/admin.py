@@ -8,7 +8,7 @@ from . import models
 class ReadOnlyAdmin(admin.ModelAdmin):
     """Staff can look, but a trade only moves through seller.py and buyer.py. Keys are never shown."""
 
-    hidden = ('certificate', 'spend_tx', 'funding_tx')
+    hidden = ('certificate', 'spend_tx', 'funding_tx', 'raw_tx')
 
     def _is_hidden(self, field):
         return isinstance(field, EncryptedTextField) or field.name in self.hidden

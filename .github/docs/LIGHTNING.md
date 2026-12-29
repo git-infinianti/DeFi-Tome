@@ -40,9 +40,9 @@ owes it to the seller. Under **My sales and purchases** they see the amount and 
 - Payouts are ordinary Bitcoin payments from the node's coins **outside** channels, but sales arrive
   **inside** channels. So the node needs coins of its own as well. If it has too few, the seller is
   told to try later and keeps the full balance. Use **Move bitcoin to the node** to add some.
-- A payout is saved before it is sent, with the exact coins that pay for it. If the answer gets lost,
-  the site looks for it in the node's list and otherwise tries again with the same coins. The network
-  accepts those only once, so nobody is paid twice.
+- A payout is a raw transaction. The site chooses the coins, the node signs, and the site checks and
+  saves the result before sending it. If an answer gets lost, it sends the same transaction again, so
+  nobody is paid twice.
 - Staff see on the test bitcoin page how much belongs to sellers. `open` refuses a channel that would
   leave less than that. With Docker it can't check and only reminds you.
 - Sales of staff accounts are not counted: that bitcoin stays in the node.

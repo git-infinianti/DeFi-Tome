@@ -256,6 +256,34 @@ def _signed(coins, outputs, key):
     return version + b'\x00\x01' + body + witness + locktime, _sha256d(version + body + locktime)[::-1].hex()
 
 
+def read_transaction(raw):
+    """The id and the outputs, as (sats, script), of a signed transaction with SegWit coins."""
+    place = 6
+
+    def take(size):
+        nonlocal place
+        part = raw[place:place + size]
+        if len(part) != size:
+            raise LightningError('The node made a transaction that cannot be read.')
+        place += size
+        return part
+
+    def count():
+        first = take(1)[0]
+        return first if first < 253 else int.from_bytes(take(2 ** (first - 252)), 'little')
+
+    if raw[4:6] != b'\x00\x01':
+        raise LightningError('The node made a transaction that cannot be read.')
+    for _input in range(count()):
+        take(36)
+        take(count() + 4)
+    outputs = []
+    for _output in range(count()):
+        sats = int.from_bytes(take(8), 'little')
+        outputs.append((sats, take(count())))
+    return _sha256d(raw[:4] + raw[6:place] + raw[-4:])[::-1].hex(), outputs
+
+
 def send(user, address, sats):
     """Send test bitcoin, or everything when sats is None. Returns the transaction id and the sats that arrive."""
     node, info = _node()

@@ -111,7 +111,7 @@ WALLET_CALLS = (
     '/lnrpc.Lightning/NewAddress', '/lnrpc.Lightning/WalletBalance', '/lnrpc.Lightning/ListChannels',
 )
 # Pays sellers what the node received for them. Kept apart, because this one can spend the node's coins.
-PAYOUT_CALLS = ('/lnrpc.Lightning/SendCoins',)
+PAYOUT_CALLS = ('/walletrpc.WalletKit/FundPsbt', '/walletrpc.WalletKit/FinalizePsbt')
 READY = ('RPC_ACTIVE', 'SERVER_ACTIVE')
 PEER = re.compile(r'(0[23][0-9a-fA-F]{64})@([A-Za-z0-9.\-]+|\[[0-9a-fA-F:]+\]):(\d{1,5})')
 # Sats per virtual byte. Without this, the light client guesses 50, which a faucet cannot pay for.
@@ -954,8 +954,8 @@ def run_check(node, args):
 
     def paying():
         try:
-            # Without an address nothing is sent. The answer still tells whether the key would be let in.
-            node.call('POST', '/v1/transactions', {}, macaroon=node.payouts)
+            # Without an address nothing is made. The answer still tells whether the key would be let in.
+            node.call('POST', '/v2/wallet/psbt/fund', {}, macaroon=node.payouts)
         except NodeDown:
             raise
         except SetupError as exc:
