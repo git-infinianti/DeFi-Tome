@@ -129,7 +129,16 @@ func _run() -> void:
 	game.pet.neglect_seconds = 18.8 * 3600.0
 	game.changed.emit()
 	await shot("home_warning")
+	site.paid_until = site.now() - 3600.0
+	game.fetch()
+	await shot("home_both")
 	needs(60, 70, 80, 70)
+	await shot("home_overdue")
+	site.paid_until = site.now() + 5.5 * 3600.0
+	game.fetch()
+	await shot("home_due")
+	site.paid_until = 0.0
+	game.fetch()
 	main._on_go("feed")
 	await shot("feed")
 	await items()
@@ -164,8 +173,8 @@ func _run() -> void:
 	main._show("collection")
 	await shot("collection")
 	main._show("home")
-	needs(0, 0, 0, 0)
-	move_clock(25 * 3600.0)
+	needs(60, 70, 80, 70)
+	site.paid_until = site.now() - site.GRACE
 	game.fetch()
 	await create_timer(0.6).timeout
 	await shot("gone")

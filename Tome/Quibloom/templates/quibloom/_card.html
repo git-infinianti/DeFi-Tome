@@ -2,7 +2,7 @@
 {# What the play page says about the player's quib. See _card in views.py. #}
 {% if needs_quib %}
 <h2>Get your quib</h2>
-{% if shown %}<p><a href="{% url 'quibloom_quib' shown.quib.pk %}">{{ shown.name }}</a> left for good on {{ shown.quib.left_at|date:"F j" }}, and its asset {% if shown.quib.status == 'burned' %}was destroyed{% else %}is being destroyed{% endif %}. What you earned with it is still yours.</p>{% endif %}
+{% if shown %}<p><a href="{% url 'quibloom_quib' shown.quib.pk %}">{{ shown.name }}</a> left for good on {{ shown.quib.left_at|date:"F j" }}{% if shown.quib.left_reason == 'unpaid' %}, because its upkeep was not paid{% endif %}, and its asset {% if shown.quib.status == 'burned' %}was destroyed{% else %}is being destroyed{% endif %}. What you earned with it is still yours.</p>{% endif %}
 <p>You need a quib to play: a small pet with a look that nobody else has.</p>
 <p>It costs a little over <strong>{{ quib_cost|amount }} test EVR</strong>. You see the full price before you pay.</p>
 {% if garden.status == 'open' %}<a class="btn btn-primary" href="{% url 'quibloom_new' garden.pk %}">Get a quib</a>{% endif %}
@@ -27,8 +27,10 @@
     <summary>Take it out of the game</summary>
     <div>
         <p>Its asset goes to your own wallet. Time stands still for it there: it needs nothing, earns nothing and can't leave. You can keep it, give it to someone, or bring it back here later.</p>
+        <p>Its stats are saved with it: age, needs, how it grew and what is paid for it. Whoever brings it back goes on from there.</p>
+        {% if why_not %}<p class="quib-error">{{ why_not }}</p>{% endif %}
         <p>The network fee{% if fees %}, about {{ fees.take_out|amount }} test EVR,{% endif %} is paid from the test EVR you set aside for it. The rest of that goes to your wallet too.</p>
-        <form method="post" action="{% url 'quibloom_take_out' garden.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Take it out to my wallet</button></form>
+        <form method="post" action="{% url 'quibloom_take_out' garden.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary"{% if why_not %} disabled{% endif %}>Take it out to my wallet</button></form>
     </div>
 </details>
 {% endif %}

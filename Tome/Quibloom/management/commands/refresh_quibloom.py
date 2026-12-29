@@ -5,7 +5,7 @@ from Practice.actions import refresh_actions
 from Quibloom import uptime
 from Quibloom.coin import deliver_paid, refresh_garden
 from Quibloom.models import Garden, Order, Quib
-from Quibloom.quibs import burn_departed, settle, visit_absent
+from Quibloom.quibs import burn_departed, leave_unpaid_quibs, settle, visit_absent
 
 
 class Command(BaseCommand):
@@ -23,6 +23,7 @@ class Command(BaseCommand):
         uptime.ensure()
         for garden in Garden.objects.filter(status=Garden.STATUS_OPEN):
             visit_absent(garden)
+        leave_unpaid_quibs(limit=500)
         burned = burn_departed(limit=500)
         waiting = Order.objects.filter(delivered_at=None).exclude(action__status='failed').count()
         setting_up = Garden.objects.filter(status=Garden.STATUS_SETTING_UP).count()

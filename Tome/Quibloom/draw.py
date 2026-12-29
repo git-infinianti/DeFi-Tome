@@ -7,6 +7,7 @@ they can be read in its asset, so that check_draw() gives the same quib to every
 import hashlib
 import json
 import secrets
+from itertools import combinations
 
 from . import art
 from .care import BABY_FORMS
@@ -16,7 +17,13 @@ from .rules import RARITIES
 ALWAYS = ('coat', 'eyes', 'scene')
 SOMETIMES = ('pattern', 'hat', 'face', 'neck', 'held', 'back')
 # The fewest and the most of SOMETIMES at each level.
-HOW_MANY = ((1, 2), (1, 3), (2, 4), (3, 5), (4, 6))
+HOW_MANY = ((1, 2), (1, 3), (2, 3), (2, 4), (3, 4))
+# So that the quib itself can still be seen: at most two of these, and never both of FRONT.
+ON_BODY, MOST_ON_BODY = ('face', 'neck', 'held', 'back'), 2
+FRONT = ('face', 'neck')
+# At most two of the most spectacular things, besides the coat and the place.
+LOUD, MOST_LOUD = 4, 2
+QUIET_SLOTS = ('coat', 'scene')
 WHOLE = 1 << 256
 
 
@@ -50,15 +57,22 @@ def draw(secret, word, asset, chances, turn=0):
     fewest, most = HOW_MANY[level]
     room = fewest + chance.below(most - fewest + 1)
     worn = [special] if special in SOMETIMES else []
-    left = [slot for slot in SOMETIMES if slot != special]
     while len(worn) < room:
-        worn.append(left.pop(chance.below(len(left))))
-    for slot in ALWAYS + SOMETIMES:
-        if slot in ALWAYS or slot in worn:
-            traits[slot] = chance.pick(_items(slot, level if slot == special else 0, level))['id']
+        worn.append(chance.pick([slot for slot in SOMETIMES if slot not in worn and _fits([*worn, slot])]))
+    loud = 0
+    # The special thing first, so that the others leave it its place.
+    for slot in (special, *(slot for slot in ALWAYS + SOMETIMES if slot != special and slot in (*ALWAYS, *worn))):
+        highest = min(level, LOUD - 1) if loud == MOST_LOUD and slot not in QUIET_SLOTS else level
+        item = chance.pick(_items(slot, level if slot == special else 0, highest))
+        traits[slot] = item['id']
+        loud += item['level'] == LOUD and slot not in QUIET_SLOTS
     if art.takes_colour(traits):
         traits['hat_colour'] = chance.pick(_items('hat_colour', 0, level))['id']
     return level, traits
+
+
+def _fits(worn):
+    return sum(slot in ON_BODY for slot in worn) <= MOST_ON_BODY and not all(slot in worn for slot in FRONT)
 
 
 def looks_key(traits):
@@ -77,22 +91,27 @@ def count(level):
 def _count(level, highest):
     """Looks with as many things as at `level`, when nothing is of a level above `highest`."""
     colours = len(_items('hat_colour', 0, level))
-    # How many choices of 0, 1, 2... things there are: all of them, and those that take no colour.
-    every, plain = [1], [1]
-    for slot in SOMETIMES:
-        items = _items(slot, 0, highest)
-        every = _one_more(every, len(items))
-        plain = _one_more(plain, sum(not _takes_colour(slot, item) for item in items))
     fewest, most = HOW_MANY[level]
-    worn = sum(plain[n] + (every[n] - plain[n]) * colours for n in range(fewest, most + 1))
-    for slot in ALWAYS:
-        worn *= len(_items(slot, 0, highest))
-    return worn * len(BABY_FORMS)
+    total = 0
+    for number in range(fewest, most + 1):
+        for worn in combinations(SOMETIMES, number):
+            if _fits(worn):
+                every, plain = (_choices(('eyes', *worn), highest, only_plain) for only_plain in (False, True))
+                total += plain + (every - plain) * colours
+    for slot in QUIET_SLOTS:
+        total *= len(_items(slot, 0, highest))
+    return total * len(BABY_FORMS)
 
 
-def _one_more(ways, choices):
-    """The numbers of ways when one more slot can be left empty or filled in so many ways."""
-    return [a + b * choices for a, b in zip([*ways, 0], [0, *ways])]
+def _choices(slots, highest, only_plain):
+    """How many ways there are to fill all these slots, or to do so without anything that takes a colour."""
+    # By how many loud things there are.
+    ways = [1] + [0] * MOST_LOUD
+    for slot in slots:
+        items = [item for item in _items(slot, 0, highest) if not (only_plain and _takes_colour(slot, item))]
+        loud = sum(item['level'] == LOUD for item in items)
+        ways = [ways[n] * (len(items) - loud) + (ways[n - 1] * loud if n else 0) for n in range(MOST_LOUD + 1)]
+    return sum(ways)
 
 
 def _takes_colour(slot, item):

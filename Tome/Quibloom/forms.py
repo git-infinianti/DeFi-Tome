@@ -6,7 +6,7 @@ from django import forms
 from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin, parse_amount, to_amount, user_addresses
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import coin as money, options, rules
+from . import coin as money, options, rules, upkeep
 from .models import Garden
 
 NEW, EXISTING = 'new', 'existing'
@@ -16,9 +16,11 @@ GROUP_TEXTS = {
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
     options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 test EVR for one, which the network destroys. Here you choose how rare the special looks are.',
+    options.UPKEEP: 'What players pay in the coin of the game to keep their quib, for as long as they choose. All of it goes back to the reward fund. Set 0 for a time that you don\'t want to offer.',
 }
 
 CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
+UPKEEP_PRICES = [option.key for option in options.OPTIONS if option.group == options.UPKEEP and option.kind == options.COIN]
 
 
 def held_coins(user):
@@ -32,6 +34,19 @@ def held_coins(user):
         if entry['balance'] > 0 and not any(mark in entry['assetName'] for mark in '!#~$')
     }
     return sorted(held.items(), key=lambda item: (item[0] != EVR, item[0]))
+
+
+class HeldCoins(forms.Select):
+    """Coins with how much of each someone has, which site.js shows on the cards."""
+
+    def __init__(self, held):
+        super().__init__(choices=[(name, f'{name}, you have {shown_amount(amount)}') for name, amount in held], attrs={'data-picks': ''})
+        self.held = dict(held)
+
+    def create_option(self, name, value, *args, **kwargs):
+        option = super().create_option(name, value, *args, **kwargs)
+        option['attrs']['data-balance'] = f'{self.held[value]:f}'
+        return option
 
 
 def _text(label, initial='', **options):
@@ -75,9 +90,7 @@ class GameForm(forms.Form):
             self.fields['title'].initial = ''
         for option in options.OPTIONS:
             self.fields[option.key] = _option_field(option)
-        self.fields['coin'].widget = forms.Select(choices=[
-            (name, f'{name}, you have {shown_amount(amount)}') for name, amount in held
-        ])
+        self.fields['coin'].widget = HeldCoins(held)
         for name, field in self.fields.items():
             if field.help_text:
                 field.widget.attrs['aria-describedby'] = f'id_{name}_help'
@@ -114,6 +127,8 @@ class GameForm(forms.Form):
                 self.values[option.key] = read[option.key]
             except options.OptionError as exc:
                 self.add_error(option.key, _sentence(str(exc).removeprefix(f'{option.label}: ')))
+        if all(self.values.get(key) == 0 for key in UPKEEP_PRICES):
+            self.add_error(UPKEEP_PRICES[0], 'Set a price for at least one of these four.')
         together = sum(self.values.get(key, 0) for key in CHANCES)
         if together > 100:
             self.add_error(CHANCES[0], f'The four chances can\'t be more than 100 together. Yours make {together}.')
@@ -199,6 +214,8 @@ def described(values, coin_name):
         value = values[option.key]
         if option.kind == options.YES_NO:
             return 'Yes' if value else 'No'
+        if option.key in UPKEEP_PRICES and not value:
+            return 'Not offered'
         return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
             f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
     groups = [
@@ -206,4 +223,7 @@ def described(values, coin_name):
         for group in GROUP_TEXTS
     ]
     dict(groups)[options.QUIBS].insert(0, ('Chance of a common quib', f'{100 - sum(values[key] for key in CHANCES)}%'))
+    if not upkeep.applies(values):
+        # A game from before there was upkeep.
+        groups = [(group, rows) for group, rows in groups if group != options.UPKEEP]
     return groups

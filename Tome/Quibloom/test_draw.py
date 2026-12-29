@@ -46,6 +46,18 @@ class DrawTests(SimpleTestCase):
                 self.assertTrue(fewest <= sum(bool(traits[slot]) for slot in draw.SOMETIMES) <= most)
                 self.assertEqual(bool(traits['hat_colour']), art.takes_colour(traits))
 
+    def test_face_and_body_can_still_be_seen(self):
+        for level in (3, 4):
+            chances = [0] * 5
+            chances[level] = 100
+            for _rarity, traits in quibs(1000, chances):
+                self.assertLessEqual(sum(bool(traits[slot]) for slot in ('face', 'neck', 'held', 'back')), 2)
+                self.assertFalse(traits['face'] and traits['neck'])
+                self.assertLessEqual(sum(
+                    art.item(traits, slot)['level'] == 4
+                    for slot in ('eyes', 'pattern', 'hat', 'face', 'neck', 'held', 'back') if traits[slot]
+                ), 2)
+
     def test_looks_are_told_apart_by_what_can_be_seen(self):
         traits = {**dict.fromkeys(('kind', *art.SLOTS), ''), 'kind': 'minquib', 'coat': 'moss'}
         self.assertEqual(draw.looks_key(traits), draw.looks_key({**traits, 'hat_colour': 'cherry'}))
@@ -58,13 +70,19 @@ class DrawTests(SimpleTestCase):
 
     def test_the_count_is_exact(self):
         """In a small catalogue, all looks can be made one by one."""
-        small = {slot: [{'id': f'{slot}{n}', 'level': n // 2, 'tintable': ['1'] if n == 1 else []} for n in range(3)]
+        self.compare_counts((0, 0, 1), (0, 1))
+
+    def test_the_count_is_exact_with_the_most_spectacular_things(self):
+        self.compare_counts((0, 3, 4), (4,))
+
+    def compare_counts(self, item_levels, levels):
+        small = {slot: [{'id': f'{slot}{n}', 'level': level, 'tintable': []} for n, level in enumerate(item_levels)]
                  for slot in (*draw.ALWAYS, *draw.SOMETIMES, 'hat_colour')}
 
         def takes_colour(traits):
             return any(traits.get(slot) == f'{slot}1' for slot in ('hat', 'face'))
         with patch.object(art, 'catalogue', lambda: small), patch.object(art, 'takes_colour', takes_colour):
-            for level in (0, 1):
+            for level in levels:
                 looks = set()
                 slots = (*draw.ALWAYS, *draw.SOMETIMES)
                 ids = [[item for item in small[slot] if item['level'] <= level] + ([None] if slot in draw.SOMETIMES else [])
@@ -74,6 +92,11 @@ class DrawTests(SimpleTestCase):
                 for worn in itertools.product(*ids):
                     things = [item for item in worn if item]
                     if not fewest <= len(things) - len(draw.ALWAYS) <= most or max(i['level'] for i in things) != level:
+                        continue
+                    on = {slot: item['level'] for slot, item in zip(slots, worn) if item}
+                    if sum(slot in on for slot in ('face', 'neck', 'held', 'back')) > 2 or {'face', 'neck'} <= on.keys():
+                        continue
+                    if sum(high == 4 for slot, high in on.items() if slot not in ('coat', 'scene')) > 2:
                         continue
                     traits = {slot: item['id'] for slot, item in zip(slots, worn) if item}
                     for colour in colours if takes_colour(traits) else ['']:
@@ -147,3 +170,15 @@ class ChanceOptionsTests(SimpleTestCase):
         found = options.from_json({**stored, 'free_fees_per_day': 20})
         self.assertEqual(draw.chances(found), CHANCES)
         self.assertEqual(found, options.defaults())
+
+    def test_a_game_from_before_has_no_upkeep(self):
+        stored = {key: value for key, value in options.to_json(options.defaults()).items() if not key.startswith('upkeep_')}
+        found = options.from_json(stored)
+        self.assertEqual([found[f'upkeep_{period}'] for period in ('day', 'week', 'month', 'year')], [0] * 4)
+        self.assertEqual(found['upkeep_grace_days'], 3)
+
+    def test_a_new_game_needs_a_price_for_upkeep(self):
+        free = dict.fromkeys(('upkeep_day', 'upkeep_week', 'upkeep_month', 'upkeep_year'), '0')
+        self.assertEqual(self.read(**{**free, 'upkeep_week': '5'})['upkeep_week'], 5)
+        with self.assertRaises(options.OptionError):
+            self.read(**free)

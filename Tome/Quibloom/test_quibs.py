@@ -12,14 +12,14 @@ from django.core.management import call_command
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import fail_action
-from Practice.chain import EVR, AtomicTransaction, to_amount, to_sats
+from Practice.chain import EVR, AtomicTransaction, NodeUnavailable, to_amount, to_sats
 from Practice.models import ChainAction
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
-from . import coin, draw, game, proof, quibs
-from .care import EGG, GONE
-from .models import Quib, QuibMove
-from .test_coin import AHEAD, CID, FEE, CoinTestCase
+from . import coin, draw, game, options, proof, quibs, upkeep
+from .care import DAY, EGG, GONE
+from .models import Keeper, Quib, QuibMove, Upkeep
+from .test_coin import AHEAD, CID, FEE, SPARK, CoinTestCase
 from .test_game import NOON
 
 COST = 5 + FEE + quibs.BURN_RESERVE
@@ -392,7 +392,7 @@ class MoveTests(QuibTestCase):
             title='Small', coin_choice='existing', coin='APPLES', deposit='50', options={'min_collect': '1'},
         )
         self.hatched()
-        self.wait(hours=10)
+        self.wait(hours=6)
         quib = quibs.take_out(self.garden, self.anna)
         self.confirm()
         self.wait(days=3)
@@ -412,3 +412,208 @@ class MoveTests(QuibTestCase):
         quibs.take_out(self.garden, self.anna)
         self.assertEqual((self.status(quib), self.payers), ('out', ['anna']))
         self.assertEqual((self.held('anna', EVR), self.held('vault1', EVR)), (before - to_amount(1), 0))
+
+    def test_the_stats_go_with_it(self):
+        quib = self.hatched()
+        self.wait(hours=3)
+        game.act(self.garden, self.anna, 'feed', {'kind': 'sun'})
+        self.wait(hours=2)
+        real, during = self.store, []
+
+        def slow_store(document):
+            # The player goes on looking while the record is saved.
+            self.wait(seconds=20)
+            game.visit(self.garden, self.anna)
+            during.append(True)
+            return real(document)
+        with patch('Quibloom.quibs.store_asset_metadata', slow_store):
+            quibs.take_out(self.garden, self.anna)
+        quib.refresh_from_db()
+        *_rest, message, _expires = list(self.signed.values())[-1].moves[0]
+        self.assertEqual((message, quib.saved_cid, quib.saved, during), (CID, CID, self.stored[-1], [True]))
+        record = json.loads(json.dumps(self.stored[-1]))
+        self.assertEqual((record['age_hours'], record['sun_fed'], record['pet']['last_time']), (5, 1, record['taken_out']))
+        self.assertTrue(proof.check_stats(record, quib)[0])
+        self.confirm()
+        self.wait(days=30)
+        self.add('anna', quib.asset, -to_sats(1))
+        self.add('ben', quib.asset, to_sats(1))
+        left = quib.paid_until - record['taken_out']
+        quibs.bring_in(self.garden, self.ben, quib.asset)
+        quib.refresh_from_db()
+        pet = self.pet(self.ben)
+        same = [key for key in record['pet'] if key != 'last_time']
+        self.assertEqual([pet[key] for key in same], [record['pet'][key] for key in same])
+        self.assertAlmostEqual(quib.paid_until - self.moment.timestamp(), left, 3)
+        # When bringing it in fails after all, it is in the wallet just as the record says.
+        self.wait(hours=2)
+        game.visit(self.garden, self.ben)
+        fail_action(quib.moves.last().action, 'lost')
+        quib.refresh_from_db()
+        self.assertEqual((quib.status, proof.check_stats(record, quib)[0]), ('out', True))
+
+    def test_stats_that_cannot_be_kept_or_changed_stop_the_move(self):
+        quib = self.hatched()
+        self.wait(hours=3)
+        with patch('Quibloom.quibs.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.refuses('still in the game', quibs.take_out, self.garden, self.anna)
+        self.earn(self.anna, 100)
+        for meanwhile in (
+            lambda: game.act(self.garden, self.anna, 'feed', {'kind': 'sun'}),
+            lambda: upkeep.pay_from_earned(self.garden, self.anna, 'day', 1),
+        ):
+            def store(document):
+                self.wait(seconds=1)
+                meanwhile()
+                return CID
+            with patch('Quibloom.quibs.store_asset_metadata', store):
+                self.refuses('in the meantime', quibs.take_out, self.garden, self.anna)
+        self.assertEqual((self.status(quib), self.payers, quib.saved), ('playing', ['anna'], {}))
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', quibs.take_out, self.garden, self.anna)
+        self.assertEqual((self.status(quib), quib.saved, quib.saved_cid), ('playing', {}, ''))
+
+    def test_not_while_it_is_about_to_leave(self):
+        quib = self.hatched()
+        self.wait(hours=20)
+        self.refuses('needs are empty', quibs.take_out, self.garden, self.anna)
+
+        def store(document):
+            self.wait(hours=15)
+            return CID
+        keeper = self.keeper(self.anna)
+        Keeper.objects.filter(pk=keeper.pk).update(pet={**keeper.pet, 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100})
+        Keeper.objects.filter(pk=keeper.pk).update(care_from=self.keeper(self.anna).pet, care_log=[])
+        # It begins while the record is being saved.
+        with patch('Quibloom.quibs.store_asset_metadata', store):
+            self.refuses('about to leave', quibs.take_out, self.garden, self.anna)
+        self.assertEqual((self.status(quib), self.held('vault1', quib.asset)), ('playing', 1))
+
+
+class UpkeepTests(QuibTestCase):
+    def setUp(self):
+        super().setUp()
+        self.give(self.anna, 1000)
+        self.quib = self.hatched()
+        self.payers.clear()
+
+    def pay(self, period='week', count=1):
+        return quibs.pay_upkeep(self.garden, self.anna, period, count)
+
+    def cared_for(self, days):
+        """Days go by, and all needs of the pet are full at the end of each."""
+        for _day in range(days):
+            self.wait(days=1)
+            pet = {**self.pet(), 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100, 'last_time': self.moment.timestamp()}
+            Keeper.objects.filter(pk=self.keeper(self.anna).pk).update(pet=pet, care_from=pet, care_log=[])
+
+    def days(self):
+        self.quib.refresh_from_db()
+        return round((self.quib.paid_until - self.moment.timestamp()) / DAY, 6)
+
+    def test_paying_from_the_wallet(self):
+        pot, evr = self.held('pot1'), self.held('anna', EVR)
+        payment = self.pay('week', 2)
+        self.assertEqual((payment.amount, payment.quib, payment.entry), (120, self.quib, None))
+        self.assertIsNotNone(payment.settled_at)
+        self.assertEqual((self.held('anna'), self.held('pot1') - pot, self.held('burn')), (880, 120, 0))
+        self.assertEqual((self.payers, evr - self.held('anna', EVR), self.days()), (['anna'], FEE, 17))
+        self.assertEqual(self.quib.upkeep_log[-1][1:], ['paid', 14 * DAY, 'week', 2, '120', payment.action.txid])
+        quibs.settle()
+        self.assertEqual(self.days(), 17)
+        self.confirm()
+        self.assertEqual(coin.garden_stats(self.garden)['upkeep'], 120)
+
+    def test_what_cannot_be_paid(self):
+        self.refuses('for how long', self.pay, 'hour')
+        self.refuses('from 1 to 12', self.pay, 'day', 13)
+        self.refuses('2 years', self.pay, 'year', 2)
+        self.refuses('This costs 2400 Spark, and you have 1000', self.pay, 'year')
+        self.refuses('no quib here', quibs.pay_upkeep, self.garden, self.ben, 'day', 1)
+        self.ledger['anna', EVR] = 0
+        self.refuses('and you have none', self.pay)
+        self.assertEqual((self.payers, Upkeep.objects.count()), ([], 0))
+
+    def test_a_refused_and_a_lost_payment(self):
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', self.pay)
+        self.assertEqual((self.days(), self.held('anna')), (3, 1000))
+        self.answers = [BroadcastUncertain('lost')]
+        payment = self.pay()
+        self.assertEqual((payment.settled_at, self.days()), (None, 3))
+        self.refuses('payment is still on its way', self.pay)
+        self.refuses('payment is still on its way', quibs.take_out, self.garden, self.anna)
+        ChainAction.objects.filter(pk=payment.action_id).update(status='sent')
+        quibs.settle(self.garden, self.anna)
+        self.assertEqual(self.days(), 10)
+        for _again in range(2):
+            fail_action(Upkeep.objects.get(pk=payment.pk).action, 'lost')
+            self.assertEqual((self.days(), len(self.quib.upkeep_log)), (3, 1))
+
+    def test_unpaid_for_too_long(self):
+        self.cared_for(5)
+        self.assertEqual((quibs.leave_unpaid_quibs(self.garden), self.days()), (0, -2))
+        self.refuses('upkeep is not paid', quibs.take_out, self.garden, self.anna)
+        self.cared_for(1)
+        with patch('Quibloom.quibs.balance', side_effect=NodeUnavailable('no answer')):
+            with self.assertLogs('Quibloom.quibs', 'WARNING'):
+                self.assertEqual(quibs.leave_unpaid_quibs(), 0)
+        coin.set_paused(self.garden, True)
+        self.assertEqual(quibs.leave_unpaid_quibs(), 0)
+        coin.set_paused(self.garden, False)
+        call_command('refresh_quibloom', stdout=StringIO())
+        self.assertEqual((self.status(self.quib), self.quib.left_reason, self.pet()['stage']), ('left', 'unpaid', GONE))
+        self.assertEqual((quibs.leave_unpaid_quibs(), self.held('burn', self.quib.asset)), (0, 1))
+        ok, findings = proof.check_leaving(json.loads(json.dumps(self.quib.burn_proof)))
+        self.assertTrue(ok, findings)
+
+    def test_paying_late_and_a_payment_on_its_way(self):
+        self.cared_for(6)
+        self.answers = [BroadcastUncertain('lost')]
+        payment = self.pay('day', 2)
+        self.assertEqual((quibs.leave_unpaid_quibs(), self.days()), (0, -3))
+        ChainAction.objects.filter(pk=payment.action_id).update(status='confirmed')
+        quibs.settle()
+        self.assertEqual((quibs.leave_unpaid_quibs(), self.days()), (0, -1))
+        self.pay('day', 2)
+        self.confirm()
+        self.assertEqual((self.days(), quibs.take_out(self.garden, self.anna)), (1, self.quib))
+
+    def test_it_stays_while_the_fund_owes_the_player(self):
+        fund, self.ledger['pot1', SPARK] = self.ledger['pot1', SPARK], to_sats(20)
+        self.earn(self.anna, 30)
+        self.cared_for(6)
+        self.assertEqual((quibs.leave_unpaid_quibs(), self.days()), (0, -2))
+        self.assertEqual(self.quib.upkeep_log[-1][1:], ['held', DAY])
+        self.assertEqual((quibs.leave_unpaid_quibs(), self.days()), (0, -2))
+        self.cared_for(1)
+        # It could be paid now.
+        self.ledger['pot1', SPARK] = fund
+        self.assertEqual((quibs.leave_unpaid_quibs(), self.status(self.quib)), (1, 'left'))
+
+    def test_paying_from_earned_coins_while_collecting(self):
+        self.earn(self.anna, 25)
+        build = AtomicTransaction.build
+
+        def slow(transaction):
+            with patch('Practice.chain.AtomicTransaction.build', build):
+                upkeep.pay_from_earned(self.garden, self.anna, 'day', 1)
+            return build(transaction)
+        with patch('Practice.chain.AtomicTransaction.build', slow):
+            self.refuses('just used for upkeep', coin.collect, self.garden, self.anna)
+        self.assertEqual((self.earned(self.anna), self.held('anna')), (15, 1000))
+        payout = coin.collect(self.garden, self.anna)
+        self.assertEqual((payout.amount, payout.entries.count(), self.held('anna')), (15, 2, 1015))
+        # Taken back, and paid from what one payout left over.
+        fail_action(payout.action, 'lost')
+        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna)), (15, 2))
+
+    def test_games_from_before_have_no_upkeep(self):
+        old = {key: value for key, value in options.to_json(options.defaults()).items() if 'upkeep' not in key}
+        type(self.garden).objects.filter(pk=self.garden.pk).update(options=old)
+        self.garden = type(self.garden).objects.get(pk=self.garden.pk)
+        self.add('ben', EVR, to_sats(6))
+        quib = self.hatched(self.ben)
+        self.assertEqual((quib.upkeep_log, quibs.leave_unpaid_quibs(self.garden)), ([], 0))
+        self.refuses('needs upkeep', quibs.pay_upkeep, self.garden, self.ben, 'day', 1)
+        self.assertIsNone(quibs.take_out(self.garden, self.ben).saved['upkeep'])

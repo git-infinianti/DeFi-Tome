@@ -19,7 +19,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await process_frame
-	for test: Callable in [starting, acting, order, refused, lost, lost_rounds, rounds, limits, options, pausing, items, gifts, clock, quibs]:
+	for test: Callable in [starting, acting, order, refused, lost, lost_rounds, rounds, limits, options, pausing, items, gifts, clock, quibs, upkeep]:
 		await start()
 		await test.call()
 		game.free()
@@ -386,3 +386,18 @@ func quibs() -> void:
 	ok(game.pet.is_alive() and game._until_fetch <= game.FETCH_SOON, "only the site can say that it left")
 	await pass_time(100)
 	ok(game.pet.stage == Pet.Stage.GONE and game.needs_quib and game.quib.status == "left", "then it did")
+
+
+func upkeep() -> void:
+	await baby()
+	ok(game.upkeep_left() == INF and game.unpaid_left() == -1.0, "nothing to pay")
+	site.paid_until = site.now() + 2 * H
+	await pass_time(0)
+	ok(absf(game.upkeep_left() - 2 * H) < 1.0 and game.unpaid_left() == -1.0, "paid for now")
+	game._clock_shift += 3 * H
+	ok(absf(game.upkeep_left() + H) < 1.0 and absf(game.unpaid_left() - 71 * H) < 1.0, "the clock runs between answers")
+	site.paused = true
+	await pass_time(0)
+	var left: float = game.upkeep_left()
+	game._clock_shift += 5 * H
+	ok(game.upkeep_left() == left, "but not during a pause")

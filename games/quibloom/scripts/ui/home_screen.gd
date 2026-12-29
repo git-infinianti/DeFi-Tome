@@ -3,6 +3,7 @@ extends UiScreen
 ## The pet, its needs and the care buttons.
 
 const TOAST := 2.6
+const UPKEEP_SOON := 24.0 * 3600.0
 const REACTIONS := {
 	"fed_sun": "eat_sun", "fed_moon": "eat_moon", "played": "play", "wiped": "wipe",
 	"used_big_sun": "eat_sun", "used_big_moon": "eat_moon", "used_soft_brush": "wipe",
@@ -15,6 +16,7 @@ var mood_label: Label
 var banner: PanelContainer
 var banner_time: Label
 var banner_help: Label
+var upkeep_button: Button
 var name_label: Label
 var quib_label: Label
 var age_label: Label
@@ -37,6 +39,8 @@ func _ready() -> void:
 	v.add_child(_top_bar())
 	v.add_child(_meters())
 	v.add_child(_banner())
+	upkeep_button = UiTheme.button("", "Quiet", Game.pay_upkeep)
+	v.add_child(upkeep_button)
 	v.add_child(_pet_area())
 	mood_label = UiTheme.label("", 16)
 	mood_label.custom_minimum_size = Vector2(0, 48)
@@ -97,7 +101,7 @@ func _pet_area() -> Control:
 	pet_area.focus_mode = FOCUS_NONE
 	pet_area.accessibility_name = "Pet your creature"
 	pet_area.size_flags_vertical = SIZE_EXPAND_FILL
-	pet_area.custom_minimum_size = Vector2(0, 200)
+	pet_area.custom_minimum_size = Vector2(0, 150)
 	for s: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		pet_area.add_theme_stylebox_override(s, StyleBoxEmpty.new())
 	pet_area.pressed.connect(_on_pet)
@@ -179,14 +183,8 @@ func refresh() -> void:
 	view.mood = UiWords.mood(pet)
 	view.dirt = clampi(int((100.0 - pet.clean) / 15.0), 0, 6)
 	_show_bubbles(pet.low_needs())
-	var left := pet.seconds_to_leaving()
-	banner.visible = left >= 0.0 or Game.paused
-	if Game.paused:
-		banner_time.text = "This game is paused"
-		banner_help.text = "%s waits for you, just as it is now." % UiWords.pet_name(pet)
-	elif banner.visible:
-		banner_time.text = "%s will leave for good\nin %s" % [UiWords.pet_name(pet), UiWords.duration(left)]
-		banner_help.text = UiWords.leaving_line(pet)
+	_show_banner(pet)
+	_show_upkeep()
 	_show_quib()
 	if Time.get_ticks_msec() >= _toast_until:
 		mood_label.text = UiWords.mood_line(pet)
@@ -200,6 +198,32 @@ func refresh() -> void:
 	timer_sign.visible = pet.night_timer > 0
 	timer_sign.get_node("Word").text = UiWords.count(pet.night_timer, "night")
 	light_button.caption.text = "Light: on" if pet.light_on else "Light: off"
+
+
+## The most pressing thing to know. A quib can be about to leave for two reasons, and the sooner one counts.
+func _show_banner(pet: Pet) -> void:
+	var neglected := pet.seconds_to_leaving()
+	var unpaid := Game.unpaid_left()
+	banner.visible = neglected >= 0.0 or unpaid >= 0.0 or Game.paused
+	if Game.paused:
+		banner_time.text = "This game is paused"
+		banner_help.text = "%s waits for you, just as it is now." % UiWords.pet_name(pet)
+	elif neglected >= 0.0 and (unpaid < 0.0 or neglected <= unpaid):
+		_warn(pet, UiWords.duration(neglected), UiWords.leaving_line(pet))
+	elif unpaid >= 0.0:
+		_warn(pet, UiWords.days(unpaid), "Its upkeep is overdue. Once it has left, its asset is destroyed.")
+
+
+func _warn(pet: Pet, time: String, help: String) -> void:
+	banner_time.text = "%s will leave for good\nin %s" % [UiWords.pet_name(pet), time]
+	banner_help.text = help
+
+
+func _show_upkeep() -> void:
+	var left := Game.upkeep_left()
+	upkeep_button.visible = left < UPKEEP_SOON and not Game.paused
+	upkeep_button.theme_type_variation = &"Danger" if left <= 0.0 else &"Quiet"
+	upkeep_button.text = "Pay the overdue upkeep" if left <= 0.0 else "Pay the upkeep, due in %s" % UiWords.duration(left)
 
 
 ## Hidden during a warning, which needs the room.

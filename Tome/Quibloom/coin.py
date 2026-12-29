@@ -2,8 +2,9 @@
 
 Each game has one coin and one address, the fund. Collecting moves earned coins from the fund
 to a player, and that payment carries the proof of what they were earned with. Buying burns
-part of the price and returns the rest to the fund. The player pays the network fee of both:
-the fund is for rewards only. Balances are always read from the network.
+part of the price and returns the rest to the fund, and upkeep (see quibs.py) returns all of it.
+The player pays the network fee of each: the fund is for rewards only. Balances are always read
+from the network.
 """
 import re
 from dataclasses import dataclass
@@ -42,7 +43,7 @@ from Practice.models import ChainAction
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
 from . import game, options as game_options, proof, rules
-from .models import Garden, Order, Payout
+from .models import Garden, Order, Payout, Upkeep
 
 # Together with the main asset this stays within the 30 characters of an Evrmore name.
 COIN_NAME = re.compile(r'[A-Z][A-Z0-9_]{1,12}')
@@ -196,12 +197,13 @@ def _economy(title, pot_address, supply, values, rules_hash):
         'start': 'The whole supply starts in the fund. Nobody received any beforehand.',
         'earning': (
             'Paid from the fund, each time with a proof of game. When the fund is empty, nothing is paid '
-            'until coins come back to it.'
+            'until coins come back to it. What was earned stays earned until then.'
         ),
         'spending': (
             f'{values["burn_percent"]} percent of every purchase goes to the burn address, where nobody can '
             'spend it. The rest goes back to the fund.'
         ),
+        'upkeep': 'What players pay to keep their pet goes back to the fund, all of it.',
         'options': values,
         'rules_hash': rules_hash,
     }
@@ -265,6 +267,8 @@ def garden_stats(garden):
         'pot': balance(garden.pot.address, garden.coin),
         'burned': Order.objects.filter(**confirmed).aggregate(sum=Sum('burned'))['sum'] or Decimal(0),
         'paid_out': Payout.objects.filter(**confirmed).aggregate(sum=Sum('amount'))['sum'] or Decimal(0),
+        # From wallets. Upkeep paid from earned coins never left the fund.
+        'upkeep': Upkeep.objects.filter(**confirmed).aggregate(sum=Sum('amount'))['sum'] or Decimal(0),
         'players': garden.keepers.count(),
     }
 
@@ -309,13 +313,15 @@ def fee_estimates(garden, user):
     coins = [] if garden.coin == EVR else spendable_outputs(addresses, garden.coin)
     joined = min(len(coins), MAX_INPUTS_PER_COIN) if len(coins) >= JOIN_PIECES else 0
     per_kb = fee_for(1000)
+    # Paying with a few pieces is normal.
+    paying = 1 + max(1, min(len(coins), 3))
 
     def about(inputs, output_bytes):
         return to_amount(to_sats(per_kb) * (INPUT_BYTES * inputs + output_bytes) // 1000)
     return {
-        # EVR for the fee, and the coins that move. Paying with a few pieces is normal.
-        'collect': about(2 + joined, 260), 'buy': about(1 + max(1, min(len(coins), 3)), 260),
-        'take_out': about(2, 130), 'bring_in': about(2, 165),
+        # EVR for the fee, and the coins that move.
+        'collect': about(2 + joined, 260), 'buy': about(paying, 260), 'upkeep': about(paying, 195),
+        'take_out': about(2, 175), 'bring_in': about(2, 165),
         'wallet_evr': to_amount(sum(output.sats for output in evr)),
     }
 
@@ -367,6 +373,8 @@ def _collect(garden, user):
         entries = proof.open_entries(keeper).filter(pk__in=proven.entries)
         if entries.count() != len(proven.entries) or _carried(keeper) != proven.carried:
             raise PracticeError(f'This {garden.coin_name} was already collected.')
+        if keeper.earned_sats < proof.sats(proven.amount):
+            raise PracticeError(f'Some of this {garden.coin_name} was just used for upkeep. Try again.')
         payout = Payout.objects.create(
             keeper=keeper, amount=proven.amount, action=action, proof_cid=cid, proof=proven.document,
         )
@@ -426,7 +434,7 @@ def _check_enough(garden, earned):
 
 def _carried(keeper):
     """Satoshis earned that no open entry stands for: the rest of an earlier payout."""
-    return keeper.earned_sats - sum(proof.open_entries(keeper).values_list('amount_sats', flat=True))
+    return keeper.earned_sats - proof.open_sats(keeper)
 
 
 def _store_proof(garden, document):
@@ -475,13 +483,7 @@ def _buy(garden, user, items):
     _check_room(game.keeper_for(garden, user), items)
     total = sum(garden.price(item) * count for item, count in items.items())
     burned = _round_down(total * garden.rules['burn_percent'] / 100, garden.units)
-    held = _spendable(user_addresses(user), garden.coin)
-    if held < total:
-        raise PracticeError(
-            f'This costs {proof.plain(total)} {garden.coin_name}, and you have {proof.plain(held)} in your wallet.'
-        )
-    player = user_party(user)
-    _check_can_pay(player)
+    player = _payer_of(garden, user, total)
 
     def prepare(build, pot):
         if burned:
@@ -497,6 +499,18 @@ def _buy(garden, user, items):
     summary = f'Bought {names} for {proof.plain(total)} {garden.coin_name}'
     action = _send(garden, user, player, 'quibloom_buy', summary, prepare, record)
     return Order.objects.select_related('action').get(action=action)
+
+
+def _payer_of(garden, user, total):
+    """The wallet of a player who has enough for a payment."""
+    held = _spendable(user_addresses(user), garden.coin)
+    if held < total:
+        raise PracticeError(
+            f'This costs {proof.plain(total)} {garden.coin_name}, and you have {proof.plain(held)} in your wallet.'
+        )
+    player = user_party(user)
+    _check_can_pay(player)
+    return player
 
 
 def _check_room(keeper, items):

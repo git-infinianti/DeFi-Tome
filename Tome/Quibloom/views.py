@@ -2,8 +2,10 @@
 
 The game itself runs in a frame on the play page and talks to Quibloom.api.
 """
+import copy
 import json
 import logging
+import math
 from datetime import datetime, timezone
 from decimal import ROUND_UP, Decimal
 from functools import wraps
@@ -33,8 +35,8 @@ from Practice.page import announce, attempt, practice_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import art, coin, draw, game, proof as proofs, quibs, rules
-from .care import BABY, EGG, GONE
+from . import art, coin, draw, game, proof as proofs, quibs, rules, upkeep, uptime
+from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
 
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 PAYOUTS_SHOWN = 5
 CHECK_KEPT_SECONDS = 24 * 60 * 60
 QUIBS_ON_A_PAGE = 24
+UPKEEP_NAMES = {'day': '1 day', 'week': '1 week', 'month': '30 days', 'year': '365 days'}
 QUIB_COST = to_amount(ISSUE_COSTS['unique'][1])
 # How often the visits to a game look for quibs that left, and how many are looked at and burned at a time.
 TIDY_SECONDS = 60
@@ -115,6 +118,7 @@ def play(request, garden_id):
         'open_actions': _open_actions(request.user),
         'can_manage': _can_manage_dec_admin(request.user),
         **_card(keeper),
+        'upkeep': _upkeep(keeper),
     })
 
 
@@ -158,10 +162,11 @@ def wallet(request, garden_id):
     except PracticeError as exc:
         answer['problem'] = str(exc)
     keeper = game.keeper_for(garden, request.user)
-    card = render_to_string('quibloom/_card.html', {'garden': garden, **_card(keeper, movable, fees)}, request)
+    context = {'garden': garden, **_card(keeper, movable, fees), 'upkeep': _upkeep(keeper)}
     return JsonResponse({
-        'card': card,
-        'fees': fees and {name: proofs.plain(fees[name]) for name in ('collect', 'buy', 'wallet_evr')},
+        'card': render_to_string('quibloom/_card.html', context, request),
+        'upkeep': render_to_string('quibloom/_upkeep.html', context, request),
+        'fees': fees and {name: proofs.plain(fees[name]) for name in ('collect', 'buy', 'upkeep', 'wallet_evr')},
         **answer,
         'earned': proofs.plain(game.earned(keeper)),
         'bag': {item['id']: {'have': item['have'], 'room': item['room']} for item in _shelf(keeper)},
@@ -197,6 +202,7 @@ def _notice_absent(garden):
 def _tidy(garden):
     def tidy():
         quibs.settle(garden)
+        quibs.leave_unpaid_quibs(garden, limit=VISITED_AT_ONCE)
         quibs.burn_departed(garden, limit=BURNED_AT_ONCE)
     _now_and_then(garden, 'tidy', tidy)
 
@@ -271,7 +277,11 @@ def _pet_of(quib):
         return quib.keeper.pet
     if quib.status == Quib.STATUS_OUT:
         return quib.pet
-    return quib.left_entry.data['pet'] if quib.left_entry else {}
+    if quib.status not in (Quib.STATUS_LEFT, Quib.STATUS_BURNED):
+        return {}
+    # Without care in its last moments, the care before that knows it.
+    last = quib.left_entry or quib.keeper.proof_entries.filter(kind='care', data__quib=quib.asset).last()
+    return last.data['pet'] if last else {'stage': BABY, 'form': quib.traits['kind']}
 
 
 def _form_of(quib):
@@ -320,6 +330,43 @@ def _card(keeper, movable=(), fees=None):
     return {
         **_bringing_in(movable, fees), 'needs_quib': needs_quib, 'shown': quib and _shown(quib),
         'quib_cost': QUIB_COST, 'burn_rule': game.burn_rule(keeper.garden),
+        'why_not': game.why_not_out(_as_of_now(keeper), quib) if quib and not needs_quib else '',
+    }
+
+
+def _as_of_now(keeper):
+    """The keeper as if they were seen just now, only to look at. A real visit is for the game, which tells what happened."""
+    seen = copy.copy(keeper)
+    if keeper.garden.status == Garden.STATUS_OPEN:
+        seen.pet = {**keeper.pet, 'last_time': max(uptime.now().timestamp(), keeper.pet['last_time'])}
+    return seen
+
+
+def _moment(time):
+    return datetime.fromtimestamp(time, timezone.utc)
+
+
+def _offers(garden):
+    return [
+        {**offer, 'name': UPKEEP_NAMES[offer['period']], 'plain': proofs.plain(offer['price'])}
+        for offer in upkeep.offered(garden.rules)
+    ]
+
+
+def _upkeep(keeper):
+    """How far a player's quib is paid, and what more time costs. None when there is nothing to pay."""
+    quib = game.current_quib(keeper)
+    if quib is None or quib.status != Quib.STATUS_PLAYING or quib.paid_until is None:
+        return None
+    pet = _as_of_now(keeper).pet
+    paid = upkeep.status(quib, pet, pet['last_time'])
+    left, offers = paid['paid_until'] - pet['last_time'], _offers(keeper.garden)
+    # At first the shortest time is chosen, as often as it takes to be up to date.
+    needed = math.ceil(paid['days_owed'] / offers[0]['days']) or 1
+    return {
+        **paid, 'until': _moment(paid['paid_until']), 'leaves': _moment(paid['leaves_at']),
+        'is_soon': 0 < left < DAY, 'days_left': int(max(left, 0) // DAY),
+        'offers': offers, 'count': min(needed, upkeep.MOST_AT_ONCE), 'most': upkeep.MOST_AT_ONCE,
     }
 
 
@@ -366,19 +413,66 @@ def new_quib(request, garden_id):
         'garden': garden, 'offer': quib, 'word': quib.word or word, 'has_forgotten': has_forgotten,
         'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(movable, fees),
         'missing': cost and max(cost['total'] - cost['wallet'], 0),
-        'levels': _levels(garden), 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
+        'levels': _levels(garden), 'offers': _offers(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
     })
+
+
+def _wanted(request):
+    """The time someone wants to pay for: (period, how often). The bookkeeping refuses what makes no sense."""
+    count = request.POST.get('count', '1').strip()
+    return request.POST.get('period', ''), int(count) if count.isdecimal() and len(count) < 4 else 0
+
+
+def _is_from_wallet(request):
+    return request.POST.get('from') == 'wallet'
+
+
+def _paying(request):
+    """One line for the password prompt: how much time, and for how much."""
+    garden, (period, count) = _game(request.resolver_match.kwargs['garden_id']), _wanted(request)
+    if period not in upkeep.PERIODS or not count:
+        return ''
+    days = upkeep.PERIODS[period] * count
+    return (
+        f'{days} more day{"" if days == 1 else "s"} for your quib: '
+        f'{_amount(garden, upkeep.price(garden.rules, period) * count)} plus a small network fee.'
+    )
 
 
 @login_required
 @require_POST
-@password_required('take your quib out of the game', recent_ok=True)
+@password_required('pay for your quib', recent_ok=True, when=_is_from_wallet, summarize=_paying)
+@practice_view
+def pay_upkeep(request, garden_id):
+    garden = _game(garden_id)
+    pay = quibs.pay_upkeep if _is_from_wallet(request) else upkeep.pay_from_earned
+    payment = _try(request, pay, garden, request.user, *_wanted(request))
+    if payment:
+        text = f'You paid {_amount(garden, payment.amount)}.'
+        if payment.settled_at:
+            payment.quib.refresh_from_db()
+            text += f' Your quib is paid until {_moment(payment.quib.paid_until):%B %-d, %Y}.'
+        else:
+            text += ' The time is added once the payment is through.'
+        if payment.action:
+            announce(request, payment.action, text)
+        else:
+            messages.success(request, text)
+    return redirect(f'{reverse("quibloom", args=[garden.pk])}#quib-upkeep')
+
+
+SAVED_WITH_IT = 'Its age, its needs, how it grew and what is paid for it are saved with it, and it goes on from there.'
+
+
+@login_required
+@require_POST
+@password_required('take your quib out of the game', recent_ok=True, summarize=lambda request: SAVED_WITH_IT)
 @practice_view
 def take_out(request, garden_id):
     garden = _game(garden_id)
     quib = _try(request, quibs.take_out, garden, request.user)
     if quib:
-        announce(request, quib.moves.last().action, 'Your quib is on its way to your wallet. Time stands still for it now.')
+        announce(request, quib.moves.last().action, 'Your quib is on its way to your wallet, with its stats. Time stands still for it now.')
     return redirect('quibloom', garden.pk)
 
 
@@ -418,13 +512,34 @@ def quib_page(request, quib_id):
             traits=[(label, name, level, rules.RARITIES[level]) for label, name, level in art.describe(quib.traits)],
             draw=_draw_check(quib),
         )
-    if quib.left_entry:
+    if quib.saved and quib.saved['stage'] != 'Egg':
+        context['saved'] = _saved(quib)
+    if quib.left_at:
         document = quib.burn_proof or proofs.leaving_proof(quib)
         context['leaving'] = cache.get_or_set(
-            f'quibloom-leaving-{quib.pk}-{quib.left_entry_id}', lambda: proofs.check_leaving(document), CHECK_KEPT_SECONDS,
+            f'quibloom-leaving-{quib.pk}-{quib.left_at.timestamp()}', lambda: proofs.check_leaving(document), CHECK_KEPT_SECONDS,
         )
         context['document'] = json.dumps(document, indent=1, sort_keys=True)
     return render(request, 'quibloom/quib.html', context)
+
+
+def _saved(quib):
+    """What a quib was like when it was last taken out, for reading."""
+    record = quib.saved
+    paid = record['upkeep']
+    rows = [
+        ('Stage', record['stage']), ('Age', f'{record["age_hours"]:g} hours'),
+        *((name.capitalize(), f'{value:g} out of 100') for name, value in record['needs'].items()),
+        *([('Average care as a baby', f'{record["average_care"]:g} out of 100')] if record['average_care'] is not None else []),
+        ('Sun drops eaten', record['sun_fed']), ('Moon drops eaten', record['moon_fed']),
+    ]
+    if paid:
+        rows.append(('Upkeep still paid for', f'{paid["seconds_left"] / DAY:.1f} days'))
+    return {
+        'rows': rows, 'at': _moment(record['taken_out']),
+        # Once it plays again its stats move on, so there is nothing to compare with.
+        'findings': proofs.check_stats(record, quib)[1] if quib.status == Quib.STATUS_OUT else (),
+    }
 
 
 def _draw_check(quib):
@@ -511,7 +626,7 @@ def coin_page(request, garden_id):
     garden = _game(garden_id)
     context = {
         'garden': garden, 'rules': garden.rules, 'is_evr': garden.coin == EVR, 'is_ready': _is_ready(garden),
-        'quib_cost': QUIB_COST,
+        'quib_cost': QUIB_COST, 'offers': _offers(garden), 'can_manage': _can_manage_dec_admin(request.user),
         **_places(garden),
     }
     if context['is_ready']:
@@ -534,6 +649,9 @@ def _entry_line(entry):
             datetime.fromtimestamp(moment, timezone.utc) for moment in (data['pet']['last_time'], data['until'])
         )
         return 'Care', f'{start:%b %d, %H:%M} to {end:%b %d, %H:%M} UTC'
+    if entry['kind'] == 'upkeep':
+        days = round(data['seconds'] / DAY)
+        return 'Upkeep', f'Paid for {days} more day{"" if days == 1 else "s"} of {data["quib"]}'
     return 'Growing up', f'A baby became a {data["form"]} after good care'
 
 
@@ -550,7 +668,7 @@ def proof(request, payout_id):
         'garden': payout.keeper.garden,
         'is_right': is_right,
         'findings': findings,
-        'lines': [(*_entry_line(entry), entry['amount']) for entry in payout.proof['entries']] if is_right else [],
+        'lines': [(*_entry_line(entry), entry['amount'], entry['kind'] == 'upkeep') for entry in payout.proof['entries']] if is_right else [],
         'document': json.dumps(payout.proof, indent=1, sort_keys=True),
     })
 

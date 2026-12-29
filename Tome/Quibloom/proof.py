@@ -13,11 +13,11 @@ import json
 from datetime import datetime, timezone as datetime_timezone
 from decimal import Decimal
 
-from . import options
-from .care import BABY, GONE, HOUR, NEEDS, WIPE, Pet, as_number
+from . import options, upkeep
+from .care import BABY, DAY, GONE, HOUR, NEEDS, WIPE, Pet, as_number
 from .models import ProofEntry
 from .round import MAX_SIDE, MAX_TAPS, MAX_TICKS, MIN_SIDE, TICKS, RoundError, replay
-from .rules import SKIP_HOURS
+from .rules import RARITIES, SKIP_HOURS
 
 VERSION = 1
 SATS = 100_000_000
@@ -152,6 +152,12 @@ def open_entries(keeper):
     return keeper.proof_entries.filter(payout=None).order_by('id')
 
 
+def open_sats(keeper):
+    """What the open entries are worth together. Upkeep that was paid from them counts against it."""
+    return sum(-sats if kind == ProofEntry.KIND_UPKEEP else sats
+               for kind, sats in open_entries(keeper).values_list('kind', 'amount_sats'))
+
+
 def build_proof(keeper, amount, to_address):
     """The proof for paying `amount` (Decimal) to a locked keeper whose care is sealed.
 
@@ -159,7 +165,7 @@ def build_proof(keeper, amount, to_address):
     """
     garden = keeper.garden
     entries = list(open_entries(keeper))
-    carried_in = keeper.earned_sats - sum(entry.amount_sats for entry in entries)
+    carried_in = keeper.earned_sats - open_sats(keeper)
     before = keeper.payouts.exclude(action__status='failed').first()
     return {
         'version': VERSION,
@@ -181,7 +187,7 @@ def check_proof(proof):
     findings = []
     for label, check in (
         ('Rules', _check_rules), ('Rounds', _check_rounds), ('Care', _check_care),
-        ('Growing up', _check_grown), ('Total', _check_total),
+        ('Growing up', _check_grown), ('Upkeep', _check_upkeep), ('Total', _check_total),
     ):
         try:
             detail, ok = check(proof), True
@@ -223,7 +229,7 @@ def _count(number, one, many=''):
 
 def _check_rules(proof):
     _need(proof['version'] == VERSION, 'This is not a version of the proof that can be checked here.')
-    _need(set(entry['kind'] for entry in proof['entries']) <= {'care', 'round', 'grown'}, 'There is an unknown kind of entry.')
+    _need(set(entry['kind'] for entry in proof['entries']) <= {'care', 'round', 'grown', 'upkeep'}, 'There is an unknown kind of entry.')
     options.from_json(proof['rules'])
     _need(proof['rules_hash'] == rules_hash(proof['rules'], proof['coin']), 'The rules do not match their fingerprint.')
     return 'The rules match their fingerprint.'
@@ -339,16 +345,45 @@ def _check_grown(proof):
         return f'{_count(len(grown), "baby", "babies")} grew up after good care: {", ".join(grown)}.'
 
 
+def _check_upkeep(proof):
+    """Payments for a quib from coins that were earned. They are subtracted, so only their price matters here."""
+    values, paid = options.from_json(proof['rules']), _entries(proof, 'upkeep')
+    for number, entry in enumerate(paid, 1):
+        data = entry['data']
+        problem = _payment_problem(values, data['period'], data['count'], data['seconds'], entry['amount'])
+        _need(not problem and as_number(data['time']) is not None and isinstance(data['quib'], str),
+              f'Payment {number}: {problem or "it cannot be read."}')
+    if paid:
+        total = sum(_amount(entry['amount']) for entry in paid)
+        return f'{_count(len(paid), "payment")} for keeping a quib, {plain(total)} {_coin(proof)} from what was earned.'
+
+
+def _payment_problem(values, period, count, seconds, amount):
+    """What is wrong with a payment of upkeep, or ''."""
+    if period not in upkeep.PERIODS or upkeep.price(values, period) <= 0:
+        return 'the rules do not offer that time.'
+    if type(count) is not int or not 1 <= count <= upkeep.MOST_AT_ONCE:
+        return 'it is for an impossible number of times.'
+    if seconds != upkeep.PERIODS[period] * DAY * count:
+        return 'the time does not fit what was paid for.'
+    return '' if _amount(amount) == upkeep.price(values, period) * count else 'the amount is not the price in the rules.'
+
+
 def _check_total(proof):
-    earned = sum((_amount(entry['amount']) for entry in proof['entries']), Decimal(0))
+    earned, spent = (
+        sum((_amount(entry['amount']) for entry in proof['entries'] if (entry['kind'] == 'upkeep') == is_spent), Decimal(0))
+        for is_spent in (False, True)
+    )
     carried_in, carried_out, amount = (_amount(proof[key]) for key in ('carried_in', 'carried_out', 'amount'))
     _need(all(_amount(entry['amount']) >= 0 for entry in proof['entries']) and amount > 0 and carried_out >= 0,
           'An amount is below zero.')
     _need(carried_in == 0 or proof['previous'], 'Something is carried over, but there is no earlier proof.')
-    _need(carried_in + earned == carried_out + amount, 'The amounts do not add up.')
+    _need(carried_in + earned - spent == carried_out + amount, 'The amounts do not add up.')
     parts = [f'{plain(earned)} earned']
     if carried_in:
         parts.append(f'{plain(carried_in)} left over from before')
+    if spent:
+        parts.append(f'{plain(spent)} used for upkeep')
     detail = f'{" and ".join(parts)}, {plain(amount)} {_coin(proof)} paid'
     return f'{detail}, {plain(carried_out)} kept for next time.' if carried_out else f'{detail}.'
 
@@ -358,17 +393,25 @@ def _check_total(proof):
 def leaving_proof(quib):
     """All that is needed to see for yourself that a quib left for good, before and after its asset is burned."""
     garden, entry = quib.garden, quib.left_entry
-    return {
+    document = {
         'version': VERSION, 'game': garden.title, 'asset': quib.asset, 'coin': garden.coin,
         'rules': garden.options, 'rules_hash': rules_hash(garden.options, garden.coin),
-        'entry': {'kind': entry.kind, 'amount': plain(coins(entry.amount_sats)), 'data': entry.data},
     }
+    if quib.left_reason == quib.LEFT_UNPAID:
+        return {
+            **document, 'reason': quib.LEFT_UNPAID, 'left_at': quib.left_at.timestamp(), 'upkeep_log': quib.upkeep_log,
+        }
+    return {**document, 'entry': {'kind': entry.kind, 'amount': plain(coins(entry.amount_sats)), 'data': entry.data}}
 
 
 def check_leaving(document):
-    """Live the last care of a quib again. Returns (whether it really left, [(what, detail, whether it is right)])."""
+    """Live the last care of a quib again, or add up its upkeep.
+
+    Returns (whether it really left, [(what, detail, whether it is right)]).
+    """
+    unpaid = isinstance(document, dict) and document.get('reason') == 'unpaid'
     findings = []
-    for label, check in (('Rules', _check_leaving_rules), ('Leaving', _check_left)):
+    for label, check in (('Rules', _check_leaving_rules), ('Leaving', _check_left_unpaid if unpaid else _check_left)):
         try:
             detail, ok = check(document), True
         except Wrong as wrong:
@@ -380,7 +423,7 @@ def check_leaving(document):
 
 
 def _check_leaving_rules(document):
-    return _check_rules({**document, 'entries': [document['entry']]})
+    return _check_rules({**document, 'entries': []})
 
 
 def _check_left(document):
@@ -403,6 +446,68 @@ def _check_left(document):
         f'Lived again, the pet leaves on {_moment(left[-1])}, after {_count(values["leave_hours"], "hour")} '
         f'in a row in which two or more needs were empty. At the end these were empty: {empty}.'
     )
+
+
+def _check_left_unpaid(document):
+    values, log, left_at = options.from_json(document['rules']), document['upkeep_log'], document['left_at']
+    _need(isinstance(document['asset'], str) and document['asset'], 'It does not say which quib left.')
+    _need(as_number(left_at) is not None and upkeep.applies(values), 'In this game a quib does not leave for upkeep.')
+    _need(log[0][1] == 'hatched' and log[0][2] == values['upkeep_first_days'] * DAY,
+          'The first days do not fit the rules.')
+    for number, line in enumerate(log[1:], 2):
+        _need(as_number(line[0]) is not None and line[0] <= left_at + CLOCK_SLACK, f'Line {number} has an impossible time.')
+        _need(as_number(line[2]) is not None and line[2] >= 0, f'Line {number} takes time away.')
+        problem = 'it is unknown.'
+        if line[1] == 'paid':
+            problem = _payment_problem(values, line[3], line[4], line[2], line[5])
+        elif line[1] == 'held' or (line[1] == 'still' and line[3] in ('pause', 'outage', 'out')):
+            problem = ''
+        _need(not problem, f'Line {number}: {problem}')
+    until, days = upkeep.paid_until(log), values['upkeep_grace_days']
+    # The time of leaving is kept to the microsecond.
+    _need(until + days * DAY <= left_at + 0.001, 'It was paid for longer than that, so its asset must not be burned.')
+    paid, held = (sum(1 for line in log if line[1] == kind) for kind in ('paid', 'held'))
+    waited = f' It got more time {_count(held, "time")}, while the fund could not pay its player.' if held else ''
+    return (
+        f'With {_count(paid, "payment")} its upkeep was paid until {_moment(until)}. '
+        f'It left on {_moment(left_at)}, when nothing more had come for at least {_count(days, "day")}.{waited}'
+    )
+
+
+# What a quib is like when it is taken out
+
+STAGES = ('Egg', 'Baby', 'Grown up', 'Left')
+
+
+def stats_record(quib, pet, time):
+    """All there is to say about a quib at the moment it leaves the game for a wallet. pet: its dict."""
+    garden = quib.garden
+    values = garden.rules
+    # Its care only counts toward how it grows up while it is a baby.
+    childhood = min(pet['age_seconds'], values['grow_hours'] * HOUR)
+    return {
+        'version': VERSION, 'game': garden.title, 'asset': quib.asset, 'rarity_name': RARITIES[quib.rarity],
+        'coin': garden.coin, 'rules_hash': rules_hash(garden.options, garden.coin), 'taken_out': time,
+        'form': pet['form'], 'stage': STAGES[pet['stage']], 'age_hours': round(pet['age_seconds'] / HOUR, 1),
+        'needs': {need: round(pet[need], 1) for need in NEEDS},
+        'sun_fed': pet['sun_fed'], 'moon_fed': pet['moon_fed'],
+        'average_care': round(pet['care_sum'] / childhood, 1) if childhood else None,
+        'upkeep': {'seconds_left': quib.paid_until - time, 'log': quib.upkeep_log} if quib.upkeep_log else None,
+        # Exactly what it goes on from. Which quibs a player has met is about the player.
+        'pet': {key: value for key, value in pet.items() if key not in ('collection', 'babies')},
+    }
+
+
+def check_stats(record, quib):
+    """Whether a record says what the site has kept of a quib that is out. Returns (ok, [(what, detail, ok)])."""
+    try:
+        kept = json.loads(json.dumps(stats_record(quib, quib.pet, record['taken_out'])))
+        wrong = sorted(key for key in kept.keys() | record.keys() if key not in kept or record.get(key) != kept[key])
+    except Exception:  # Anyone can write anything in a record.
+        return False, [('Stats', 'This record cannot be read.', False)]
+    if wrong:
+        return False, [('Stats', f'The site has kept something else here: {", ".join(wrong)}.', False)]
+    return True, [('Stats', 'The site has kept exactly these stats, and the quib goes on from them.', True)]
 
 
 def _moment(time):

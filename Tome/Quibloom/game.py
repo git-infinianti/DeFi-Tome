@@ -20,7 +20,7 @@ from functools import lru_cache
 from django.db import transaction
 from django.utils import timezone
 
-from . import art, proof, rules, uptime
+from . import art, proof, rules, upkeep, uptime
 from .care import DAY, EGG, EVOLVED, GONE, HOUR, Pet, as_number
 from .models import Garden, Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MIN_SIDE, RoundError, replay
@@ -108,13 +108,44 @@ def start_quib(keeper, quib):
     """Give the player the egg of a quib that was just paid for."""
     pet = _without_pet(keeper)
     pet.new_egg(_now(keeper))
+    upkeep.forget(quib)
     _settle_in(keeper, quib, pet)
 
 
-def stop_quib(keeper):
+def leave_timer(keeper, quib):
+    """Why a quib is about to leave, as of the last visit: 'neglect', 'unpaid' or ''."""
+    if quib is None or quib.status != Quib.STATUS_PLAYING:
+        return ''
+    if Pet.from_dict(keeper.pet, **proof.pet_rules(keeper.garden.rules)).seconds_to_leaving() >= 0.0:
+        return Quib.LEFT_NEGLECT
+    return Quib.LEFT_UNPAID if upkeep.is_overdue(quib, keeper.pet['last_time']) else ''
+
+
+def why_not_out(keeper, quib):
+    """Why a quib cannot be taken out now, as of the last visit, or ''. Eggs can always go."""
+    if quib is None or quib.status != Quib.STATUS_PLAYING:
+        return 'You have no quib in this game.'
+    return {
+        Quib.LEFT_NEGLECT: 'Your quib is about to leave, because two or more of its needs are empty. '
+                           'Fill them first, so that fewer than two are empty. Then you can take it out.',
+        Quib.LEFT_UNPAID: 'Your quib is about to leave, because its upkeep is not paid. '
+                          'Pay it until today or later first. Then you can take it out.',
+        '': '',
+    }[leave_timer(keeper, quib)]
+
+
+def bring_up_to_date(keeper, now=None):
+    """Let the pet of a locked keeper live up to now, unless its game is closed. Returns the time of the pet."""
+    _Turn(keeper, now=now).save()
+    return keeper.pet['last_time']
+
+
+def stop_quib(keeper, at=None, undoing=False):
     """Take the quib out of the game. Returns its pet, for which time stands still from now on.
 
     The caller keeps the pet in quib.pet and changes the status. What was earned stays with the player.
+    at: the time of a visit since which nothing was done, for the pet exactly as it was then.
+    undoing: its move into the game never happened, so it goes even when it is about to leave.
     """
     uptime.ensure()
     quib = current_quib(keeper)
@@ -124,6 +155,11 @@ def stop_quib(keeper):
     turn.save()
     if turn.pet.stage == GONE:
         raise GameError('Your quib has left for good, so it can no longer be taken out.')
+    problem = '' if undoing else why_not_out(keeper, quib)
+    if problem:
+        raise GameError(problem)
+    if at is not None:
+        _go_back_to(keeper, at)
     proof.seal_care(keeper)
     taken = keeper.pet
     pet = Pet.from_dict(taken)
@@ -135,9 +171,19 @@ def stop_quib(keeper):
     return taken
 
 
+def _go_back_to(keeper, at):
+    """Forget the time since a visit at which nothing was done, so that a record made then is still right."""
+    since = max([keeper.care_from.get('last_time', at), *(line[0] for line in keeper.care_log)])
+    if not since <= at <= keeper.pet['last_time']:
+        raise GameError('Something happened to your quib in the meantime. Please try again.')
+    # Sealing works out the rest of the pet from its care.
+    keeper.pet = {**keeper.pet, 'last_time': at}
+
+
 def resume_quib(keeper, quib):
     """Let the pet of a quib live on with this player, from where time stopped for it."""
     mine = _without_pet(keeper)
+    stopped_at = quib.pet['last_time']
     pet = Pet.from_dict(quib.pet, **proof.pet_rules(keeper.garden.rules))
     pet.last_time = _now(keeper)
     # The player's collection stays their own, and what this one is joins it.
@@ -151,6 +197,7 @@ def resume_quib(keeper, quib):
         keeper.next_baby = ''
         keeper.care_from = {**keeper.pet, **_brought_in(quib)}
         keeper.save()
+        upkeep.stood_still(quib, pet.last_time, stopped_at, 'out')
 
 
 def _without_pet(keeper):
@@ -236,7 +283,7 @@ def reopen(garden):
         if Garden.objects.filter(pk=garden.pk, status=Garden.STATUS_PAUSED).update(status=Garden.STATUS_OPEN):
             now = uptime.now().timestamp()
             for keeper in _keepers_with_care(garden):
-                _skip_time(keeper, now)
+                _skip_time(keeper, now, 'pause')
     garden.refresh_from_db(fields=['status'])
 
 
@@ -249,13 +296,16 @@ def stand_still(garden, start, end):
         if keeper.pet['last_time'] < start:
             _Turn(keeper, now=start).save()
         if keeper.care_from and keeper.pet['last_time'] < end:
-            _skip_time(keeper, end)
+            _skip_time(keeper, end, 'outage')
 
 
-def _skip_time(keeper, until):
+def _skip_time(keeper, until, why):
     """Close the care of a locked keeper, and let the pet go on from `until`."""
     proof.seal_care(keeper)
     if keeper.care_from:
+        quib = current_quib(keeper)
+        if quib:
+            upkeep.stood_still(quib, until, keeper.pet['last_time'], why)
         # A new dict: what the pet was before must not change with it.
         keeper.pet = {**keeper.pet, 'last_time': max(until, keeper.pet['last_time'])}
         keeper.care_from = keeper.pet
@@ -310,13 +360,16 @@ class _Turn:
         if quib and quib.status == Quib.STATUS_PLAYING:
             left = [time for time, event in self.pet.happened if event == 'left']
             quib.status = Quib.STATUS_LEFT
+            quib.left_reason = Quib.LEFT_NEGLECT
             quib.left_at = datetime.fromtimestamp(left[-1] if left else self.now, datetime_timezone.utc)
             quib.left_entry = entry
-            quib.save(update_fields=['status', 'left_at', 'left_entry'])
+            quib.save(update_fields=['status', 'left_reason', 'left_at', 'left_entry'])
 
     def state(self):
         keeper, values = self.keeper, self.values
         quib = self._shown_quib()
+        why_not = why_not_out(keeper, quib)
+        paid = upkeep.status(quib, keeper.pet, self.now) if quib and quib.status == Quib.STATUS_PLAYING else None
         return {
             'now': self.now,
             'pet': self.pet.to_dict(),
@@ -324,6 +377,9 @@ class _Turn:
             'needs_quib': needs_quib(keeper),
             'quib': quib and _quib_state(quib, self.pet),
             'burn_rule': burn_rule(self.garden),
+            'upkeep': paid if paid and paid.pop('applies') else None,
+            'can_take_out': not why_not,
+            'why_not': why_not,
             'bag': {item: _held(keeper, item) for item in rules.PRICES},
             'net_armed': keeper.net_armed,
             'gift': self.gift,
@@ -462,9 +518,12 @@ def _gift_day(pet, now):
 
 def burn_rule(garden):
     """What a player has to know before paying for a quib."""
-    hours = garden.rules['leave_hours']
+    values = garden.rules
+    days = values['upkeep_grace_days']
+    unpaid = f'or its upkeep is still not paid {days} {"day" if days == 1 else "days"} after it was due, '
     return (
-        f'If two or more needs of your quib stay empty for {hours} hours in a row, it leaves for good, '
+        f'If two or more needs of your quib stay empty for {values["leave_hours"]} hours in a row, '
+        f'{unpaid if upkeep.applies(values) else ""}it leaves for good, '
         'and its asset is destroyed. Nobody can bring it back.'
     )
 
@@ -480,6 +539,7 @@ def _quib_state(quib, pet):
         'rarity': None if is_egg else quib.rarity,
         'rarity_name': None if is_egg else rules.RARITIES[quib.rarity],
         'looks': _looks(traits, is_egg) if traits else {},
+        'left_reason': quib.left_reason,
     }
 
 
@@ -505,6 +565,7 @@ def _hatch(turn, data):
     keeper.next_baby = ''
     keeper.care_from = pet.to_dict()
     keeper.care_log = []
+    upkeep.start(current_quib(keeper), turn.now)
     if is_first:
         # The starter bag is the gift of the first day, which is only known now.
         keeper.gift_day = _gift_day(pet, turn.now)

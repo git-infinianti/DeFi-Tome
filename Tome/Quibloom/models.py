@@ -152,6 +152,18 @@ class Quib(models.Model):
     left_at = models.DateTimeField(null=True, blank=True)
     # The care in which it left, which is played again before the asset is burned.
     left_entry = models.ForeignKey('ProofEntry', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    # What it left for. Empty while it has not.
+    LEFT_NEGLECT, LEFT_UNPAID = 'neglect', 'unpaid'
+    left_reason = models.CharField(
+        max_length=7, choices=((LEFT_NEGLECT, 'Neglect'), (LEFT_UNPAID, 'Unpaid upkeep')), blank=True,
+    )
+    # Until when its upkeep is paid, in seconds since 1970. Empty for an egg, and where nothing has to be paid.
+    paid_until = models.FloatField(null=True, blank=True)
+    # What paid_until adds up from: [time, what, seconds, ...]. See upkeep.py.
+    upkeep_log = models.JSONField(default=list)
+    # Its record from when it was last taken out, which the transfer to the wallet carries.
+    saved_cid = models.CharField(max_length=100, blank=True)
+    saved = models.JSONField(default=dict)
     burn_proof_cid = models.CharField(max_length=100, blank=True)
     burn_proof = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -165,6 +177,28 @@ class Quib(models.Model):
 
     def __str__(self):
         return self.asset or f'Quib {self.pk}'
+
+
+class Upkeep(models.Model):
+    """A payment to keep a quib, from a wallet or from coins that were earned and not collected yet."""
+
+    quib = models.ForeignKey(Quib, on_delete=models.PROTECT, related_name='upkeep_payments')
+    keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='upkeep_payments')
+    # A key of upkeep.PERIODS, and how many of them.
+    period = models.CharField(max_length=5)
+    count = models.PositiveSmallIntegerField(default=1)
+    amount = models.DecimalField(max_digits=20, decimal_places=8)
+    # The payment from a wallet, or else the entry that takes it from what was earned.
+    action = models.OneToOneField(
+        'Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+    )
+    entry = models.OneToOneField('ProofEntry', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    # When its time was added to the quib.
+    settled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('id',)
 
 
 class QuibMove(models.Model):
@@ -229,10 +263,14 @@ class ProofEntry(models.Model):
     KIND_CARE = 'care'
     KIND_ROUND = 'round'
     KIND_GROWN = 'grown'
-    KIND_CHOICES = ((KIND_CARE, 'Care'), (KIND_ROUND, 'Round'), (KIND_GROWN, 'Grown up'))
+    # The only kind whose amount is spent rather than earned.
+    KIND_UPKEEP = 'upkeep'
+    KIND_CHOICES = (
+        (KIND_CARE, 'Care'), (KIND_ROUND, 'Round'), (KIND_GROWN, 'Grown up'), (KIND_UPKEEP, 'Upkeep paid'),
+    )
 
     keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='proof_entries')
-    kind = models.CharField(max_length=5, choices=KIND_CHOICES)
+    kind = models.CharField(max_length=6, choices=KIND_CHOICES)
     amount_sats = models.PositiveBigIntegerField()
     data = models.JSONField()
     # Empty until it is collected.

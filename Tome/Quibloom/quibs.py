@@ -4,10 +4,11 @@ A player pays for the asset, and what it looks like is drawn as draw.py describe
 quib plays, its asset is at an address of its own, its vault, with a little EVR that the player
 set aside for the day it leaves. When it leaves for good the asset is burned, together with the
 proof of how that came. That EVR pays the network fee, and the rest of it goes back to the
-player. Taking a quib out to a wallet and bringing one in are separate from both.
+player. Taking a quib out to a wallet, which carries a record of its stats, and bringing one in
+are separate from both. So is paying its upkeep from a wallet, which goes to the fund of the game.
 
-Every transaction is a QuibMove, saved before it is sent. settle() puts it into effect in the
-game once the network has it, and the undo functions take it back when it never happened.
+Every transaction is a QuibMove or an Upkeep, saved before it is sent. settle() puts it into effect
+in the game once the network has it, and the undo functions take it back when it never happened.
 """
 import base64
 import logging
@@ -43,8 +44,9 @@ from Practice.issuer import holds, require_issuer, treasury_party
 from Practice.models import ChainAction, PracticeIssuer
 from Wallet.rpc import _resolve_burn_address
 
-from . import art, coin, draw, game, proof, uptime
-from .models import Keeper, Quib, QuibMove
+from . import art, coin, draw, game, proof, upkeep, uptime
+from .care import DAY
+from .models import Garden, Keeper, Quib, QuibMove, Upkeep
 from .rules import RARITIES
 
 logger = logging.getLogger(__name__)
@@ -220,6 +222,7 @@ def _publish(quib):
     # First, because it fails when the picture cannot be made any more either.
     record, form = _record_of(quib), quib.traits['kind']
     title, rarity = art.title(quib.traits), RARITIES[quib.rarity]
+    unpaid = ' or its upkeep is not paid' if upkeep.applies(quib.garden.rules) else ''
     try:
         image = KuboAPIUploader().upload_bytes(
             art.picture(quib.traits, form), file_name=f'{quib.asset.replace("#", " ")}.png', cid_version=0,
@@ -229,7 +232,7 @@ def _publish(quib):
             'name': title,
             'description': (
                 f'{title}. {rarity} quib from {quib.garden.title}, a game about looking after a pet. There is only '
-                'one like it. If it is neglected it leaves for good, and this asset is destroyed.'
+                f'one like it. If it is neglected{unpaid}, it leaves for good, and this asset is destroyed.'
             ),
             'type': 'Game pet',
             'keywords': f'quibloom, quib, pet, {rarity.lower()}',
@@ -268,14 +271,16 @@ def _record_of(quib):
 
 def settle(garden=None, user=None):
     """Put into the game what the network has accepted. Each move once, and safe to run at any time."""
-    accepted = QuibMove.objects.filter(settled_at=None, action__status__in=_accepted()).select_related(
-        'quib__garden', 'keeper__garden', 'keeper__user', 'action',
-    )
-    if garden is not None:
-        accepted = accepted.filter(quib__garden=garden)
-    if user is not None:
-        accepted = accepted.filter(keeper__user=user)
-    for move in accepted:
+    def accepted(model):
+        found = model.objects.filter(settled_at=None, action__status__in=_accepted()).select_related(
+            'quib__garden', 'keeper__garden', 'keeper__user', 'action',
+        )
+        if garden is not None:
+            found = found.filter(quib__garden=garden)
+        return found if user is None else found.filter(keeper__user=user)
+    for payment in accepted(Upkeep):
+        _settle_upkeep(payment)
+    for move in accepted(QuibMove):
         # A burned quib is gone for good, so that is only said once it is certain.
         if move.kind != QuibMove.KIND_BURN or move.action.status == ChainAction.STATUS_CONFIRMED:
             try:
@@ -304,6 +309,122 @@ def _settle(move):
         elif move.kind == QuibMove.KIND_BURN:
             _set(quib, status=Quib.STATUS_BURNED)
         QuibMove.objects.filter(pk=move.pk).update(settled_at=timezone.now())
+
+
+# ---------- Upkeep ----------
+
+@practice_network()
+def pay_upkeep(garden, user, period, count):
+    """Pay from a wallet to keep a quib. All of it goes to the fund. Returns the Upkeep.
+
+    settled_at is empty while nobody knows yet whether the payment went through.
+    """
+    coin.require_open(garden)
+    game.visit(garden, user)
+    quib = game.current_quib(game.keeper_for(garden, user))
+    payment = coin._twice(lambda: _pay_upkeep(garden, user, quib, period, count))
+    settle(garden, user)
+    payment.refresh_from_db()
+    return payment
+
+
+def _pay_upkeep(garden, user, quib, period, count):
+    amount = _quote(game.keeper_for(garden, user), quib, period, count)
+    player = coin._payer_of(garden, user, amount)
+
+    def prepare(build, pot):
+        build.move(player, pot.change, garden.coin, amount)
+
+    def record(action):
+        keeper = game.locked_keeper(garden, user)
+        _check_moves_done(keeper)
+        if game.current_quib(keeper) != quib:
+            raise PracticeError('This quib is not in the game any more.')
+        _quote(keeper, quib, period, count)
+        Upkeep.objects.create(quib=quib, keeper=keeper, period=period, count=count, amount=amount, action=action)
+    action = coin._send(
+        garden, user, player, 'quibloom_upkeep',
+        f'Paid {proof.plain(amount)} {garden.coin_name} to keep {quib.asset} in {garden.title}', prepare, record,
+    )
+    return Upkeep.objects.select_related('action').get(action=action)
+
+
+def _quote(keeper, quib, period, count):
+    """The price of an upkeep payment that can be made now."""
+    try:
+        return upkeep.quote(keeper, quib, period, count)[0]
+    except game.GameError as exc:
+        raise PracticeError(str(exc)) from exc
+
+
+def _settle_upkeep(payment):
+    with transaction.atomic():
+        keeper = game.locked_keeper(payment.keeper.garden, payment.keeper.user)
+        # As in _settle.
+        if not Upkeep.objects.filter(pk=payment.pk, settled_at=None, action__status__in=_accepted()).exists():
+            return
+        # Also when it left from neglect in the meantime: then the time is of no use, but the record stays right.
+        seconds = upkeep.PERIODS[payment.period] * DAY * payment.count
+        upkeep.add_time(Quib.objects.get(pk=payment.quib_id), [
+            keeper.pet['last_time'], 'paid', seconds, payment.period, payment.count, proof.plain(payment.amount),
+            payment.action.txid,
+        ])
+        Upkeep.objects.filter(pk=payment.pk).update(settled_at=timezone.now())
+
+
+@undo_for('quibloom_upkeep')
+def _undo_upkeep(action):
+    """Take the time out again. The quib may be overdue at once, but it still has its days to pay late."""
+    payment = Upkeep.objects.select_related('quib__garden').get(action=action)
+    game.locked_keeper(payment.quib.garden, action.user)
+    quib = Quib.objects.get(pk=payment.quib_id)
+    for line in list(quib.upkeep_log):
+        if line[1] == 'paid' and line[6] == action.txid:
+            upkeep.remove_time(quib, line)
+    Upkeep.objects.filter(pk=payment.pk).update(settled_at=None)
+
+
+@practice_network()
+def leave_unpaid_quibs(garden=None, limit=20):
+    """Let quibs leave whose upkeep is unpaid for too long. Returns how many did. burn_departed() does the rest.
+
+    Nobody loses a quib while the fund cannot pay what they earned: it then gets another day.
+    """
+    # Before anything else, so that time in which the site was off does not count.
+    uptime.ensure()
+    gardens = Garden.objects.filter(status=Garden.STATUS_OPEN).select_related('pot')
+    if garden is not None:
+        gardens = gardens.filter(pk=garden.pk)
+    left = 0
+    for one in gardens:
+        latest = uptime.now().timestamp() - one.rules['upkeep_grace_days'] * DAY
+        due = one.quibs.filter(status=Quib.STATUS_PLAYING, paid_until__lte=latest).select_related('keeper__user')
+        due = list(due.order_by('paid_until')[:limit - left])
+        if not due:
+            continue
+        try:
+            fund = balance(one.pot.address, one.coin)
+        except PracticeError as exc:
+            logger.warning('The fund of Quibloom game %s could not be read, so no quib leaves: %s', one.pk, exc)
+            continue
+        left += sum(_let_leave(one, quib, fund) for quib in due)
+    return left
+
+
+def _let_leave(garden, quib, fund):
+    """Returns whether it left. What it depends on is looked at again under the lock."""
+    user = quib.keeper.user
+    with transaction.atomic():
+        keeper = game.locked_keeper(garden, user)
+        now = game.bring_up_to_date(keeper)
+        if game.current_quib(keeper) != quib:
+            return False
+        quib = game.current_quib(keeper)
+        earned = game.earned(keeper)
+        if keeper.garden.status == Garden.STATUS_OPEN and earned > max(fund, 0) and now >= upkeep.leaves_at(quib):
+            upkeep.hold(quib, now)
+            return False
+        return upkeep.leave_unpaid(keeper, quib, now)
 
 
 # ---------- Leaving for good ----------
@@ -368,25 +489,37 @@ def _burn(quib):
 def take_out(garden, user):
     """Send the asset of a player's quib to their wallet, with what was set aside for its leaving.
 
-    That pays the network fee. Time stands still for the quib from now on. Returns the Quib.
+    That pays the network fee. The transfer carries a record of all stats of the quib, and time
+    stands still for it from then on. Not possible while it is about to leave. Returns the Quib.
     """
     coin._require_ready(garden)
     game.visit(garden, user)
-    quib = game.current_quib(game.keeper_for(garden, user))
-    if quib is None or quib.status != Quib.STATUS_PLAYING:
-        raise PracticeError('You have no quib in this game that can be taken out.')
+    quib, stats = _stats_now(garden, user)
     player = user_party(user)
+    # Slow, so not while the player's row is locked. record() checks that it still holds.
+    try:
+        cid = store_asset_metadata(stats)
+    except StorageUnavailable as exc:
+        raise PracticeError(
+            'The stats of your quib could not be saved, because file storage (IPFS) is off. '
+            'Nothing was sent, and your quib is still in the game. Try again later.'
+        ) from exc
 
     def record(action):
         keeper = game.locked_keeper(garden, user)
         _check_moves_done(keeper)
         if game.current_quib(keeper) != quib:
             raise PracticeError('This quib is not in the game any more.')
-        _set(quib, pet=_stop(keeper), status=Quib.STATUS_OUT)
+        current = game.current_quib(keeper)
+        # Refuses when it is about to leave.
+        pet = _stop(keeper, at=stats['taken_out'])
+        if proof.stats_record(current, pet, stats['taken_out']) != stats:
+            raise PracticeError('Something happened to your quib in the meantime. Please try again.')
+        _set(quib, pet=pet, status=Quib.STATUS_OUT, saved=stats, saved_cid=cid)
         QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_TAKE_OUT, keeper=keeper, action=action)
 
     def send(build, vault):
-        build.move(vault, player.change, quib.asset, 1)
+        build.move(vault, player.change, quib.asset, 1, message=cid)
         perform(user, 'quibloom_take_out', f'Took {quib.asset} out of {garden.title}', build, record=record)
     from_vault = VaultTransaction(quib, player.change)
     try:
@@ -401,6 +534,19 @@ def take_out(garden, user):
     return quib
 
 
+def _stats_now(garden, user):
+    """The quib that a player can take out, and its record. Its care is closed, so that the record is exact."""
+    with transaction.atomic():
+        keeper = game.locked_keeper(garden, user)
+        _check_moves_done(keeper)
+        at, quib = game.bring_up_to_date(keeper), game.current_quib(keeper)
+        problem = game.why_not_out(keeper, quib)
+        if problem:
+            raise PracticeError(problem)
+        proof.seal_care(keeper)
+        return quib, proof.stats_record(quib, keeper.pet, at)
+
+
 @undo_for('quibloom_take_out')
 def _undo_take_out(action):
     move = _move_of(action)
@@ -408,6 +554,7 @@ def _undo_take_out(action):
     move.quib.refresh_from_db()
     if move.quib.status == Quib.STATUS_OUT:
         game.resume_quib(keeper, move.quib)
+        _set(move.quib, saved={}, saved_cid='')
 
 
 @practice_network()
@@ -461,14 +608,23 @@ def _undo_bring_in(action):
     move.quib.refresh_from_db()
     # Before it was settled, it never came in.
     if move.quib.status == Quib.STATUS_PLAYING:
-        pet = _taken_back(keeper)
-        if pet:
-            _set(move.quib, pet=pet, status=Quib.STATUS_OUT)
+        if _taken_back(keeper):
+            _as_saved(move.quib)
 
 
-def _stop(keeper):
+def _as_saved(quib):
+    """The quib is in a wallet after all, just as its record says. Only upkeep that was paid since is kept."""
+    quib.refresh_from_db()
+    _set(quib, pet=quib.saved['pet'], status=Quib.STATUS_OUT)
+    known = (quib.saved['upkeep'] or {'log': []})['log']
+    for line in quib.upkeep_log[len(known):]:
+        if line[1] != 'paid':
+            upkeep.remove_time(quib, line)
+
+
+def _stop(keeper, at):
     try:
-        return game.stop_quib(keeper)
+        return game.stop_quib(keeper, at=at)
     except game.GameError as exc:
         raise PracticeError(str(exc)) from exc
 
@@ -477,7 +633,7 @@ def _taken_back(keeper):
     """The pet of a quib whose move failed after all, or None when it left in the meantime."""
     try:
         with transaction.atomic():
-            return game.stop_quib(keeper)
+            return game.stop_quib(keeper, undoing=True)
     except game.GameError:
         logger.exception('The quib of keeper %s could not be taken back.', keeper.pk)
         return None
@@ -504,6 +660,8 @@ def _check_moves_done(keeper):
     ).exclude(kind=QuibMove.KIND_BURN).exists()
     if is_moving:
         raise PracticeError('Your quib is still on its way. Try again in about a minute.')
+    if Upkeep.objects.filter(keeper=keeper, action__status__in=ChainAction.OPEN_STATUSES).exists():
+        raise PracticeError('Your last upkeep payment is still on its way. Try again in about a minute.')
 
 
 def _move_of(action):

@@ -5,6 +5,7 @@ extends UiScreen
 var heading: Label
 var adopt_button: Button
 var asset_line: Label
+var reason: Label
 var view: CreatureView
 var _time := 0.0
 
@@ -21,7 +22,8 @@ func _ready() -> void:
 	v.add_child(view)
 	heading = UiTheme.title("Your %s\nhas left for good" % who)
 	v.add_child(heading)
-	v.add_child(UiTheme.label("Two or more of its needs were empty for %s, so it went to look for light somewhere else. It will not come back." % UiWords.duration(Game.pet.leave_seconds), 16))
+	reason = UiTheme.label("", 16)
+	v.add_child(reason)
 	asset_line = UiTheme.label("", UiTheme.BODY, Color("ffd2c2"))
 	v.add_child(asset_line)
 	v.add_child(UiTheme.label("You can get another one whenever you are ready. Your collection is safe.", UiTheme.BODY, UiTheme.MUTED))
@@ -35,6 +37,10 @@ func _ready() -> void:
 
 
 func refresh() -> void:
+	var why := "Two or more of its needs were empty for %s" % UiWords.duration(Game.pet.leave_seconds)
+	if Game.quib.get("left_reason") == "unpaid":
+		why = "Its upkeep was not paid in time"
+	reason.text = "%s, so it went to look for light somewhere else. It will not come back." % why
 	asset_line.visible = not Game.quib.is_empty()
 	if asset_line.visible:
 		var state := "has been" if Game.quib.status == "burned" else "is being"

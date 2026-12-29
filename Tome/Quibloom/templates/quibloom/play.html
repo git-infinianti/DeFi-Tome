@@ -35,6 +35,9 @@
             {# Empty for a pet from before every pet was a quib. #}
             <section class="panel quib-card" id="quib-card">{% include "quibloom/_card.html" %}</section>
 
+            {# Empty for an egg, and in a game without upkeep. #}
+            <section class="panel quib-card" id="quib-upkeep">{% include "quibloom/_upkeep.html" %}</section>
+
             <section class="panel" id="earnings">
                 <h2>Your {{ coin }}</h2>
                 <div class="quib-amounts">
@@ -101,7 +104,7 @@
         </section>
     </div>
 
-    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. Looking after your quib and playing rounds cost nothing. Only collecting, buying and moving a quib have a network fee, which you pay in test EVR. If you run out of it, your quib is fine and your {{ coin }} waits.</p>
+    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. Feeding your quib and playing rounds need no payment. Collecting, buying, moving a quib, and paying upkeep from your wallet have a network fee, which you pay in test EVR. If you run out of it, your {{ coin }} waits for you.</p>
 </div>
 {% endwith %}
 <script src="{% static 'js/quibloom-page.js' %}"></script>

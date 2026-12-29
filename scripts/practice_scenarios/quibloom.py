@@ -759,6 +759,127 @@ def leaving(world):
     return action.fee_evr
 
 
+def upkeep_scene(world):
+    """Paying to keep a quib, from the wallet and from earned coins, its stats in a wallet, and not paying."""
+    from Practice.models import ChainAction
+    from Quibloom import coin, game, quibs, upkeep
+    from Quibloom.models import Keeper
+    from Quibloom.proof import check_leaving, check_stats
+    node, operator = world.node, world.operator
+    garden = coin.create_garden(
+        operator.user, title='Boarding house', coin_choice='existing', coin='APPLES', deposit='20', options=values(
+            per_catch='0.25', care_per_hour='0', grown_bonus='0', min_collect='1', upkeep_day='1', upkeep_week='5.25',
+            upkeep_first_days='1', upkeep_grace_days='1',
+        ),
+    )
+    world.confirm('quibloom_open')
+    play = Play(world, garden)
+    ann, bea = world.make_user('ann'), world.make_user('bea')
+    world.send_asset(operator, ann, 'APPLES', 10)
+    world.send_evr(operator, bea, Decimal(5))
+    world.mine()
+
+    def paid_for():
+        quib.refresh_from_db()
+        return round((quib.paid_until - Play.clock.timestamp()) / 86400, 6)
+
+    def keep_well(account, days):
+        """The quib is looked after, but nothing is paid."""
+        Play.clock += timedelta(days=days)
+        pet = {**play.keeper(account).pet, 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100,
+               'last_time': Play.clock.timestamp()}
+        Keeper.objects.filter(pk=play.keeper(account).pk).update(pet=pet, care_from=pet, care_log=[])
+
+    # A week from the wallet, to the last satoshi.
+    play.play(ann)
+    quib = game.current_quib(play.keeper(ann))
+    before = paid_for()
+    held, evr, shown = play.held(ann.address), node.evr(ann.address), coin.fee_estimates(garden, ann.user)
+    with at_clock():
+        payment = quibs.pay_upkeep(garden, ann.user, 'week', 1)
+    paid = world.confirm('quibloom_upkeep')
+    check(payment.settled_at and paid_for() - before == 7, f'the quib is paid for {paid_for()} days')
+    check((held - play.held(ann.address), play.held(play.pot)) == (Decimal('5.25'), Decimal('25.25')), 'the price is wrong')
+    check(evr - node.evr(ann.address) == paid.fee_evr and node.evr(play.pot) == 0, 'the fee is wrong')
+    check_estimates(shown, upkeep=paid.fee_evr)
+
+    # Two days from what was earned, without a transaction. The next proof shows it.
+    while play.earned(ann) < 4:
+        play.play(ann)
+    earned, before, sent = play.earned(ann), paid_for(), ChainAction.objects.count()
+    with at_clock():
+        upkeep.pay_from_earned(garden, ann.user, 'day', 2)
+    check((earned - play.earned(ann), ChainAction.objects.count() - sent) == (2, 0), 'it was not taken from what was earned')
+    check(abs(paid_for() - before - 2) < Decimal('0.001'), f'the quib is paid for {paid_for()} days')
+    payout = play.collect(ann)
+    world.confirm('quibloom_collect')
+    check(payout.amount == earned - 2, f'{payout.amount} was paid')
+    check('upkeep' in {entry['kind'] for entry in play.check_payout(payout, ann)['entries']}, 'the proof hides the upkeep')
+
+    # The transfer to the wallet carries the stats. Someone else goes on from them, a month later.
+    keep_well(ann, 0)
+    shown = coin.fee_estimates(garden, ann.user)
+    with at_clock():
+        quibs.take_out(garden, ann.user)
+    taken = world.confirm('quibloom_take_out')
+    check_estimates(shown, take_out=taken.fee_evr)
+    record = play.message_of(taken.txid)
+    quib.refresh_from_db()
+    check(record == quib.saved and check_stats(record, quib)[0] and record['asset'] == quib.asset, 'the stats are wrong')
+    left = paid_for()
+    world.send_asset(ann, bea, quib.asset, 1)
+    world.mine()
+    Play.clock += timedelta(days=30)
+    with at_clock():
+        quibs.bring_in(garden, bea.user, quib.asset)
+    world.confirm('quibloom_bring_in')
+    pet = play.keeper(bea).pet
+    check(all(pet[key] == value for key, value in record['pet'].items() if key != 'last_time'), 'it is another pet')
+    check(abs(paid_for() - left) < 0.001, 'what was paid does not count on')
+
+    # Overdue: it cannot be taken out. But it stays while the fund cannot pay what its player earned.
+    fund = play.held(play.pot)
+    play.credit(bea, fund + 5)
+    check(play.collect(bea).amount == fund, 'the fund was not emptied')
+    world.confirm('quibloom_collect')
+    keep_well(bea, paid_for() + 0.5)
+
+    def leave():
+        with at_clock():
+            return quibs.leave_unpaid_quibs(garden)
+    with at_clock():
+        refused('upkeep is not paid', quibs.take_out, garden, bea.user)
+    check((leave(), paid_for()) == (0, -0.5), 'it did not get its days to pay late')
+    keep_well(bea, 1)
+    check((leave(), paid_for(), play.held(play.pot)) == (0, 0, 0), 'it was not held while the fund was empty')
+    check(quib.upkeep_log[-1][1] == 'held' and quib.status == 'playing', f'the log is {quib.upkeep_log}')
+    with at_clock():
+        upkeep.pay_from_earned(garden, bea.user, 'day', 2)
+    check((paid_for(), play.earned(bea)) == (2, 3), 'it was not saved with earned coins')
+
+    # With coins in the fund again, not paying ends it.
+    coin.deposit(operator.user, garden, '10')
+    world.confirm('quibloom_deposit')
+    keep_well(bea, 3.5)
+    check(leave() == 1 and paid_for() <= -1 and quib.left_reason == 'unpaid', 'it did not leave')
+    evr = node.evr(bea.address)
+    check(quibs.burn_departed(garden) == 1, 'it was not sent to be burned')
+    burned = world.confirm('quibloom_burn')
+    check(node.evr(bea.address) - evr == quibs.BURN_RESERVE - burned.fee_evr, 'the rest of the reserve did not come back')
+    check(node.asset(play.burn, quib.asset) == 1, 'the asset was not burned')
+    document = play.message_of(burned.txid)
+    ok, findings = check_leaving(document)
+    check(ok and document['reason'] == 'unpaid', f'the proof is not right: {findings}')
+    document['upkeep_log'][1][5] = '0.01'
+    check(not check_leaving(document)[0], 'another price was believed')
+    check(coin.garden_stats(garden)['upkeep'] == Decimal('5.25'), 'the upkeep is not in the numbers')
+    return paid.fee_evr, taken.fee_evr, burned.fee_evr
+
+
+def at_clock():
+    return patch('Quibloom.game.timezone.now', lambda: Play.clock)
+
+
 def _last_care(play, account):
     from django.db import transaction
     from Quibloom import game, proof
@@ -800,6 +921,7 @@ def run(world):
     stats = everything_adds_up(meadow)
     quib_fees = quibs_as_assets(meadow)
     leaving_fee = leaving(world)
+    upkeep_fees = upkeep_scene(world)
     outage(meadow)
     check([world.node.evr(play.pot) for play in (meadow, orchard)] == [BAIT, BAIT], 'a game paid a fee')
     return (
@@ -807,5 +929,6 @@ def run(world):
         f'collect that joins small payments {join_fee}; {fakes} forged proofs refused; {served} payouts fit in one block; '
         f'{stats["burned"].normalize():f} Spark burned; '
         f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
-        f'bring in {quib_fees[3]}, burn {leaving_fee}'
+        f'bring in {quib_fees[3]}, burn {leaving_fee}; '
+        f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}'
     )

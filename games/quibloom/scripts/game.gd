@@ -44,6 +44,9 @@ var needs_quib: bool = false
 ## The asset that the pet is: {"id", "asset", "status", "name", "rarity", "rarity_name", "looks"}. Name and
 ## rarity are null while it is an egg. Empty for a pet from before there were quibs.
 var quib: Dictionary = {}
+## How far the upkeep of the quib is paid: {"paid_until", "leaves_at"} and more, in the time of the
+## site. Empty where nothing has to be paid.
+var upkeep: Dictionary = {}
 ## What happens to a quib that is not cared for, in the words of the site.
 var burn_rule: String = ""
 ## What the site says about this game. An admin chose it. Amounts of the coin are text, because
@@ -227,6 +230,26 @@ func adopt() -> void:
 	site.tell({"quibloom": "adopt"})
 
 
+## The page around the game takes the upkeep.
+func pay_upkeep() -> void:
+	site.tell({"quibloom": "upkeep"})
+
+
+## Seconds until the upkeep is due, below 0 once it is overdue. INF where nothing has to be paid.
+func upkeep_left() -> float:
+	return upkeep.paid_until - _upkeep_time() if upkeep else INF
+
+
+## Seconds until the quib leaves because its upkeep is overdue, or -1 while it is not.
+func unpaid_left() -> float:
+	return maxf(upkeep.leaves_at - _upkeep_time(), 0.0) if upkeep_left() <= 0.0 else -1.0
+
+
+## While time stands still for the pet, it does for the upkeep too.
+func _upkeep_time() -> float:
+	return now() if blocked() == "" else float(_state.now)
+
+
 ## A new quib is paid for, and its egg is on the way.
 func is_making() -> bool:
 	return quib.get("status") == "making"
@@ -373,6 +396,7 @@ func _on_lost(action: Dictionary, why: String) -> void:
 func _read_game() -> void:
 	needs_quib = _state.needs_quib
 	burn_rule = _state.burn_rule
+	upkeep = _state.upkeep if _state.upkeep else {}
 	_read_quib(_state.quib if _state.quib else {})
 	if is_making():
 		_until_fetch = minf(_until_fetch, FETCH_MAKING)

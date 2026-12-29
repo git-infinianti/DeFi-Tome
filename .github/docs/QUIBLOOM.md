@@ -50,8 +50,9 @@ any of them after quibs were made:** older draws can't be repeated any more.
 ### Leaving for good
 
 A quib with two or more empty needs for 24 hours in a row (an option) leaves, and its asset is
-burned. The player gets no refund and keeps what was earned. Before burning, the site plays the
-last stretch of care again, and burns only if the pet leaves in that too. The record goes to IPFS,
+burned. The player gets no refund and keeps what was earned. A quib whose upkeep stays unpaid leaves in the
+same way, see [below](#upkeep). Before burning, the site plays the
+last stretch of care again, or adds up the upkeep, and burns only if the quib leaves in that too. The record goes to IPFS,
 the burn carries its hash, and the page of the quib shows both. The EVR that was set aside pays the
 fee, and what is left of it goes back to the player in the same transaction. If the network ever
 asks for more than that, or IPFS is off, the burn waits.
@@ -71,19 +72,59 @@ off: pets can still be looked after then, but nothing can be bought. Pause the g
 
 While a quib plays, the game holds its asset, at an address of its own together with the EVR that was
 set aside. That way the site can burn it. The player can take a quib or an egg out to their own
-wallet at any time. The EVR set aside pays that fee, and the rest of it comes along. In a wallet
+wallet, **except while it is about to leave**: with two or more empty needs, or with unpaid upkeep. The EVR set aside pays that fee, and the rest of it comes along. In a wallet
 time stands still for the quib: it earns nothing and can't be burned. Whoever holds it can bring it
 back into the same game, if they have no quib there. They pay the network fee and set 0.04 test EVR
 aside again.
 
+The stats go along: age, stage, needs, food eaten, average care and the upkeep that is still paid.
+They are stored on IPFS, the transfer to the wallet carries the hash, and the page of the quib shows
+them. Back in the game, it goes on from exactly these. If IPFS is off, nothing is moved.
+
 ## What it costs a player from day to day
 
-Nothing. Hatching, care, rounds and growing up are kept by the site and need no transaction. Only
-collecting, buying and moving a quib have a network fee.
+Hatching, care, rounds and growing up are kept by the site and need no payment. Upkeep does, in the
+coin of the game. Collecting, buying, moving a quib and paying upkeep from a wallet also have a
+network fee in test EVR. The player pays it.
 
-A player without EVR never loses a quib over it. What they earned waits until they can pay the fee
-for collecting it. The daily gift is free where the game has it. A quib that is about to leave gets
+A player without EVR can still pay upkeep from what they earned, and the rest waits until they can
+pay the fee for collecting it. The daily gift is free where the game has it. A quib that is about to leave gets
 one free helping when its player has nothing for the need that is empty.
+
+### Upkeep
+
+| Time | Default price |
+|---|---|
+| 1 day | 10 |
+| 1 week | 60 |
+| 30 days | 220 |
+| 365 days | 2,400 |
+
+These are options of a game. A price of 0 means that this time is not offered, and one of them has to
+be above 0. Games opened before there was upkeep have none.
+
+- **Paying:** players choose a time, 1 to 12 of it at once, up to 2 years ahead. They pay from their
+  wallet, or from coins they earned and did not collect. Nothing is ever taken by itself.
+- **When:** the first 3 days after hatching are included (an option). Time doesn't count for an egg,
+  in a wallet, in a paused game or during an outage.
+- **Not paid in time:** the player has 3 more days (an option), with a warning and the date in the
+  game and on its page. The days that are late have to be paid too. After that the quib leaves for good.
+- **It doesn't leave** while the fund holds less than its player has earned, while a payment is on
+  its way, or while the node can't be asked.
+
+## When a coin runs out
+
+The supply of a new coin is fixed. All of it starts in the fund, and no more can be made. Purchases
+return part of their price and destroy the rest, and upkeep returns all of it. If more is earned than
+comes back, the fund can still run empty. Then nothing is lost:
+
+- Collecting waits. Earned coins stay counted, and are paid once the fund has enough again. That
+  takes upkeep from wallets, purchases, or a deposit by an admin on the page of the game.
+- Earned coins can still pay upkeep. That needs no coins from the fund.
+- No quib leaves for unpaid upkeep while the fund owes its player more than it holds. It gets 24 more
+  hours each time.
+
+Destroyed coins never come back. A game with a high part destroyed therefore needs more deposits.
 
 ## How coins move
 
@@ -91,6 +132,8 @@ one free helping when its player has nothing for the need that is empty.
   the player pays the fee.
 - **Buying** is one transaction from the player: the chosen part to the network's burn address,
   the rest to the fund.
+- **Upkeep** from a wallet is one transaction from the player to the fund. From earned coins nothing
+  is sent: they stay in the fund, and the next payout is that much smaller.
 - The site's database holds the pets, the bags and what was earned but not collected.
   Balances are read from the network.
 
@@ -120,7 +163,8 @@ What it does **not** show:
 - **The site holds the keys** of every fund, of every quib in play and of every player's wallet.
 - The site knows its secret before the player chooses a word. It can't change the draw after that,
   but the player has to trust that it doesn't refuse a draw it dislikes.
-- When a fund is empty, collecting waits until players spend coins or an admin adds some.
+- That a coin can run out, see [above](#when-a-coin-runs-out).
+- Nobody is told by mail that upkeep is due. Players see it when they visit.
 - Proofs are public, and show when somebody played and which address was paid.
 
 ## Unfinished transactions
@@ -136,5 +180,5 @@ waiting for a visit.
     python scripts/e2e_practice.py --evrmored /path/to/evrmored --only quibloom
 
 Not tested yet: a real IPFS node (the checks use one in memory), the public test network (they use
-a private one), Evrmore 2.0, several web server processes under load, and a long outage of a
+a private one), Evrmore 2.0, upkeep over real days (the checks move the clock), several web server processes under load, and a long outage of a
 server that is in use.

@@ -28,7 +28,7 @@
         <h2>What it was earned with</h2>
         <div class="table-wrap quib-lines"><table>
             <thead><tr><th>For</th><th>What happened</th><th>{{ garden.coin_name }}</th></tr></thead>
-            <tbody>{% for kind, text, earned in lines %}<tr><td>{{ kind }}</td><td>{{ text }}</td><td>{{ earned|amount }}</td></tr>{% endfor %}</tbody>
+            <tbody>{% for kind, text, earned, is_spent in lines %}<tr><td>{{ kind }}</td><td>{{ text }}</td><td>{% if is_spent %}−{% endif %}{{ earned|amount }}</td></tr>{% endfor %}</tbody>
         </table></div>
     </section>
     {% endif %}

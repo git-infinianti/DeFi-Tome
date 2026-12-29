@@ -53,9 +53,9 @@
             <h2>Coin</h2>
             <p class="muted">What players earn and pay with.</p>
             {% if form.coin_choice.errors %}<p class="quib-error" id="id_coin_choice_error">{{ form.coin_choice.errors.0 }}</p>{% endif %}
-            <div class="quib-choice" role="radiogroup" aria-label="Coin">
-                <label><input type="radio" name="coin_choice" value="new" id="coin_new"{% if form.coin_choice.value != 'existing' %} checked{% endif %}><span><strong>A new coin</strong>Made for this game. Costs 100 test EVR.</span></label>
-                <label><input type="radio" name="coin_choice" value="existing" id="coin_existing"{% if form.coin_choice.value == 'existing' %} checked{% endif %}><span><strong>A coin you have</strong>Any coin in your wallet, or EVR.</span></label>
+            <div class="picks quib-coin-choice" role="radiogroup" aria-label="Coin">
+                <label class="pick"><input type="radio" name="coin_choice" value="new" id="coin_new"{% if form.coin_choice.value != 'existing' %} checked{% endif %}><span class="pick-text"><strong>A new coin</strong>Made for this game. Costs 100 test EVR.</span></label>
+                <label class="pick"><input type="radio" name="coin_choice" value="existing" id="coin_existing"{% if form.coin_choice.value == 'existing' %} checked{% endif %}><span class="pick-text"><strong>A coin you have</strong>Any coin in your wallet, or EVR.</span></label>
             </div>
             <div class="quib-if-new">
                 {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}

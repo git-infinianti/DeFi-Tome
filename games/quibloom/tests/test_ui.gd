@@ -170,6 +170,7 @@ func _run() -> void:
 	await test_items()
 	await test_sleep()
 	await test_warning_and_leave()
+	await test_upkeep()
 	await test_evolve()
 	await test_collection()
 	await test_skips_and_back()
@@ -635,6 +636,7 @@ func test_warning_and_leave() -> void:
 	await until("gone")
 	check(not main.sheet_open(), "open panel closed")
 	check(main.screen.heading.text.replace("\n", " ") == "Your Minquib has left for good", "honest words")
+	check("needs were empty" in main.screen.reason.text, "says why")
 	check("is being destroyed" in main.screen.asset_line.text and site.quib.asset in main.screen.asset_line.text, "and says what happens to its asset")
 	await audit("gone")
 	site.quib.status = "burned"
@@ -643,6 +645,48 @@ func test_warning_and_leave() -> void:
 	await tap(main.screen.adopt_button)
 	await until("hatch")
 	check(site.told.has({"quibloom": "adopt"}), "a new one is paid for")
+
+
+func test_upkeep() -> void:
+	await fresh_baby()
+	var home: Control = main.screen
+	check(not home.upkeep_button.visible, "nothing to pay in a game without upkeep")
+	site.paid_until = site.now() + 30 * 3600.0
+	game.fetch()
+	check(not home.upkeep_button.visible and not home.banner.visible, "nothing to say while it is paid")
+	site.paid_until = site.now() + 5.5 * 3600.0
+	game.fetch()
+	check(home.upkeep_button.visible and "due in 5 hours" in home.upkeep_button.text and not home.banner.visible, "a hint on the last day: " + home.upkeep_button.text)
+	await audit("home, upkeep due")
+	for need: String in ["food", "clean", "joy", "rest"]:
+		game.pet.set(need, 0.0)
+	game.net_armed = true
+	game.pet.night_timer = 3
+	game.changed.emit()
+	await audit("home, upkeep due and warning")
+	site.paid_until = site.now() - 1.0
+	game.fetch()
+	check("hours" in home.banner_time.text and "help it stay" in home.banner_help.text and "overdue" in home.upkeep_button.text, "the sooner reason comes first")
+	await audit("home, both warnings")
+	for need: String in ["food", "clean", "joy", "rest"]:
+		game.pet.set(need, 90.0)
+	site.paid_until = site.now() - 10.0
+	game.fetch()
+	check("in 2 days" in home.banner_time.text.replace("\n", " ") and "upkeep is overdue" in home.banner_help.text, "overdue in words: " + home.banner_time.text)
+	await audit("home, upkeep overdue")
+	site.paused = true
+	game.fetch()
+	check(not home.upkeep_button.visible and "paused" in home.banner_time.text, "nothing is due during a pause")
+	site.paused = false
+	game.fetch()
+	check(home.upkeep_button.visible, "and it is again after it")
+	await tap(home.upkeep_button)
+	check(site.told[-1] == {"quibloom": "upkeep"} and not home.banner.visible and not home.upkeep_button.visible, "the page takes the payment")
+	site.paid_until = site.now() - site.GRACE - 1.0
+	game.fetch()
+	await until("gone")
+	check("upkeep was not paid" in main.screen.reason.text, "says why it left")
+	await audit("gone, unpaid")
 
 
 func test_evolve() -> void:

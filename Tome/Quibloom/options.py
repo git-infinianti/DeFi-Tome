@@ -21,9 +21,11 @@ class Option:
     low: object = 0
     high: object = 1_000_000
     help: str = ''
+    # For games from before there was this option, when that is not the default.
+    missing: object = None
 
 
-REWARDS, SHOP, PET, QUIBS = 'Rewards', 'Shop', 'Pet', 'Quibs'
+REWARDS, SHOP, PET, QUIBS, UPKEEP = 'Rewards', 'Shop', 'Pet', 'Quibs', 'Upkeep'
 
 OPTIONS = (
     Option('care_per_hour', REWARDS, 'Good care, per hour', COIN, Decimal(2),
@@ -48,6 +50,14 @@ OPTIONS = (
     Option('chance_rare', QUIBS, 'Chance of a rare quib', PERCENT, 13, 0, 100),
     Option('chance_epic', QUIBS, 'Chance of an epic quib', PERCENT, 6, 0, 100),
     Option('chance_ultra', QUIBS, 'Chance of an ultra rare quib', PERCENT, 1, 0, 100),
+    *(Option(f'upkeep_{period}', UPKEEP, label, COIN, Decimal(price), help=text, missing=Decimal(0))
+      for period, label, price, text in (
+          ('day', 'To keep a quib for a day', 10, 'All upkeep goes to the reward fund. 0 means that this is not offered.'),
+          ('week', 'For a week', 60, ''), ('month', 'For 30 days', 220, ''), ('year', 'For 365 days', 2400, ''),
+      )),
+    Option('upkeep_first_days', UPKEEP, 'Days included with a new quib', WHOLE, 3, 0, 30, help='Counted from when it hatches.'),
+    Option('upkeep_grace_days', UPKEEP, 'Days to pay late', WHOLE, 3, 1, 30,
+           help='A quib that is still not paid for after these leaves for good, and its asset is destroyed.'),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 
@@ -65,6 +75,8 @@ def read(values, units):
     chosen = {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
     if sum(chosen[option.key] for option in OPTIONS if option.group == QUIBS) > 100:
         raise OptionError('Quibs: the four chances cannot be more than 100 together.')
+    if not any(chosen[option.key] > 0 for option in OPTIONS if option.group == UPKEEP and option.kind == COIN):
+        raise OptionError('Upkeep: set a price for at least one of day, week, month or year.')
     return chosen
 
 
@@ -96,8 +108,11 @@ def to_json(values):
 
 
 def from_json(stored):
-    """Stored options. An older game can miss some, which then have their default, and have others that are gone."""
-    chosen = {option.key: stored.get(option.key, option.default) for option in OPTIONS}
+    """Stored options. An older game can miss some, and have others that are gone."""
+    chosen = {
+        option.key: stored.get(option.key, option.default if option.missing is None else option.missing)
+        for option in OPTIONS
+    }
     return {
         option.key: Decimal(chosen[option.key]) if option.kind == COIN else chosen[option.key] for option in OPTIONS
     }

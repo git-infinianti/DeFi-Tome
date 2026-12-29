@@ -182,11 +182,7 @@
     white-space: nowrap;
 }
 
-.quib-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
-.quib-choice label { display: flex; gap: 0.75rem; margin: 0; padding: 1rem; border: 1px solid var(--app-line-strong); border-radius: var(--app-radius-sm); cursor: pointer; }
-.quib-choice label:has(:checked) { border-color: var(--app-accent); background: var(--app-accent-soft); }
-.quib-choice input { flex: none; margin-top: 0.2rem; }
-.quib-choice strong { display: block; color: var(--app-text); }
+.quib-coin-choice { margin: 1rem 0 1.5rem; }
 .quib-create:has(#coin_new:checked) .quib-if-existing,
 .quib-create:has(#coin_existing:checked) .quib-if-new { display: none; }
 
@@ -256,6 +252,23 @@
 .quib-gallery img { width: 100%; }
 .quib-gallery strong { overflow-wrap: anywhere; line-height: 1.3; }
 .quib-pages { display: flex; align-items: center; justify-content: center; gap: 1rem; }
+
+/* ---------- Upkeep ---------- */
+
+#quib-upkeep { scroll-margin-top: 84px; }
+#quib-upkeep:has(.is-soon) { border-color: var(--app-warning); }
+#quib-upkeep:has(.is-overdue) { border-color: var(--app-danger); background: var(--app-danger-soft); }
+.quib-alarm strong { display: block; color: var(--app-warning); }
+.is-overdue .quib-alarm strong { color: var(--app-danger); font-size: 1.1rem; }
+.quib-upkeep .picks { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
+.quib-upkeep .pick { padding: 0.7rem 0.8rem; }
+.quib-times { display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0 0.75rem; }
+.quib-times label { margin: 0; }
+.quib-times input { width: 5rem; }
+.quib-upkeep form > small { display: block; margin-top: 0.6rem; }
+.quib-card .explain .quib-error { margin-bottom: 1rem; }
+.quib-stats-saved { columns: 2 260px; column-gap: 2.5rem; }
+.quib-stats-saved > div { break-inside: avoid; }
 
 /* ---------- Casino lobby ---------- */
 

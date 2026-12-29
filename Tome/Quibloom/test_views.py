@@ -7,6 +7,7 @@ from unittest.mock import patch
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
 from django.core.cache import cache
+from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 
@@ -15,13 +16,13 @@ from Practice.models import ChainAction, LendingMarket, PracticeIssuer, TokenPoo
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
-from . import art, draw, game, options, proof, quibs, rules
+from . import art, draw, game, options, proof, quibs, rules, upkeep
 from .care import Pet
-from .models import Garden, Order, Payout, Quib, QuibMove
+from .models import Garden, Order, Payout, Quib, QuibMove, Upkeep
 
 STATS = {
     'supply': Decimal(1_000_000_000), 'pot': Decimal(999_000_000), 'burned': Decimal(250_000),
-    'paid_out': Decimal('750000.5'), 'players': 7,
+    'paid_out': Decimal('750000.5'), 'upkeep': Decimal(4321), 'players': 7,
 }
 
 
@@ -32,9 +33,12 @@ COST = {
     'wallet': Decimal(20), 'enough': True,
 }
 FEES = {
-    'collect': Decimal('0.00641'), 'buy': Decimal('0.0045'), 'take_out': Decimal('0.0045'),
+    'collect': Decimal('0.00641'), 'buy': Decimal('0.0045'), 'upkeep': Decimal('0.0043'), 'take_out': Decimal('0.0045'),
     'bring_in': Decimal('0.005'), 'wallet_evr': Decimal(3),
 }
+
+
+NO_UPKEEP = {f'upkeep_{period}': Decimal(0) for period in upkeep.PERIODS}
 
 
 class PageTestCase(TestCase):
@@ -50,10 +54,10 @@ class PageTestCase(TestCase):
         # No test may reach a node. Tests that need an answer replace these again.
         for name in ('garden_stats', 'wallet_amount', 'collect', 'buy', 'create_garden', 'deposit'):
             self.stand_in(f'coin.{name}', side_effect=NodeUnavailable('The node is off.'))
-        for name in ('cost', 'movable', 'adopt', 'take_out', 'bring_in'):
+        for name in ('cost', 'movable', 'adopt', 'take_out', 'bring_in', 'pay_upkeep'):
             self.stand_in(f'quibs.{name}', side_effect=NodeUnavailable('The node is off.'))
         self.fees = self.stand_in('coin.fee_estimates', return_value=FEES)
-        for name in ('coin.deliver_paid', 'quibs.settle', 'quibs.burn_departed'):
+        for name in ('coin.deliver_paid', 'quibs.settle', 'quibs.leave_unpaid_quibs', 'quibs.burn_departed'):
             self.stand_in(name)
         self.stand_in('views.refresh_actions')
         patcher = patch('Practice.page.refresh_actions')
@@ -108,6 +112,8 @@ class PageTestCase(TestCase):
             keeper.pet = pet.to_dict()
             keeper.care_from = keeper.pet if hatched else {}
             keeper.save()
+            if hatched:
+                upkeep.start(quib, NOW)
         if status != Quib.STATUS_OFFERED:
             self.move(quib, QuibMove.KIND_MAKE)
         return quib
@@ -319,14 +325,21 @@ class NewQuibTests(PageTestCase):
         for text in (
             '5 test EVR', '0.0125 test EVR', '0.04 test EVR', '5.0525 test EVR', 'Pay up to 5.0525 test EVR',
             'The network destroys them', 'All change comes back to your wallet',
-            game.burn_rule(self.meadow), 'You get no refund', 'site is down', 'the game holds its asset', 'Nothing from day to day',
-            'If you run out of test EVR, your quib is fine',
-            Quib.objects.get().commitment, 'I understand that my quib leaves for good if I neglect it',
+            game.burn_rule(self.meadow), 'You get no refund', 'site is down', 'the game holds its asset',
+            '<dt>1 day</dt><dd>10 Spark', '<dt>365 days</dt><dd>2,400 Spark', 'The first 3 days are included, counted from when it hatches',
+            'Nothing is ever taken by itself', 'you have 3 more days', 'Days that are late are paid too',
+            Quib.objects.get().commitment, 'I understand that my quib leaves for good if I neglect it or don\'t pay its upkeep',
         ):
             self.assertIn(text, page)
         for chance in (55, 25, 13, 6, 1):
             self.assertIn(f'<strong>{chance}%</strong>', page)
         self.assertNotIn(Quib.objects.get().secret, page)
+
+    def test_a_game_without_upkeep_does_not_speak_of_it(self):
+        free = self.garden('Free', **NO_UPKEEP)
+        page = self.page('quibloom_new', free.pk)
+        self.assertIn('Nothing from day to day', page)
+        self.assertNotIn('pkeep', page)
 
     def test_looking_twice_gives_the_same_offer(self):
         self.page('quibloom_new', self.meadow.pk)
@@ -526,7 +539,7 @@ class QuibTests(PageTestCase):
                 answer = self.client.get(reverse('quibloom_wallet', args=[self.meadow.pk])).json()
             self.assertEqual(answer['amount'], '3')
             self.assertIn(f'value="{out.asset}"', answer['card'])
-        self.assertEqual(answer['fees'], {'collect': '0.0065', 'buy': '0.0045', 'wallet_evr': '3'})
+        self.assertEqual(answer['fees'], {'collect': '0.0065', 'buy': '0.0045', 'upkeep': '0.0043', 'wallet_evr': '3'})
         self.assertIn('about 0.005 test EVR and set 0.04 aside', answer['card'])
         self.assertNotIn('disabled', answer['card'])
         burn.assert_called_once()
@@ -559,8 +572,134 @@ class QuibTests(PageTestCase):
             self.assertIn(quib.asset, page)
             for secret in (quib.secret, quib.looks_key, quib.traits['coat'] + '&#x27;', quib.metadata_cid):
                 self.assertNotIn(secret, page)
-        for name in ('quibmove', 'outage'):
+        for name in ('quibmove', 'upkeep', 'outage'):
             self.page(f'admin:Quibloom_{name}_changelist')
+
+
+class UpkeepTests(PageTestCase):
+    def setUp(self):
+        super().setUp()
+        self.meadow = self.garden()
+        self.mine = self.quib(self.meadow)
+        self.url = reverse('quibloom_upkeep', args=[self.meadow.pk])
+
+    def at(self, days):
+        """So many days after hatching, with a pet that was well all the time."""
+        moment = NOW + days * DAY
+        keeper = game.keeper_for(self.meadow, self.user)
+        keeper.pet = {**keeper.pet, 'last_time': moment, 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100}
+        keeper.care_from = keeper.pet
+        keeper.save()
+        patcher = patch('Quibloom.uptime.timezone.now', return_value=datetime.fromtimestamp(moment, timezone.utc))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client.force_login(self.user)  # the last login is over by now
+        return self.page('quibloom', self.meadow.pk)
+
+    def earn(self, amount):
+        keeper = game.keeper_for(self.meadow, self.user)
+        keeper.earned_sats = amount * proof.SATS
+        keeper.save()
+
+    def test_paid(self):
+        page = self.at(1)
+        self.assertIn('Paid until <strong>January 18, 2027, 08:00 UTC', page)
+        for text in ('data-days="7" data-price="60"', 'Pay from what you earned', 'Pay from your wallet', '365 days'):
+            self.assertIn(text, page)
+        self.assertNotIn('role="alert"', page)
+        self.assertIn('<button type="submit" class="btn-secondary">Take it out', page)
+
+    def test_due_within_a_day(self):
+        page = self.at(2.5)
+        self.assertIn('Upkeep is due on January 18, 08:00 UTC', page)
+        self.assertIn('<button type="submit" class="btn-secondary">Take it out', page)
+
+    def test_overdue(self):
+        page = self.at(4.5)
+        self.assertIn('Your quib leaves for good on January 21, 08:00 UTC', page)
+        self.assertIn('Pay for 2 days or more to be up to date again', page)
+        self.assertIn('id="upkeep-count" value="2"', page)
+        self.assertIn(game.why_not_out(game.keeper_for(self.meadow, self.user), Quib.objects.get()), page)
+        self.assertIn('<button type="submit" class="btn-secondary" disabled>Take it out', page)
+
+    def test_nothing_to_pay(self):
+        self.assertNotIn(self.url, self.client.get(reverse('quibloom', args=[self.garden('Empty').pk])).content.decode())
+        free = self.garden('Free', **NO_UPKEEP)
+        self.quib(free)
+        self.assertNotIn(reverse('quibloom_upkeep', args=[free.pk]), self.page('quibloom', free.pk))
+        Garden.objects.filter(pk=self.meadow.pk).update(status=Garden.STATUS_PAUSED)
+        page = self.page('quibloom', self.meadow.pk)
+        self.assertIn('time stands still for your quib', page)
+        self.assertNotIn(self.url, page)
+
+    def test_from_what_was_earned(self):
+        self.at(1)
+        self.earn(100)
+        response = self.client.post(self.url, {'period': 'week', 'count': '1', 'from': 'earned'})
+        self.assertRedirects(response, reverse('quibloom', args=[self.meadow.pk]) + '#quib-upkeep', fetch_redirect_response=False)
+        self.assertIn('You paid 60 Spark. Your quib is paid until January 25, 2027.', self.said(response))
+        self.assertEqual(game.earned(game.keeper_for(self.meadow, self.user)), 40)
+
+    def test_strange_wishes_are_refused(self):
+        self.at(1)
+        self.earn(10_000)
+        for period, count in (('week', '0'), ('week', '13'), ('week', '1.5'), ('week', '9' * 5000), ('hour', '1'), ('', '')):
+            self.client.post(self.url, {'period': period, 'count': count, 'from': 'earned'})
+        self.assertFalse(Upkeep.objects.exists())
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_from_the_wallet(self):
+        self.at(1)
+        paid = Upkeep(quib=self.mine, amount=Decimal(120), action=self.action(ChainAction.STATUS_SENT))
+        pay = self.stand_in('quibs.pay_upkeep', return_value=paid)
+        wish = {'period': 'week', 'count': '2', 'from': 'wallet'}
+        asked = self.client.post(self.url, wish)
+        self.assertContains(asked, '14 more days for your quib: 120 Spark plus a small network fee.')
+        self.assertContains(asked, 'name="from" value="wallet"')
+        pay.assert_not_called()
+        confirm_password_recently(self.client)
+        self.assertIn('The time is added once the payment is through', self.said(self.client.post(self.url, wish)))
+        pay.assert_called_once_with(self.meadow, self.user, 'week', 2)
+
+    def test_the_wallet_brings_the_panel(self):
+        self.stand_in('coin.wallet_amount', return_value=Decimal(3))
+        order = []
+        for name in ('leave_unpaid_quibs', 'burn_departed'):
+            self.stand_in(f'quibs.{name}', side_effect=lambda *args, name=name, **kwargs: order.append(name))
+        self.at(1)
+        answer = self.client.get(reverse('quibloom_wallet', args=[self.meadow.pk])).json()
+        self.assertIn('Paid until', answer['upkeep'])
+        self.assertEqual(order, ['leave_unpaid_quibs', 'burn_departed'])
+
+    def test_one_that_left_because_nobody_paid(self):
+        self.at(7)
+        with transaction.atomic():
+            keeper = game.locked_keeper(self.meadow, self.user)
+            self.assertTrue(upkeep.leave_unpaid(keeper, game.current_quib(keeper)))
+        self.assertIn('because its upkeep was not paid', self.page('quibloom', self.meadow.pk))
+        page = self.page('quibloom_quib', self.mine.pk)
+        for text in ('Left for good, because its upkeep was not paid', 'its upkeep was paid until', art.title(self.mine.traits)):
+            self.assertIn(text, page)
+        self.assertNotIn('neglected', page)
+        # Also when there was no care left to keep.
+        Quib.objects.update(left_entry=None)
+        cache.clear()
+        self.assertIn(art.title(self.mine.traits), self.page('quibloom_quib', self.mine.pk))
+
+    def test_the_stats_it_was_taken_out_with(self):
+        self.at(1)
+        with transaction.atomic():
+            keeper = game.locked_keeper(self.meadow, self.user)
+            quib = game.current_quib(keeper)
+            quib.saved = proof.stats_record(quib, keeper.pet, keeper.pet['last_time'])
+            quib.pet, quib.saved_cid, quib.status = keeper.pet, 'QmStats', Quib.STATUS_OUT
+            quib.save()
+        page = self.page('quibloom_quib', quib.pk)
+        for text in ('Its stats when it was taken out', 'QmStats', 'exactly these stats', '<dt>Food</dt>', '2.0 days'):
+            self.assertIn(text, page)
+        self.assertNotIn('Wrong', page)
+        Quib.objects.update(status=Quib.STATUS_PLAYING)
+        self.assertNotIn('exactly these stats', self.page('quibloom_quib', quib.pk))
 
 
 class PublicPageTests(PageTestCase):
@@ -578,11 +717,11 @@ class PublicPageTests(PageTestCase):
         garden = self.garden()
         self.stand_in('coin.garden_stats', return_value=STATS)
         page = self.page('quibloom_coin', garden.pk)
-        for number in ('999,000,000', '250,000', '750,000.5', '7'):
+        for number in ('999,000,000', '250,000', '750,000.5', '4,321', '7'):
             self.assertIn(f'<dd class="stat-value">{number}</dd>', page)
         self.assertIn(reverse('explorer_asset_detail', args=['PRACTICE/SPARK']), page)
         text = re.sub(r'<[^>]+>', ' ', page.partition('<main')[2].partition('</main>')[0])
-        self.assertLessEqual(len(text.split()), 350)
+        self.assertLessEqual(len(text.split()), 400)
 
     def test_the_node_is_off_or_the_game_is_new(self):
         self.assertIn('be read from the network right now', self.page('quibloom_coin', self.garden().pk))
@@ -595,6 +734,12 @@ class PublicPageTests(PageTestCase):
         self.assertNotIn('destroyed</strong>', page)
         self.assertNotIn('None', page)
         self.assertIn(reverse('explorer'), page)
+
+    def test_what_happens_when_the_coins_run_out(self):
+        page = self.page('quibloom_coin', self.garden().pk)
+        for text in ('No more Spark is ever made', 'stays counted', 'still pay upkeep with it', 'leave for unpaid upkeep while'):
+            self.assertIn(text, page)
+        self.assertNotIn('pkeep', self.page('quibloom_coin', self.garden('Free', **NO_UPKEEP).pk))
 
     def test_only_places_that_exist_are_linked(self):
         garden = self.garden()
@@ -763,6 +908,14 @@ class CreateTests(PageTestCase):
         wrong, _response = self.errors(chance_uncommon='80', chance_rare='20', chance_epic='3', chance_ultra='1')
         self.assertEqual(list(wrong), ['chance_uncommon'])
         self.assertIn('Yours make 104.', wrong['chance_uncommon'][0])
+
+    def test_something_has_to_be_asked_for_keeping_a_quib(self):
+        free = {f'upkeep_{period}': '0' for period in upkeep.PERIODS}
+        wrong, _response = self.errors(**free)
+        self.assertEqual(list(wrong), ['upkeep_day'])
+        checked = self.client.post(self.address, self.typed(**{**free, 'upkeep_week': '5'}))
+        self.assertIn('quote', checked.context)
+        self.assertContains(checked, 'Not offered', count=3)
 
     def test_a_title_can_be_used_once(self):
         self.garden('quibloom')

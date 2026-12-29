@@ -27,6 +27,7 @@
                 <div><dt>In the reward fund</dt><dd>{{ stats.pot|amount }} {{ coin }}</dd></div>
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
                 <div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>
+                <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ coin }}</dd></div>
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
                 <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>

@@ -49,6 +49,11 @@ static func duration(seconds: float) -> String:
 	return "%s %s" % [count(hours, "hour"), count(minutes, "minute")]
 
 
+## The same for longer times, which nobody counts in hours.
+static func days(seconds: float) -> String:
+	return count(int(seconds / 86400.0), "day") if seconds >= 2.0 * 86400.0 else duration(seconds)
+
+
 static func age(pet: Pet) -> String:
 	return "Day %d" % (int(pet.age_seconds / 86400.0) + 1)
 
