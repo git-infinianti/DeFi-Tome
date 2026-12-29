@@ -1,4 +1,10 @@
 import importlib.util
+import sys
+import tempfile
+import time
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 from unittest import mock
 
 from cryptography.fernet import Fernet
@@ -63,3 +69,58 @@ class PublicSiteSettingsTests(SimpleTestCase):
         ):
             self.script.main()
         prepare.assert_not_called()
+
+
+class TunnelTests(SimpleTestCase):
+    def setUp(self):
+        self.script = load_script()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.script.ENV_FILE = self.folder / '.env'
+        self.script.TUNNEL_LOG = self.folder / 'tunnel.log'
+
+    def run_tunnel(self, code, until):
+        """Run Python code in place of cloudflared until the output contains some text."""
+        tunnel = self.script.Tunnel('cloudflared', 'the-token', 'tome.example')
+        tunnel.command = [sys.executable, '-u', '-c', code]
+        output = StringIO()
+        with redirect_stdout(output):
+            tunnel.start()
+            try:
+                deadline = time.monotonic() + 20
+                while until not in output.getvalue() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+            finally:
+                tunnel.stop()
+        self.assertIn(until, output.getvalue())
+        return tunnel
+
+    def test_the_tunnel_gets_the_token_and_stops_with_the_site(self):
+        tunnel = self.run_tunnel(
+            'import os, time; assert os.environ["TUNNEL_TOKEN"] == "the-token"; '
+            'print("INF Registered tunnel connection"); time.sleep(60)',
+            'The tunnel is connected. Open https://tome.example',
+        )
+        self.assertIsNotNone(tunnel.process.wait(timeout=5))
+
+    def test_a_tunnel_that_stops_is_started_again(self):
+        self.run_tunnel('print("ERR no such host")', 'Trying again in 5 seconds')
+        self.assertIn('no such host', self.script.TUNNEL_LOG.read_text())
+
+    def test_a_rejected_token_is_not_tried_again(self):
+        tunnel = self.run_tunnel('print("Provided Tunnel token is not valid.")', 'rejects CLOUDFLARE_TUNNEL_TOKEN')
+        self.assertTrue(tunnel.stopping.is_set())
+
+    def test_the_site_runs_without_a_tunnel_when_the_token_or_program_is_missing(self):
+        with redirect_stdout(StringIO()) as output:
+            self.assertIsNone(self.script.make_tunnel('tome.example'))
+            self.script.ENV_FILE.write_text('CLOUDFLARE_TUNNEL_TOKEN="abc"\n')
+            with mock.patch.object(self.script, 'find_cloudflared', return_value=None):
+                self.assertIsNone(self.script.make_tunnel('tome.example'))
+        self.assertIn('CLOUDFLARE_TUNNEL_TOKEN is not in .env', output.getvalue())
+        self.assertIn('brew install cloudflared', output.getvalue())
+        with mock.patch.object(self.script, 'find_cloudflared', return_value='/bin/cloudflared'):
+            tunnel = self.script.make_tunnel('tome.example')
+        self.assertEqual(tunnel.environment['TUNNEL_TOKEN'], 'abc')
+        self.assertNotIn('abc', tunnel.command)

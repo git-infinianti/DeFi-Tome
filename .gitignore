@@ -9,6 +9,7 @@ db.sqlite3
 Tome/staticfiles/
 deploy/backups/
 /backups/
+/tunnel.log
 evrmore_auth.sqlite3
 migrations/
 __pycache__/

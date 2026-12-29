@@ -142,8 +142,10 @@ fill in the `RPC_` settings in `.env`. Mainnet sending also needs `MAINNET_BROAD
    `runserver` with debug on must not be public. The script serves the site with debug off
    and adds any missing secrets to `.env`, after a backup. Existing wallets stay readable,
    and `manage.py runserver` still works for local use while the script is stopped.
-2. On the same computer, install `cloudflared` and run the command that your tunnel's page
-   in Cloudflare shows for your system.
+2. On the same computer, install `cloudflared` (`brew install cloudflared` on a Mac) and
+   set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` to your tunnel's token. The script then starts
+   the tunnel with the site and stops it with the site. What `cloudflared` says is in
+   `tunnel.log`. If you already installed `cloudflared` as a service, you can leave it running.
 3. Set the service URL of the tunnel's route to `http://localhost:8000`.
 
 ### With a free address
