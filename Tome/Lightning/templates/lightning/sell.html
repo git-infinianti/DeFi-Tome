@@ -2,17 +2,24 @@
 {% load site_tags %}
 {% block title %}Sell for Bitcoin{% endblock %}
 {% block heading %}Sell for Bitcoin{% endblock %}
-{% block lead %}Set a price once and share the link. Each sale then runs by itself, and the bitcoin arrives in your own Lightning node.{% endblock %}
+{% block lead %}Set a price once and share the link. Each sale then runs by itself{% if is_held %}, and you can move the bitcoin to your wallet here{% elif has_node %}, and the bitcoin arrives in the Lightning node{% endif %}.{% endblock %}
 {% block lightning %}
 {% if not has_node %}
 <section class="card">
-    <h2>First, a place for the bitcoin to arrive</h2>
+    <h2>Selling is not switched on yet</h2>
     {% if node_problem %}<p class="alert alert-warning" role="alert">{{ node_problem }}</p>{% endif %}
-    <p>Bitcoin from a sale goes straight to you and never passes through this site. For that you need a Lightning node: a program, running on your own computer or rented online, that receives Lightning payments for you.</p>
-    <p>Buying does not need one. It only takes a wallet app.</p>
-    <a class="btn btn-primary" href="{% url 'lightning_node' %}">Connect a Lightning node</a>
+    <p>This site can't pay sellers yet. Buying already works, and only takes a wallet app.</p>
+    <a class="btn btn-primary" href="{% url 'lightning_home' %}">See what is for sale</a>
+    <details class="explain">
+        <summary>I run my own Lightning node</summary>
+        <p>Then you can sell now. The bitcoin goes straight to your node, without passing through this site.</p>
+        <a class="btn" href="{% url 'lightning_node' %}">Connect my node</a>
+    </details>
 </section>
 {% else %}
+{% if user.is_staff and only_staff_can_sell %}
+<p class="alert alert-warning">Only staff accounts can sell right now. To let everyone sell, run <code>python scripts/setup_lightning.py</code> once more on the computer of this site, then restart the site.</p>
+{% endif %}
 {% if missing_asset %}
 <p class="alert alert-warning">{% if missing_is_special %}{{ missing_asset }} can't be sold here. Only ordinary coins and items can.{% else %}You don't have {{ missing_asset }} on the test network, or less than one whole.{% endif %}</p>
 {% endif %}
@@ -44,6 +51,13 @@
                 <small>This makes the item, price, quantities and a code for this listing public on servers outside this site, where copies can stay after you end it. Your username and note are not sent.</small>
             </div>
             {% endif %}
+            <h3>What each sale costs you</h3>
+            <dl class="lightning-facts">
+                <div><dt>Goes to the buyer</dt><dd>1 test EVR</dd></div>
+                <div><dt>Evrmore network fee</dt><dd>usually 0.01 test EVR</dd></div>
+                {% if is_held and upkeep_percent %}<div><dt>Running the site's Lightning node</dt><dd>{{ upkeep_percent|amount }}% of the price</dd></div>{% endif %}
+                {% if is_held %}<div><dt>Moving bitcoin to your wallet</dt><dd>about 300 sats each time</dd></div>{% endif %}
+            </dl>
             <button type="submit" class="btn">Put it up for sale</button>
         </form>
     </section>
@@ -55,7 +69,17 @@
             <li>The buyer collects it, and the bitcoin becomes yours in the same moment.</li>
             <li>If the buyer doesn't collect it, the item comes back to your wallet and the payment goes back to them. This can take a few hours.</li>
         </ul>
-        <p class="muted">Every sale also sends 1 test EVR along with the item, so the buyer can cover the network fees, and you pay a small fee to send it. Keep some test EVR in your wallet.</p>
+        <p class="muted">The 1 test EVR pays the buyer's network fee for collecting the item, and they keep the rest. If they don't collect it, the EVR comes back to you with the item, less the fee for returning both. Keep some test EVR in your wallet.</p>
+        {% if is_held %}
+        <h3>Where your bitcoin goes</h3>
+        <p>This site receives it and holds it for you. Until you move it, you rely on whoever runs the site. From {{ min_payout|amount }} sats, one click under <a href="{% url 'lightning_mine' %}">My sales and purchases</a> sends it all to the bitcoin address in your wallet. You see the exact network fee first.</p>{% if upkeep_percent %}
+        <p>The site keeps {{ upkeep_percent|amount }}% of each sale, rounded up to a whole sat. Its node can only be paid through payment channels, which cost bitcoin to open, and this helps pay for them.</p>{% endif %}
+        <details class="explain">
+            <summary>I would rather use my own Lightning node</summary>
+            <p>If you run one, the bitcoin can go straight there instead. Nobody needs this to sell.</p>
+            <a class="btn btn-secondary" href="{% url 'lightning_node' %}">Connect my node</a>
+        </details>
+        {% endif %}
         <p class="muted">Until something sells, it stays in your wallet, and you can end the listing at any time.</p>
     </section>
 </div>

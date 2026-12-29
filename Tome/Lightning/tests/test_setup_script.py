@@ -219,6 +219,19 @@ class NodeTests(SetupScriptTestCase):
         question.assert_called_once()
         call.assert_not_called()
 
+    def test_a_channel_leaves_enough_for_sellers(self):
+        node = self.script.Node('signet')
+        with (
+            mock.patch.object(node, 'get', return_value={'confirmed_balance': '100000'}),
+            mock.patch.object(self.script, 'owed_to_sellers', return_value=30_000) as owed,
+        ):
+            self.script.keep_for_sellers(node, 70_000)
+            with self.assertRaisesMessage(self.script.SetupError, 'owes 30,000 sats'):
+                self.script.keep_for_sellers(node, 70_001)
+            for nothing in (0, None):
+                owed.return_value = nothing
+                self.script.keep_for_sellers(node, 100_000)
+
     def test_peer_addresses(self):
         key = '02' + 'AB' * 32
         self.assertEqual(self.script.parse_peer(f'{key}@[::1]:9735'), (key.lower(), '[::1]:9735'))

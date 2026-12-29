@@ -8,7 +8,7 @@ from . import models
 class ReadOnlyAdmin(admin.ModelAdmin):
     """Staff can look, but a trade only moves through seller.py and buyer.py. Keys are never shown."""
 
-    hidden = ('certificate', 'spend_tx', 'funding_tx')
+    hidden = ('certificate', 'spend_tx', 'funding_tx', 'raw_tx')
 
     def _is_hidden(self, field):
         return isinstance(field, EncryptedTextField) or field.name in self.hidden
@@ -46,6 +46,13 @@ class LightningSaleAdmin(ReadOnlyAdmin):
     list_display = ('id', 'asset_name', 'quantity', 'sats', 'status', 'error', 'created_at')
     list_filter = ('status',)
     search_fields = ('asset_name', 'payment_hash', 'funding_txid', 'spend_txid', 'lock_address')
+
+
+@admin.register(models.Payout)
+class PayoutAdmin(ReadOnlyAdmin):
+    list_display = ('id', 'user', 'sats', 'status', 'txid', 'error', 'created_at')
+    list_filter = ('status',)
+    search_fields = ('user__username', 'address', 'txid')
 
 
 @admin.register(models.LightningPurchase)

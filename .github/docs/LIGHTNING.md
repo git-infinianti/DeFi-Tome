@@ -22,13 +22,44 @@ If the buyer never collects, the asset goes back to the seller and the payment t
 
 | | |
 | --- | --- |
-| This site | The wallets of its users, with their Evrmore and test bitcoin, for buyers here the secret, and a key to the seller's node that can make and accept payments but not spend |
-| The seller's Lightning node | The bitcoin from sales |
+| This site | The wallets of its users, with their Evrmore and test bitcoin, for buyers here the secret, and the bitcoin from sales until the seller moves it to their wallet |
+| The seller's own Lightning node, if they connected one | The bitcoin from their sales. The site's key to it can make and accept payments but not spend |
 | The buyer's Lightning wallet | The buyer's bitcoin, until the payment is accepted |
 
 Buyer and seller need not trust each other. Both trust this site while they use it: whoever
 runs it holds the keys and the secrets. The site and the seller's node must also stay on during
 a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the wallets.
+
+## Who pays for what
+
+| Cost | Paid by |
+| --- | --- |
+| Evrmore fee for locking the item | The seller, from their wallet, with 1 EVR for the buyer |
+| Evrmore fee for collecting it | The buyer, out of that 1 EVR |
+| Evrmore fee for taking it back | The seller, out of that 1 EVR |
+| Lightning fee for the payment | The buyer's wallet app |
+| Bitcoin fee for a payout, or for sending test bitcoin | Whoever moves the bitcoin |
+| Opening and closing channels of the site's node | The operator, helped by the 1% from sellers who use it |
+
+## Paying sellers
+
+Anyone can sell without setting anything up. The site's own node receives the bitcoin, and the site
+owes it to the seller. Under **My sales and purchases** they see the amount and move all of it, from
+1,000 sats, to the bitcoin address in their wallet.
+
+- **The seller pays the network fee**, usually about 300 sats. It is taken from the amount, and shown before they agree.
+- **The site keeps 1% of each sale**, rounded up to a whole sat, towards the cost of the node's channels.
+  Change it with `LIGHTNING_UPKEEP_PERCENT` in `.env`; 0 turns it off. A listing keeps the rate it was
+  made with. Sellers with their own node pay nothing, because the site's node does no work for them.
+- Payouts are ordinary Bitcoin payments from the node's coins **outside** channels, but sales arrive
+  **inside** channels. So the node needs coins of its own as well. If it has too few, the seller is
+  told to try later and keeps the full balance. Use **Move bitcoin to the node** to add some.
+- A payout is a raw transaction. The site chooses the coins, the node signs, and the site checks and
+  saves the result before sending it. If an answer gets lost, it sends the same transaction again, so
+  nobody is paid twice.
+- Staff see on the test bitcoin page how much belongs to sellers. `open` refuses a channel that would
+  leave less than that. With Docker it can't check and only reminds you.
+- Sales of staff accounts are not counted: that bitcoin stays in the node.
 
 ## Test bitcoin in every wallet
 
@@ -41,7 +72,7 @@ network, not Lightning: coins are ready after one block, about ten minutes on si
   (`m/84'/1'/0'/0/0`). Another wallet app with the same words, and the same extra passphrase if
   there is one, finds the same coins.
 - The site signs payments itself. The Lightning node only watches the address and passes signed
-  payments on. It cannot spend the coins.
+  payments on. It cannot spend these coins.
 - Staff also see **Move bitcoin to the node**, because the node needs coins of its own to open channels.
 - The node sees only payments that arrive after an address was first shown. A node restored from
   its 24 words starts with an empty list, so it can miss coins that arrived before. The coins are
@@ -65,12 +96,12 @@ The script installs missing Python packages, then the Lightning node program
 [LND](https://github.com/lightningnetwork/lnd) into `.defitome/lightning` in your home folder,
 after checking its checksum. It shows **24 words once: write them down on paper**. Then it adds
 the `LIGHTNING_` lines to `.env` and keeps the old file in `backups/`. Restart the site
-afterwards. Sales on a staff account use this node.
+afterwards. Everyone sells through this node.
 
-The site gets two keys to the node: one for sales, and one to watch the bitcoin addresses on the
-Wallet page. Neither can spend the node's coins. **If you set Lightning up before the Wallet page
-showed test bitcoin, run the script once more** and restart the site. That adds the second key and
-leaves the wallet alone.
+The site gets three keys to the node: one for sales, one to watch the bitcoin addresses on the Wallet
+page, and one to pay sellers. **The last one can spend the node's coins outside channels**, so whoever
+controls the site can too. **If only staff can sell on your site, run the script once more**, run
+`python Tome/manage.py migrate`, and restart the site. That adds the missing key and leaves the wallet alone.
 
 No Bitcoin node is needed. LND follows the network with a built-in light client, and accepts
 connections only from this computer. Running the script again never replaces the wallet.
@@ -131,7 +162,8 @@ your node gives it back. We found no service that sells room to receive on these
 
 ## Sell with your own node
 
-Anyone else who wants to sell connects their own LND at `/lightning/node/`:
+Nobody needs this. Someone who prefers that the bitcoin never passes through the site can connect
+their own LND at `/lightning/node/`:
 
 - It must be on a Bitcoin test network, with room to receive.
 - Its REST address must be reachable from the internet with `https://`. Private addresses are refused.
@@ -166,6 +198,7 @@ site too, but a payment works only if both sides use the same Bitcoin test netwo
 | The buyer's payment fails at once | Compare networks, then check `status` for room to receive |
 | The payment hangs | Normal while the seller locks the asset. It returns by itself if the sale stops |
 | The buyer never collects | Wait. After the deadline the site takes the asset back. Keep the site running |
+| "The site does not have enough coins ready" | Add coins with **Move bitcoin to the node**, or wait for the next block after another payout |
 | "Needs attention" on a sale | The asset was collected, but the payment was not accepted in time. The trade cannot be undone. If the node was away for a day, look for the payment there first |
 | The disk is lost | The 24 words restore only coins outside channels. For those inside, also keep a recent copy of `channel.backup` from `.defitome/lightning/signet/data/chain/bitcoin/signet/` |
 

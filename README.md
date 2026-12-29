@@ -83,7 +83,7 @@ collection of disconnected protocol demos. The near-term priorities are:
 - Assets sold for test bitcoin with [EvrLight](https://github.com/EvrmoreOrg/EvrLight): either
   both sides are exchanged, or both go back.
 - Sales on this site, and optionally in other EvrLight apps through a public relay.
-- Sellers connect their own Lightning node with a key that cannot spend.
+- Everyone can sell. The site's Lightning node receives the bitcoin and pays it out to the seller's wallet. Sellers can connect their own node instead.
 - Test networks only. See [how it works](.github/docs/LIGHTNING.md).
 
 ### Explorer, Media, API, and Interface

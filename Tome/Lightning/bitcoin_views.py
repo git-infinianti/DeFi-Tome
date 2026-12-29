@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_POST
 from Tome.qr import build_qr_data_uri
 from User.password_check import password_required
 
-from . import bitcoin
+from . import bitcoin, earnings
 from .errors import LightningError
 from .forms import SendBitcoinForm
 
@@ -76,7 +76,8 @@ def _page(request, form=None, node_form=None):
     network = overview.network if overview else ''
     return render(request, 'lightning/bitcoin.html', {
         'overview': overview, 'problem': problem, 'rows': rows, 'history_problem': history_problem,
-        'node_funds': node_funds, 'form': form or _new_form(), 'node_form': node_form or _new_form(to_node=True),
+        'node_funds': node_funds, 'owed': earnings.owed() if node_funds else 0,
+        'from_sales': earnings.balance(request.user), 'form': form or _new_form(), 'node_form': node_form or _new_form(to_node=True),
         'address_qr': build_qr_data_uri(overview.address) if overview else '',
         'faucets': bitcoin.FAUCETS.get(network, ()), 'explorer': bitcoin.EXPLORERS.get(network, ''),
     })

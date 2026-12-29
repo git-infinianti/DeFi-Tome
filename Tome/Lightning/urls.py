@@ -15,6 +15,7 @@ urlpatterns = [
     path('sell/', views.sell, name='lightning_sell'),
     path('node/', views.node, name='lightning_node'),
     path('node/remove/', views.remove_node, name='lightning_node_remove'),
+    path('payout/', views.payout, name='lightning_payout'),
     path('mine/', views.mine, name='lightning_mine'),
     path('wallet/', bitcoin_views.wallet, name='lightning_bitcoin'),
     path('wallet/card/', bitcoin_views.card, name='lightning_bitcoin_card'),

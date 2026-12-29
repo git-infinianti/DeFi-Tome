@@ -1,7 +1,7 @@
 {% extends "lightning/base.html" %}
 {% block title %}Your Lightning node{% endblock %}
 {% block heading %}Your Lightning node{% endblock %}
-{% block lead %}Where the bitcoin from your sales arrives. Only sellers need one.{% endblock %}
+{% block lead %}{% if site_can_receive and not node and not uses_site_node %}You don't need this to sell. Without a node of your own, this site receives the bitcoin and holds it until you move it to your wallet.{% else %}Where the bitcoin from your sales arrives. Only sellers need one.{% endif %}{% endblock %}
 {% block lightning %}
 {% if node or uses_site_node %}
 <section class="card">

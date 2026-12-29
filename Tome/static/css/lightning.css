@@ -70,6 +70,7 @@
 .lightning-row > div:first-child { flex: 1 1 260px; min-width: 0; }
 .lightning-row h3 { margin: 0 0 0.2rem; overflow-wrap: anywhere; }
 .lightning-row p { margin: 0; }
+.lightning form + .lightning-row { margin-top: 1.5rem; }
 .lightning-row .lightning-error { margin-top: 0.3rem; color: var(--app-warning); font-size: 0.95rem; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {

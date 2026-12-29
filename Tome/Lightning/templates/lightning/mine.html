@@ -3,8 +3,38 @@
 {% block title %}My sales and purchases{% endblock %}
 {% block heading %}My sales and purchases{% endblock %}
 {% block lead %}Everything you sell or bought with Bitcoin.{% endblock %}
-{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a><a class="btn" href="{% url 'lightning_node' %}">My Lightning node</a>{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a>{% if has_own_node %}<a class="btn" href="{% url 'lightning_node' %}">My Lightning node</a>{% endif %}{% endblock %}
 {% block lightning %}
+{% if balance > 0 or payouts %}
+<section class="card" aria-labelledby="earnings-title">
+    <h2 id="earnings-title">Bitcoin from my sales</h2>
+    <p class="lightning-price is-large"><strong>{{ balance|amount }}</strong> sats</p>
+    {% if balance >= min_payout %}
+    <p>This site holds it for you until you move it.</p>
+    {% if payout_fee is None %}
+    <p class="alert alert-warning">{{ payout_problem }}</p>
+    {% else %}
+    <dl class="lightning-facts">
+        <div><dt>Bitcoin network fee</dt><dd>{{ payout_fee|amount }} sats</dd></div>
+        <div><dt>Arrives in your wallet</dt><dd>{{ payout_arrives|amount }} sats</dd></div>
+    </dl>
+    <form method="post" action="{% url 'lightning_payout' %}">{% csrf_token %}<input type="hidden" name="fee" value="{{ payout_fee }}"><button type="submit" class="btn btn-primary">Move all to my wallet</button></form>
+    {% endif %}
+    {% elif balance > 0 %}
+    <p>This site holds it for you. You can move it to your wallet from {{ min_payout|amount }} sats, so that the network fee doesn't use most of it up.</p>
+    {% endif %}
+    {% for payout in payouts %}
+    <article class="lightning-row">
+        <div>
+            <h3>{{ payout.arrives|amount }} sats to <a href="{% url 'lightning_bitcoin' %}">my wallet</a></h3>
+            <p class="muted">{{ payout.created_at|date:"M j, Y, H:i" }} UTC, after a network fee of {{ payout.fee_sats|amount }} sats</p>
+            {% if payout.error %}<p class="lightning-error">{{ payout.error }}</p>{% endif %}
+        </div>
+        <span class="status-badge{% if payout.status == 'sent' %} status-completed{% else %} status-pending{% endif %}">{{ payout.get_status_display }}</span>
+    </article>
+    {% endfor %}
+</section>
+{% endif %}
 <section class="card" aria-labelledby="purchases-title">
     <h2 id="purchases-title">What I bought</h2>
     {% for purchase in purchases %}
@@ -49,7 +79,7 @@
     <article class="lightning-row">
         <div>
             <h3>{{ sale.quantity|amount }} <span title="{{ sale.asset_name|asset_tooltip }}">{{ sale.asset_name|market_symbol }}</span></h3>
-            <p class="muted">{{ sale.sats|amount }} sats, {{ sale.created_at|date:"M j, Y, H:i" }} UTC{% if sale.funding_txid %}, <a href="{% url 'transaction_detail' sale.funding_txid %}?network=testnet">view on the network</a>{% endif %}</p>
+            <p class="muted">{{ sale.sats|amount }} sats{% if sale.upkeep_sats %}, less {{ sale.upkeep_sats|amount }} for running the site's Lightning node{% endif %}, {{ sale.created_at|date:"M j, Y, H:i" }} UTC{% if sale.funding_txid %}, <a href="{% url 'transaction_detail' sale.funding_txid %}?network=testnet">view on the network</a>{% endif %}</p>
             {% if sale.error %}<p class="lightning-error">{{ sale.error }}</p>{% endif %}
         </div>
         <span class="status-badge{% if sale.status == 'completed' %} status-completed{% elif sale.status == 'attention' %} status-failed{% elif sale.is_open %} status-pending{% endif %}">{{ sale.get_status_display }}</span>
