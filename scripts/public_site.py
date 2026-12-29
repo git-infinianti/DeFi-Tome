@@ -7,6 +7,7 @@
 built-in development secrets are in the public repository, so anyone could forge a sign-in.
 This script adds the secrets that .env lacks, keeps existing wallets readable, and then serves
 the site on http://localhost:8000 for a tunnel on the same computer. Run it again to restart.
+With CLOUDFLARE_TUNNEL_TOKEN in .env, it also runs the Cloudflare tunnel until the site stops.
 The public settings apply only while it runs, so `manage.py runserver` still works afterwards.
 """
 
@@ -14,10 +15,13 @@ import importlib.util
 import os
 import re
 import secrets
+import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOME = ROOT / 'Tome'
 ENV_FILE = ROOT / '.env'
+TUNNEL_LOG = ROOT / 'tunnel.log'
 HOST_PATTERN = re.compile(r'(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}')
 
 
@@ -135,6 +140,119 @@ def prepare(host):
     manage('collectstatic', '--noinput')
 
 
+def find_cloudflared():
+    # Homebrew's folders are not always on PATH.
+    return shutil.which('cloudflared') or next(
+        (path for path in ('/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared') if os.access(path, os.X_OK)),
+        None,
+    )
+
+
+class Tunnel:
+    """Runs cloudflared beside the site, and starts it again if it stops.
+
+    A cloudflared service that already runs on this computer does no harm: Cloudflare lets
+    several connectors share one tunnel.
+    """
+
+    def __init__(self, program, token, host):
+        self.command = [program, 'tunnel', '--no-autoupdate', 'run']
+        # Passed this way, the token does not show in the list of running programs.
+        self.environment = {**os.environ, 'TUNNEL_TOKEN': token}
+        self.host = host
+        self.process = None
+        self.connected = False
+        self.stopping = threading.Event()
+        self.lock = threading.Lock()
+
+    def start(self):
+        print('Starting the Cloudflare tunnel...', flush=True)
+        threading.Thread(target=self._keep_running, daemon=True).start()
+        threading.Thread(target=self._report_if_slow, daemon=True).start()
+
+    def stop(self):
+        self.stopping.set()
+        with self.lock:
+            process = self.process
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+    def _keep_running(self):
+        delay = 5
+        with open(TUNNEL_LOG, 'w', encoding='utf-8') as log:
+            while not self.stopping.is_set():
+                self.connected = False
+                rejected = self._run_once(log)
+                if self.stopping.is_set():
+                    return
+                if rejected:
+                    print(
+                        'The tunnel did not start: cloudflared rejects CLOUDFLARE_TUNNEL_TOKEN in .env. '
+                        'Copy the token from the page of your tunnel in Cloudflare again. '
+                        'The site still runs on this computer.',
+                        flush=True,
+                    )
+                    self.stopping.set()
+                    return
+                if self.connected:
+                    delay = 5
+                print(f'The tunnel stopped. Trying again in {delay} seconds. Details: {TUNNEL_LOG}', flush=True)
+                self.stopping.wait(delay)
+                delay = min(delay * 2, 60)
+
+    def _run_once(self, log):
+        """Run cloudflared until it stops, and return True if it rejects the token."""
+        with self.lock:
+            if self.stopping.is_set():
+                return False
+            try:
+                self.process = subprocess.Popen(
+                    self.command, env=self.environment, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
+                )
+            except OSError as error:
+                log.write(f'{error}\n')
+                log.flush()
+                return False
+        rejected = False
+        for line in self.process.stdout:
+            log.write(line)
+            log.flush()
+            if 'token is not valid' in line:
+                rejected = True
+            if not self.connected and 'Registered tunnel connection' in line:
+                self.connected = True
+                print(f'The tunnel is connected. Open https://{self.host}', flush=True)
+        self.process.wait()
+        return rejected
+
+    def _report_if_slow(self):
+        if not self.stopping.wait(30) and not self.connected:
+            print(f'The tunnel is still not connected. Details: {TUNNEL_LOG}', flush=True)
+
+
+def make_tunnel(host):
+    """Return the tunnel to run beside the site, or None after saying why there is none."""
+    text = ENV_FILE.read_text(encoding='utf-8') if ENV_FILE.exists() else ''
+    token = read_settings(text).get('CLOUDFLARE_TUNNEL_TOKEN')
+    if not token:
+        print('No tunnel was started, because CLOUDFLARE_TUNNEL_TOKEN is not in .env. Start your tunnel yourself.')
+        return None
+    program = find_cloudflared()
+    if not program:
+        print(
+            'No tunnel was started, because cloudflared is not installed. On a Mac, run '
+            '"brew install cloudflared", then start this again.'
+        )
+        return None
+    return Tunnel(program, token, host)
+
+
 def serve(host):
     sys.path.insert(0, str(TOME))
     os.chdir(TOME)
@@ -150,7 +268,18 @@ def serve(host):
     uptime.start()
     print(f'Serving https://{host} from http://localhost:8000. Press Control-C to stop.', flush=True)
     # Only this computer can connect. The tunnel says whether the visitor used https.
-    run(application, listen='127.0.0.1:8000', threads=8, clear_untrusted_proxy_headers=False)
+    tunnel = make_tunnel(host)
+    # Closing the Terminal window or stopping this script must stop the tunnel too.
+    for name in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
+    try:
+        if tunnel:
+            tunnel.start()
+        run(application, listen='127.0.0.1:8000', threads=8, clear_untrusted_proxy_headers=False)
+    finally:
+        if tunnel:
+            tunnel.stop()
 
 
 def missing_packages():
