@@ -350,7 +350,7 @@
                         {% if asset.is_messaging and request.user.is_staff %}
                         <a href="{% url 'messaging_channel_management' %}" class="asset-action">Manage channel</a>
                         {% elif asset.is_administrator %}
-                        <a href="{% url 'asset_creation_wizard' %}" class="asset-action">Create more</a>
+                        <a href="{% url 'asset_creation_wizard' %}?kind={% if '/' in asset.symbol %}unique{% else %}sub{% endif %}&amp;under={{ asset.controls|urlencode:"" }}" class="asset-action">Create under it</a>
                         {% else %}
                         <a href="{% url 'send_funds' %}?currency={{ asset.symbol|urlencode }}" class="asset-action">Send</a>
                         {% endif %}

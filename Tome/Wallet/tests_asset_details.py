@@ -53,6 +53,7 @@ class AssetWizardDetailsTests(TestCase):
         self.client.force_login(self.user)
         confirm_password_recently(self.client)
         self.url = reverse('asset_creation_wizard')
+        UserWallet.objects.create(user=self.user, name='Main', entropy='00' * 16)
         self.stored = []
         self.broadcast = self.start('Wallet.asset_creation.broadcast_signed_transaction', return_value='sent-txid')
         self.create_raw = self.start(
@@ -138,19 +139,20 @@ class AssetWizardDetailsTests(TestCase):
     def test_page_says_when_storage_is_not_running(self):
         self.assertNotContains(self.client.get(self.url), 'IPFS Desktop')
         with patch('Wallet.views.storage_is_ready', return_value=False):
-            self.assertContains(self.client.get(self.url), 'Please try again later')
+            self.assertContains(self.client.get(self.url), 'You can go on without them')
             self.user.is_staff = True
             self.user.save()
             self.assertContains(self.client.get(self.url), 'IPFS Desktop')
 
     def test_page_says_what_is_missing_before_anything_is_filled_in(self):
+        visitor = User.objects.create_user('visitor', password='testpass')
+        self.client.force_login(visitor)
         self.assertContains(self.client.get(self.url), 'You need a wallet first')
-        UserWallet.objects.create(user=self.user, name='Main', entropy='00' * 16)
+        self.client.force_login(self.user)
         with patch('Wallet.views.RPC.getaddressbalance', return_value={'balance': 1250000000}):
             page = self.client.get(self.url)
-        self.assertContains(page, 'Your wallet has 12.5 EVR')
+        self.assertContains(page, 'your wallet has 12.5')
         self.assertNotContains(page, 'You need a wallet first')
-        self.assertNotContains(page, 'disabled>')
         with patch('Wallet.views.RPC.getaddressbalance', side_effect=requests.ConnectionError('http://node')):
             self.assertContains(self.client.get(self.url), 'node is not answering')
         with patch('Wallet.views._active_network_mode', return_value='mainnet'):

@@ -55,7 +55,8 @@ class AssetDetailsForm(forms.Form):
     forsale_price = forms.CharField(max_length=100, help_text='A number and a currency, such as 5000 EVR.')
 
     SECTIONS = (
-        ('', ('name', 'type', 'description', 'image_url', 'issuer', 'website_url', 'keywords')),
+        ('', ('image_url', 'name', 'description')),
+        ('Maker, website and search words', ('type', 'issuer', 'website_url', 'keywords')),
         ('Icon, text format and domain', ('icon', 'description_mime', 'domain', 'restricted')),
         ('Contact details', ('contact_name', 'contact_email', 'contact_phone', 'contact_address')),
         ('Contract document', ('contract_url', 'contract_hash', 'contract_address', 'contract_signature')),

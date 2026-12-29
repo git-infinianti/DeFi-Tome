@@ -12,7 +12,7 @@ from django.db import OperationalError, transaction
 from django.urls import reverse
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from collections import OrderedDict
-from datetime import datetime
+from datetime import datetime, timedelta
 import csv
 import hashlib
 import hmac
@@ -22,7 +22,7 @@ import requests
 from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
 from .wallet import Wallet
 from .addresses import store_wallet_address
-from .asset_creation import ASSET_KINDS, create_asset_for_user
+from .asset_creation import ASSET_KINDS, create_asset_for_user, name_problem, possible_parents
 from .asset_details import AssetDetailsForm
 from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type, sync_tracked_assets
@@ -568,8 +568,78 @@ def _asset_details_from_form(request, details_form):
     return metadata, ''
 
 
+def _chosen_asset_name(kind_value, data):
+    """The full name from the create form: what was typed, placed under the asset that was picked."""
+    kind = ASSET_KINDS.get(kind_value)
+    typed = data.get('asset_name', '')
+    name = kind.full_name(data.get('parent_asset', ''), typed) if kind else typed
+    # Only the tag of a one-of-a-kind item keeps lower case.
+    return normalize_asset_name(name) if kind_value == AssetCreationRequest.KIND_UNIQUE else name.strip().upper()
+
+
 @login_required
-@password_required('create this item', recent_ok=True)
+def check_asset_name(request):
+    """Tell the create form whether a name is allowed and still free."""
+    kind = request.GET.get('asset_kind', '')
+    if kind not in ASSET_KINDS:
+        return JsonResponse({'error': 'Unknown kind.'}, status=400)
+    name = _chosen_asset_name(kind, request.GET)
+    problem = name_problem(kind, name)
+    if problem:
+        return JsonResponse({'name': name, 'state': 'problem', 'message': problem})
+    # One that was just sent is not in the blockchain yet.
+    taken = AssetCreationRequest.objects.filter(
+        network_mode=_active_network_mode(), asset_name=name,
+        status=AssetCreationRequest.STATUS_BROADCAST, created_at__gte=timezone.now() - timedelta(hours=1),
+    ).exists()
+    if not taken:
+        try:
+            taken = bool(RPC.getassetdata(name))
+        except Exception:
+            return JsonResponse({
+                'name': name, 'state': 'unknown',
+                'message': "The Evrmore node is not answering, so this name can't be checked right now.",
+            })
+    if taken:
+        return JsonResponse({'name': name, 'state': 'problem', 'message': f'{name} is already taken.'})
+    return JsonResponse({'name': name, 'state': 'free', 'message': f'{name} is free.'})
+
+
+def _creation_parents(user, network_mode):
+    """What this person can create under, including names still waiting for their first block."""
+    balances, error = _get_user_asset_balances(user)
+    if error:
+        balances = _get_stored_user_asset_balances(user, network_mode)
+    parents = possible_parents(balances)
+    known = {parent['name'] for parent in parents}
+    groups = {
+        AssetCreationRequest.KIND_MAIN: 'main',
+        AssetCreationRequest.KIND_SUB: 'sub',
+        AssetCreationRequest.KIND_QUALIFIER: 'label',
+    }
+    waiting = AssetCreationRequest.objects.filter(
+        creator=user, network_mode=network_mode, asset_kind__in=groups,
+        status=AssetCreationRequest.STATUS_BROADCAST, created_at__gte=timezone.now() - timedelta(hours=1),
+    )
+    for item in waiting:
+        if item.asset_name not in known:
+            known.add(item.asset_name)
+            parents.append({'name': item.asset_name, 'group': groups[item.asset_kind], 'waiting': True})
+    return parents
+
+
+def _summarize_creation(request):
+    kind = ASSET_KINDS.get(request.POST.get('asset_kind'))
+    if not kind:
+        return ''
+    name = _chosen_asset_name(kind.value, request.POST)
+    if request.POST.get('execution_mode') == 'broadcast':
+        return f'Create {name} for {kind.cost} EVR'
+    return f'Check {name}, without creating or paying anything'
+
+
+@login_required
+@password_required('create this item', recent_ok=True, summarize=_summarize_creation)
 def asset_creation_wizard(request):
     network_mode = _active_network_mode()
     details_form = AssetDetailsForm(request.POST or None)
@@ -588,7 +658,7 @@ def asset_creation_wizard(request):
                 source_address=source_address,
                 source_wif=source_wif,
                 asset_kind=request.POST.get('asset_kind'),
-                asset_name=request.POST.get('asset_name'),
+                asset_name=_chosen_asset_name(request.POST.get('asset_kind'), request.POST),
                 parameters={
                     'quantity': request.POST.get('quantity'),
                     'units': request.POST.get('units'),
@@ -608,10 +678,10 @@ def asset_creation_wizard(request):
             if result.get('metadata_note'):
                 messages.warning(request, result['metadata_note'])
             if result['broadcast']:
-                stored = f" Its details are stored at {result['ipfs_hash']}." if result['ipfs_hash'] else ''
                 messages.success(
                     request,
-                    f"{result['asset_name']} was sent to the blockchain. Transaction: {result['txid']}.{stored}",
+                    f"{result['asset_name']} was sent to the blockchain. It reaches your wallet once the network "
+                    'confirms it, usually within a few minutes. The transaction is under "What you made" below.',
                 )
                 return redirect('asset_creation_wizard')
             messages.success(
@@ -630,17 +700,26 @@ def asset_creation_wizard(request):
     recent_requests = AssetCreationRequest.objects.filter(
         creator=request.user,
         network_mode=network_mode,
-    )[:25]
+    ).exclude(status=AssetCreationRequest.STATUS_ACCEPTED)[:25]
+    can_create = bool(user_wallet) and network_mode == 'testnet'
+    # A link can open the form with a kind and an asset already picked.
+    form_values = request.POST or {
+        'asset_kind': request.GET.get('kind', ''), 'parent_asset': request.GET.get('under', ''),
+    }
     return render(request, 'portfolio/asset_creation.html', {
         'active_network_mode': network_mode,
         'is_testnet': network_mode == 'testnet',
-        'can_create': bool(user_wallet) and network_mode == 'testnet',
+        'can_create': can_create,
         'spendable_evr': _get_stored_network_balance(user_wallet) if balance_known else None,
         'asset_kinds': ASSET_KINDS.values(),
+        'parents': _creation_parents(request.user, network_mode) if can_create else [],
+        'decimal_choices': [
+            (0, 'Whole pieces only'),
+            *((places, f'Down to {Decimal(1).scaleb(-places):f}') for places in range(1, 9)),
+        ],
         'recent_requests': recent_requests,
         'details_form': details_form,
-        'details_mode': request.POST.get('details_mode') or 'write',
-        'form_values': request.POST,
+        'form_values': form_values,
         'storage_ready': storage_is_ready(),
     })
 
@@ -745,6 +824,7 @@ def _build_portfolio_asset_items(user, asset_balances, network_mode):
             'description': description,
             'is_unique': asset_type == TrackedAsset.ASSET_TYPE_UNIQUE,
             'is_messaging': asset_type == TrackedAsset.ASSET_TYPE_MESSAGING,
+            'controls': symbol.removesuffix('!'),
             'is_administrator': asset_type == TrackedAsset.ASSET_TYPE_ADMIN,
         })
 
