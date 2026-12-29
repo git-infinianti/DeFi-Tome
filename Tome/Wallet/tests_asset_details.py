@@ -5,6 +5,7 @@ import httpx
 import requests
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import OperationalError
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
@@ -175,6 +176,12 @@ class AssetWizardDetailsTests(TestCase):
         response = self.submit('broadcast', details_mode='none', asset_kind='sub', asset_name='LEMONADE/ONE')
         self.assertContains(response, 'Your wallet does not hold LEMONADE!')
         self.broadcast.assert_not_called()
+
+    def test_a_sent_asset_is_never_reported_as_not_created(self):
+        with patch('Wallet.asset_creation.TrackedAsset.objects.update_or_create', side_effect=OperationalError('locked')):
+            response = self.submit('broadcast', details_mode='none')
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertEqual(AssetCreationRequest.objects.get().broadcast_txid, 'sent-txid')
 
     def test_an_unconfirmed_send_says_what_to_check(self):
         self.broadcast.side_effect = BroadcastUncertain("host='192.168.0.9'", txid='maybe-sent')

@@ -137,7 +137,7 @@
 
         {% if not available_base_tokens %}
         <div class="no-assets-warning">
-            You need to own a coin before you can open a market for it.
+            You need to own a coin before you can open a market for it. You can <a href="{% url 'asset_creation_wizard' %}">create one</a>.
         </div>
         {% endif %}
 
@@ -162,6 +162,7 @@
                 <select 
                     id="base_token" 
                     name="base_token" 
+                    data-picks
                     onchange="synchronizePairOptions('base')"
                     required
                 >
@@ -198,7 +199,7 @@
                 >
                     <option value="">Choose a coin</option>
                     {% for token in available_quote_tokens %}
-                    <option value="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if quote_token == token or quote_token == '' and token == 'EVR' %}selected{% endif %}>
+                    <option value="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if quote_token == token or not quote_token and token == 'EVR' %}selected{% endif %}>
                         {{ token|market_symbol }} · {{ token|asset_type_label }}
                     </option>
                     {% endfor %}

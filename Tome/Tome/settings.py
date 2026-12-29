@@ -139,7 +139,9 @@ DATABASES = {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': config('DJANGO_DATABASE_PATH', default=str(BASE_DIR / 'db.sqlite3')),
         # The scheduled jobs write to the same file as the site, so wait for each other.
-        'OPTIONS': {'timeout': 20},
+        # Transactions take their turn from the start. Otherwise one that reads before it writes fails
+        # at once with "database is locked" when another request writes at the same moment.
+        'OPTIONS': {'timeout': 20, 'transaction_mode': 'IMMEDIATE'},
     }
 }
 

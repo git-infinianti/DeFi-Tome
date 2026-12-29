@@ -18,7 +18,9 @@ from .address_metadata import (
 from .models import AddressMetadataTag, IPFSUpload
 from .kubo_api import KuboAPIUploader
 from Tome.qr import build_qr_data_uri
+from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
+from Wallet.models import TrackedAssetHolding
 from Wallet.rip10 import (
     RIP10ValidationError,
     build_address_name_tag,
@@ -293,6 +295,14 @@ def address_metadata_tag_create(request):
         'media/address_metadata_tag_create.html',
         {
             'controlled_addresses': controlled_addresses,
+            # Longer names leave no room for the rest of a profile's name.
+            'main_assets': [
+                symbol[:-1] for symbol in TrackedAssetHolding.objects.filter(
+                    user=request.user, quantity__gt=0, asset__symbol__endswith='!',
+                    asset__network_mode=get_current_network_mode(),
+                ).order_by('asset__symbol').values_list('asset__symbol', flat=True)
+                if '/' not in symbol and len(symbol) <= 11
+            ],
         },
     )
 

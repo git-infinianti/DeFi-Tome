@@ -1362,6 +1362,7 @@ def portfolio(request):
         'asset_balance_error': asset_balance_error,
         'recent_asset_issuances': _build_recent_issuance_items(request.user, network_mode),
         'has_bitcoin': bitcoin.is_available(),
+        'balance_stamp': _balance_stamp(user_wallet, asset_balances) if user_wallet else '',
     }
     return render(request, 'portfolio/wallet.html', context)
 
@@ -1819,6 +1820,10 @@ def wallet_preferences(request):
     context = {
         'user_wallet': user_wallet,
         'preferences': preferences,
+        'send_currency_options': sorted(
+            {'EVR', preferences.default_send_currency}
+            | set(_get_stored_user_asset_balances(request.user, _active_network_mode()))
+        ),
         'tab_options': WalletPreferences.TAB_CHOICES,
         'transaction_limit_options': WalletPreferences.TRANSACTION_LIMIT_CHOICES,
         'confirmation_options': WalletPreferences.SEND_CONFIRMATION_CHOICES,
@@ -1828,11 +1833,31 @@ def wallet_preferences(request):
     }
     return render(request, 'portfolio/preferences.html', context)
 
+def _balance_stamp(user_wallet, asset_balances):
+    """A short code for what a page shows, so it can tell whether it is out of date."""
+    shown = [f'{_get_stored_network_balance(user_wallet):.8f}']
+    shown += [f'{symbol}={quantity:.8f}' for symbol, quantity in sorted(asset_balances.items())]
+    return hashlib.sha256('\n'.join(shown).encode()).hexdigest()[:16]
+
+
 @login_required
 def sync_balance(request):
     """Explicitly refresh the user's EVR and asset balance snapshots."""
     user_wallet = getattr(request.user, 'user_wallet', None)
     
+    # The page itself asks for this in the background, and only wants to know if it is out of date.
+    wants_json = request.method == 'POST' and 'application/json' in request.headers.get('Accept', '')
+    if wants_json:
+        if not user_wallet:
+            return JsonResponse({'error': 'No wallet.'}, status=404)
+        network_mode = _active_network_mode()
+        balance = _sync_user_evr_balance(user_wallet)
+        _balances, asset_error = _get_user_asset_balances(request.user)
+        if balance is None or asset_error:
+            return JsonResponse({'error': 'The network is not answering.'}, status=503)
+        assets = _get_stored_user_asset_balances(request.user, network_mode)
+        return JsonResponse({'stamp': _balance_stamp(user_wallet, assets)})
+
     if not user_wallet:
         messages.error(request, 'No wallet found to sync balance.')
         return redirect('portfolio')
@@ -2171,6 +2196,7 @@ def send_funds(request):
         'wallet_profiles': wallet_profiles,
         'wallet_preferences': preferences,
         'default_send_currency': default_send_currency,
+        'balance_stamp': _balance_stamp(user_wallet, asset_balances),
         'default_home_tab': default_home_tab,
         'receive_address': receive_address,
         'receive_address_qr_data_uri': receive_address_qr_data_uri,
@@ -2190,7 +2216,7 @@ def validate_address(request):
         if isinstance(result, dict) and 'isvalid' in result:
             return JsonResponse({'isvalid': bool(result['isvalid'])})
     except Exception:
-        pass
+        return JsonResponse({'isvalid': False, 'error': 'The network is not answering.'})
 
     return JsonResponse({'isvalid': False})
 

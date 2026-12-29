@@ -47,7 +47,8 @@
             {% csrf_token %}
             <div class="form-group">
                 <label for="coin">Coin</label>
-                <input type="text" id="coin" name="coin" maxlength="31" placeholder="EVR" autocapitalize="characters" required>
+                <input type="text" id="coin" name="coin" list="coins" data-picks maxlength="31" placeholder="Its name on Evrmore" autocomplete="off" autocapitalize="characters" required>
+                <datalist id="coins"><option value="EVR"></option>{% for coin in coins %}<option value="{{ coin }}"></option>{% endfor %}</datalist>
             </div>
             <div class="form-row">
                 {% for term in default_terms %}

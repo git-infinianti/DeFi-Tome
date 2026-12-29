@@ -1,9 +1,11 @@
+import logging
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 import base58
 import requests
+from django.db import DatabaseError
 
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, read_asset_metadata, store_asset_metadata
 from Tome.rpc_client import get_current_network_mode
@@ -19,6 +21,8 @@ from .rpc import (
     sign_raw_transaction,
     test_mempool_accept_signed_transaction,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -459,19 +463,26 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
             txid = str(broadcast_signed_transaction(signed_hex) or '')
             request_record.broadcast_txid = txid
             request_record.status = AssetCreationRequest.STATUS_BROADCAST
-            TrackedAsset.objects.update_or_create(
-                symbol=operation['asset_name'],
-                network_mode=network_mode,
-                defaults={
-                    'asset_type': classify_asset_type(operation['asset_name']),
-                    'total_quantity': operation['quantity'],
-                    'ipfs_hash': operation['ipfs_hash'] or None,
-                    'is_reissuable': operation['reissuable'],
-                    'units': operation['units'],
-                },
-            )
 
-        request_record.save()
+        # Once it is sent, it exists. A problem here must not read as "it was not created".
+        try:
+            request_record.save()
+            if broadcast:
+                TrackedAsset.objects.update_or_create(
+                    symbol=operation['asset_name'],
+                    network_mode=network_mode,
+                    defaults={
+                        'asset_type': classify_asset_type(operation['asset_name']),
+                        'total_quantity': operation['quantity'],
+                        'ipfs_hash': operation['ipfs_hash'] or None,
+                        'is_reissuable': operation['reissuable'],
+                        'units': operation['units'],
+                    },
+                )
+        except DatabaseError:
+            if not broadcast:
+                raise
+            logger.exception('%s was sent in %s but could not be recorded.', operation['asset_name'], txid)
         return {
             'request': request_record,
             'asset_name': operation['asset_name'],

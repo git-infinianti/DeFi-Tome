@@ -7,7 +7,7 @@ from .models import Announcement
 
 class AnnouncementForm(forms.Form):
     post_id = forms.UUIDField(widget=forms.HiddenInput, initial=uuid.uuid4)
-    asset = forms.ChoiceField(label='About')
+    asset = forms.ChoiceField(label='Which one is it about?', widget=forms.Select(attrs={'data-picks': True}))
     title = forms.CharField(label='Title', max_length=Announcement.TITLE_LENGTH)
     message = forms.CharField(
         label='Message',

@@ -1560,3 +1560,20 @@ tbody tr:hover {
 .pick-text code {
     color: var(--app-accent);
 }
+
+.picks-search {
+    margin-bottom: 0.75rem;
+}
+
+.picks-more {
+    margin-top: 0.75rem;
+}
+
+.picks-error {
+    margin: 0.5rem 0 0;
+    color: var(--app-danger);
+}
+
+.picks ~ input {
+    margin-top: 0.75rem;
+}

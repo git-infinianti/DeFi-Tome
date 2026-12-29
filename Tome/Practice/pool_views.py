@@ -50,6 +50,14 @@ def _balances(user, state):
     }
 
 
+def coins_held(user):
+    """Coins to offer as choices, from the last time the wallet was looked up."""
+    return TrackedAsset.objects.filter(
+        network_mode=NETWORK, asset_type__in=(TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB),
+        holdings__user=user, holdings__quantity__gt=0,
+    ).exclude(symbol=EVR).values_list('symbol', flat=True).distinct()
+
+
 @login_required
 @password_required('open a token pool', recent_ok=True, when=_is_confirm)
 @practice_view
@@ -65,10 +73,7 @@ def open_pool(request):
             return redirect(f'{reverse("liquidity")}?{urlencode({"pool": pool.pk})}')
     return practice_page(request, 'practice/open_pool.html', lambda: {
         'form': request.POST,
-        'coins': TrackedAsset.objects.filter(
-            network_mode=NETWORK, asset_type__in=(TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB),
-            holdings__user=request.user, holdings__quantity__gt=0,
-        ).exclude(symbol=EVR).values_list('symbol', flat=True).distinct(),
+        'coins': coins_held(request.user),
         'default_fee': pools.DEFAULT_FEE, 'min_fee': pools.MIN_FEE, 'max_fee': pools.MAX_FEE,
     })
 
