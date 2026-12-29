@@ -6,6 +6,7 @@
         .map((unit) => unit.parentElement.querySelector('input'))
         .filter((input) => input.name !== 'deposit');
     const estimate = document.getElementById('quib-estimate');
+    const common = document.getElementById('quib-common');
 
     function coinName() {
         if (field('coin_choice').value === 'existing' && field('coin')) {
@@ -17,13 +18,38 @@
         return name ? name[0].toUpperCase() + name.slice(1) : 'coins';
     }
 
+    // The details of a new coin follow its name and the title of the game, until someone types there.
+    const details = { name: field('details-name'), description: field('details-description') };
+    const suggested = () => ({
+        name: field('coin_choice').value === 'new' ? coinName() : details.name.value,
+        description: form.dataset.description.replace('{title}', () => field('title').value.trim() || 'Quibloom'),
+    });
+    const lines = (text) => text.replaceAll('\r\n', '\n');
+    const followers = Object.keys(details).filter((key) => details[key].value === lines(suggested()[key]));
+
+    function showReissuable() {
+        const place = document.getElementById('quib-more');
+        if (!place) return;
+        const chosen = field('coin').selectedOptions[0];
+        const more = chosen && chosen.dataset.reissuable;
+        place.textContent = more === 'yes' ? `More ${chosen.value} can be made later, by whoever has ${chosen.value}! in their wallet.`
+            : more === 'no' ? `No more ${chosen.value} can ever be made.` : '';
+    }
+
     function update() {
         const coin = coinName();
+        followers.forEach((key) => { details[key].value = suggested()[key]; });
+        showReissuable();
         form.querySelectorAll('[data-coin-name]').forEach((unit) => { unit.textContent = coin; });
         const most = field('care_per_hour').value * 24 + field('per_catch').value * field('catches_per_day').value;
         estimate.textContent = Number.isFinite(most)
             ? `One player can earn up to about ${most.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${coin} a day, without the bonus for growing up.`
             : '';
+        const left = ['uncommon', 'rare', 'epic', 'ultra'].reduce((rest, level) => rest - field(`chance_${level}`).value, 100);
+        common.textContent = left >= 0
+            ? `The other ${left}% are common.`
+            : `That is ${-left}% too much: together they can be 100% at most.`;
+        if (!Number.isInteger(left)) common.textContent = '';
     }
 
     // Moves the decimal point in the text itself, so that no digit gets lost.
@@ -45,9 +71,18 @@
         amounts.forEach((input) => { input.value = shift(input.value, places); });
         update();
     });
-    form.addEventListener('input', update);
+    form.addEventListener('input', (event) => {
+        const typed = Object.keys(details).find((key) => details[key] === event.target);
+        if (followers.includes(typed)) followers.splice(followers.indexOf(typed), 1);
+        update();
+    });
+    // asset-picture.js is storing a picture.
+    form.addEventListener('picture', (event) => { form.querySelector('[value="check"]').disabled = event.detail.busy; });
     update();
 
-    const wrong = form.querySelector('.has-error input, .has-error select');
-    if (wrong) wrong.focus();
+    const wrong = form.querySelector('.has-error input, .has-error select, .field:has(.field-error) input, .field:has(.field-error) textarea');
+    if (wrong) {
+        if (wrong.closest('details')) wrong.closest('details').open = true;
+        wrong.focus();
+    }
 })();

@@ -1,0 +1,1811 @@
+{
+ "kinds": {
+  "minquib": [
+   "minquib",
+   "solquib",
+   "lunquib",
+   "dusquib"
+  ],
+  "fernquib": [
+   "fernquib",
+   "bloomquib",
+   "mossquib",
+   "bramquib"
+  ],
+  "rosquib": [
+   "rosquib",
+   "peonquib",
+   "violquib",
+   "thornquib"
+  ],
+  "rillquib": [
+   "rillquib",
+   "coralquib",
+   "tidequib",
+   "murkquib"
+  ]
+ },
+ "eyes": {
+  "open": [
+   ".kk.",
+   "kwwk",
+   "kwkk",
+   "kiik",
+   ".kk."
+  ],
+  "calm": [
+   "....",
+   "kkkk",
+   "kwkk",
+   "kiik",
+   ".kk."
+  ],
+  "wide": [
+   ".kkk.",
+   "kwwkk",
+   "kwwkk",
+   "kkiik",
+   ".kkk."
+  ],
+  "sad": [
+   "....",
+   "..kk",
+   "kkwk",
+   "kiik",
+   ".kk."
+  ],
+  "blink": [
+   "....",
+   "....",
+   "....",
+   "kkkk",
+   "...."
+  ],
+  "happy": [
+   ".kk.",
+   "k..k",
+   "k..k",
+   "....",
+   "...."
+  ],
+  "asleep": [
+   "....",
+   "....",
+   "k..k",
+   ".kk.",
+   "...."
+  ],
+  "tight": [
+   "....",
+   "k...",
+   ".kk.",
+   "k...",
+   "...."
+  ]
+ },
+ "mouths": {
+  "smile": [
+   "k..k",
+   ".kk."
+  ],
+  "grin": [
+   "kkkk",
+   "kppk",
+   ".kk."
+  ],
+  "small": [
+   "....",
+   ".kk."
+  ],
+  "frown": [
+   "....",
+   ".kk.",
+   "k..k"
+  ],
+  "open": [
+   ".kk.",
+   "kppk",
+   "kppk",
+   ".kk."
+  ],
+  "tiny": [
+   "....",
+   ".pp."
+  ],
+  "wavy": [
+   "....",
+   "k.k.",
+   ".k.k"
+  ]
+ },
+ "forms": {
+  "egg": {
+   "rows": [
+    "........................",
+    "........................",
+    "..........oooo..........",
+    "........oolllloo........",
+    ".......ollllllbbo.......",
+    "......ollllDlbbbbo......",
+    ".....olwwwllbbbLbbo.....",
+    ".....olwlllbbbLwLbn.....",
+    "....olwlllbbbbbLbbbn....",
+    "....ollblSbbbbbbbbbn....",
+    "...ollblSwSbbbbbbbbbn...",
+    "...olblbbSbbbbbbbbSdn...",
+    "...obbLbbbbbbDbbbbddn...",
+    "...obbbbbbbbbbbbbdddn...",
+    "...obbbbbbLbbbdDddddn...",
+    "...obbbbbbbbbdDwDdddn...",
+    "...obbbLbbbbdbdDddddn...",
+    "...obbbbbbbdddddddddn...",
+    "....obbbbbddSddddddn....",
+    ".....nbbbdddddddddn.....",
+    "......nnddddddddnn......",
+    "........nnnnnnnn........",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "8f97d8",
+    "n": "3d3f7c",
+    "w": "ffffff",
+    "l": "8088cf",
+    "b": "6167b3",
+    "d": "4b4f96",
+    "S": "ffc46b",
+    "L": "86dcff",
+    "D": "c79bff"
+   },
+   "tint": [
+    "8fa0ff",
+    "1c1838",
+    "6f7cff",
+    "ffffff",
+    "cfd6ff"
+   ],
+   "extras": [
+    "S",
+    "L",
+    "D"
+   ]
+  },
+  "minquib": {
+   "rows": [
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    ".........oooooo.........",
+    ".......oolllllboo.......",
+    "......owwllllbbbbo......",
+    ".....olwllbbbbbbbbn.....",
+    "....ollllbbbbbbbbbbn....",
+    "....olblbbbbbbbbbbdn....",
+    "....obbbbbbbbbbbbddn....",
+    "....obbbbbbbbbdbdddn....",
+    "....obbbbbbbbddddddn....",
+    "....obbbbbdbdddddddn....",
+    ".....nbbbdllllddddn.....",
+    "......nbdnnnnnnddn......",
+    "......ggg......ggg......",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "ffe3a0",
+    "n": "e09a6c",
+    "w": "ffffff",
+    "l": "fffbe6",
+    "b": "fff0bd",
+    "d": "ffd593",
+    "f": "ffd593",
+    "g": "e09a6c"
+   },
+   "tint": [
+    "ffdf9a",
+    "3a2438",
+    "c9785a",
+    "ffab8f",
+    "fff3c4"
+   ],
+   "extras": [],
+   "face": [
+    [
+     6,
+     12
+    ],
+    [
+     14,
+     12
+    ],
+    [
+     10,
+     17
+    ],
+    [
+     5,
+     18
+    ],
+    [
+     17,
+     18
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "smile",
+   "tuck": [],
+   "head": [
+    12,
+    11
+   ],
+   "eyes": [
+    12,
+    14
+   ],
+   "neck": [
+    12,
+    19
+   ],
+   "held": [
+    20,
+    18
+   ],
+   "back": [
+    12,
+    14
+   ],
+   "head_width": 10,
+   "neck_width": 14
+  },
+  "fernquib": {
+   "rows": [
+    "................GGG.....",
+    "....GGG.......GGHHG.....",
+    "...GHHHG.....GHHHG......",
+    "....GHHHG....GHHG.......",
+    ".....GGHHG..GGG.........",
+    "........GGGG............",
+    "...........GG...........",
+    "...........GG...........",
+    "..........oooo..........",
+    ".........ollllo.........",
+    "........ollblbbo........",
+    ".......owwbbbbbbo.......",
+    "......olwbbbbbbbbo......",
+    ".....oblbbbbbbbbbbn.....",
+    ".....obbbbbbbbbdbdn.....",
+    "....obbbbbbbbbdddddn....",
+    "....obbbbbbbbddddddn....",
+    "....obbbbbdbdddddddn....",
+    "....obbbbddddddddddn....",
+    ".....obbdlllllldddn.....",
+    "......nnnnnnnnnnnn......",
+    "......ggg......ggg......",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "c9f2a0",
+    "n": "4f9a72",
+    "w": "ffffff",
+    "l": "f3ffdc",
+    "b": "c4eea2",
+    "d": "86cf8c",
+    "f": "86cf8c",
+    "g": "4f9a72",
+    "G": "3f9e6a",
+    "H": "7fdc7f"
+   },
+   "tint": [
+    "a9ec8a",
+    "1d3a2c",
+    "4fa86a",
+    "f7b98a",
+    "e4ffc2"
+   ],
+   "extras": [
+    "GH"
+   ],
+   "face": [
+    [
+     6,
+     13
+    ],
+    [
+     14,
+     13
+    ],
+    [
+     10,
+     17
+    ],
+    [
+     5,
+     18
+    ],
+    [
+     17,
+     18
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "smile",
+   "tuck": [
+    [
+     4,
+     0,
+     17,
+     8
+    ]
+   ],
+   "head": [
+    12,
+    10
+   ],
+   "eyes": [
+    12,
+    15
+   ],
+   "neck": [
+    12,
+    19
+   ],
+   "held": [
+    20,
+    18
+   ],
+   "back": [
+    12,
+    15
+   ],
+   "head_width": 8,
+   "neck_width": 14
+  },
+  "rosquib": {
+   "rows": [
+    "........................",
+    "........................",
+    "........................",
+    "..........PPPP..........",
+    ".........PQQQQP.........",
+    "........PQPPPPQP........",
+    "........PQPQQPQP........",
+    "....PPPPPQQPPQQPPPPP....",
+    "...PQQQPoPPPPPPoPQQQP...",
+    "..PQQQPlwwllbbbbbPQQQP..",
+    ".PQQQPlwlllbbbbbbbPQQQP.",
+    ".PQQQPllblbbbbbbbbPQQQP.",
+    ".PQQPllblbbbbbbbbdbPQQP.",
+    ".PQQPlbbbbbbbbbbdbdPQQP.",
+    ".PQPobbbbbbbbbbddddnPQP.",
+    "..P.obbbbbbbbbdddddn.P..",
+    "....obbbbbbbbddddddn....",
+    "....obbbbbdbdddddddn....",
+    ".....obbbdddddddddn.....",
+    ".....oobdllllllddnn.....",
+    ".......nnnnnnnnnn.......",
+    "......ggg......ggg......",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "ffc4d0",
+    "n": "c2598c",
+    "w": "ffffff",
+    "l": "fff0f2",
+    "b": "ffcbd6",
+    "d": "f99bb8",
+    "f": "f99bb8",
+    "g": "c2598c",
+    "P": "d8588a",
+    "Q": "ff8fb0"
+   },
+   "tint": [
+    "ff9fc0",
+    "431a33",
+    "d8588a",
+    "ff7fa6",
+    "ffdbe6"
+   ],
+   "extras": [
+    "PQ"
+   ],
+   "face": [
+    [
+     6,
+     11
+    ],
+    [
+     14,
+     11
+    ],
+    [
+     10,
+     16
+    ],
+    [
+     5,
+     17
+    ],
+    [
+     17,
+     17
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "smile",
+   "tuck": [
+    [
+     8,
+     3,
+     8,
+     5
+    ]
+   ],
+   "head": [
+    12,
+    9
+   ],
+   "eyes": [
+    12,
+    13
+   ],
+   "neck": [
+    12,
+    18
+   ],
+   "held": [
+    20,
+    18
+   ],
+   "back": [
+    12,
+    13
+   ],
+   "head_width": 10,
+   "neck_width": 14
+  },
+  "rillquib": {
+   "rows": [
+    "........................",
+    "........................",
+    "........................",
+    "............FFFF........",
+    "..........FFEEEFF.......",
+    ".........FEEFFFEF.......",
+    ".........FEF..FEF.......",
+    ".........FEEF.FF........",
+    ".........FEEEF..........",
+    ".........FEEEEF.........",
+    ".........FEEEEEF........",
+    ".......oolllllboo.......",
+    ".....oowwllbbbbbboo.....",
+    "F...olwlblbbbbbbbbbo...F",
+    "FF.olblbbbbbbbbbbbbdn.FF",
+    "FEolbbbbbbbbbbbbdbdddnEF",
+    "FFobbbbbbbbbbbbddddddnFF",
+    "..obbbbbbbbbdddddddddn..",
+    "..obbbbbbdbddddddddddn..",
+    "...oobdblllllllldddnn...",
+    ".....nnnnnnnnnnnnnn.....",
+    ".....gggg......gggg.....",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "a6f5e4",
+    "n": "2b8f9e",
+    "w": "ffffff",
+    "l": "e6fff8",
+    "b": "9aeedd",
+    "d": "56cdc9",
+    "f": "56cdc9",
+    "g": "2b8f9e",
+    "F": "2f9fb0",
+    "E": "7fe6e6"
+   },
+   "tint": [
+    "6fe6d8",
+    "0f3340",
+    "2f9fb0",
+    "8fc4ff",
+    "d2fff6"
+   ],
+   "extras": [
+    "FE"
+   ],
+   "face": [
+    [
+     5,
+     13
+    ],
+    [
+     15,
+     13
+    ],
+    [
+     10,
+     17
+    ],
+    [
+     4,
+     18
+    ],
+    [
+     18,
+     18
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "smile",
+   "tuck": [
+    [
+     9,
+     3,
+     7,
+     8
+    ]
+   ],
+   "head": [
+    12,
+    12
+   ],
+   "eyes": [
+    12,
+    15
+   ],
+   "neck": [
+    12,
+    19
+   ],
+   "held": [
+    21,
+    18
+   ],
+   "back": [
+    12,
+    15
+   ],
+   "head_width": 12,
+   "neck_width": 18
+  },
+  "solquib": {
+   "rows": [
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    ".........oooooo.........",
+    "......ooollllllooo......",
+    ".....owwwlllllbbbbo.....",
+    "....olwllllblbbbbbbo....",
+    "...ollllllbbbbbbbbbbn...",
+    "...olllllbbbbbbbbbbbn...",
+    "...ollllbbbbbbbbbbbbn...",
+    "fg.olblbbbbbbbbbbbbdn.fg",
+    "gfflbbbbbbbbbbbbbbdddffg",
+    ".ggbbbbbbbbbbbbdbddddgg.",
+    "...obbbbbbbbbbddddddn...",
+    "...obbbbbbbbbdddddddn...",
+    "...obbbbbbllllddddddn...",
+    "....nbbbbllllllddddn....",
+    "....nbbbddlllldddddn....",
+    ".....nbddnnnnnndddn.....",
+    ".....fffg......fffg.....",
+    ".....gggg......gggg.....",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "ffc64d",
+    "n": "d9552e",
+    "w": "ffffff",
+    "l": "ffe88a",
+    "b": "ffc94a",
+    "d": "ff9d3c",
+    "f": "ff9d3c",
+    "g": "d9552e"
+   },
+   "tint": [
+    "ffa63d",
+    "44181c",
+    "d9602e",
+    "ff7f4f",
+    "ffe07a"
+   ],
+   "extras": [],
+   "face": [
+    [
+     6,
+     9
+    ],
+    [
+     14,
+     9
+    ],
+    [
+     10,
+     14
+    ],
+    [
+     4,
+     14
+    ],
+    [
+     18,
+     14
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "grin",
+   "tuck": [],
+   "head": [
+    12,
+    6
+   ],
+   "eyes": [
+    12,
+    11
+   ],
+   "neck": [
+    12,
+    17
+   ],
+   "held": [
+    21,
+    14
+   ],
+   "back": [
+    12,
+    12
+   ],
+   "head_width": 12,
+   "neck_width": 16
+  },
+  "lunquib": {
+   "rows": [
+    ".............ooo........",
+    "...........oololo.......",
+    "..........ollo.ooo......",
+    "..........olo....o......",
+    ".........ollo...........",
+    "........olllloo.........",
+    ".......ollllmmboo.......",
+    "......ollllmlblbbo......",
+    ".....olwwllmblbbbbo.....",
+    "....ollwlllbmmbbbbbn....",
+    "....olllllbbbbbbbbbn....",
+    "....ollllbbbbbbbbbbn....",
+    ".fg.olllbbbbbbbbbbbn.fg.",
+    "gffflllbbbbbbbbbbbbdfffg",
+    ".ggfolbbbbbbbbbbbbdnfgg.",
+    "...g.obbbbbbbbbbbdn.g...",
+    ".....obbbbbbbbbbddn.....",
+    "......obbbbbbdbddn......",
+    ".......obbbbdbddn.......",
+    "........nbbdbddn........",
+    ".........ndddnn.........",
+    ".........ndnn...........",
+    "........nnn.............",
+    ".......nn..............."
+   ],
+   "palette": {
+    "o": "a9ecff",
+    "n": "3f78cf",
+    "w": "ffffff",
+    "l": "dcfaff",
+    "b": "a5e2fb",
+    "d": "74b7ef",
+    "f": "bdf1ff",
+    "g": "5b97e0",
+    "m": "4f8fe0"
+   },
+   "tint": [
+    "6cc3ff",
+    "14264f",
+    "4a8fe8",
+    "9fb4ff",
+    "cdf5ff"
+   ],
+   "extras": [
+    "m"
+   ],
+   "face": [
+    [
+     6,
+     11
+    ],
+    [
+     14,
+     11
+    ],
+    [
+     10,
+     16
+    ],
+    [
+     5,
+     15
+    ],
+    [
+     17,
+     15
+    ]
+   ],
+   "open_eyes": "calm",
+   "happy_mouth": "smile",
+   "tuck": [
+    [
+     9,
+     0,
+     9,
+     6
+    ]
+   ],
+   "head": [
+    12,
+    8
+   ],
+   "eyes": [
+    12,
+    13
+   ],
+   "neck": [
+    12,
+    18
+   ],
+   "held": [
+    20,
+    15
+   ],
+   "back": [
+    12,
+    13
+   ],
+   "head_width": 10,
+   "neck_width": 9
+  },
+  "dusquib": {
+   "rows": [
+    "........................",
+    "........................",
+    "...aa..............aa...",
+    "..a..a............a..a..",
+    ".tt...a..........a...tt.",
+    ".tt....a.oooooo.a....tt.",
+    ".......oolllllboo.......",
+    "......olwwlllbbbbo......",
+    ".....ollwlblbbbbbbn.....",
+    ".....olllbbbbbbbbbn.....",
+    ".....ollbbbbbbbbbbn.....",
+    ".....olbbbbbbbbbbdn.....",
+    ".....obbbbbbbbbbddn.....",
+    ".....obbbbbbbdbdddn.....",
+    ".....obbbbbbddddddn.....",
+    "....Kbbbbbbddddddddj....",
+    "...KkKKbbbdddddddKKkj...",
+    "..KkKkkKKddqqddKKkkkkj..",
+    "..kkkkkkkKqttqKkkkkkkj..",
+    ".KkkkkkkkKqtTqkkkkkkKkj.",
+    ".kkkjkKkkjkqqkjkkKkjkkj.",
+    ".jkj.jkkj.jjjj.jkkj.jkj.",
+    "..j...jj........jj...j..",
+    "........................"
+   ],
+   "palette": {
+    "o": "b99aea",
+    "n": "5a3d96",
+    "w": "f3e8ff",
+    "l": "c3a6f0",
+    "b": "9f7fda",
+    "d": "7f5fbd",
+    "k": "4d3787",
+    "K": "6a50a8",
+    "j": "35265f",
+    "a": "7f5fbd",
+    "t": "ffd9f0",
+    "T": "ffffff",
+    "q": "b07ad0"
+   },
+   "tint": [
+    "9a6cf0",
+    "1d1238",
+    "a56cf0",
+    "d182d8",
+    "e3c4ff"
+   ],
+   "extras": [
+    "Kkj",
+    "aqtT"
+   ],
+   "face": [
+    [
+     6,
+     9
+    ],
+    [
+     13,
+     9
+    ],
+    [
+     10,
+     14
+    ],
+    [
+     6,
+     14
+    ],
+    [
+     16,
+     14
+    ]
+   ],
+   "open_eyes": "wide",
+   "happy_mouth": "smile",
+   "tuck": [],
+   "head": [
+    12,
+    7
+   ],
+   "eyes": [
+    12,
+    11
+   ],
+   "neck": [
+    12,
+    16
+   ],
+   "held": [
+    20,
+    15
+   ],
+   "back": [
+    12,
+    11
+   ],
+   "head_width": 10,
+   "neck_width": 12
+  },
+  "bloomquib": {
+   "rows": [
+    "........RRPQQPRR........",
+    ".......RrrPQQPrrR.......",
+    ".....PPPrrPPPPrrPPP.....",
+    ".....PQQPRPooPRPQQP.....",
+    "....RPQPooolloooPQPr....",
+    "...RrrPowwllbbbboPrrr...",
+    "...RrrRwlllbbbbboRrrr...",
+    "...PPPolblbbbbbbbnRRR...",
+    "..PQQPobbbbbbbbdbnPPPR..",
+    "..PQQPobbbbbbbdddnPPPR..",
+    "...PPPobbbbbbddddnRRR...",
+    "...RrrRobbbbddddnRRRr...",
+    "...RrrPobbbdddddnRRRr...",
+    "....RPQPonnddnnnPPRr....",
+    ".....PQQPRRnnRRRPPR.....",
+    "..GG.PPPRRRPPRRRRRR.GG..",
+    "..GHHG.rRRRPPRRRr.GHfg..",
+    "...GHfeGrrRPPRrrGHfeg...",
+    "....GGGgGffRReeggggg....",
+    ".......Gffffeeeeg.......",
+    "......g.GGgggggg.g......",
+    "......gggg....gggg......",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "ffe0a8",
+    "n": "d98a52",
+    "w": "ffffff",
+    "l": "fff6dc",
+    "b": "ffe6b0",
+    "d": "ffc987",
+    "P": "ff8a5c",
+    "R": "e8553f",
+    "r": "b83a48",
+    "Q": "ffb27a",
+    "G": "4fae68",
+    "g": "2f7a5c",
+    "H": "b4ec8e",
+    "f": "7fd07c",
+    "e": "55b070"
+   },
+   "tint": [
+    "ffb070",
+    "4a2030",
+    "c9563f",
+    "ff8f78",
+    "ffd9b0"
+   ],
+   "extras": [
+    "PQRr",
+    "GgHfe"
+   ],
+   "face": [
+    [
+     7,
+     6
+    ],
+    [
+     13,
+     6
+    ],
+    [
+     10,
+     11
+    ],
+    [
+     6,
+     10
+    ],
+    [
+     16,
+     10
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "grin",
+   "tuck": [],
+   "head": [
+    12,
+    5
+   ],
+   "eyes": [
+    12,
+    8
+   ],
+   "neck": [
+    12,
+    14
+   ],
+   "held": [
+    20,
+    16
+   ],
+   "back": [
+    12,
+    9
+   ],
+   "head_width": 10,
+   "neck_width": 10
+  },
+  "mossquib": {
+   "rows": [
+    "........................",
+    ".............CCC........",
+    "...........CCWWCC.......",
+    "..........CWWCCCCc......",
+    ".........CCWCCWWCcc.....",
+    ".........CCCCCWCccc.....",
+    ".....CCC..cccccccc......",
+    "....CWCCc.....Ss........",
+    "...CCCCWcc....SS........",
+    "....cccccoooooooo.......",
+    "......Soollllblbbo......",
+    ".....oolllblbobbbbooo...",
+    "....olwllldbbbbbdbbb....",
+    "..oollblbbbbbbbbbbobo...",
+    "..oblbbbbbbbbbbbbbbddnn.",
+    "o.obbbbbbbbbbbbbdbdddn..",
+    ".obbbbbbbbbbbdbdddddddn.",
+    ".obbbbbbbbdbddddddddddn.",
+    ".obbbbbbbdddddddddddodn.",
+    ".obblddbddddddodddddddn.",
+    "..oonnnllllnbbbbnnnnnn..",
+    "..nn..nnn..nn..nnn..nn..",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "a4efc0",
+    "n": "2f747c",
+    "w": "eafff2",
+    "l": "a6eebc",
+    "b": "6cc7a4",
+    "d": "479a98",
+    "C": "cfeaff",
+    "W": "ffffff",
+    "c": "8fb2f0",
+    "S": "d8e6f2",
+    "s": "8da6c8",
+    "M": "b6f2c4",
+    "N": "3b8a8c"
+   },
+   "tint": [
+    "7fc8d8",
+    "0f2c3a",
+    "8fd0ff",
+    "8fb2f0",
+    "d6f0ff"
+   ],
+   "extras": [
+    "CWc",
+    "Ss"
+   ],
+   "face": [
+    [
+     6,
+     13
+    ],
+    [
+     14,
+     13
+    ],
+    [
+     10,
+     17
+    ],
+    [
+     4,
+     17
+    ],
+    [
+     18,
+     17
+    ]
+   ],
+   "open_eyes": "calm",
+   "happy_mouth": "smile",
+   "tuck": [
+    [
+     9,
+     1,
+     11,
+     6
+    ],
+    [
+     14,
+     7,
+     2,
+     2
+    ]
+   ],
+   "head": [
+    12,
+    11
+   ],
+   "eyes": [
+    12,
+    15
+   ],
+   "neck": [
+    12,
+    20
+   ],
+   "held": [
+    21,
+    18
+   ],
+   "back": [
+    12,
+    15
+   ],
+   "head_width": 11,
+   "neck_width": 16
+  },
+  "bramquib": {
+   "rows": [
+    "........................",
+    "......T.................",
+    "....vvvvv...............",
+    "...vVVVVVv..............",
+    ".TvVu...uVv......VVv....",
+    "..vV.vvv.Vv.....VVvVu...",
+    "..vV.V.v.Vv..T.Vv...Hh..",
+    "..uVv..uvVv.H..Vv..HBBh.",
+    "...uVvvvVVvHh.Vv...BYAa.",
+    "....uuuuVVVVVVVv...BAAa.",
+    ".......ooVlllbVboo..Aa..",
+    "......olwlblbbbbbbo.....",
+    ".....olllbbbbbbbbbo.....",
+    ".....ollbbbbbbbbbbdV.T..",
+    "....oblbbbbbbbbbbdduV...",
+    "...TobbbbbbbbbbbddduV...",
+    ".Hh.obbbbbbbbdbdddduV...",
+    "..HvVbbbbbbbdddddduV.Hh.",
+    "....vVVbTbbdddddduVTH...",
+    "...V.vvVVbddddddunnV....",
+    "...vV..vvVVVnnnuu...Vu..",
+    ".uuu..ggg......ggg...uu.",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "d3d596",
+    "n": "6e6a5c",
+    "w": "f8f5da",
+    "l": "d9d9a0",
+    "b": "b3b67e",
+    "d": "8f8d6c",
+    "V": "a07a9c",
+    "v": "c9a2c0",
+    "u": "74547e",
+    "T": "e0c8b4",
+    "H": "8fae6a",
+    "h": "5f7f52",
+    "B": "ff9fb4",
+    "A": "e8688f",
+    "a": "b84876",
+    "Y": "ffe3ea",
+    "g": "5a4a5c"
+   },
+   "tint": [
+    "b08ab0",
+    "2e2033",
+    "a56a8c",
+    "d98aa0",
+    "ffc4d4"
+   ],
+   "extras": [
+    "VvuT",
+    "Hh",
+    "BAaY"
+   ],
+   "face": [
+    [
+     6,
+     11
+    ],
+    [
+     13,
+     11
+    ],
+    [
+     10,
+     16
+    ],
+    [
+     6,
+     16
+    ],
+    [
+     16,
+     16
+    ]
+   ],
+   "open_eyes": "wide",
+   "happy_mouth": "small",
+   "tuck": [],
+   "head": [
+    12,
+    10
+   ],
+   "eyes": [
+    12,
+    13
+   ],
+   "neck": [
+    12,
+    18
+   ],
+   "held": [
+    21,
+    18
+   ],
+   "back": [
+    12,
+    14
+   ],
+   "head_width": 10,
+   "neck_width": 13
+  },
+  "peonquib": {
+   "rows": [
+    "..........PPPP..........",
+    "......PPPPAAAAPPPP......",
+    ".....PAAQPAAAAPAQQP.....",
+    ".....PQQQPAAQQPQQQR.....",
+    ".....PQQQooQQooQQqR.....",
+    "....PPQowwAQQAbooqRP....",
+    "...PQPollllbbbbbboRQP...",
+    "...PQwllllbbbbbbbbnQR...",
+    "...PQolllbbbbbbbbdnqR...",
+    "...PQobbbbbbbbbbddnqR...",
+    "...PRobbbbbbbdbdddnRR...",
+    ".PP..obbbbbbddddddn..PP.",
+    ".PQP.obbbbbdddddddn.PQP.",
+    "..PQPAoodbddddddnnAPQP..",
+    "...PPAAAnnnnnnnnAQQPP...",
+    "..PAAAAAQAQAQQQQQQQQpP..",
+    ".PQAAAAQpQQQQQQpQQQQpqR.",
+    "PQQRppppRppppppRppppRqqR",
+    "PQQQRRRRqRRRRRRqRRRRqqqR",
+    "PQqqqqRqqqqRRqqqqRqqqqqR",
+    ".RRRRR.RRRRRRRRRR.RRRRR.",
+    "........FFF..FFF........",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "ffe0cc",
+    "n": "e07a6e",
+    "w": "ffffff",
+    "l": "fffaf0",
+    "b": "ffeadb",
+    "d": "ffc7b0",
+    "P": "f2604f",
+    "Q": "ff8a70",
+    "R": "b83a50",
+    "q": "fb765c",
+    "A": "ffb8a0",
+    "p": "e8705c",
+    "F": "d9546a"
+   },
+   "tint": [
+    "ff8f78",
+    "4a1a24",
+    "e05a50",
+    "ff8f80",
+    "ffd6c4"
+   ],
+   "extras": [
+    "PQRqAp",
+    "F"
+   ],
+   "face": [
+    [
+     6,
+     6
+    ],
+    [
+     14,
+     6
+    ],
+    [
+     10,
+     11
+    ],
+    [
+     6,
+     12
+    ],
+    [
+     16,
+     12
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "grin",
+   "tuck": [],
+   "head": [
+    12,
+    5
+   ],
+   "eyes": [
+    12,
+    8
+   ],
+   "neck": [
+    12,
+    13
+   ],
+   "held": [
+    20,
+    14
+   ],
+   "back": [
+    12,
+    8
+   ],
+   "head_width": 10,
+   "neck_width": 10
+  },
+  "violquib": {
+   "rows": [
+    "............GG..........",
+    "...........GG...........",
+    ".........GHHHHG.........",
+    "........GHGHHGHG........",
+    ".......PGPQGGQRGP.......",
+    "......PQPQwQQQQRqP......",
+    ".....PQQPQwQQqQRqqP.....",
+    "....PQQQPPqQqqPRPqPP....",
+    "....PQQPPlPqqRbPPPPR....",
+    "...PqQPlllbRRbbbbRPPR...",
+    "..PqqPollbbbbbbbbnRPPR..",
+    "..PqPPolbbbbbbdbdnRPPR..",
+    ".PqPP.obbbbbbddddn.RPPR.",
+    "PqPP..obbbbbdddddn..RRPR",
+    "PRGG..obbddddddddn..GGRR",
+    ".GHHGG.nnnnnnnnnn.GGHHG.",
+    ".GHHHHGolbbbbbbdnGHHHHG.",
+    "...GGGGGobbbbbdnGGGGG...",
+    "........obbddddn........",
+    ".........nnnnnn.........",
+    ".........s.ss.s.........",
+    ".........s.ss.s.........",
+    ".........T.ss.T.........",
+    "...........TT..........."
+   ],
+   "palette": {
+    "o": "f0e4ff",
+    "n": "8c7fd6",
+    "w": "ffffff",
+    "l": "fbf6ff",
+    "b": "e6dcff",
+    "d": "c3b6f4",
+    "P": "5a4bd0",
+    "Q": "9d92ff",
+    "q": "7a6cf0",
+    "R": "3a2c96",
+    "G": "3d8f7c",
+    "H": "7fd6ac",
+    "s": "b9a8ff",
+    "T": "ffe3f4"
+   },
+   "tint": [
+    "8f7dff",
+    "1f1650",
+    "7a6cf0",
+    "e79ad8",
+    "dcd2ff"
+   ],
+   "extras": [
+    "PQqR",
+    "GH",
+    "sT"
+   ],
+   "face": [
+    [
+     7,
+     9
+    ],
+    [
+     13,
+     9
+    ],
+    [
+     10,
+     14
+    ],
+    [
+     7,
+     15
+    ],
+    [
+     15,
+     15
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "smile",
+   "tuck": [
+    [
+     8,
+     0,
+     8,
+     4
+    ]
+   ],
+   "head": [
+    12,
+    5
+   ],
+   "eyes": [
+    12,
+    11
+   ],
+   "neck": [
+    12,
+    16
+   ],
+   "held": [
+    20,
+    15
+   ],
+   "back": [
+    12,
+    11
+   ],
+   "head_width": 10,
+   "neck_width": 10
+  },
+  "thornquib": {
+   "rows": [
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........TT....TT........",
+    "........TT....TT........",
+    "....TT..SKPPPSSK..TT....",
+    ".....SKPPAQQPSKKSSK.....",
+    ".....PPAQQQQPSKKKSK.....",
+    "..T.PAQQQQPPSSSKKKK..T..",
+    "..TSPQQPPPSSSSSTSKKSST..",
+    "...PQQPooooSSooooSKKK...",
+    "...PQPolllloolbbboKKK...",
+    "..SPPwlllllbbbbbbboKSS..",
+    ".TKKSollblbbbbbbbbnKKKT.",
+    "..KKSolbbbbbbbbdddnKKK..",
+    "....SobbbbbbbbddddnK....",
+    "....SobbbbbdddddddnK....",
+    ".....KobbbdddddddnK.....",
+    "......ggnnnnnnnngg......",
+    "......ggg......ggg......",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "e8a6ae",
+    "n": "8a3f58",
+    "w": "ffffff",
+    "l": "f3c4c4",
+    "b": "dc98a4",
+    "d": "b86f86",
+    "g": "6e2d49",
+    "S": "a8405c",
+    "K": "7a2b4a",
+    "T": "f0a49a",
+    "P": "9a4a78",
+    "Q": "eeb0c0",
+    "A": "ffe0e0"
+   },
+   "tint": [
+    "c25a78",
+    "35101f",
+    "b04a68",
+    "d9607c",
+    "f5b8b0"
+   ],
+   "extras": [
+    "SKT",
+    "PQA"
+   ],
+   "face": [
+    [
+     6,
+     12
+    ],
+    [
+     14,
+     12
+    ],
+    [
+     10,
+     17
+    ],
+    [
+     6,
+     17
+    ],
+    [
+     16,
+     17
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "smile",
+   "tuck": [],
+   "head": [
+    12,
+    10
+   ],
+   "eyes": [
+    12,
+    14
+   ],
+   "neck": [
+    12,
+    19
+   ],
+   "held": [
+    21,
+    17
+   ],
+   "back": [
+    12,
+    14
+   ],
+   "head_width": 12,
+   "neck_width": 13
+  },
+  "coralquib": {
+   "rows": [
+    "..P...P..........P......",
+    ".PQ..PQ..........QP..P..",
+    "..Rr.Rr..........Rr.QP..",
+    "PQ.RrRr..........RrRr...",
+    ".RrrRr...........RrR.QP.",
+    "...RRrr.........RrrRrr..",
+    ".....RRrr......RrrR.....",
+    "......RRrooooooRrR......",
+    ".......oollllbboo.......",
+    "......olwwllbbbbbo......",
+    ".....olwlllbbbbbbbo.....",
+    "..T..ollllbbbbbbbbn..T..",
+    ".TUT.olblbbbbbbbbdn.TUT.",
+    "TUTUTobbbbbbbbbbddnTUTUT",
+    ".TUTUTbbbbbbbdbdddTUTUT.",
+    "..TTTobbbbbbddddddnTTT..",
+    ".....obbbbbdddddddn.....",
+    "......obUllUUllUdn......",
+    "......oblUUllUUldn......",
+    "......TUTTUUTTUUTT......",
+    ".....TUUTTUTTUTTUUT.....",
+    ".....TTT........TTT.....",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "ffb39a",
+    "n": "c23f5a",
+    "w": "ffffff",
+    "l": "ffd9c2",
+    "b": "ff8f78",
+    "d": "f2646a",
+    "R": "d8485f",
+    "r": "ff8a86",
+    "P": "ffd0c4",
+    "Q": "ffe9df",
+    "T": "1f9c9c",
+    "U": "5fe0cf"
+   },
+   "tint": [
+    "ff9a8a",
+    "4a1430",
+    "1f9c9c",
+    "ff5f7d",
+    "ffd9cc"
+   ],
+   "extras": [
+    "RrPQ",
+    "TU"
+   ],
+   "face": [
+    [
+     6,
+     10
+    ],
+    [
+     14,
+     10
+    ],
+    [
+     10,
+     14
+    ],
+    [
+     5,
+     15
+    ],
+    [
+     17,
+     15
+    ]
+   ],
+   "open_eyes": "open",
+   "happy_mouth": "grin",
+   "tuck": [],
+   "head": [
+    12,
+    9
+   ],
+   "eyes": [
+    12,
+    12
+   ],
+   "neck": [
+    12,
+    16
+   ],
+   "held": [
+    21,
+    15
+   ],
+   "back": [
+    12,
+    12
+   ],
+   "head_width": 10,
+   "neck_width": 13
+  },
+  "tidequib": {
+   "rows": [
+    "........................",
+    "........................",
+    "........................",
+    ".........oooooo.........",
+    ".......oollmmmloo.......",
+    ".....oowwwbmbbbbboo.....",
+    "....olwwlbbmbbmbbsbo....",
+    "...olwblbbbmmmbbbbbbo...",
+    "...olbbbbbbbbbbbbbsdn...",
+    "..obbbbbbbbbbbbbdbdsdn..",
+    "..obsbbbbbbbbdbddddddn..",
+    "..obbbbbbbdbdddddddddn..",
+    "..obbbbbbddddddddddddn..",
+    ".obbbbdbddddddddddddddn.",
+    ".SssSSssSSssSSssSSssSSs.",
+    ".SsS.Stt.tuutS.ttsS.SsS.",
+    "..S...t..tuutS...t...S..",
+    ".....t...tut......t.....",
+    ".....t....tut.....t.....",
+    "......t...tut....t......",
+    "..........t.u...........",
+    "...........t............",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "b9c8f4",
+    "n": "3a4596",
+    "w": "ffffff",
+    "l": "e3eaff",
+    "b": "93a5e4",
+    "d": "7484d6",
+    "m": "f2f5ff",
+    "s": "c9f0ff",
+    "S": "8b9ad6",
+    "t": "7484d2",
+    "u": "d3dcff"
+   },
+   "tint": [
+    "8ea2f5",
+    "171c50",
+    "5f7be8",
+    "c3a2f0",
+    "dfe8ff"
+   ],
+   "extras": [
+    "msStu"
+   ],
+   "face": [
+    [
+     6,
+     7
+    ],
+    [
+     14,
+     7
+    ],
+    [
+     10,
+     11
+    ],
+    [
+     4,
+     11
+    ],
+    [
+     18,
+     11
+    ]
+   ],
+   "open_eyes": "calm",
+   "happy_mouth": "smile",
+   "tuck": [],
+   "head": [
+    12,
+    5
+   ],
+   "eyes": [
+    12,
+    9
+   ],
+   "neck": [
+    12,
+    14
+   ],
+   "held": [
+    21,
+    13
+   ],
+   "back": [
+    12,
+    9
+   ],
+   "head_width": 12,
+   "neck_width": 20
+  },
+  "murkquib": {
+   "rows": [
+    "........................",
+    ".....KK.................",
+    "....K..K................",
+    "..LLL...K...............",
+    "..LWL....K...AA.........",
+    "..LLL.....K.AVVA........",
+    ".........AAVvVVAA.......",
+    ".......AVVVVAVVVVA......",
+    "......AVvAVVVVAVvVA.....",
+    ".....AVVAlAVVAbAVVVA....",
+    "....AvVAlbAVAbbbAVVA....",
+    "....AVAlbbbAbbbbAAVVA...",
+    "...AVVAbbbbbbbbbbdAVvA..",
+    "...AVAbbbbbbbbbbdbdAVA..",
+    "..AVvAbbbbbbbbbdddAVVA..",
+    "..AVAbbbbbbbbbdddddAvA..",
+    "..AVAbbbbbbdbddddddAVA..",
+    "...AvAbbbbdddddddddAVVA.",
+    "...AVAbbbdzddddzddddAVA.",
+    "..AVAbdbdddddzddddddAVA.",
+    "..AAonnnnnnnnnnnnnnnAVA.",
+    "......ggg.....ggg...AA..",
+    "........................",
+    "........................"
+   ],
+   "palette": {
+    "o": "8fb0ac",
+    "n": "3f6070",
+    "w": "ffffff",
+    "l": "a3c0b8",
+    "b": "7a9c9c",
+    "d": "587c84",
+    "g": "46697a",
+    "K": "6f9a94",
+    "L": "8fe8c0",
+    "W": "ffffff",
+    "A": "2c4a40",
+    "V": "4a7a58",
+    "v": "7bac70",
+    "z": "6a8c90"
+   },
+   "tint": [
+    "6fc4a8",
+    "14262e",
+    "4fb892",
+    "a8858f",
+    "a8f5d2"
+   ],
+   "extras": [
+    "AVv",
+    "KLW"
+   ],
+   "face": [
+    [
+     7,
+     11
+    ],
+    [
+     13,
+     11
+    ],
+    [
+     10,
+     16
+    ],
+    [
+     6,
+     16
+    ],
+    [
+     16,
+     16
+    ]
+   ],
+   "open_eyes": "wide",
+   "happy_mouth": "smile",
+   "tuck": [],
+   "head": [
+    12,
+    9
+   ],
+   "eyes": [
+    12,
+    13
+   ],
+   "neck": [
+    12,
+    18
+   ],
+   "held": [
+    21,
+    17
+   ],
+   "back": [
+    12,
+    13
+   ],
+   "head_width": 10,
+   "neck_width": 14
+  }
+ }
+}

@@ -15,7 +15,7 @@ func _ready() -> void:
 	v.add_child(UiTheme.label("Your %s has grown up" % UiWords.name_of(pet.baby), 16, UiTheme.MUTED))
 	heading = UiTheme.title("It's a %s!" % UiWords.name_of(pet.form), 30, UiTheme.GLOW)
 	v.add_child(heading)
-	view = creature(pet.form, 240)
+	view = own_quib(pet.form, 240)
 	view.was = pet.baby
 	view.size_flags_vertical = SIZE_EXPAND_FILL
 	view.size_flags_stretch_ratio = 2.0

@@ -226,6 +226,21 @@ def _new_asset_script(address, asset_data):
     return _p2pkh_script_pub_key(address) + b'\xc0' + _push_script_data(asset_message) + b'\x75'
 
 
+def _reissue_asset_script(address, asset_data):
+    """More of an asset. createrawtransaction cannot do this in Evrmore 1.1 once the asset has decimal places."""
+    encoded_name = str(asset_data['asset_name']).encode('ascii')
+    serialized = (
+        _compact_size(len(encoded_name))
+        + encoded_name
+        + struct.pack('<q', _to_satoshis(asset_data['asset_quantity']))
+        # -1 decimal places keeps them as they are.
+        + struct.pack('<bB', -1, int(bool(asset_data['reissuable'])))
+    )
+    if asset_data.get('ipfs_hash'):
+        serialized += _decode_asset_hash(asset_data['ipfs_hash'])
+    return _p2pkh_script_pub_key(address) + b'\xc0' + _push_script_data(b'evrr' + serialized) + b'\x75'
+
+
 def _qualifier_asset_script(address, operation_payload):
     qualifier = operation_payload.get('issue_qualifier') if isinstance(operation_payload, dict) else None
     if not isinstance(qualifier, dict):
@@ -2717,11 +2732,14 @@ def create_raw_transaction(inputs, outputs, locktime=0, replaceable=False):
                 script_replacements.append((rpc_address, address))
 
             if isinstance(payload, dict) and (
-                'issue_qualifier' in payload or '_issue_new_asset' in payload
+                {'issue_qualifier', '_issue_new_asset', '_reissue_asset'} & set(payload)
             ):
                 rpc_outputs[rpc_address] = _evr_output_value(0)
                 asset_data = payload.get('issue_qualifier') or payload.get('_issue_new_asset')
-                local_asset_script_replacements.append((rpc_address, asset_data))
+                script = _new_asset_script
+                if '_reissue_asset' in payload:
+                    asset_data, script = payload['_reissue_asset'], _reissue_asset_script
+                local_asset_script_replacements.append((rpc_address, asset_data, script))
             else:
                 rpc_outputs[rpc_address] = payload
 
@@ -2731,9 +2749,9 @@ def create_raw_transaction(inputs, outputs, locktime=0, replaceable=False):
             raw_tx = RPC.createrawtransaction(inputs, rpc_outputs)
 
         raw_tx = str(raw_tx).lower()
-        for asset_address, asset_data in local_asset_script_replacements:
+        for asset_address, asset_data, script in local_asset_script_replacements:
             placeholder_script = _p2pkh_script_pub_key(asset_address)
-            asset_script = _new_asset_script(asset_address, asset_data)
+            asset_script = script(asset_address, asset_data)
             placeholder_output = (_compact_size(len(placeholder_script)) + placeholder_script).hex()
             asset_output = (_compact_size(len(asset_script)) + asset_script).hex()
             if raw_tx.count(placeholder_output) != 1:

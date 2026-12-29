@@ -5,6 +5,10 @@ class_name CreatureView extends Control
 signal reaction_finished(kind: String)
 
 const GRID: int = 24
+## The drawings of a quib with a look of its own have room around the body, for hats and wings.
+## Where that canvas begins, seen from the grid. Also in Tome/Quibloom/art.py.
+const CANVAS: int = 32
+const MARGIN: Vector2 = Vector2(4, 7)
 const DURATION: Dictionary = {
 	"eat_sun": 1.2, "eat_moon": 1.2, "play": 1.1, "wipe": 0.9, "pet": 0.9,
 	"refuse": 0.6, "hatch": 1.2, "evolve": 2.5, "leave": 3.0,
@@ -28,6 +32,10 @@ const RAYS: Array[Vector3] = [
 
 static var _cache: Dictionary = {}
 
+## The look of this very quib, as Tome/Quibloom/art.py makes it: {form: {"under", "over", "tint"}}.
+## Forms that are not in it wear nothing.
+var looks: Dictionary = {}: set = _set_looks
+
 ## The baby that "evolve" starts from.
 var was: String = "minquib"
 var _time: float = 0.0
@@ -40,6 +48,7 @@ var _cell: float = 6.0
 var _origin: Vector2 = Vector2.ZERO
 var _tint: Array[Color] = []
 var _tint_form: String = ""
+var _own: Dictionary = {}    # images and textures made from looks
 
 
 func _init() -> void:
@@ -71,6 +80,15 @@ func is_reacting() -> bool:
 func _set_form(v: String) -> void:
 	form = v if CreatureSprites.BODY.has(v) else "egg"
 	_gone = false
+	queue_redraw()
+
+
+func _set_looks(v: Dictionary) -> void:
+	if is_same(v, looks):
+		return
+	looks = v
+	_own.clear()
+	_tint_form = ""
 	queue_redraw()
 
 
@@ -120,8 +138,10 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if _gone:
 		return
-	_cell = maxf(1.0, floorf(minf(size.x, size.y) / 32.0 * 2.0) * 0.5)
-	_origin = (size * 0.5 - Vector2.ONE * _cell * GRID * 0.5).round()
+	# Hats and wings take room too, so with them the body is a little smaller and lower.
+	var dressed: bool = not looks.is_empty()
+	_cell = maxf(1.0, floorf(minf(size.x, size.y) / (36.0 if dressed else 32.0) * 2.0) * 0.5)
+	_origin = (size * 0.5 - Vector2(12, 10 if dressed else 12) * _cell).round()
 	match _kind:
 		"hatch": _draw_hatch(_rt / 1.2)
 		"evolve": _draw_evolve(_rt / 2.5)
@@ -187,8 +207,7 @@ func _draw_pet() -> void:
 	if not _floats():
 		_draw_floor(form, maxf(0.2, 1.0 + off.y * 0.12))
 	_draw_accents(form, off, 1.0)
-	_draw_body(form, off, squash, _light())
-	_draw_face(form, off, squash, eyes, mouth, _light())
+	_draw_creature(form, off, squash, eyes, mouth, _light())
 	_draw_dirt(p)
 
 	match _kind:
@@ -272,22 +291,29 @@ func _light() -> Color:
 	return Color(0.50, 0.50, 0.64).lerp(Color.WHITE, glow)
 
 
-func _draw_body(which: String, off: Vector2, squash: Vector2, tone: Color) -> void:
+## The body, the face on it, and what is worn in front of the face.
+func _draw_creature(which: String, off: Vector2, squash: Vector2, eyes: String, mouth: String, tone: Color) -> void:
 	_draw_grid(_body_texture(which), off, squash, tone, _breath())
+	_draw_face(which, off, squash, eyes, mouth, tone)
+	if looks.has(which):
+		_draw_grid(_own_texture(which, "over"), off, squash, tone, _breath())
 
 
 func _breath() -> int:
 	return 1 if sin(_time * (1.5 if mood == "asleep" else 2.4)) > 0.35 and _kind == "" else 0
 
 
-## Draws a 24x24 texture. While breathing out, the top half sinks one pixel into the lower half.
+## Draws a body, or a canvas with a body on it. While breathing out, the top half sinks one pixel into the lower half.
 func _draw_grid(tex: Texture2D, off: Vector2, squash: Vector2, tone: Color, breath: int) -> void:
+	var side: Vector2 = tex.get_size()
+	var room: Vector2 = MARGIN if tex.get_width() == CANVAS else Vector2.ZERO
 	_push(off, squash)
 	if breath == 0:
-		draw_texture_rect(tex, Rect2(0, 0, GRID, GRID), false, tone)
+		draw_texture_rect(tex, Rect2(-room, side), false, tone)
 	else:
-		draw_texture_rect_region(tex, Rect2(0, 19, GRID, GRID - 19), Rect2(0, 19, GRID, GRID - 19), tone)
-		draw_texture_rect_region(tex, Rect2(0, 1, GRID, 18), Rect2(0, 0, GRID, 18), tone)
+		var waist: float = 19.0 + room.y
+		draw_texture_rect_region(tex, Rect2(-room.x, 19, side.x, side.y - waist), Rect2(0, waist, side.x, side.y - waist), tone)
+		draw_texture_rect_region(tex, Rect2(-room.x, 1.0 - room.y, side.x, waist - 1.0), Rect2(0, 0, side.x, waist - 1.0), tone)
 	_pop()
 
 
@@ -576,16 +602,16 @@ func _draw_hatch(p: float) -> void:
 	_draw_halo_raw(Color("ffe6a8"), off, 2.0 - t2)
 	_draw_floor(baby, 1.0)
 	_draw_accents(baby, off, t2)
-	_draw_grid(_body_texture(baby), off, Vector2.ONE, Color.WHITE, 0)
-	_draw_face(baby, off, Vector2.ONE, "blink" if t2 < 0.45 else "open", "tiny" if t2 < 0.45 else "grin", Color.WHITE)
+	_draw_creature(baby, off, Vector2.ONE, "blink" if t2 < 0.45 else "open", "tiny" if t2 < 0.45 else "grin", Color.WHITE)
 	_draw_grid(_white_texture(baby), off, Vector2.ONE, Color(1, 1, 0.92, maxf(0.0, 1.0 - t2 * 2.5)), 0)
 	# Shell pieces tumble away.
+	var shell: Color = _tints("egg")[0] if looks.has("egg") else Color("8088cf")
 	_push(Vector2.ZERO)
 	for i: int in 14:
 		var ang: float = TAU * float(i) / 14.0 + _hash(i) * 0.4
 		var at: Vector2 = Vector2(12, 12) + Vector2(cos(ang) * 9.0, sin(ang) * 10.0) * (1.0 + t2 * 0.8)
 		at.y += t2 * t2 * 12.0
-		var c: Color = Color("8088cf") if i % 3 else Color("ffc46b")
+		var c: Color = shell if i % 3 else Color("ffc46b")
 		draw_rect(Rect2(at.round(), Vector2(2.0 if i % 2 else 1.0, 2)), _fade(c, 1.0 - t2))
 	_pop()
 	_draw_burst(t2, 14, 18.0, Color("fff3c4"))
@@ -602,8 +628,7 @@ func _draw_evolve(p: float) -> void:
 		var lift: Vector2 = Vector2(0, -roundf(sin(t * PI * 0.5) * 3.0))
 		_draw_halo_raw(_tints(was)[0].lerp(_tints(next)[0], t), lift, 0.8 + t * 1.4)
 		if t < 0.4:
-			_draw_grid(_body_texture(was), lift, Vector2.ONE, Color.WHITE, 0)
-			_draw_face(was, lift, Vector2.ONE, "blink", "smile", Color.WHITE)
+			_draw_creature(was, lift, Vector2.ONE, "blink", "smile", Color.WHITE)
 		_draw_grid(_white_texture(shape), lift, Vector2.ONE, _fade(glare, clampf(t * 2.6, 0.0, 1.0)), 0)
 		_push(Vector2.ZERO)
 		for i: int in 16:  # a ring of light winding inwards
@@ -616,8 +641,7 @@ func _draw_evolve(p: float) -> void:
 	var off: Vector2 = Vector2(0, -roundf(3.0 * (1.0 - u)))
 	_draw_halo_raw(_tints(next)[0], off, 2.2 - u * 1.2)
 	_draw_accents(next, off, u)
-	_draw_grid(_body_texture(next), off, Vector2.ONE, Color.WHITE, 0)
-	_draw_face(next, off, Vector2.ONE, "happy", "grin", Color.WHITE)
+	_draw_creature(next, off, Vector2.ONE, "happy", "grin", Color.WHITE)
 	_draw_grid(_white_texture(next), off, Vector2.ONE, _fade(glare, maxf(0.0, 1.0 - u * 2.2)), 0)
 	_draw_burst(u, 20, 19.0, _tints(next)[4])
 
@@ -625,17 +649,26 @@ func _draw_evolve(p: float) -> void:
 ## Goodbye: from the top down, each pixel lets go and drifts up as light.
 func _draw_leave(t: float) -> void:
 	var who: String = form if form != "egg" else "minquib"
-	var img: Image = _body_image(who)
 	var tone: Color = _light()
 	var fading: float = clampf(1.0 - (t - 0.4) / 2.2, 0.0, 1.0)
 	_draw_halo_raw(_tints(who)[0], Vector2(0, -t * 1.5), (0.4 + 0.6 * glow) * fading)
+	_draw_dissolving(who, _own_image(who, "under") if looks.has(who) else _body_image(who), t)
+	if t < 1.1:
+		_draw_face(who, Vector2.ZERO, Vector2.ONE, "sad" if t < 0.35 else "asleep", "small", tone)
+	if looks.has(who):
+		_draw_dissolving(who, _own_image(who, "over"), t)
+
+
+func _draw_dissolving(who: String, img: Image, t: float) -> void:
+	var tone: Color = _light()
 	var spark: Color = _tints(who)[4]
 	var line: Variant = CreatureSprites.line_of(who)
+	var room: Vector2i = Vector2i(MARGIN) if img.get_width() == CANVAS else Vector2i.ZERO
 	_push(Vector2.ZERO)
-	for y: int in GRID:
-		for x: int in GRID:
-			var c: Color = img.get_pixel(x, y)
-			if c.a < 0.5:
+	for y: int in range(-room.y, img.get_height() - room.y):
+		for x: int in range(-room.x, img.get_width() - room.x):
+			var c: Color = img.get_pixel(x + room.x, y + room.y)
+			if c.a < 0.1:
 				continue
 			var h: float = _hash(x * 31 + y * 57)
 			var start: float = 0.5 + float(y) / 24.0 * 1.1 + h * 0.35
@@ -648,8 +681,6 @@ func _draw_leave(t: float) -> void:
 				var s: float = 1.0 if k < 0.6 else 0.6
 				draw_rect(Rect2(at, Vector2.ONE * s), _fade((c * tone).lerp(spark, minf(1.0, k * 2.5)), (1.0 - k) * (0.5 + 0.5 * h)))
 	_pop()
-	if t < 1.1:
-		_draw_face(who, Vector2.ZERO, Vector2.ONE, "sad" if t < 0.35 else "asleep", "small", tone)
 
 
 # --- Texture cache ---------------------------------------------------------
@@ -658,7 +689,7 @@ func _tints(which: String) -> Array[Color]:
 	if _tint_form != which:
 		_tint_form = which
 		_tint.clear()
-		for hex: String in CreatureSprites.TINT[which]:
+		for hex: String in looks[which].tint if looks.has(which) else CreatureSprites.TINT[which]:
 			_tint.append(Color(hex))
 	return _tint
 
@@ -690,7 +721,9 @@ static func _body_image(which: String) -> Image:
 	return _cache[key]
 
 
-static func _body_texture(which: String) -> Texture2D:
+func _body_texture(which: String) -> Texture2D:
+	if looks.has(which):
+		return _own_texture(which, "under")
 	var key: String = "body_" + which
 	if not _cache.has(key):
 		_cache[key] = ImageTexture.create_from_image(_body_image(which))
@@ -698,26 +731,46 @@ static func _body_texture(which: String) -> Texture2D:
 
 
 ## The same outline as solid white, for flashes.
-static func _white_texture(which: String) -> Texture2D:
+func _white_texture(which: String) -> Texture2D:
+	var made: Dictionary = _own if looks.has(which) else _cache
 	var key: String = "white_" + which
-	if not _cache.has(key):
+	if not made.has(key):
 		var img: Image = _body_image(which).duplicate()
-		for y: int in GRID:
-			for x: int in GRID:
+		if looks.has(which):
+			img = _own_image(which, "under").duplicate()
+			img.blend_rect(_own_image(which, "over"), Rect2i(0, 0, CANVAS, CANVAS), Vector2i.ZERO)
+		for y: int in img.get_height():
+			for x: int in img.get_width():
 				if img.get_pixel(x, y).a > 0.0:
 					img.set_pixel(x, y, Color.WHITE)
-		_cache[key] = ImageTexture.create_from_image(img)
-	return _cache[key]
+		made[key] = ImageTexture.create_from_image(img)
+	return made[key]
 
 
-static func _face_texture(which: String, part: String, mirror: bool) -> Texture2D:
+## One layer of the look: "under" the face or "over" it.
+func _own_image(which: String, layer: String) -> Image:
+	var key: String = "img_" + which + layer
+	if not _own.has(key):
+		_own[key] = _image_from(looks[which][layer].rows, looks[which][layer].colours)
+	return _own[key]
+
+
+func _own_texture(which: String, layer: String) -> Texture2D:
+	var key: String = which + layer
+	if not _own.has(key):
+		_own[key] = ImageTexture.create_from_image(_own_image(which, layer))
+	return _own[key]
+
+
+func _face_texture(which: String, part: String, mirror: bool) -> Texture2D:
+	var made: Dictionary = _own if looks.has(which) else _cache
 	var key: String = which + part + ("_r" if mirror else "")
-	if not _cache.has(key):
-		var tint: Array = CreatureSprites.TINT[which]
+	if not made.has(key):
+		var tint: Array[Color] = _tints(which)
 		var rows: Array = CreatureSprites.EYES[part.substr(2)] if part.begins_with("e_") else CreatureSprites.MOUTHS[part.substr(2)]
-		_cache[key] = ImageTexture.create_from_image(
+		made[key] = ImageTexture.create_from_image(
 			_image_from(rows, {"k": tint[1], "i": tint[2], "w": "ffffff", "p": "ff7d86"}, mirror))
-	return _cache[key]
+	return made[key]
 
 
 static func _glyph_texture(key: String, rows: Array) -> Texture2D:

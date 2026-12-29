@@ -6,6 +6,8 @@
     const buyForm = document.getElementById('quib-buy');
     const status = document.getElementById('quib-status');
     const waiting = document.getElementById('quib-waiting');
+    const card = document.getElementById('quib-card');
+    const upkeep = document.getElementById('quib-upkeep');
     const rows = [...buyForm.querySelectorAll('[data-item]')];
     const coin = root.dataset.coin;
     const wasSettingUp = root.dataset.status === 'setting_up';
@@ -29,6 +31,8 @@
     let ready = !wasSettingUp;
     let earned = read(document.getElementById('quib-earned').dataset.amount);
     let held = null;
+    let fees = null;  // what the network asks, and the EVR in the wallet
+    const isEvr = 'isEvr' in root.dataset;
     let asked = false;
     let retry = 0;
 
@@ -41,10 +45,32 @@
         input.value = Math.max(0, Math.min(Number(input.max), Math.floor(count) || 0));
     }
 
+    const canPay = (what) => !fees || fees.wallet_evr >= fees[what];
+
+    // What the network asks for something, or how much is missing for it.
+    function showFee(what) {
+        const place = root.querySelector(`[data-fee="${what}"]`);
+        place.classList.toggle('is-short', !canPay(what));
+        if (!fees) {
+            place.textContent = what === 'upkeep' ? 'From your wallet, you pay the network fee.' : 'You pay the network fee.';
+        } else if (canPay(what)) {
+            const from = what === 'upkeep' ? 'Network fee from your wallet' : 'Network fee';
+            place.textContent = `${from}: about ${plain(fees[what])} test EVR, paid by you.`;
+        } else {
+            place.textContent = `You need about ${plain(fees[what])} test EVR for the network fee, and you have ${plain(fees.wallet_evr)}. `;
+            const link = document.createElement('a');
+            link.href = root.dataset.receive;
+            link.textContent = 'Receive some first';
+            place.append(link);
+        }
+    }
+
     function update() {
         document.getElementById('quib-wallet').textContent = held === null ? (asked ? '–' : '…') : plain(held);
         document.getElementById('quib-earned').textContent = plain(earned);
-        collectForm.querySelector('button').disabled = !ready || !earned || earned < least;
+        collectForm.querySelector('button').disabled = !ready || !earned || earned < least || !canPay('collect');
+        showFee('collect');
+        showFee('buy');
 
         let total = 0n;
         rows.forEach((row) => {
@@ -55,10 +81,60 @@
             row.querySelector('[data-step="1"]').disabled = count >= Number(input.max);
             row.classList.toggle('is-chosen', count > 0);
         });
-        const short = held !== null && total > held;
+        const costs = total && isEvr && fees ? total + fees.buy : total;
+        const short = held !== null && costs > held;
         document.getElementById('quib-total').textContent = show(total);
-        document.getElementById('quib-short').textContent = short ? `That is ${show(total - held)} more than you have.` : '';
-        buyForm.querySelector('[type="submit"]').disabled = !isOpen || !total || held === null || short;
+        document.getElementById('quib-short').textContent = short ? `That is ${show(costs - held)} more than you have${isEvr ? ', with the network fee' : ''}.` : '';
+        buyForm.querySelector('[type="submit"]').disabled = !isOpen || !total || held === null || short || !canPay('buy');
+        updateUpkeep();
+    }
+
+    // How the site drew a part of the page, without the token of its forms, which is different each time.
+    function drawn(html) {
+        const part = document.createElement('div');
+        part.innerHTML = html;
+        part.querySelectorAll('[name=csrfmiddlewaretoken]').forEach((field) => field.setAttribute('value', ''));
+        return part.innerHTML.trim();
+    }
+    const shown = new Map([card, upkeep].map((part) => [part, drawn(part.innerHTML)]));
+
+    // Only when something is new, so that nothing closes or moves under someone's finger.
+    function showPart(part, html) {
+        if (shown.get(part) === drawn(html)) return;
+        shown.set(part, drawn(html));
+        const isOpened = Boolean(part.querySelector('details[open]'));
+        part.innerHTML = html;
+        const details = part.querySelector('details');
+        if (details) details.open = isOpened;
+    }
+
+    // What the chosen time costs, until when it reaches, and which ways there are to pay it.
+    function updateUpkeep() {
+        const form = upkeep.querySelector('form');
+        if (!form) return;
+        const { until, owed } = upkeep.querySelector('.quib-upkeep').dataset;
+        const { days, price } = form.querySelector('[name=period]:checked').dataset;
+        const input = form.elements.count;
+        const count = Number(input.value);
+        const isRight = Number.isInteger(count) && count >= 1 && count <= Number(input.max);
+        const total = read(price) * BigInt(isRight ? count : 0);
+        const date = new Date((Number(until) + days * count * 86400) * 1000)
+            .toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+        const isLate = days * count < Number(owed);
+        const sum = form.querySelector('[data-upkeep-sum]');
+        sum.classList.toggle('is-short', isRight && isLate);
+        if (!isRight) sum.textContent = `Choose a number from 1 to ${input.max}.`;
+        else if (isLate) sum.textContent = `${show(total)} for ${days * count} of the ${owed} days you need. Your quib would still leave unless you pay more.`;
+        else sum.textContent = `${show(total)}, and your quib is paid until ${date}.`;
+
+        const hasEarned = earned >= total;
+        const costs = isEvr && fees ? total + fees.upkeep : total;
+        const [fromEarned, fromWallet] = form.querySelectorAll('[name=from]');
+        fromEarned.disabled = !isRight || !hasEarned;
+        fromWallet.disabled = !isRight || held === null || held < costs || !canPay('upkeep');
+        form.querySelector('[data-upkeep-note]').textContent = `You have earned ${show(earned)}${hasEarned ? '. Paying from it has no network fee.' : ', which is not enough for this.'}`
+            + (held === null ? '' : ` In your wallet: ${show(held)}.`);
+        showFee('upkeep');
     }
 
     async function loadWallet() {
@@ -79,6 +155,9 @@
             ready = answer.ready;
             held = answer.amount === null ? null : read(answer.amount);
             earned = read(answer.earned);
+            fees = answer.fees && Object.fromEntries(Object.entries(answer.fees).map(([what, amount]) => [what, read(amount)]));
+            showPart(card, answer.card);
+            showPart(upkeep, answer.upkeep);
             rows.forEach((row) => {
                 const item = answer.bag[row.dataset.item];
                 row.querySelector('.quib-have').textContent = item.have;
@@ -121,9 +200,13 @@
         const { quibloom, item } = event.data;
         if (quibloom === 'shop') openShop(item);
         if (quibloom === 'collect') collect();
+        if (quibloom === 'upkeep') (upkeep.querySelector('form') ? upkeep : card).scrollIntoView({ block: 'start' });
+        if (quibloom === 'adopt') location.href = root.dataset.new;
         if (quibloom === 'earned' && /^\d+(\.\d{1,8})?$/.test(event.data.earned)) {
             earned = read(event.data.earned);
             update();
+            // Something is earned only after hatching, so the egg on the card is out of date.
+            if (earned && card.querySelector('[data-form="egg"]')) loadWallet();
         }
     });
 
@@ -135,6 +218,9 @@
         update();
     });
     buyForm.addEventListener('input', update);
+    upkeep.addEventListener('input', updateUpkeep);
+    // Whether a quib can be taken out may have changed while playing.
+    card.addEventListener('toggle', (event) => { if (event.target.open) loadWallet(); }, true);
     buyForm.addEventListener('change', (event) => {
         const row = event.target.closest('[data-item]');
         setCount(row, Number(event.target.value));

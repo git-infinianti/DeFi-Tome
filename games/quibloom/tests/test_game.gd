@@ -19,7 +19,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await process_frame
-	for test: Callable in [starting, acting, order, refused, lost, lost_rounds, rounds, limits, options, pausing, items, gifts, clock]:
+	for test: Callable in [starting, acting, order, refused, lost, lost_rounds, rounds, limits, options, pausing, items, gifts, clock, quibs, upkeep]:
 		await start()
 		await test.call()
 		game.free()
@@ -47,7 +47,7 @@ func start() -> void:
 	site = load("res://tests/stand_in_site.gd").new()
 	site.offset = -fposmod(site.now(), 24 * H) + 12 * H
 	site.fresh()
-	site.next_baby = "fernquib"
+	site.adopt(1)  # a fernquib
 	game = load("res://scripts/game.gd").new()
 	game.site = site
 	game.event.connect(func(e: String) -> void: heard.append(e))
@@ -113,11 +113,6 @@ func acting() -> void:
 	await frames()
 	ok(site.sent.slice(1) == [{"action": "wipe"}, {"action": "light", "on": false}], "sent as agreed")
 	ok(heard == ["fed_sun", "wiped", "light"] and same(), "events in order")
-	game.new_egg()
-	ok(game.pet.stage == Pet.Stage.EGG and game.next_baby == "", "a new egg")
-	ok(not game.hatch(1.0), "which waits for the site to say what is in it")
-	await frames()
-	ok(game.hatch(1.0), "and then hatches")
 
 
 func order() -> void:
@@ -154,8 +149,11 @@ func lost() -> void:
 	await frames()
 	ok(game.lost != "" and game.held("sun_drop") == 4 and game.held("cloth") == 3 and game.pet.sun_fed == 0, "nothing happened")
 	ok(not game.feed("sun") and not game.wipe() and not game.use("sun_drop") and site.sent.size() == 1 and game.blocked() == game.NO_CONNECTION, "nothing can be done")
-	game.new_egg()
-	ok(game.pet.is_alive(), "not even that")
+	var age: float = game.pet.age_seconds
+	game._clock_shift += H
+	game._on_tick()
+	ok(game.pet.age_seconds == age, "and time does not go on")
+	game._clock_shift -= H
 	site.down = false
 	site.sent.clear()
 	for i in 6:
@@ -275,6 +273,7 @@ func options() -> void:
 		"daily_gift": false, "speed_percent": 200, "grow_hours": 10, "leave_hours": 5,
 	}
 	site.fresh()
+	site.adopt(1)
 	await baby(2.0)
 	ok(game.coin == "TREAT" and game.prices == {"cloth": "0.25"} and game.min_collect == "1.5" and not game.daily_gift, "all come from the site")
 	ok(absf(game.pet.food - 44.0) < 0.1 and is_equal_approx(game.pet.seconds_to_evolve(), 8 * H), "the pet lives by them")
@@ -295,8 +294,7 @@ func pausing() -> void:
 	ok(game.pet.food == food, "time stands still")
 	ok(not game.feed("sun") and not game.use("cloth") and game.blocked() == game.PAUSED, "nothing can be done")
 	game.toggle_light()
-	game.new_egg()
-	ok(game.pet.is_alive() and game.pet.light_on and troubles == [game.PAUSED, game.PAUSED], "and it says why")
+	ok(game.pet.light_on and troubles == [game.PAUSED], "and it says why")
 	site.sent.clear()
 	site.paused = false
 	await pass_time(1)
@@ -367,3 +365,39 @@ func clock() -> void:
 	site.shown.emit(true)
 	await frames()
 	ok(site.sent.size() == 2, "and when the tab is shown")
+
+
+func quibs() -> void:
+	site.fresh()
+	await frames()
+	ok(game.needs_quib and game.quib.is_empty() and game.burn_rule != "" and not game.hatch(1.0), "no quib, no hatching")
+	game.adopt()
+	await frames()
+	ok(site.told.has({"quibloom": "adopt"}) and not game.needs_quib and game.quib.name == null and game.quib.looks.keys() == ["egg"], "an egg keeps its secret")
+	ok(game.hatch(1.0), "it hatches")
+	await frames()
+	var looks: Dictionary = game.quib.looks
+	ok(game.quib.name != null and looks.has(game.pet.form), "and is known")
+	game.fetch()
+	await frames()
+	ok(is_same(game.quib.looks, looks), "a look that stays the same is not made again")
+	game._clock_shift += 100 * H
+	game._on_tick()
+	ok(game.pet.is_alive() and game._until_fetch <= game.FETCH_SOON, "only the site can say that it left")
+	await pass_time(100)
+	ok(game.pet.stage == Pet.Stage.GONE and game.needs_quib and game.quib.status == "left", "then it did")
+
+
+func upkeep() -> void:
+	await baby()
+	ok(game.upkeep_left() == INF and game.unpaid_left() == -1.0, "nothing to pay")
+	site.paid_until = site.now() + 2 * H
+	await pass_time(0)
+	ok(absf(game.upkeep_left() - 2 * H) < 1.0 and game.unpaid_left() == -1.0, "paid for now")
+	game._clock_shift += 3 * H
+	ok(absf(game.upkeep_left() + H) < 1.0 and absf(game.unpaid_left() - 71 * H) < 1.0, "the clock runs between answers")
+	site.paused = true
+	await pass_time(0)
+	var left: float = game.upkeep_left()
+	game._clock_shift += 5 * H
+	ok(game.upkeep_left() == left, "but not during a pause")

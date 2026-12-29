@@ -47,6 +47,7 @@ ISSUE_COSTS = {
     'sub': ('issue_sub_asset', 100 * SATOSHIS),
     'channel': ('issue_msg_channel_asset', 100 * SATOSHIS),
     'unique': ('issue_unique_asset', 5 * SATOSHIS),
+    'reissue': ('reissue_or_remint_asset', 100 * SATOSHIS),
 }
 
 
@@ -301,16 +302,35 @@ class AtomicTransaction:
             raise ValueError('Only asset transfers can carry a message.')
         self.moves.append((sender, to_address, coin, sats, message, int(expires)))
 
-    def issue_asset(self, kind, name, to_address, *, quantity=1, units=0, metadata_cid='', owner=None):
-        """Create an asset. owner holds the owner token of the asset it belongs to."""
+    def issue_asset(self, kind, name, to_address, *, quantity=1, units=0, metadata_cid='', owner=None,
+                    reissuable=False):
+        """Create an asset. owner holds the owner token of the asset it belongs to.
+
+        reissuable: whether more of a main asset or a coin can be made later.
+        """
         if self.issue:
             raise ValueError('Evrmore allows one kind of new asset per transaction.')
         self.issue = {
             'kind': kind, 'name': name, 'to': to_address, 'quantity': quantity, 'units': units, 'cid': metadata_cid,
+            'reissuable': bool(reissuable),
         }
         if kind != 'main':
             token = f'{name.partition("/")[0].partition("#")[0].partition("~")[0]}!'
             self.move(owner, owner.change, token, 1)
+
+    def reissue_asset(self, name, to_address, quantity, *, owner, metadata_cid='', reissuable=True):
+        """Make more of an asset, or none and only change what follows.
+
+        owner holds its owner token. metadata_cid replaces the metadata, and empty keeps it.
+        reissuable: False means that nobody can ever make more again.
+        """
+        if self.issue:
+            raise ValueError('Evrmore allows one kind of new asset per transaction.')
+        self.issue = {
+            'kind': 'reissue', 'name': name, 'to': to_address, 'quantity': quantity, 'cid': metadata_cid,
+            'reissuable': bool(reissuable),
+        }
+        self.move(owner, owner.change, f'{name}!', 1)
 
     # ---------- Building ----------
 
@@ -446,15 +466,23 @@ class AtomicTransaction:
 
     def _issue_payload(self):
         issue = self.issue
+        if issue['kind'] == 'reissue':
+            return {'_reissue_asset': {
+                'asset_name': issue['name'], 'asset_quantity': issue['quantity'],
+                'reissuable': issue['reissuable'], 'ipfs_hash': issue['cid'],
+            }}
         payload = {
             'asset_name': issue['name'],
             'asset_quantity': issue['quantity'],
             'units': issue['units'],
-            'reissuable': 0,
+            'reissuable': int(issue['reissuable']),
             'has_ipfs': int(bool(issue['cid'])),
         }
         if issue['cid']:
             payload['ipfs_hash'] = issue['cid']
+        if issue['reissuable']:
+            # Evrmore 2.0 asks about this apart. Evrmore 1.1 does not mind.
+            payload['remintable'] = 1
         # Evrmore 2.0 refuses 'issue' for one-of-a-kind assets and channels ("remintable must be 0"),
         # and 'issue_unique' would hand the owner token to the buyer. For those two the output
         # is written here, in the format that both versions accept.
@@ -480,8 +508,18 @@ class AtomicTransaction:
             else:
                 coin, sats = EVR, to_sats(output['value'])
             found[address, coin] = found.get((address, coin), 0) + sats
+            if asset and self.issue and coin == self.issue['name']:
+                self._verify_issue(asset)
         sources = {(item['txid'], int(item['vout'])) for item in decoded['vin']}
         if found != wanted or sources != {(output.txid, output.index) for output in spent}:
+            raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
+
+    def _verify_issue(self, asset):
+        """Whether more can be made, and the metadata, where they can still change or just did."""
+        issue = self.issue
+        if issue['kind'] != 'reissue' and not issue['reissuable']:
+            return
+        if (bool(asset.get('reissuable')), asset.get('ipfs_hash') or '') != (issue['reissuable'], issue['cid']):
             raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
 
 

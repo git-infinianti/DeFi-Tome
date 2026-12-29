@@ -16,7 +16,6 @@
         </div>
     </div>
     {% if is_down %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>The game can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
-    {% if stats and not is_evr and not stats.fee_evr and garden.rules.free_fees_per_day %}<div class="warning-box"><h3>No EVR for network fees</h3><p>Until you add some below, players pay their own network fees. New players usually have none, so they can't collect.</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}
 
     <div class="quib-columns">
@@ -24,11 +23,15 @@
             <h2>Coin and fund</h2>
             <dl class="quib-facts">
                 <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network=testnet">{{ garden.coin }}</a>{% endif %}</dd></div>
+                {% if supply and supply.supply is not None %}
+                <div><dt>There are</dt><dd>{{ supply.supply|amount }} {{ coin }}</dd></div>
+                <div><dt>More of it later</dt><dd>{% if supply.reissuable %}Can be made{% else %}Can never be made{% endif %}</dd></div>
+                {% endif %}
                 {% if stats %}
                 <div><dt>In the reward fund</dt><dd>{{ stats.pot|amount }} {{ coin }}</dd></div>
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
-                <div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>
-                {% if not is_evr %}<div><dt>For network fees</dt><dd>{{ stats.fee_evr|amount }} EVR</dd></div>{% endif %}
+                {% if garden.rules.burn_percent %}<div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>{% endif %}
+                <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ coin }}</dd></div>
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
                 <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>
@@ -38,7 +41,7 @@
 
         <section class="panel">
             <h2>Add to the reward fund</h2>
-            <p class="muted">{% if is_evr %}Also pays the network fees of players. {% endif %}It comes from your wallet and can't be taken out again.</p>
+            <p class="muted">It comes from your wallet and can't be taken out again. It is only for rewards: players pay their own network fees.</p>
             <form method="post">
                 {% csrf_token %}
                 <input type="hidden" name="step" value="deposit">
@@ -48,21 +51,31 @@
                 </div>
                 <button type="submit"{% if not is_ready %} disabled{% endif %}>Add {{ coin }}</button>
             </form>
-            {% if not is_evr %}
-            <hr>
-            <h2>Add EVR for network fees</h2>
-            <p class="muted">{% if garden.rules.free_fees_per_day %}The game pays the fee for a player's first {{ garden.rules.free_fees_per_day }} payments a day while it has EVR.{% else %}Not needed: in this game, players pay their own fees.{% endif %}</p>
+        </section>
+
+        {% if supply.reissuable %}
+        <section class="panel" id="make-more">
+            <h2>Make more {{ coin }}</h2>
+            {% if supply.can_make_more %}
+            <p class="muted">All of it goes in the reward fund. It costs {{ supply.cost|amount }} test EVR each time, which the network destroys, and a network fee of about {{ supply.fee|amount }}.</p>
             <form method="post">
                 {% csrf_token %}
-                <input type="hidden" name="step" value="fees">
                 <div class="form-group">
-                    <label for="fees">Test EVR to add</label>
-                    <input type="text" name="amount" id="fees" inputmode="decimal" autocomplete="off" value="10" required>
+                    <label for="more">{{ coin }} to make</label>
+                    <input type="text" name="amount" id="more" inputmode="decimal" autocomplete="off">
                 </div>
-                <button type="submit"{% if not is_ready %} disabled{% endif %}>Add EVR</button>
+                <div class="quib-field quib-check">
+                    <label><input type="checkbox" name="final" value="yes"> Never again after this</label>
+                    <small>Then nobody can ever make more {{ coin }}. With no number above, only this changes.</small>
+                </div>
+                <button type="submit" name="step" value="check_more">Check it first</button>
             </form>
-            {% endif %}
+            {% else %}<p>{{ supply.why_not|default:"There is already as much as there can be." }}</p>{% endif %}
+            {% include "quibloom/_added.html" %}
         </section>
+        {% elif supply.added %}
+        <section class="panel"><h2>More was made</h2>{% include "quibloom/_added.html" %}</section>
+        {% endif %}
     </div>
 
     <section class="panel">

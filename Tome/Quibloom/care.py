@@ -167,6 +167,12 @@ class Pet:
         self.night_timer = TIMER_NIGHTS
         return True
 
+    def leave(self):
+        """Leave for good, for a reason outside of its care. The browser only learns of it from the site."""
+        self.left_form = self.form
+        self.stage = GONE
+        self.night_timer = 0
+
     def is_alive(self):
         return self.stage in (BABY, EVOLVED)
 
@@ -331,9 +337,7 @@ class Pet:
         self._sync_sleep(events)
 
         if self.neglect_seconds >= self.leave_seconds - MIN_STEP:
-            self.left_form = self.form
-            self.stage = GONE
-            self.night_timer = 0
+            self.leave()
             self._note(events, 'left')
         elif self.stage == BABY and self.age_seconds >= self.grow_seconds - MIN_STEP:
             self._evolve()

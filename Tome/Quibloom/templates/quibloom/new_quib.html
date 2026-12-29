@@ -1,0 +1,98 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Get a quib{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>Get a quib</h1>
+            <p class="lead">Every quib is one of a kind. You get an egg, and hatching it shows who is inside. It keeps its look for life.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a><a class="btn" href="{% url 'quibloom' garden.pk %}">Back to {{ garden.title }}</a></div>
+    </div>
+    {% if problem %}<div class="warning-box" role="alert"><h3>You can't pay right now</h3><p>{{ problem }}</p></div>{% endif %}
+    {% include "quibloom/_waiting.html" %}
+
+    <section class="panel">
+        <h2>What can be in the egg</h2>
+        <ul class="quib-odds">{% for level, name, chance, looks in levels %}
+            <li{% if not chance %} class="is-never"{% endif %}>
+                <img src="{% url 'quibloom_example' level %}" alt="An example of {{ name|lower }}" width="160" height="160">
+                {% include "quibloom/_level.html" %}
+                <strong>{{ chance }}%</strong>
+                <small>{{ looks|amount }} looks</small>
+            </li>
+        {% endfor %}</ul>
+        <p class="muted">The pictures are examples. How rare a quib is changes only its look. They all earn the same.</p>
+    </section>
+
+    <div class="quib-columns">
+        <section class="panel">
+            <h2>What it costs</h2>
+            <dl class="quib-facts">
+                <div><dt>Making its asset</dt><dd>{{ quib_cost|amount }} test EVR</dd></div>
+                <div><dt>Network fee, at most</dt><dd>{% if cost %}{{ cost.fee|amount }} test EVR{% else %}Not known right now{% endif %}</dd></div>
+                <div><dt>Set aside for its leaving</dt><dd>{{ reserve|amount }} test EVR</dd></div>
+                {% if cost %}
+                <div class="quib-sum"><dt>You pay at most</dt><dd>{{ cost.total|amount }} test EVR</dd></div>
+                <div><dt>In your wallet</dt><dd>{{ cost.wallet|amount }} test EVR</dd></div>
+                {% endif %}
+            </dl>
+            <p>The {{ quib_cost|amount }} test EVR go to nobody. The network destroys them whenever a one-of-a-kind asset is made. All change comes back to your wallet.</p>
+            <p>What you set aside stays with your quib. It pays the network fee when the quib leaves or when you take it out, and the rest comes back to you.</p>
+            {% if cost and not cost.enough %}<p class="quib-error">You need {{ missing|amount }} more test EVR. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
+        </section>
+        <section class="panel">
+            <h2>What it costs after that</h2>
+            {% if offers %}
+            <p>Keeping a quib costs upkeep. You choose for how long you pay:</p>
+            <dl class="quib-facts">{% for offer in offers %}<div><dt>{{ offer.name }}</dt><dd>{{ offer.price|amount }} {{ garden.coin_name }}</dd></div>{% endfor %}</dl>
+            <p>{% if rules.upkeep_first_days %}The first {% if rules.upkeep_first_days == 1 %}day is{% else %}{{ rules.upkeep_first_days }} days are{% endif %} included, counted from when it hatches.{% else %}The first payment is due when it hatches.{% endif %} After that you pay yourself, from your wallet or from what you earned. Nothing is ever taken by itself.</p>
+            {% else %}
+            <p>Nothing from day to day.</p>
+            {% endif %}
+            <p>Feeding, cleaning and playing rounds need no payment.</p>
+            <p>Collecting, buying and every other payment from your wallet have a small network fee in test EVR. You see about how much it is first.{% if offers %} Upkeep from what you earned has none.{% endif %}</p>
+        </section>
+        <section class="panel quib-warning">
+            <h2>It can leave for good</h2>
+            <p><strong>{{ burn_rule }} You get no refund.</strong></p>
+            {% if offers %}<p>When upkeep is not paid in time, you have {{ rules.upkeep_grace_days }} more day{{ rules.upkeep_grace_days|pluralize }}. In that time you can't take your quib out. Days that are late are paid too.</p>{% endif %}
+            <p>Time when this site is down doesn't count against your quib.</p>
+            <p>While it plays, the game holds its asset. You can take it out to your own wallet, unless it is about to leave, and time stands still for it there.</p>
+        </section>
+    </div>
+
+    <form method="post" id="quib-new" class="panel">
+        {% csrf_token %}
+        <h2>Your word</h2>
+        <p>Our half of the draw was fixed before you came, and your word is the other half. So neither of us can pick what comes out.</p>
+        <div class="quib-field">
+            <label for="word">Any word you like</label>
+            <div class="quib-word">
+                <input type="text" name="word" id="word" value="{{ word }}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="word-help"{% if offer.asset %} readonly{% endif %}>
+                {% if not offer.asset %}<button type="button" class="btn-secondary" id="quib-another" hidden>Another word</button>{% endif %}
+            </div>
+            <small id="word-help">{% if offer.asset %}You chose this word before. The draw is fixed now, so trying again gives the same quib.{% else %}Everyone can read it later on the page of your quib, so don't use a password. Leave it empty and we take a random one.{% endif %}</small>
+        </div>
+        <details class="explain"><summary>Check it yourself later</summary><div>
+            <p>This is the fingerprint of our half. After hatching, the page of your quib shows our half too, so anyone can see that it fits and repeat the draw.</p>
+            <p class="hash-value">{{ offer.commitment }}</p>
+        </div></details>
+        <div class="quib-field quib-check quib-agree{% if has_forgotten %} has-error{% endif %}">
+            <label><input type="checkbox" name="agree" value="yes" required{% if has_forgotten %} aria-invalid="true" aria-describedby="agree-error"{% endif %}> I understand that my quib leaves for good if I neglect it{% if offers %} or don't pay its upkeep{% endif %}, and is then destroyed.</label>
+            {% if has_forgotten %}<p class="quib-error" id="agree-error">Tick this box first. Nothing was paid.</p>{% endif %}
+        </div>
+        <button type="submit"{% if not cost.enough %} disabled{% endif %}>{% if cost %}Pay up to {{ cost.total|amount }} test EVR{% else %}Pay for your quib{% endif %}</button>
+    </form>
+
+    {% if movable %}
+    <section class="panel">
+        <h2>Or bring one in from your wallet</h2>
+        {% include "quibloom/_bring_in.html" %}
+    </section>
+    {% endif %}
+</div>
+<script src="{% static 'js/quibloom-new.js' %}"></script>
+{% endblock %}

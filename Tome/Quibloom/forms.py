@@ -5,8 +5,9 @@ from django import forms
 
 from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin, parse_amount, to_amount, user_addresses
 from User.templatetags.site_tags import amount as shown_amount
+from Wallet.asset_details import AssetDetailsForm
 
-from . import coin as money, options, rules
+from . import coin as money, options, rules, upkeep
 from .models import Garden
 
 NEW, EXISTING = 'new', 'existing'
@@ -15,7 +16,12 @@ GROUP_TEXTS = {
     options.REWARDS: 'What players earn, and the limits. Everything is paid from the reward fund.',
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
+    options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 test EVR for one, which the network destroys. Here you choose how rare the special looks are.',
+    options.UPKEEP: 'What players pay in the coin of the game to keep their quib, for as long as they choose. All of it goes back to the reward fund. Set 0 for a time that you don\'t want to offer.',
 }
+
+CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
+UPKEEP_PRICES = [option.key for option in options.OPTIONS if option.group == options.UPKEEP and option.kind == options.COIN]
 
 
 def held_coins(user):
@@ -31,6 +37,21 @@ def held_coins(user):
     return sorted(held.items(), key=lambda item: (item[0] != EVR, item[0]))
 
 
+class HeldCoins(forms.Select):
+    """Coins with how much of each someone has, which site.js shows on the cards."""
+
+    def __init__(self, held):
+        super().__init__(choices=[(name, f'{name}, you have {shown_amount(amount)}') for name, amount in held], attrs={'data-picks': ''})
+        self.held, self.reissuable = dict(held), {}
+
+    def create_option(self, name, value, *args, **kwargs):
+        option = super().create_option(name, value, *args, **kwargs)
+        option['attrs']['data-balance'] = f'{self.held[value]:f}'
+        if value in self.reissuable:
+            option['attrs']['data-reissuable'] = 'yes' if self.reissuable[value] else 'no'
+        return option
+
+
 def _text(label, initial='', **options):
     return forms.CharField(label=label, initial=initial, required=False, max_length=60, **options)
 
@@ -38,10 +59,12 @@ def _text(label, initial='', **options):
 def _option_field(option):
     if option.kind == options.YES_NO:
         return forms.BooleanField(label=option.label, help_text=option.help, initial=option.default, required=False)
-    mode = 'decimal' if option.kind == options.COIN else 'numeric'
+    widget = forms.TextInput(attrs={'inputmode': 'decimal' if option.is_decimal else 'numeric', 'autocomplete': 'off'})
+    if option.places:
+        step = Decimal(1).scaleb(-option.places)
+        widget = forms.NumberInput(attrs={'min': option.low, 'max': option.high, 'step': f'{step:f}'})
     return _text(
-        option.label, f'{option.default:f}' if option.kind == options.COIN else option.default,
-        help_text=option.help, widget=forms.TextInput(attrs={'inputmode': mode, 'autocomplete': 'off'}),
+        option.label, f'{option.default:f}' if option.is_decimal else option.default, help_text=option.help, widget=widget,
     )
 
 
@@ -55,11 +78,16 @@ class GameForm(forms.Form):
     )
     new_name = _text('Name of the coin', 'SPARK', help_text='2 to 13 letters or numbers. It can\'t be changed later.',
                      widget=forms.TextInput(attrs={'autocapitalize': 'characters', 'autocomplete': 'off'}))
-    new_supply = _text('How many to make', rules.SUPPLY, help_text='All of them go in the reward fund. No more can be made later.',
+    new_supply = _text('How many to make', rules.SUPPLY, help_text='All of them go in the reward fund.',
                        widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}))
     new_units = forms.TypedChoiceField(
         label='Decimal places', coerce=int, initial=0, required=False, empty_value=0,
         choices=[(0, '0, whole coins only')] + [(count, f'{count}, such as {Decimal(1).scaleb(-count):f}') for count in range(1, 9)],
+    )
+    reissuable = forms.BooleanField(
+        label='Let me make more later (reissuable)', required=False,
+        help_text='If you tick this, you can add to the supply later, and players are told so. '
+                  'If you leave it off, there can never be more than this.',
     )
     coin = forms.CharField(label='Coin', required=False)
     deposit = _text('How much to put in the reward fund', help_text='It moves from your wallet to the game. You can add more later, but not take it out again.',
@@ -72,18 +100,46 @@ class GameForm(forms.Form):
             self.fields['title'].initial = ''
         for option in options.OPTIONS:
             self.fields[option.key] = _option_field(option)
-        self.fields['coin'].widget = forms.Select(choices=[
-            (name, f'{name}, you have {shown_amount(amount)}') for name, amount in held
-        ])
+        self.fields['coin'].widget = HeldCoins(held)
+        # What was typed is kept in initial when the node can't be reached. See views.create.
+        typed = self.initial
+        self.details = AssetDetailsForm(self.data if self.is_bound else None, initial={
+            **self.default_details(typed.get('title'), typed.get('new_name')),
+            **{key: typed[f'details-{key}'] for key in AssetDetailsForm.base_fields if f'details-{key}' in typed},
+        })
         for name, field in self.fields.items():
             if field.help_text:
                 field.widget.attrs['aria-describedby'] = f'id_{name}_help'
 
     @classmethod
     def names(cls):
-        return [*cls.base_fields, *options.BY_KEY]
+        return [*cls.base_fields, *options.BY_KEY, *(f'details-{key}' for key in AssetDetailsForm.base_fields)]
+
+    @staticmethod
+    def default_details(title, name):
+        """What people read about a new coin when the admin changes nothing. name: of the coin, as typed."""
+        name = _title_of(name or 'SPARK')
+        return {**money.default_details(str(title or '').strip() or 'Quibloom', name), 'name': name}
 
     # ---------- Checking ----------
+
+    def is_valid(self):
+        return super().is_valid() and not self.details_errors()
+
+    def details_errors(self):
+        """Only the details of a new coin matter."""
+        return self.details.errors if self.is_bound and self['coin_choice'].value() == NEW else {}
+
+    def show_reissuable(self, reissuable):
+        """coin -> whether more of it can be made, for the coins to choose from."""
+        self.fields['coin'].widget.reissuable = reissuable
+
+    def coin_details(self):
+        """The details for the network. Untouched ones follow the title and the coin, also without JavaScript."""
+        found, data = self.details.metadata(), self.cleaned_data
+        before = self.default_details('', '')
+        now = self.default_details(data['title'], data['new_name'])
+        return {key: now[key] if value == before.get(key) else value for key, value in found.items()}
 
     def clean_title(self):
         return self._checked(money._read_title, self.cleaned_data['title'])
@@ -102,13 +158,20 @@ class GameForm(forms.Form):
         elif data.get('coin_choice') == EXISTING:
             units = self._clean_existing_coin(data)
         self.values = {}
+        # The chances are only too much together, which is checked after each of them.
+        fitting = {**options.defaults(), **dict.fromkeys(CHANCES, 0)}
         for option in options.OPTIONS:
             try:
                 # Without a usable coin nobody knows its decimal places, so only the numbers are checked.
-                read = options.read({**options.defaults(), option.key: data.get(option.key)}, 8 if units is None else units)
+                read = options.read({**fitting, option.key: data.get(option.key)}, 8 if units is None else units)
                 self.values[option.key] = read[option.key]
             except options.OptionError as exc:
                 self.add_error(option.key, _sentence(str(exc).removeprefix(f'{option.label}: ')))
+        if all(self.values.get(key) == 0 for key in UPKEEP_PRICES):
+            self.add_error(UPKEEP_PRICES[0], 'Set a price for at least one of these four.')
+        together = sum(self.values.get(key, 0) for key in CHANCES)
+        if together > 100:
+            self.add_error(CHANCES[0], f'The four chances can\'t be more than 100 together. Yours make {together}.')
         return data
 
     def _clean_new_coin(self, data):
@@ -151,7 +214,7 @@ class GameForm(forms.Form):
         """The coin's name as players will read it, as far as it is chosen."""
         if self['coin_choice'].value() == EXISTING:
             return money.coin_title(self['coin'].value() or next(iter(self.held), ''))
-        return str(self['new_name'].value() or '').strip().replace('_', ' ').capitalize()
+        return _title_of(self['new_name'].value())
 
     def groups(self):
         return [
@@ -164,16 +227,22 @@ class GameForm(forms.Form):
 
     def carried(self):
         """What was typed, for the hidden fields of the next step."""
-        return [(name, self.data[name]) for name in self.fields if self.data.get(name)]
+        return [(name, self.data[name]) for name in self.names() if self.data.get(name)]
 
     def create(self):
         """Open the game. Call when the form is valid."""
         data = self.cleaned_data
+        is_new = data['coin_choice'] == NEW
         return money.create_garden(
             self.user, title=data['title'], coin_choice=data['coin_choice'], coin=data['coin'],
             new_name=data['new_name'], new_supply=data['new_supply'], new_units=data['new_units'],
             deposit=data['deposit'], options={option.key: data[option.key] for option in options.OPTIONS},
+            reissuable=is_new and data['reissuable'], details=self.coin_details() if is_new else None,
         )
+
+
+def _title_of(name):
+    return str(name or '').strip().replace('_', ' ').capitalize()
 
 
 def _sentence(text):
@@ -191,9 +260,16 @@ def described(values, coin_name):
         value = values[option.key]
         if option.kind == options.YES_NO:
             return 'Yes' if value else 'No'
+        if option.key in UPKEEP_PRICES and not value:
+            return 'Not offered'
         return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
             f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
-    return [
+    groups = [
         (group, [(option.label, shown(option)) for option in options.OPTIONS if option.group == group])
         for group in GROUP_TEXTS
     ]
+    dict(groups)[options.QUIBS].insert(0, ('Chance of a common quib', f'{100 - sum(values[key] for key in CHANCES)}%'))
+    if not upkeep.applies(values):
+        # A game from before there was upkeep.
+        groups = [(group, rows) for group, rows in groups if group != options.UPKEEP]
+    return groups

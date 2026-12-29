@@ -1,27 +1,53 @@
 """The pages around the games. The network is replaced by stand-ins for Quibloom.coin."""
+import base64
 import re
+from datetime import datetime, timezone
 from decimal import Decimal
+from html import unescape
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
 from django.core.cache import cache
+from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
 
 from Practice.chain import NodeUnavailable, PracticeError
 from Practice.models import ChainAction, LendingMarket, PracticeIssuer, TokenPool
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
-from . import game, options, proof, rules
-from .models import Garden, Order, Payout
+from . import art, draw, game, options, proof, quibs, rules, upkeep
+from .care import Pet
+from .models import Garden, Order, Payout, Quib, QuibMove, Upkeep
 
 STATS = {
     'supply': Decimal(1_000_000_000), 'pot': Decimal(999_000_000), 'burned': Decimal(250_000),
-    'paid_out': Decimal('750000.5'), 'fee_evr': Decimal('42.5'), 'players': 7,
+    'paid_out': Decimal('750000.5'), 'upkeep': Decimal(4321), 'players': 7,
 }
+
+
+NOW = 1_800_000_000
+DAY = 86400
+SUPPLY = {
+    'supply': Decimal(1_000_000_500), 'reissuable': True, 'can_make_more': True, 'why_not': '', 'cost': Decimal(100),
+    'fee': Decimal('0.012345'),
+    'added': [{'at': datetime(2026, 5, 4, tzinfo=timezone.utc), 'amount': Decimal(500), 'final': False}],
+}
+FIXED = {**SUPPLY, 'supply': Decimal(1_000_000_000), 'reissuable': False, 'can_make_more': False,
+         'why_not': 'No more Spark can ever be made.', 'added': []}
+COST = {
+    'issue': Decimal(5), 'fee': Decimal('0.0125'), 'reserve': Decimal('0.04'), 'total': Decimal('5.0525'),
+    'wallet': Decimal(20), 'enough': True,
+}
+FEES = {
+    'collect': Decimal('0.00641'), 'buy': Decimal('0.0045'), 'upkeep': Decimal('0.0043'), 'take_out': Decimal('0.0045'),
+    'bring_in': Decimal('0.005'), 'wallet_evr': Decimal(3),
+}
+
+
+NO_UPKEEP = {f'upkeep_{period}': Decimal(0) for period in upkeep.PERIODS}
 
 
 class PageTestCase(TestCase):
@@ -35,9 +61,14 @@ class PageTestCase(TestCase):
         )
         self.client.force_login(self.user)
         # No test may reach a node. Tests that need an answer replace these again.
-        for name in ('garden_stats', 'wallet_amount', 'collect', 'buy', 'create_garden', 'deposit', 'fund_fees'):
+        for name in ('garden_stats', 'wallet_amount', 'collect', 'buy', 'create_garden', 'deposit'):
             self.stand_in(f'coin.{name}', side_effect=NodeUnavailable('The node is off.'))
-        self.stand_in('coin.deliver_paid')
+        self.stand_in('coin.supply_info', side_effect=NodeUnavailable('The node is off.'))
+        for name in ('cost', 'movable', 'adopt', 'take_out', 'bring_in', 'pay_upkeep'):
+            self.stand_in(f'quibs.{name}', side_effect=NodeUnavailable('The node is off.'))
+        self.fees = self.stand_in('coin.fee_estimates', return_value=FEES)
+        for name in ('coin.deliver_paid', 'quibs.settle', 'quibs.leave_unpaid_quibs', 'quibs.burn_departed'):
+            self.stand_in(name)
         self.stand_in('views.refresh_actions')
         patcher = patch('Practice.page.refresh_actions')
         patcher.start()
@@ -69,6 +100,48 @@ class PageTestCase(TestCase):
         response = self.client.get(reverse(name, args=args))
         self.assertEqual(response.status_code, 200)
         return response.content.decode()
+
+
+    def quib(self, garden, status=Quib.STATUS_PLAYING, hatched=True, user=None, word='hello'):
+        """A quib of a player, who has paid for it."""
+        keeper = game.keeper_for(garden, user or self.user)
+        secret = f'{Quib.objects.count():064x}'  # the same draws in every run
+        asset = f'PRACTICE#QUIB-{draw.commitment(secret)[:8].upper()}'
+        rarity, traits = draw.draw(secret, word, asset, draw.chances(garden.rules))
+        quib = Quib.objects.create(
+            garden=garden, keeper=keeper, status=status, secret=secret, commitment=draw.commitment(secret), word=word,
+            asset=asset, rarity=rarity, traits=traits, looks_key=draw.looks_key(traits), metadata_cid='QmQuib',
+        )
+        pet = Pet()
+        if hatched:
+            pet.add_hatch(1.0, NOW, traits['kind'])
+        if status == Quib.STATUS_OUT:
+            quib.pet = pet.to_dict()
+            quib.save()
+        elif status == Quib.STATUS_PLAYING:
+            keeper.pet = pet.to_dict()
+            keeper.care_from = keeper.pet if hatched else {}
+            keeper.save()
+            if hatched:
+                upkeep.start(quib, NOW)
+        if status != Quib.STATUS_OFFERED:
+            self.move(quib, QuibMove.KIND_MAKE)
+        return quib
+
+    def move(self, quib, kind, status=ChainAction.STATUS_CONFIRMED):
+        return QuibMove.objects.create(quib=quib, kind=kind, keeper=quib.keeper, action=self.action(status))
+
+    def leave(self, quib):
+        """Ten days without any care."""
+        with patch('Quibloom.game.timezone.now', return_value=datetime.fromtimestamp(NOW + 10 * DAY, timezone.utc)):
+            game.visit(quib.garden, quib.keeper.user)
+        quib.refresh_from_db()
+        self.assertEqual(quib.status, Quib.STATUS_LEFT)
+        return quib
+
+    def record(self, quib):
+        """What is public about its draw."""
+        return {'quibloom': quibs._record_of(quib)}
 
 
 class PlayTests(PageTestCase):
@@ -110,7 +183,7 @@ class PlayTests(PageTestCase):
         self.assertIn('<strong>Care</strong>', page)
         self.assertNotIn('<strong>Play</strong>', page)
         self.assertNotIn('<strong>Growing up</strong>', page)
-        self.assertIn('What you pay is destroyed for good.', page)
+        self.assertIn('Everything you pay is destroyed for good.', page)
 
     def test_collecting_starts_at_the_least_amount(self):
         garden = self.garden(min_collect=Decimal(12))
@@ -167,6 +240,7 @@ class WalletTests(PageTestCase):
         self.assertEqual(garden.status, Garden.STATUS_OPEN)
 
     def test_late_items_arrive_before_the_bag_is_read(self):
+        self.stand_in('quibs.movable', return_value=[])
         garden = self.garden()
         self.stand_in('coin.wallet_amount', return_value=Decimal('77.50000000'))
 
@@ -224,7 +298,7 @@ class CollectAndBuyTests(PageTestCase):
 
     def test_buying(self):
         confirm_password_recently(self.client)
-        order = Order(keeper=self.keeper, total=Decimal(10), action=self.action(), delivered_at=timezone.now())
+        order = Order(keeper=self.keeper, total=Decimal(10), action=self.action(), delivered_at=datetime.now(timezone.utc))
         buy = self.stand_in('coin.buy', return_value=order)
         response = self.post('quibloom_buy', {'qty_sun_drop': '2', 'qty_cloth': '', 'qty_nonsense': '4'})
         buy.assert_called_once_with(self.meadow, self.user, {'sun_drop': 2})
@@ -241,6 +315,403 @@ class CollectAndBuyTests(PageTestCase):
         buy.assert_not_called()
 
 
+class NewQuibTests(PageTestCase):
+    def setUp(self):
+        super().setUp()
+        self.meadow = self.garden()
+        self.url = reverse('quibloom_new', args=[self.meadow.pk])
+        self.cost = self.stand_in('quibs.cost', return_value=COST)
+        self.movable = self.stand_in('quibs.movable', return_value=[])
+
+    def adopting(self):
+        def adopt(garden, user, word):
+            quib = quibs.offer(garden, user)
+            quib.moves.create(kind=QuibMove.KIND_MAKE, keeper=quib.keeper, action=self.action(ChainAction.STATUS_SENT))
+            return quib
+        return self.stand_in('quibs.adopt', side_effect=adopt)
+
+    def test_everything_is_said_before_paying(self):
+        page = self.page('quibloom_new', self.meadow.pk)
+        for text in (
+            '5 test EVR', '0.0125 test EVR', '0.04 test EVR', '5.0525 test EVR', 'Pay up to 5.0525 test EVR',
+            'The network destroys them', 'All change comes back to your wallet',
+            game.burn_rule(self.meadow), 'You get no refund', 'site is down', 'the game holds its asset',
+            '<dt>1 day</dt><dd>10 Spark', '<dt>365 days</dt><dd>2,400 Spark', 'The first 3 days are included, counted from when it hatches',
+            'Nothing is ever taken by itself', 'you have 3 more days', 'Days that are late are paid too',
+            Quib.objects.get().commitment, 'I understand that my quib leaves for good if I neglect it or don\'t pay its upkeep',
+        ):
+            self.assertIn(text, page)
+        for chance in (55, 25, 13, 6, 1):
+            self.assertIn(f'<strong>{chance}%</strong>', page)
+        self.assertNotIn(Quib.objects.get().secret, page)
+
+    def test_a_game_without_upkeep_does_not_speak_of_it(self):
+        free = self.garden('Free', **NO_UPKEEP)
+        page = self.page('quibloom_new', free.pk)
+        self.assertIn('Nothing from day to day', page)
+        self.assertNotIn('pkeep', page)
+
+    def test_looking_twice_gives_the_same_offer(self):
+        self.page('quibloom_new', self.meadow.pk)
+        self.page('quibloom_new', self.meadow.pk)
+        self.assertEqual(Quib.objects.count(), 1)
+
+    def test_the_rule_must_be_understood_first(self):
+        adopt = self.adopting()
+        response = self.client.post(self.url, {'word': 'my own'})
+        self.assertContains(response, 'Tick this box first. Nothing was paid.')
+        self.assertContains(response, 'value="my own"')
+        adopt.assert_not_called()
+
+    def test_paying_asks_for_the_password_and_says_what_for(self):
+        adopt = self.adopting()
+        response = self.client.post(self.url, {'word': 'my own', 'agree': 'yes'})
+        self.assertContains(response, 'A new quib in Meadow: 5 test EVR, 0.04 test EVR set aside, and a small network fee.')
+        self.assertContains(response, '<input type="hidden" name="word" value="my own">')
+        adopt.assert_not_called()
+
+    def test_paying(self):
+        adopt = self.adopting()
+        confirm_password_recently(self.client)
+        response = self.client.post(self.url, {'word': 'my own', 'agree': 'yes'})
+        self.assertRedirects(response, reverse('quibloom', args=[self.meadow.pk]))
+        adopt.assert_called_once_with(self.meadow, self.user, 'my own')
+        self.assertIn('Hatch its egg', self.said(response))
+
+    def test_a_refusal_keeps_the_page_and_the_word(self):
+        self.stand_in('quibs.adopt', side_effect=PracticeError('File storage is off. Nothing was paid.'))
+        confirm_password_recently(self.client)
+        response = self.client.post(self.url, {'word': 'my own', 'agree': 'yes'})
+        self.assertContains(response, 'File storage is off. Nothing was paid.')
+        self.assertContains(response, 'value="my own"')
+
+    def test_a_fixed_draw_keeps_its_word_and_shows_nothing_of_it(self):
+        quib = self.quib(self.meadow, Quib.STATUS_OFFERED, word='first word')
+        page = self.page('quibloom_new', self.meadow.pk)
+        self.assertRegex(page, r'value="first word"[^>]* readonly')
+        self.assertNotIn(art.title(quib.traits), page)
+        for name in ('quibloom_quib', 'quibloom_picture'):
+            self.assertEqual(self.client.get(reverse(name, args=[quib.pk])).status_code, 404)
+
+    def test_too_little_in_the_wallet(self):
+        self.cost.return_value = {**COST, 'wallet': Decimal(3), 'enough': False}
+        page = self.page('quibloom_new', self.meadow.pk)
+        self.assertIn('You need 2.0525 more test EVR', page)
+        self.assertIn('<button type="submit" disabled>Pay', page)
+
+    def test_the_node_is_off(self):
+        self.cost.side_effect = NodeUnavailable('The node is off.')
+        page = self.page('quibloom_new', self.meadow.pk)
+        self.assertIn('The node is off.', page)
+        self.assertIn('<button type="submit" disabled>Pay', page)
+
+    def test_not_while_there_is_one_or_the_game_is_paused(self):
+        self.quib(self.meadow)
+        response = self.client.get(self.url)
+        self.assertRedirects(response, reverse('quibloom', args=[self.meadow.pk]))
+        self.assertIn('already look after a quib', self.said(response))
+        paused = self.garden('Paused', Garden.STATUS_PAUSED)
+        self.assertEqual(self.client.get(reverse('quibloom_new', args=[paused.pk])).status_code, 302)
+
+
+class QuibTests(PageTestCase):
+    def setUp(self):
+        super().setUp()
+        self.meadow = self.garden()
+        self.public = self.stand_in('views.KuboAPIUploader.download_json', side_effect=ValueError('IPFS is off.'))
+
+    def test_a_new_player_is_told_to_get_one_and_what_it_costs(self):
+        page = self.page('quibloom', self.meadow.pk)
+        self.assertIn('a little over <strong>5 test EVR</strong>', page)
+        self.assertIn(reverse('quibloom_new', args=[self.meadow.pk]) + '">Get a quib', page)
+
+    def test_the_card_on_the_play_page(self):
+        quib = self.quib(self.meadow)
+        page = self.page('quibloom', self.meadow.pk)
+        for text in (art.title(quib.traits), rules.RARITIES[quib.rarity], 'Take it out to my wallet'):
+            self.assertIn(text, page)
+        self.assertNotIn('>Get a quib<', page)
+
+    def test_after_it_left(self):
+        quib = self.leave(self.quib(self.meadow))
+        page = self.page('quibloom', self.meadow.pk)
+        self.assertRegex(page, r'left for good on .* and its asset is being destroyed')
+        self.assertIn('>Get a quib<', page)
+        self.assertIn(reverse('quibloom_quib', args=[quib.pk]), page)
+
+    def test_an_egg_gives_nothing_away(self):
+        for status in (Quib.STATUS_MAKING, Quib.STATUS_PLAYING, Quib.STATUS_OUT):
+            with self.subTest(status):
+                quib = self.quib(self.meadow, status, hatched=False)
+                pages = [
+                    self.page('quibloom_quib', quib.pk), self.page('quibloom_quibs', self.meadow.pk),
+                    self.page('quibloom', self.meadow.pk),
+                ]
+                secrets = [art.title(quib.traits), quib.secret, quib.word + '<']
+                for page in pages:
+                    for secret in secrets:
+                        self.assertNotIn(secret, page)
+                picture = self.client.get(reverse('quibloom_picture', args=[quib.pk])).content
+                self.assertEqual(picture, art.picture(quib.traits, 'egg', scene=False))
+                self.assertIn('An egg', pages[0])
+                quib.moves.all().delete()
+                quib.delete()
+
+    def test_the_page_of_a_quib(self):
+        quib = self.quib(self.meadow)
+        self.public.side_effect = None
+        self.public.return_value = self.record(quib)
+        self.client.logout()
+        page = self.page('quibloom_quib', quib.pk)
+        for text in (art.title(quib.traits), rules.RARITIES[quib.rarity], quib.asset, quib.commitment, quib.secret,
+                     'Drawn again, it gives the same', 'Made for the player who paid for it'):
+            self.assertIn(text, page)
+        for _label, name, _level in art.describe(quib.traits):
+            self.assertIn(name.replace("'", '&#x27;'), page)
+        self.assertNotIn('Wrong', page)
+        self.assertNotIn('anna', page)
+        response = self.client.get(reverse('quibloom_picture', args=[quib.pk]))
+        self.assertEqual(response['Content-Type'], 'image/png')
+        self.assertEqual(response.content, art.picture(quib.traits, quib.traits['kind']))
+
+    def test_a_draw_that_was_tampered_with_is_called_out(self):
+        quib = self.quib(self.meadow)
+        self.public.side_effect = None
+        self.public.return_value = {'quibloom': {**self.record(quib)['quibloom'], 'rarity': 4, 'chances': [0, 0, 0, 0, 100]}}
+        self.assertIn('Wrong', self.page('quibloom_quib', quib.pk))
+        cache.clear()
+        self.public.return_value = {}
+        self.assertIn('Wrong', self.page('quibloom_quib', quib.pk))
+
+    def test_the_public_record_cannot_be_read(self):
+        page = self.page('quibloom_quib', self.quib(self.meadow).pk)
+        self.assertIn('public record of this quib can&#x27;t be read'.replace('&#x27;', "'"), page)
+
+    def test_a_burned_quib_shows_why(self):
+        quib = self.leave(self.quib(self.meadow))
+        self.assertIn('Lived again, the pet leaves on', self.page('quibloom_quib', quib.pk))
+        self.move(quib, QuibMove.KIND_BURN)
+        Quib.objects.filter(pk=quib.pk).update(
+            status=Quib.STATUS_BURNED, burn_proof=proof.leaving_proof(quib), burn_proof_cid='QmWhy',
+        )
+        page = self.page('quibloom_quib', quib.pk)
+        for text in ('its asset was destroyed', 'QmWhy', 'Destroyed</span>', 'because it was neglected'):
+            self.assertIn(text, page)
+
+    def test_the_gallery(self):
+        mine = self.quib(self.meadow)
+        self.quib(self.garden('Other'), user=self.staff)
+        self.client.logout()
+        page = self.page('quibloom_quibs', self.meadow.pk)
+        self.assertIn(art.title(mine.traits), page)
+        self.assertEqual(page.count('/picture.png'), 1)
+        self.assertIn('1 made in all. 0 not hatched yet, 0 gone for good.', page)
+        self.assertIn(f'?level={mine.rarity}"', page)
+        for level in range(5):
+            shown = self.client.get(reverse('quibloom_quibs', args=[self.meadow.pk]), {'level': level}).content.decode()
+            self.assertEqual(shown.count('/picture.png'), int(level == mine.rarity))
+        for strange in ('9', 'x', '-1', '²'):
+            self.assertEqual(self.client.get(reverse('quibloom_quibs', args=[self.meadow.pk]), {'level': strange, 'page': strange}).status_code, 200)
+
+    def test_every_level_has_an_example(self):
+        for level in range(5):
+            self.assertEqual(self.client.get(reverse('quibloom_example', args=[level])).content[:4], b'\x89PNG')
+        self.assertEqual(self.client.get(reverse('quibloom_example', args=[5])).status_code, 404)
+
+    def test_taking_out_and_bringing_in(self):
+        quib = self.quib(self.meadow)
+        self.move(quib, QuibMove.KIND_TAKE_OUT, ChainAction.STATUS_SENT)
+        for name, view, args in (('take_out', 'quibloom_take_out', ()), ('bring_in', 'quibloom_bring_in', (quib.asset,))):
+            done = self.stand_in(f'quibs.{name}', return_value=quib)
+            url = reverse(view, args=[self.meadow.pk])
+            self.assertEqual(self.client.get(url).status_code, 405)
+            self.client.session.flush()
+            self.client.force_login(self.user)
+            self.assertContains(self.client.post(url, {'asset': quib.asset}), 'password')
+            done.assert_not_called()
+            confirm_password_recently(self.client)
+            self.assertRedirects(self.client.post(url, {'asset': quib.asset}), reverse('quibloom', args=[self.meadow.pk]))
+            done.assert_called_once_with(self.meadow, self.user, *args)
+
+    def test_a_refused_move_is_a_message(self):
+        confirm_password_recently(self.client)
+        for view in ('quibloom_take_out', 'quibloom_bring_in'):
+            self.assertIn('The node is off.', self.said(self.client.post(reverse(view, args=[self.meadow.pk]))))
+
+    def test_the_wallet_brings_the_card_and_what_can_come_in(self):
+        out = self.quib(self.meadow, Quib.STATUS_OUT)
+        self.stand_in('coin.wallet_amount', return_value=Decimal(3))
+        self.stand_in('quibs.movable', return_value=[out])
+        burn = self.stand_in('quibs.burn_departed', side_effect=RuntimeError('No reason to bother a player.'))
+        settle = self.stand_in('quibs.settle')
+        for _visit in range(2):
+            with self.assertLogs('Quibloom.views', 'ERROR') if not _visit else self.assertNoLogs('Quibloom.views'):
+                answer = self.client.get(reverse('quibloom_wallet', args=[self.meadow.pk])).json()
+            self.assertEqual(answer['amount'], '3')
+            self.assertIn(f'value="{out.asset}"', answer['card'])
+        self.assertEqual(answer['fees'], {'collect': '0.0065', 'buy': '0.0045', 'upkeep': '0.0043', 'wallet_evr': '3'})
+        self.assertIn('about 0.005 test EVR and set 0.04 aside', answer['card'])
+        self.assertNotIn('disabled', answer['card'])
+        burn.assert_called_once()
+        settle.assert_any_call(self.meadow, self.user)
+
+    def test_too_little_evr_to_bring_one_in(self):
+        self.stand_in('coin.wallet_amount', return_value=Decimal(3))
+        self.stand_in('quibs.movable', return_value=[self.quib(self.meadow, Quib.STATUS_OUT)])
+        self.fees.return_value = {**FEES, 'wallet_evr': Decimal('0.02')}
+        card = self.client.get(reverse('quibloom_wallet', args=[self.meadow.pk])).json()['card']
+        self.assertIn('You need about 0.045 test EVR for this, and you have 0.02.', card)
+        self.assertIn('<button type="submit" disabled>Bring it in', card)
+
+    def test_visits_notice_who_is_away(self):
+        away = self.stand_in('quibs.visit_absent')
+        for name in ('quibloom_quibs', 'quibloom_quibs', 'quibloom_wallet'):
+            self.client.get(reverse(name, args=[self.meadow.pk]))
+        away.assert_called_once_with(self.meadow, limit=10)
+        paused = self.garden('Paused', Garden.STATUS_PAUSED)
+        self.page('quibloom_quibs', paused.pk)
+        away.assert_called_once()
+
+    def test_the_game_leads_to_the_page_for_a_new_quib(self):
+        self.assertIn(f'data-new="{reverse("quibloom_new", args=[self.meadow.pk])}"', self.page('quibloom', self.meadow.pk))
+
+    def test_admin_pages_do_not_spoil_an_egg(self):
+        quib = self.quib(self.meadow, hatched=False)
+        self.client.force_login(User.objects.create_superuser('root', password='pw'))
+        for page in (self.page('admin:Quibloom_quib_changelist'), self.page('admin:Quibloom_quib_change', quib.pk)):
+            self.assertIn(quib.asset, page)
+            for secret in (quib.secret, quib.looks_key, quib.traits['coat'] + '&#x27;', quib.metadata_cid):
+                self.assertNotIn(secret, page)
+        for name in ('quibmove', 'upkeep', 'outage'):
+            self.page(f'admin:Quibloom_{name}_changelist')
+
+
+class UpkeepTests(PageTestCase):
+    def setUp(self):
+        super().setUp()
+        self.meadow = self.garden()
+        self.mine = self.quib(self.meadow)
+        self.url = reverse('quibloom_upkeep', args=[self.meadow.pk])
+
+    def at(self, days):
+        """So many days after hatching, with a pet that was well all the time."""
+        moment = NOW + days * DAY
+        keeper = game.keeper_for(self.meadow, self.user)
+        keeper.pet = {**keeper.pet, 'last_time': moment, 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100}
+        keeper.care_from = keeper.pet
+        keeper.save()
+        patcher = patch('Quibloom.uptime.timezone.now', return_value=datetime.fromtimestamp(moment, timezone.utc))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client.force_login(self.user)  # the last login is over by now
+        return self.page('quibloom', self.meadow.pk)
+
+    def earn(self, amount):
+        keeper = game.keeper_for(self.meadow, self.user)
+        keeper.earned_sats = amount * proof.SATS
+        keeper.save()
+
+    def test_paid(self):
+        page = self.at(1)
+        self.assertIn('Paid until <strong>January 18, 2027, 08:00 UTC', page)
+        for text in ('data-days="7" data-price="60"', 'Pay from what you earned', 'Pay from your wallet', '365 days'):
+            self.assertIn(text, page)
+        self.assertNotIn('role="alert"', page)
+        self.assertIn('<button type="submit" class="btn-secondary">Take it out', page)
+
+    def test_due_within_a_day(self):
+        page = self.at(2.5)
+        self.assertIn('Upkeep is due on January 18, 08:00 UTC', page)
+        self.assertIn('<button type="submit" class="btn-secondary">Take it out', page)
+
+    def test_overdue(self):
+        page = self.at(4.5)
+        self.assertIn('Your quib leaves for good on January 21, 08:00 UTC', page)
+        self.assertIn('Pay for 2 days or more to be up to date again', page)
+        self.assertIn('id="upkeep-count" value="2"', page)
+        self.assertIn(game.why_not_out(game.keeper_for(self.meadow, self.user), Quib.objects.get()), page)
+        self.assertIn('<button type="submit" class="btn-secondary" disabled>Take it out', page)
+
+    def test_nothing_to_pay(self):
+        self.assertNotIn(self.url, self.client.get(reverse('quibloom', args=[self.garden('Empty').pk])).content.decode())
+        free = self.garden('Free', **NO_UPKEEP)
+        self.quib(free)
+        self.assertNotIn(reverse('quibloom_upkeep', args=[free.pk]), self.page('quibloom', free.pk))
+        Garden.objects.filter(pk=self.meadow.pk).update(status=Garden.STATUS_PAUSED)
+        page = self.page('quibloom', self.meadow.pk)
+        self.assertIn('time stands still for your quib', page)
+        self.assertNotIn(self.url, page)
+
+    def test_from_what_was_earned(self):
+        self.at(1)
+        self.earn(100)
+        response = self.client.post(self.url, {'period': 'week', 'count': '1', 'from': 'earned'})
+        self.assertRedirects(response, reverse('quibloom', args=[self.meadow.pk]) + '#quib-upkeep', fetch_redirect_response=False)
+        self.assertIn('You paid 60 Spark. Your quib is paid until January 25, 2027.', self.said(response))
+        self.assertEqual(game.earned(game.keeper_for(self.meadow, self.user)), 40)
+
+    def test_strange_wishes_are_refused(self):
+        self.at(1)
+        self.earn(10_000)
+        for period, count in (('week', '0'), ('week', '13'), ('week', '1.5'), ('week', '9' * 5000), ('hour', '1'), ('', '')):
+            self.client.post(self.url, {'period': period, 'count': count, 'from': 'earned'})
+        self.assertFalse(Upkeep.objects.exists())
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_from_the_wallet(self):
+        self.at(1)
+        paid = Upkeep(quib=self.mine, amount=Decimal(120), action=self.action(ChainAction.STATUS_SENT))
+        pay = self.stand_in('quibs.pay_upkeep', return_value=paid)
+        wish = {'period': 'week', 'count': '2', 'from': 'wallet'}
+        asked = self.client.post(self.url, wish)
+        self.assertContains(asked, '14 more days for your quib: 120 Spark plus a small network fee.')
+        self.assertContains(asked, 'name="from" value="wallet"')
+        pay.assert_not_called()
+        confirm_password_recently(self.client)
+        self.assertIn('The time is added once the payment is through', self.said(self.client.post(self.url, wish)))
+        pay.assert_called_once_with(self.meadow, self.user, 'week', 2)
+
+    def test_the_wallet_brings_the_panel(self):
+        self.stand_in('coin.wallet_amount', return_value=Decimal(3))
+        order = []
+        for name in ('leave_unpaid_quibs', 'burn_departed'):
+            self.stand_in(f'quibs.{name}', side_effect=lambda *args, name=name, **kwargs: order.append(name))
+        self.at(1)
+        answer = self.client.get(reverse('quibloom_wallet', args=[self.meadow.pk])).json()
+        self.assertIn('Paid until', answer['upkeep'])
+        self.assertEqual(order, ['leave_unpaid_quibs', 'burn_departed'])
+
+    def test_one_that_left_because_nobody_paid(self):
+        self.at(7)
+        with transaction.atomic():
+            keeper = game.locked_keeper(self.meadow, self.user)
+            self.assertTrue(upkeep.leave_unpaid(keeper, game.current_quib(keeper)))
+        self.assertIn('because its upkeep was not paid', self.page('quibloom', self.meadow.pk))
+        page = self.page('quibloom_quib', self.mine.pk)
+        for text in ('Left for good, because its upkeep was not paid', 'its upkeep was paid until', art.title(self.mine.traits)):
+            self.assertIn(text, page)
+        self.assertNotIn('neglected', page)
+        # Also when there was no care left to keep.
+        Quib.objects.update(left_entry=None)
+        cache.clear()
+        self.assertIn(art.title(self.mine.traits), self.page('quibloom_quib', self.mine.pk))
+
+    def test_the_stats_it_was_taken_out_with(self):
+        self.at(1)
+        with transaction.atomic():
+            keeper = game.locked_keeper(self.meadow, self.user)
+            quib = game.current_quib(keeper)
+            quib.saved = proof.stats_record(quib, keeper.pet, keeper.pet['last_time'])
+            quib.pet, quib.saved_cid, quib.status = keeper.pet, 'QmStats', Quib.STATUS_OUT
+            quib.save()
+        page = self.page('quibloom_quib', quib.pk)
+        for text in ('Its stats when it was taken out', 'QmStats', 'exactly these stats', '<dt>Food</dt>', '2.0 days'):
+            self.assertIn(text, page)
+        self.assertNotIn('Wrong', page)
+        Quib.objects.update(status=Quib.STATUS_PLAYING)
+        self.assertNotIn('exactly these stats', self.page('quibloom_quib', quib.pk))
+
+
 class PublicPageTests(PageTestCase):
     def setUp(self):
         super().setUp()
@@ -253,14 +724,15 @@ class PublicPageTests(PageTestCase):
         )
 
     def test_live_numbers(self):
-        garden = self.garden()
+        garden = self.garden(burn_percent=Decimal('2.5'))
         self.stand_in('coin.garden_stats', return_value=STATS)
+        self.stand_in('coin.supply_info', return_value=SUPPLY)
         page = self.page('quibloom_coin', garden.pk)
-        for number in ('999,000,000', '250,000', '750,000.5', '7'):
+        for number in ('999,000,000', '250,000', '750,000.5', '4,321', '7'):
             self.assertIn(f'<dd class="stat-value">{number}</dd>', page)
         self.assertIn(reverse('explorer_asset_detail', args=['PRACTICE/SPARK']), page)
         text = re.sub(r'<[^>]+>', ' ', page.partition('<main')[2].partition('</main>')[0])
-        self.assertLessEqual(len(text.split()), 350)
+        self.assertLessEqual(len(text.split()), 400)
 
     def test_the_node_is_off_or_the_game_is_new(self):
         self.assertIn('be read from the network right now', self.page('quibloom_coin', self.garden().pk))
@@ -269,10 +741,52 @@ class PublicPageTests(PageTestCase):
 
     def test_a_game_with_evr(self):
         self.stand_in('coin.garden_stats', return_value={**STATS, 'supply': None})
+        self.stand_in('coin.supply_info', return_value={**FIXED, 'supply': None})
         page = self.page('quibloom_coin', self.garden(coin='EVR', coin_name='EVR', units=8, burn_percent=0).pk)
         self.assertNotIn('destroyed</strong>', page)
         self.assertNotIn('None', page)
         self.assertIn(reverse('explorer'), page)
+
+    def test_what_is_destroyed(self):
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        self.stand_in('coin.supply_info', return_value=FIXED)
+        for percent, said in ((0, None), ('2.5', '2.5% of purchases is destroyed'), (100, '100% of purchases is destroyed')):
+            page = self.page('quibloom_coin', self.garden(f'Game {percent}', burn_percent=Decimal(percent)).pk)
+            self.assertIn(said or 'It goes back', page)
+            self.assertEqual('estroyed by this game' in page, said is not None)
+        shop = {
+            0: 'Everything you pay goes back to the rewards for players.',
+            '2.5': '2.5% of what you pay is destroyed for good. The rest goes back', 50: 'Half of what you pay',
+        }
+        for percent, text in shop.items():
+            self.client.force_login(self.user)
+            self.assertIn(text, self.page('quibloom', self.garden(f'Shop {percent}', burn_percent=Decimal(percent)).pk))
+
+    def test_whether_more_can_be_made(self):
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        supply = self.stand_in('coin.supply_info', return_value=FIXED)
+        garden = self.garden()
+        page = self.page('quibloom_coin', garden.pk)
+        self.assertIn('The first 1,000,000,000 Spark started here. No more can ever be made.', page)
+        self.assertIn('No more Spark can ever be made, so players', page)
+        self.assertNotIn('More was made', page)
+        supply.return_value = SUPPLY
+        page = self.page('quibloom_coin', garden.pk)
+        for text in ('The first 1,000,000,000 Spark started here. More can be made.', 'The people who run this game can make more Spark',
+                     '<dt>May 4, 2026</dt><dd>500 Spark added</dd>'):
+            self.assertIn(text, page)
+        Garden.objects.filter(pk=garden.pk).update(is_new_coin=False)
+        self.assertIn('Whoever holds PRACTICE/SPARK! can make more', self.page('quibloom_coin', garden.pk))
+        supply.side_effect = NodeUnavailable('The node is off.')
+        page = self.page('quibloom_coin', garden.pk)
+        self.assertNotIn('ever be made', page)
+        self.assertNotIn('can make more', page)
+
+    def test_what_happens_when_the_coins_run_out(self):
+        page = self.page('quibloom_coin', self.garden().pk)
+        for text in ('stays counted', 'still pay upkeep with it', 'leave for unpaid upkeep while'):
+            self.assertIn(text, page)
+        self.assertNotIn('pkeep', self.page('quibloom_coin', self.garden('Free', **NO_UPKEEP).pk))
 
     def test_only_places_that_exist_are_linked(self):
         garden = self.garden()
@@ -353,14 +867,14 @@ class ManageTests(PageTestCase):
         self.stand_in('coin.garden_stats', return_value=STATS)
         page = self.page('quibloom_manage')
         self.assertIn('999,000,000 Spark', page)
-        self.assertIn('42.5 EVR', page)
         self.assertNotIn('Broken', page)
 
     def test_one_game(self):
         garden = self.garden()
-        self.stand_in('coin.garden_stats', return_value={**STATS, 'fee_evr': Decimal(0)})
+        self.stand_in('coin.garden_stats', return_value=STATS)
         page = self.page('quibloom_manage_garden', garden.pk)
-        self.assertIn('No EVR for network fees', page)
+        self.assertIn('players pay their own network fees', page)
+        self.assertNotIn('value="fees"', page)
         self.assertIn('248 Spark a day', page)
         self.assertIn('3,000 Spark', page)
 
@@ -368,14 +882,56 @@ class ManageTests(PageTestCase):
         garden = self.garden()
         address = reverse('quibloom_manage_garden', args=[garden.pk])
         deposit = self.stand_in('coin.deposit', return_value=self.action(ChainAction.STATUS_SENT))
-        fees = self.stand_in('coin.fund_fees', return_value=self.action(ChainAction.STATUS_SENT))
         self.assertContains(self.client.post(address, {'step': 'deposit', 'amount': '5'}), 'password')
         deposit.assert_not_called()
         confirm_password_recently(self.client)
         self.client.post(address, {'step': 'deposit', 'amount': '5'})
         deposit.assert_called_once_with(self.staff, garden, '5')
-        self.assertIn('network fees', self.said(self.client.post(address, {'step': 'fees', 'amount': '7'})))
-        fees.assert_called_once_with(self.staff, garden, '7')
+
+    def make_more(self, garden, step='check_more', **typed):
+        return self.client.post(reverse('quibloom_manage_garden', args=[garden.pk]), {'step': step, **typed})
+
+    def test_making_more(self):
+        garden = self.garden()
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        self.stand_in('coin.supply_info', return_value=SUPPLY)
+        self.stand_in('coin.fee_estimates', return_value={**FEES, 'wallet_evr': Decimal(500)})
+        self.stand_in('views.parse_amount', side_effect=lambda typed, coin: Decimal(typed))
+        made = self.stand_in('coin.make_more', return_value=self.action(ChainAction.STATUS_SENT))
+        page = self.page('quibloom_manage_garden', garden.pk)
+        for text in ('Make more Spark', 'It costs 100 test EVR each time', 'about 0.0124', '500 Spark added'):
+            self.assertIn(text, page)
+        response = self.make_more(garden, amount='1000')
+        for text in ('Make 1,000 more Spark?', '1,000,001,500 Spark', 'Still possible', 'name="amount" value="1000"'):
+            self.assertContains(response, text)
+        self.assertNotContains(response, 'nobody can ever make more')
+        response = self.make_more(garden, amount='', final='yes')
+        for text in ('Fix the number of Spark for good?', 'nobody can ever make more Spark', 'name="final" value="yes"'):
+            self.assertContains(response, text)
+        made.assert_not_called()
+        asked = self.make_more(garden, 'make_more', amount='1000', final='yes')
+        self.assertContains(asked, 'Make 1000 more Spark, for 100 test EVR and a small network fee. After that, no more Spark can ever be made.')
+        made.assert_not_called()
+        confirm_password_recently(self.client)
+        self.make_more(garden, 'make_more', amount='1000', final='yes')
+        made.assert_called_once_with(self.staff, garden, '1000', final=True)
+
+    def test_when_more_cannot_be_made(self):
+        garden = self.garden()
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        supply = self.stand_in('coin.supply_info', return_value=FIXED)
+        self.stand_in('views.parse_amount', side_effect=lambda typed, coin: Decimal(typed))
+        page = self.page('quibloom_manage_garden', garden.pk)
+        self.assertIn('Can never be made', page)
+        self.assertNotIn('id="make-more"', page)
+        self.assertIn('No more Spark can ever be made.', self.said(self.make_more(garden, amount='5')))
+        supply.return_value = {**SUPPLY, 'can_make_more': False, 'why_not': 'Only someone else can.'}
+        page = self.page('quibloom_manage_garden', garden.pk)
+        self.assertIn('Only someone else can.', page)
+        self.assertNotIn('value="check_more"', page)
+        supply.return_value = SUPPLY
+        self.assertIn('at most 21,000,000,000', self.said(self.make_more(garden, amount='20999999999')))
+        self.assertIn('you have 3.', self.said(self.make_more(garden, amount='5')))
 
     def test_pausing_and_opening(self):
         garden = self.garden()
@@ -395,6 +951,8 @@ class CreateTests(PageTestCase):
         PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.pot)
         self.stand_in('views.held_coins', return_value=self.HELD)
         self.stand_in('coin.call', return_value=None)
+        self.stored = self.stand_in('views.storage_is_ready', return_value=True)
+        self.stand_in('coin.is_reissuable', side_effect=lambda coin: coin == 'APPLES')
         self.stand_in('forms.normalize_coin', side_effect=str)
         self.stand_in('forms.coin_units', side_effect={'APPLES': 2, 'EVR': 8}.get)
         # parse_amount asks for the decimal places itself.
@@ -406,6 +964,8 @@ class CreateTests(PageTestCase):
         """The form as it comes, with some fields filled in differently."""
         form = self.client.get(self.address).context['form']
         fields = {name: form[name].value() for name in form.fields}
+        fields |= {f'details-{name}': form.details[name].value() for name in form.details.fields}
+        fields = {name: None if value is False else value for name, value in fields.items()}
         typed = {**fields, 'daily_gift': 'on', 'step': 'check', **changes}
         return {name: value for name, value in typed.items() if value is not None}
 
@@ -420,6 +980,78 @@ class CreateTests(PageTestCase):
         self.assertEqual((quote['title'], quote['coin']), ('Quibloom', 'PRACTICE/SPARK, a new coin'))
         self.assertEqual((quote['fund'], quote['most']), ('1,000,000,000 Spark', '248 Spark'))
         self.assertIn('100 test EVR', quote['cost'])
+
+    ICON = base64.b64encode(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR' + (32).to_bytes(4, 'big') * 2 + b'x' * 60_000).decode()
+
+    def test_the_details_of_a_new_coin(self):
+        create = self.stand_in('coin.create_garden', return_value=self.garden())
+        confirm_password_recently(self.client)
+        text = 'Two lines,\r\n"quoted" & <b>bold</b>'
+        checked = self.client.post(self.address, self.typed(
+            title='Orchard', new_name='PLUMS', reissuable='on',
+            **{'details-description': text, 'details-icon': self.ICON, 'details-website_url': 'https://example.com', 'details-forsale': 'on'},
+        ))
+        for shown in ('You can make more later', '<dt>Name</dt><dd>Plums</dd>', 'https://example.com', '&lt;b&gt;bold', 'data:image/png;base64'):
+            self.assertContains(checked, shown)
+        carried = {
+            unescape(name): unescape(value)
+            for name, value in re.findall(r'<input type="hidden" name="([\w-]+)" value="([^"]*)">', checked.content.decode())
+        }
+        self.client.post(self.address, {**carried, 'step': 'confirm'})
+        sent = create.call_args.kwargs
+        self.assertTrue(sent['reissuable'])
+        self.assertEqual(sent['details'], {
+            'name': 'Plums', 'type': 'Tokens', 'description': text,
+            'icon': self.ICON, 'website_url': 'https://example.com', 'forsale': True,
+        })
+        edited = self.client.post(self.address, {**carried, 'step': 'edit'})
+        self.assertContains(edited, self.ICON)
+        self.assertTrue(edited.context['form']['reissuable'].value())
+
+    def test_untouched_details_follow_the_game(self):
+        checked = self.client.post(self.address, self.typed(title='Orchard', new_name='RED_PLUMS'))
+        details = checked.context['quote']['details'].fields
+        self.assertEqual(details['name'], 'Red plums')
+        self.assertIn('The coin of Orchard, a game', details['description'])
+        self.assertContains(checked, 'No more can ever be made')
+        page = self.page('quibloom_create')
+        self.assertIn('data-description="The coin of {title}, a game', page)
+        self.assertIn('name="details-type" value="Tokens"', page)
+
+    def test_a_mistake_in_the_details(self):
+        response = self.client.post(self.address, self.typed(**{'details-website_url': 'example'}))
+        self.assertNotIn('quote', response.context)
+        self.assertContains(response, 'Something needs another look')
+        self.assertContains(response, 'This must be an http, https or ipfs URL')
+        # They are not used for a coin that exists already.
+        response = self.client.post(self.address, self.typed(
+            coin_choice='existing', coin='APPLES', deposit='20', **{'details-website_url': 'example'},
+        ))
+        self.assertIsNone(response.context['quote']['details'])
+        self.assertContains(response, 'Whoever has APPLES! can make more')
+
+    def test_file_storage_is_off(self):
+        self.stored.return_value = False
+        self.assertIn('IPFS Desktop', self.page('quibloom_create'))
+        create = self.stand_in('coin.create_garden')
+        confirm_password_recently(self.client)
+        for step in ('check', 'confirm'):
+            response = self.client.post(self.address, self.typed(title='My own', step=step))
+            self.assertContains(response, 'value="My own"')
+            self.assertIn('Nothing was sent', self.said(response))
+        create.assert_not_called()
+        self.assertIn('quote', self.client.post(self.address, self.typed(coin_choice='existing', coin='APPLES', deposit='20')).context)
+
+    def test_the_part_that_is_destroyed(self):
+        page = self.page('quibloom_create')
+        box = re.search(r'<input[^>]*name="burn_percent"[^>]*>', page).group()
+        for text in ('type="number"', 'value="0"', 'min="0"', 'max="100"', 'step="0.01"'):
+            self.assertIn(text, box)
+        self.assertRegex(page, r'<option value="APPLES"[^>]*data-reissuable="yes"')
+        checked = self.client.post(self.address, self.typed(burn_percent='2.50'))
+        self.assertContains(checked, '2.5%')
+        self.assertIn('burn_percent', self.errors(burn_percent='2.555')[0])
+        self.assertIn('burn_percent', self.errors(burn_percent='101')[0])
 
     def test_every_option_has_a_field(self):
         page = self.page('quibloom_create')
@@ -437,6 +1069,21 @@ class CreateTests(PageTestCase):
             self.assertContains(response, text)
         self.assertContains(response, 'id="id_price_cloth_error"')
         self.assertFalse(response.context['form']['daily_gift'].value())
+
+    def test_the_chances_must_fit_together(self):
+        full = {'chance_uncommon': '80', 'chance_rare': '20', 'chance_epic': '0', 'chance_ultra': '0'}
+        self.assertIn('quote', self.client.post(self.address, self.typed(**full)).context)
+        wrong, _response = self.errors(chance_uncommon='80', chance_rare='20', chance_epic='3', chance_ultra='1')
+        self.assertEqual(list(wrong), ['chance_uncommon'])
+        self.assertIn('Yours make 104.', wrong['chance_uncommon'][0])
+
+    def test_something_has_to_be_asked_for_keeping_a_quib(self):
+        free = {f'upkeep_{period}': '0' for period in upkeep.PERIODS}
+        wrong, _response = self.errors(**free)
+        self.assertEqual(list(wrong), ['upkeep_day'])
+        checked = self.client.post(self.address, self.typed(**{**free, 'upkeep_week': '5'}))
+        self.assertIn('quote', checked.context)
+        self.assertContains(checked, 'Not offered', count=3)
 
     def test_a_title_can_be_used_once(self):
         self.garden('quibloom')

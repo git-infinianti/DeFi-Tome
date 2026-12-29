@@ -1,7 +1,7 @@
-"""Quibloom: three games at once, each with its own coin, and a proof of game with every payment.
+"""Quibloom: three games at once, each with its own coin, a proof of game with every payment, and quibs.
 
 Rounds are really played, with a clock that only the scenario moves, and proofs are read back
-from the payments on the node.
+from the payments on the node. Every quib is an asset, whose making, moves and end are read there too.
 """
 import copy
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import requests
@@ -18,6 +19,8 @@ from .pools import PoolCheck
 
 SETUP_COST = 100
 SUPPLY = 1_000_000_000
+# EVR that lies at the address of a game from the start. It must still be there at the end.
+BAIT = 1
 
 
 class Play:
@@ -43,11 +46,32 @@ class Play:
         with patch('Quibloom.game.timezone.now', lambda: Play.clock):
             return game.act(self.garden, account.user, action, data)[1]
 
-    def play(self, account):
-        """Play one real round, and look after the pet. Returns what the site made of the round."""
+    def state(self, account):
+        from Quibloom import game
+        with patch('Quibloom.game.timezone.now', lambda: Play.clock):
+            return game.state(self.garden, account.user)
+
+    def adopt(self, account):
+        from Quibloom import quibs
+        quib = quibs.adopt(self.garden, account.user, f'word of {account.user.username}')
+        self.world.confirm('quibloom_adopt')
+        check(quib.status == 'playing', f'the quib is {quib.status}')
+        return quib
+
+    def play(self, account, spare=5):
+        """Play one real round, and look after the pet. Returns what the site made of the round.
+
+        spare: EVR for the fees of later payments, on top of what a quib costs.
+        """
+        from Quibloom import quibs
         from Quibloom.care import EGG
         from Quibloom.game import GameError
         from Quibloom.test_round import play
+        if self.state(account)['needs_quib']:
+            cost = quibs.cost(self.garden, account.user)
+            self.world.send_evr(self.world.operator, account, cost['total'] + spare)
+            self.world.mine()
+            self.adopt(account)
         if self.keeper(account).pet['stage'] == EGG:
             self.act(account, 'hatch', utc_offset=0)
         for _hour in range(48):
@@ -91,12 +115,16 @@ class Play:
     def proof_on_the_node(self, payout):
         """The proof that a payment points to, found with nothing but the transaction."""
         from Quibloom.coin import cid_digest
+        if self.name != 'EVR':
+            return self.message_of(payout.action.txid)
         outputs = self.node.rpc('getrawtransaction', payout.action.txid, True)['vout']
-        scripts = [output['scriptPubKey'] for output in outputs]
-        if self.name == 'EVR':
-            notes = [script['hex'][4:] for script in scripts if script['type'] == 'nulldata']
-            check(len(notes) == 1, f'the payment has {len(notes)} notes')
-            return next(self.world.ipfs.json(cid) for cid in self.world.ipfs.files if cid_digest(cid) == notes[0])
+        notes = [output['scriptPubKey']['hex'][4:] for output in outputs if output['scriptPubKey']['type'] == 'nulldata']
+        check(len(notes) == 1, f'the payment has {len(notes)} notes')
+        return next(self.world.ipfs.json(cid) for cid in self.world.ipfs.files if cid_digest(cid) == notes[0])
+
+    def message_of(self, txid):
+        """The file on IPFS that an asset was sent with."""
+        scripts = [output['scriptPubKey'] for output in self.node.rpc('getrawtransaction', txid, True)['vout']]
         messages = [script['asset']['message'] for script in scripts if script.get('asset', {}).get('message')]
         check(len(messages) == 1, f'the payment has {len(messages)} messages')
         return self.world.ipfs.json(messages[0])
@@ -137,11 +165,11 @@ def open_games(world):
     from Quibloom.models import Garden
     node, operator = world.node, world.operator
     before = node.evr(operator.address), node.asset(operator.address, 'APPLES')
-    meadow = coin.create_garden(operator.user, title='Meadow', coin_choice='new', options=values())
+    meadow = coin.create_garden(operator.user, title='Meadow', coin_choice='new', options=values(burn_percent='50'))
     orchard = coin.create_garden(
         operator.user, title='Orchard', coin_choice='existing', coin='APPLES', deposit='300.25', options=values(
             care_per_hour='1.5', per_catch='0.25', min_collect='1', burn_percent='25', price_cloth='0.75',
-            free_fees_per_day='5', needs_speed='50',
+            needs_speed='50',
         ),
     )
     river = coin.create_garden(
@@ -164,20 +192,31 @@ def open_games(world):
     check((terms['fund'], terms['rules_hash']) == (meadow.pot.address, meadow.rules_hash), f'the terms are {terms}')
     plays = [Play(world, garden) for garden in (meadow, orchard, river)]
     check([play.held(play.pot) for play in plays] == [SUPPLY, Decimal('300.25'), 20], 'the funds are wrong')
+    for play in plays[:2]:
+        world.send_evr(operator, SimpleNamespace(address=play.pot), Decimal(BAIT))
+    world.mine()
     return plays, fees[0]
 
 
-def free_play(play, pip):
-    """A player who never had any EVR plays, collects and buys."""
+def first_play(play, pip):
+    """A player plays, collects and buys, and pays the network fee of both."""
     world, node = play.world, play.node
-    play.play(pip)
+    play.play(pip, spare=0)
     play.play(pip)
     earned = play.earned(pip)
-    refused('has no test EVR left', play.collect, pip)
-    check(play.earned(pip) == earned, 'a refused collect took something')
-    play.coin.fund_fees(world.operator.user, play.garden, '5')
+    # What the quib left over is less than a fee. Nobody pays instead.
+    refused('including network costs', play.collect, pip)
+    broke = world.make_user('broke')
+    play.credit(broke, 10)
+    refused('and you have none', play.collect, broke)
+    check((play.earned(pip), play.earned(broke)) == (earned, 10), 'a refused collect took something')
+    world.send_evr(world.operator, pip, Decimal(5))
+    world.mine()
+
+    shown, before = play.coin.fee_estimates(play.garden, pip.user), node.evr(pip.address)
+    check(shown['wallet_evr'] == before, f'{shown["wallet_evr"]} EVR was shown, not {before}')
     collected = play.collect(pip)
-    check(collected.fee_paid_by_game and collected.amount == earned, f'{collected.amount} was paid, not {earned}')
+    check(collected.amount == earned, f'{collected.amount} was paid, not {earned}')
     # Spends the coins before they are in a block.
     bought = play.buy(pip, sun_drop=1, cloth=1)
     check(bought.delivered_at and (bought.total, bought.burned) == (11, 5), f'the order is {bought.__dict__}')
@@ -185,11 +224,17 @@ def free_play(play, pip):
     check(play.held(pip.address) == earned - 11, f'the player has {play.held(pip.address)}')
     check(play.held(play.burn) == 5 and play.held(play.pot) == SUPPLY - earned + 6, 'the burn or the fund is wrong')
     fees = collected.action.fee_evr, bought.action.fee_evr
-    check(node.evr(play.pot) == 5 - sum(fees), 'the fund did not pay exactly the two fees')
-    check(node.evr(pip.address) == 0, 'the player needed EVR')
+    check(before - node.evr(pip.address) == sum(fees), 'the player did not pay exactly the two fees')
+    check(node.evr(play.pot) == BAIT, 'the game paid')
+    check_estimates(shown, collect=fees[0], buy=fees[1])
     document = play.check_payout(collected, pip)
     check({'round', 'care'} <= {entry['kind'] for entry in document['entries']}, 'the proof does not hold what was done')
     return fees, document
+
+
+def check_estimates(shown, **paid):
+    for name, fee in paid.items():
+        check(fee * Decimal('0.9') <= shown[name] <= 2 * fee, f'{name} cost {fee}, and {shown[name]} was shown')
 
 
 def forgeries(play, pip, document):
@@ -243,7 +288,6 @@ def forgeries(play, pip, document):
 def other_coins(orchard, river, pip, kim):
     """Two more games at the same time, one with decimals and one with EVR."""
     world, node = orchard.world, orchard.node
-    orchard.coin.fund_fees(world.operator.user, orchard.garden, '1')
     paid = []
     for play, account in ((orchard, pip), (orchard, kim), (river, pip)):
         result = play.play(account)
@@ -251,9 +295,9 @@ def other_coins(orchard, river, pip, kim):
         payout = play.collect(account)
         world.confirm('quibloom_collect')
         check(payout.amount >= Decimal(result['earned']) > 0, 'the round was not paid')
-        check(play.held(account.address) - before == payout.amount, 'the payment is not exact')
         spent = payout.action.fee_evr if play is river else 0
-        check(fund - play.held(play.pot) == payout.amount + spent, 'the fund is wrong')
+        check(play.held(account.address) - before == payout.amount - spent, 'the payment is not exact')
+        check(fund - play.held(play.pot) == payout.amount, 'the fund is wrong')
         document = play.check_payout(payout, account)
         check(play.keeper(account).earned_sats == Decimal(document['carried_out']) * 10 ** 8, 'the rest was not kept')
         paid.append(payout)
@@ -266,20 +310,21 @@ def other_coins(orchard, river, pip, kim):
         world.confirm('quibloom_buy')
         after = [play.held(address) for address in (account.address, play.burn, play.pot)]
         spent = order.action.fee_evr if play is river else 0
-        check([new - old for old, new in zip(before, after)] == [-total, burned, total - burned - spent],
+        check([new - old for old, new in zip(before, after)] == [-total - spent, burned, total - burned],
               f'buying in {play.garden} moved {before} to {after}')
     refused('You have earned 0 so far', orchard.collect, world.seller)
 
-    # A payment that needs everything the EVR fund has still leaves the fee.
+    # The whole EVR fund is for rewards: the fee is the player's.
     river.credit(kim, 100)
+    before, fund = node.evr(kim.address), node.evr(river.pot)
     payout = river.collect(kim)
     world.confirm('quibloom_collect')
-    check(payout.fee_paid_by_game and node.evr(kim.address) == payout.amount, 'the last EVR was not paid')
-    check(node.evr(river.pot) < Decimal('0.02'), f'{node.evr(river.pot)} EVR stayed behind')
+    check(node.evr(kim.address) - before == payout.amount - payout.action.fee_evr, 'the last EVR was not paid')
+    check(payout.amount == fund and node.evr(river.pot) == 0, f'{node.evr(river.pot)} EVR stayed behind')
     river.coin.deposit(world.operator.user, river.garden, '3')
     river.coin.set_paused(river.garden, True)
     refused('is paused', river.buy, pip, cloth=1)
-    check(river.collect(kim).amount > 2, 'a paused game did not pay')
+    check(river.collect(kim).amount == 3, 'a paused game did not pay')
     world.confirm('quibloom_collect')
     river.coin.set_paused(river.garden, False)
     return paid[0].action.fee_evr, paid[-1].action.fee_evr
@@ -405,39 +450,28 @@ def races(play, pip, kim):
 def one_block(play, lou):
     """How many players the fund can serve within one block, and what happens after that."""
     from Practice.chain import PracticeError
-    world, garden = play.world, play.garden
-    play.coin.fund_fees(world.operator.user, garden, '20')
-    before, served = play.held(lou.address), 0
-    allowed = garden.rules['free_fees_per_day']
-    garden.rules['free_fees_per_day'] = 1000
-    # A game reads its options once, so the player's row has to come with this one.
-    from Quibloom import game
-    locked = game.locked_keeper
-
-    def generous(some_garden, user):
-        keeper = locked(some_garden, user)
-        keeper.garden = garden
-        return keeper
-    with patch('Quibloom.game.locked_keeper', generous):
-        while served < 400:
-            play.credit(lou, 10)
-            try:
-                play.collect(lou)
-            except PracticeError as exc:
-                check('since the last block' in str(exc), f'unexpected refusal: {exc}')
-                break
-            served += 1
-        check(play.earned(lou) == 10, 'the refused coins were not given back')
-        world.mine()
-        play.collect(lou)
-    garden.rules['free_fees_per_day'] = allowed
+    world = play.world
+    world.send_evr(world.operator, lou, Decimal(20))
+    world.mine()
+    before, evr, served = play.held(lou.address), world.node.evr(lou.address), 0
+    while served < 400:
+        play.credit(lou, 10)
+        try:
+            play.collect(lou)
+        except PracticeError as exc:
+            check('since the last block' in str(exc), f'unexpected refusal: {exc}')
+            break
+        served += 1
+    check(play.earned(lou) == 10, 'the refused coins were not given back')
+    world.mine()
+    play.collect(lou)
     world.confirm('quibloom_collect')
     check(play.held(lou.address) - before == (served + 1) * 10, 'the payments do not add up')
     pieces = world.node.rpc('getaddressutxos', {'addresses': [lou.address], 'assetName': play.name})
     check(len(pieces) < play.coin.JOIN_PIECES, f'the coins are still in {len(pieces)} pieces')
-    play.credit(lou, 10)
-    refused('for you today', play.collect, lou)
-    return served, max(payout.action.fee_evr for payout in play.keeper(lou).payouts.all())
+    fees = [payout.action.fee_evr for payout in play.keeper(lou).payouts.filter(action__status='confirmed')]
+    check(evr - world.node.evr(lou.address) == sum(fees), 'the player did not pay exactly the fees')
+    return served, max(fees)
 
 
 def ordinary_coin(play):
@@ -491,25 +525,534 @@ def everything_adds_up(play):
     returned = sum(order.total - order.burned for keeper in play.garden.keepers.all()
                    for order in keeper.orders.filter(action__status='confirmed'))
     check(stats['pot'] == SUPPLY - stats['paid_out'] + returned, f'the fund does not follow from the payments: {stats}')
-    check(stats['fee_evr'] == play.node.evr(play.pot), 'the fee money is wrong')
+    check(play.node.evr(play.pot) == BAIT, 'the game paid a fee')
     return stats
+
+
+def in_vault(play, asset):
+    from Quibloom.models import Quib
+    return play.node.asset(Quib.objects.get(asset=asset).vault.address, asset) == 1
+
+
+def quibs_as_assets(play):
+    """Paying for quibs, alone and at once, and taking them out and in, also to someone else."""
+    from Media.asset_metadata import read_asset_metadata
+    from Practice.chain import AtomicTransaction
+    from Practice.issuer import get_issuer
+    from Quibloom import quibs
+    from Quibloom.draw import check_draw
+    from Wallet.rpc import TransactionRejected
+    world, node, garden = play.world, play.node, play.garden
+    zoe, max_, ida = (world.make_user(name) for name in ('zoe', 'max', 'ida'))
+    for account in (zoe, max_, ida):
+        world.send_evr(world.operator, account, Decimal(50))
+        world.mine()
+
+    # One quib, to the last satoshi.
+    offered = quibs.offer(garden, zoe.user)
+    cost = quibs.cost(garden, zoe.user)
+    before = node.evr(zoe.address)
+    quib = play.adopt(zoe)
+    made = world.latest_action('quibloom_adopt')
+    vault, reserve = quib.vault.address, quibs.BURN_RESERVE
+    check(before - node.evr(zoe.address) == 5 + made.fee_evr + reserve, 'the quib cost something else')
+    check(cost['total'] == 5 + cost['fee'] + reserve and node.evr(vault) == reserve, 'the reserve is wrong')
+    check(made.fee_evr <= cost['fee'] <= 2 * made.fee_evr, f'the fee was {made.fee_evr}, and {cost["fee"]} was said')
+    outputs = [output for output in node.rpc('getrawtransaction', made.txid, True)['vout'] if output['value']]
+    paid_to = sorted((output['value'], output['scriptPubKey']['addresses'][0]) for output in outputs)
+    check(len(paid_to) == 3 and paid_to[0] == (reserve, vault) and paid_to[1][0] == 5 and paid_to[2][1] == zoe.address,
+          f'the EVR went to {paid_to}')
+    check(in_vault(play, quib.asset), 'the asset is not in the game')
+    check(node.asset(get_issuer().treasury.address, f'{get_issuer().root_name}!') == 1, 'the owner token was lost')
+
+    # What anyone can read from the asset.
+    data = node.rpc('getassetdata', quib.asset)
+    check((data['amount'], data['units'], data['reissuable']) == (1, 0, 0), f'the asset is wrong: {data}')
+    metadata = world.ipfs.json(data['ipfs_hash'])
+    read = read_asset_metadata(metadata, quib.asset)
+    check(not read.problems and read.icon_data_uri, f'the metadata breaks the specification: {read.problems}')
+    check(world.ipfs.files[read.image_cid].startswith(b'\x89PNG'), 'the picture cannot be read')
+    ok, findings = check_draw(metadata['quibloom'], quib.asset)
+    check(ok, f'the draw is not right: {findings}')
+    check(metadata['quibloom']['draw']['commitment'] == offered.commitment, 'the draw was not fixed beforehand')
+    metadata['quibloom']['rarity'] = (metadata['quibloom']['rarity'] + 1) % 5
+    check(not check_draw(metadata['quibloom'], quib.asset)[0], 'another rarity was believed')
+
+    # A refused payment keeps the draw.
+    before = node.evr(max_.address)
+    with patch('Practice.actions.submit_signed_transaction', side_effect=TransactionRejected('no')):
+        refused('did not accept', quibs.adopt, garden, max_.user, 'first')
+    kept = quibs.offer(garden, max_.user)
+    drawn = kept.asset, kept.traits
+    check(play.state(max_)['needs_quib'] and node.evr(max_.address) == before, 'a refused payment changed something')
+
+    # Someone else pays after this transaction was signed, but before it is sent.
+    build, turns = AtomicTransaction.build, []
+
+    def overtaken(transaction):
+        signed = build(transaction)
+        if not turns:
+            turns.append(True)
+            turns.append(quibs.adopt(garden, ida.user, 'faster'))
+        return signed
+    with patch.object(AtomicTransaction, 'build', overtaken):
+        second = quibs.adopt(garden, max_.user, 'second')
+    check([move.action.status for move in second.moves.all()] == ['failed', 'failed', 'sent'], 'nobody was overtaken')
+    world.confirm('quibloom_adopt')
+    check((second.asset, second.traits) == drawn, 'trying again gave another draw')
+    check(all(in_vault(play, item.asset) for item in (second, turns[1])), 'not both quibs were made')
+
+    at_once(world, play)
+
+    # Out to a wallet. Days pass, and nothing happens to it.
+    play.act(zoe, 'hatch', utc_offset=0)
+    evr, shown = node.evr(zoe.address), play.coin.fee_estimates(garden, zoe.user)
+    quibs.take_out(garden, zoe.user)
+    taken = world.confirm('quibloom_take_out')
+    check((node.asset(vault, quib.asset), node.asset(zoe.address, quib.asset)) == (0, 1), 'it was not taken out')
+    check(node.evr(zoe.address) - evr == reserve - taken.fee_evr and node.evr(vault) == 0, 'the reserve did not come back')
+    Play.clock += timedelta(days=30)
+    check(play.state(zoe)['needs_quib'] and quibs.movable(garden, zoe.user) == [quib], 'it is not in the wallet')
+    quib.refresh_from_db()
+    pet = quib.pet
+
+    # To a new owner, with whom it lives on.
+    leo = world.make_user('leo')
+    world.send_asset(zoe, leo, quib.asset, 1)
+    world.send_evr(world.operator, leo, Decimal(2))
+    world.mine()
+    evr = node.evr(leo.address)
+    refused('not in your wallet', quibs.bring_in, garden, zoe.user, quib.asset)
+    quibs.bring_in(garden, leo.user, quib.asset)
+    brought = world.confirm('quibloom_bring_in')
+    check((node.asset(vault, quib.asset), node.asset(leo.address, quib.asset)) == (1, 0), 'it was not brought in')
+    check(evr - node.evr(leo.address) == brought.fee_evr + reserve and node.evr(vault) == reserve, 'the reserve is wrong')
+    check_estimates(shown, take_out=taken.fee_evr, bring_in=brought.fee_evr)
+    shown = play.keeper(leo).pet
+    check((shown['stage'], shown['food'], shown['form']) == (pet['stage'], pet['food'], pet['form']), 'it is another pet')
+
+    # When it leaves, what is left of the reserve goes to the one who set it aside.
+    evr = node.evr(leo.address), node.evr(zoe.address)
+    Play.clock += timedelta(days=5)
+    check(play.state(leo)['needs_quib'] and quibs.burn_departed(garden) == 1, 'it did not leave')
+    burned = world.confirm('quibloom_burn')
+    check(node.asset(play.burn, quib.asset) == 1 and node.evr(vault) == 0, 'it was not burned')
+    check((node.evr(leo.address), node.evr(zoe.address)) == (evr[0] + reserve - burned.fee_evr, evr[1]),
+          'the rest of the reserve went to someone else')
+    return made.fee_evr, cost['fee'], taken.fee_evr, brought.fee_evr
+
+
+def at_once(world, play):
+    """One player pays five times at the same moment, and so do three players."""
+    from django.db import connection
+    from Practice.chain import PracticeError
+    from Quibloom import quibs
+    players = [world.make_user(f'crowd{number}') for number in range(4)]
+    for account in players:
+        world.send_evr(world.operator, account, Decimal(30))
+        world.mine()
+
+    def adopt(account):
+        try:
+            return quibs.adopt(play.garden, account.user, 'now').asset
+        except PracticeError as exc:
+            return exc
+        finally:
+            connection.close()
+    for group in (players[:1] * 5, players[1:]):
+        with ThreadPoolExecutor(len(group)) as pool:
+            results = list(pool.map(adopt, group))
+        world.mine()
+        made = {result for result in results if isinstance(result, str)}
+        wanted = len({account.address for account in group})
+        check(len(made) == wanted, f'{wanted} players at once got {results}')
+        check(all(in_vault(play, asset) for asset in made), 'an asset is missing')
+        for account in {account.address for account in group}:
+            check(Decimal(24) < play.node.evr(account) < 25, f'a player has {play.node.evr(account)} EVR left')
+
+
+@contextmanager
+def higher_fees():
+    """The network asks for five times as much as before."""
+    from Practice import chain
+    usual = chain._resolve_fee_satoshis
+    with patch.object(chain, '_resolve_fee_satoshis', lambda *args, **kwargs: 5 * usual(*args, **kwargs)):
+        yield
+
+
+def leaving(world):
+    """A quib that is neglected leaves for good, and its asset is burned once, with the proof."""
+    from django.db import connection
+    from Practice.actions import refresh_actions
+    from Quibloom import coin, quibs
+    from Quibloom.models import Quib
+    from Quibloom.proof import check_leaving
+    node = world.node
+    garden = coin.create_garden(
+        world.operator.user, title='Hermitage', coin_choice='existing', coin='APPLES', deposit='1', options=values(),
+    )
+    world.confirm('quibloom_open')
+    play = Play(world, garden)
+    nora, otto = world.make_user('nora'), world.make_user('otto')
+    for account in (nora, otto):
+        world.send_evr(world.operator, account, Decimal(20))
+        world.mine()
+    quib, other = play.adopt(nora), play.adopt(otto)
+    play.act(nora, 'hatch', utc_offset=0)
+    evr = node.evr(nora.address)
+
+    def visit_all():
+        with patch('Quibloom.game.timezone.now', lambda: Play.clock):
+            quibs.visit_absent(garden)
+        quib.refresh_from_db()
+    Play.clock += timedelta(hours=20)
+    visit_all()
+    check(quib.status == 'playing' and quibs.burn_departed(garden) == 0, 'it left too early')
+    # Not even when the database says so: the care is lived again first.
+    Quib.objects.filter(pk=quib.pk).update(status='left', left_entry=_last_care(play, nora))
+    check(quibs.burn_departed(garden) == 0, 'a quib was burned that is still there')
+    Quib.objects.filter(pk=quib.pk).update(status='playing', left_entry=None)
+
+    Play.clock += timedelta(days=5)
+    visit_all()
+    check(quib.status == 'left' and play.state(nora)['needs_quib'], f'the quib is {quib.status}')
+    vault, reserve = quib.vault.address, quibs.BURN_RESERVE
+    with higher_fees():
+        check(quibs.burn_departed(garden) == 0, 'it was burned with more than was set aside')
+    check((node.evr(nora.address), node.evr(vault)) == (evr, reserve), 'someone paid for a quib that waits')
+
+    def burn(_attempt):
+        try:
+            return quibs.burn_departed(garden)
+        finally:
+            connection.close()
+    with ThreadPoolExecutor(4) as pool:
+        burned = list(pool.map(burn, range(4)))
+    check(sum(burned) == 1, f'burning four times at once burned {burned}')
+    action = world.confirm('quibloom_burn')
+    refresh_actions()
+    quibs.settle()
+    quib.refresh_from_db()
+    check(quib.status == 'burned' and quibs.burn_departed(garden) == 0, f'the quib is {quib.status}')
+    check((node.asset(vault, quib.asset), node.asset(play.burn, quib.asset)) == (0, 1), 'the asset was not burned')
+    check(in_vault(play, other.asset), 'the quib of someone else was touched')
+    check(node.evr(nora.address) - evr == reserve - action.fee_evr, 'the rest of the reserve did not come back')
+    check((node.evr(vault), node.evr(play.pot)) == (0, 0), 'the wrong one paid')
+
+    document = play.message_of(action.txid)
+    ok, findings = check_leaving(document)
+    check(ok and document['asset'] == quib.asset, f'the proof is not right: {findings}')
+    check(document['rules_hash'] == garden.rules_hash, 'the proof is about another game')
+    document['entry']['data']['until'] -= 5 * 24 * 3600
+    check(not check_leaving(document)[0], 'a proof that ends before it left was believed')
+
+    # Life goes on with a new one.
+    check(play.adopt(nora).asset != quib.asset, 'the same quib came back')
+
+    # Someone who takes a quib out while fees are high pays from the wallet, and still gets the whole reserve.
+    evr = node.evr(otto.address)
+    with higher_fees():
+        quibs.take_out(garden, otto.user)
+    taken = world.confirm('quibloom_take_out')
+    check(taken.fee_evr > reserve and node.evr(otto.address) - evr == reserve - taken.fee_evr, 'the fee is not exact')
+    check((node.evr(other.vault.address), node.asset(otto.address, other.asset)) == (0, 1), 'something stayed behind')
+    return action.fee_evr
+
+
+def coin_supply(world, meadow, river):
+    """A new coin with all its details, making more of it and of an admin's own coin, and the last time."""
+    import base64
+    from Media.asset_metadata import PLAIN_TEXT_MIME, SPEC_FIELDS, read_asset_metadata
+    from Practice import chain
+    from Quibloom import art, coin
+    from Quibloom.models import Quib
+    from Wallet import rpc
+    node, operator = world.node, world.operator
+    icon = art.icon(Quib.objects.exclude(traits={}).first().traits, 'egg')
+    details = {
+        **coin.default_details('Mint', 'PRACTICE/GLOW'), 'name': 'Glow of the mint', 'issuer': 'Mint and sons',
+        'description_mime': PLAIN_TEXT_MIME, 'keywords': 'glow, pet', 'website_url': 'https://example.com/glow',
+        'image_url': f'ipfs://{world.ipfs.upload(icon).cid}', 'icon': base64.b64encode(icon).decode(),
+        'domain': 'example.com', 'contract_url': 'https://example.com/terms.pdf', 'contract_hash': 'ab' * 32,
+        'contract_signature': 'signed', 'contract_address': operator.address, 'contact_name': 'Jo',
+        'contact_email': 'jo@example.com', 'contact_address': 'Mint|1 Main Street', 'contact_phone': '123',
+        'forsale': True, 'forsale_price': '5000 EVR', 'restricted': 'rule144',
+    }
+    check({*details, 'symbol'} == set(SPEC_FIELDS), 'a field of the specification is missing here')
+    garden = coin.create_garden(
+        operator.user, title='Mint', coin_choice='new', new_name='GLOW', new_supply='1000', new_units='2',
+        reissuable=True, details=details, options=values(burn_percent='2.5'),
+    )
+    world.confirm('quibloom_open')
+    play, token = Play(world, garden), f'{garden.coin}!'
+
+    def on_the_network(supply, reissuable):
+        """Everything that the network and the metadata it points to say about the coin."""
+        data = node.rpc('getassetdata', garden.coin)
+        check((Decimal(str(data['amount'])), data['reissuable'], data['units']) == (supply, int(reissuable), 2),
+              f'the coin is {data}')
+        metadata = world.ipfs.json(data['ipfs_hash'])
+        read = read_asset_metadata(metadata, garden.coin)
+        check(not read.problems and read.fields == {**details, 'symbol': garden.coin}, f'the details are {read}')
+        terms = read.extra['practice']
+        check((Decimal(terms['supply']), terms['more_can_be_made']) == (supply, reissuable), f'the terms are {terms}')
+        garden.refresh_from_db()
+        check(garden.metadata_cid == data['ipfs_hash'], 'the game shows other details')
+        check(node.asset(play.pot, token) == 1, 'the owner token is not in the fund')
+        return terms
+    check('2.5 percent' in on_the_network(1000, True)['spending'], 'the terms do not say how much is destroyed')
+
+    # More, to the last satoshi.
+    info, evr = coin.supply_info(garden, operator.user), node.evr(operator.address)
+    check(info['can_make_more'] and info['cost'] == 100, f'the site says {info}')
+    refused('at most 20999999000 more', coin.make_more, operator.user, garden, '20999999000.01')
+    coin.make_more(operator.user, garden, '250.55')
+    refused('being made right now', coin.make_more, operator.user, garden, '1')
+    made = world.confirm('quibloom_reissue')
+    check(evr - node.evr(operator.address) == 100 + made.fee_evr, 'making more cost something else')
+    check(made.fee_evr * Decimal('0.9') <= info['fee'] <= 2 * made.fee_evr, f'{info["fee"]} was said, {made.fee_evr} paid')
+    check(play.held(play.pot) == Decimal('1250.55'), f'the fund has {play.held(play.pot)}')
+    check(on_the_network(Decimal('1250.55'), True)['first_supply'] == '1000', 'the first supply was forgotten')
+
+    # A transaction that does something else is not signed.
+    real = rpc._reissue_asset_script
+    for name, forged in {
+        'amount': lambda to, data: real(to, {**data, 'asset_quantity': 6}),
+        'flag': lambda to, data: real(to, {**data, 'reissuable': False}),
+        'details': lambda to, data: real(to, {**data, 'ipfs_hash': ''}),
+    }.items():
+        with patch.object(rpc, '_reissue_asset_script', forged):
+            refused('did not match', coin.make_more, operator.user, garden, '5')
+    create = chain.create_raw_transaction
+
+    def elsewhere(spent, outputs):
+        *rest, new = outputs
+        return create(spent, [*rest, {world.seller.address: next(iter(new.values()))}])
+    with patch.object(chain, 'create_raw_transaction', elsewhere):
+        refused('did not match', coin.make_more, operator.user, garden, '5')
+    world.mine()
+    on_the_network(Decimal('1250.55'), True)
+
+    # 2.5 percent of 6 is destroyed.
+    player = world.make_user('minter')
+    world.send_evr(operator, player, Decimal(1))
+    world.mine()
+    play.credit(player, 100)
+    play.collect(player)
+    world.confirm('quibloom_collect')
+    fund = play.held(play.pot)
+    play.buy(player, cloth=1)
+    world.confirm('quibloom_buy')
+    check((play.held(play.burn), play.held(play.pot) - fund) == (Decimal('0.15'), Decimal('5.85')), 'the split is wrong')
+
+    # More for the last time.
+    coin.make_more(operator.user, garden, '9.45', final=True)
+    world.confirm('quibloom_reissue')
+    on_the_network(1260, False)
+    refused('No more Glow can ever be made', coin.make_more, operator.user, garden, '1')
+    added = coin.supply_info(garden)['added']
+    check([(item['amount'], item['final']) for item in added] == [(Decimal('250.55'), False), (Decimal('9.45'), True)],
+          f'what was added is {added}')
+    for play_, reason in ((meadow, 'No more Spark can ever be made'), (river, 'belongs to the network')):
+        refused(reason, coin.make_more, operator.user, play_.garden, '1')
+
+    # A coin of the admin, whose owner token and details stay their own. Nothing is destroyed in this game.
+    own = Play(world, coin.create_garden(
+        operator.user, title='Own orchard', coin_choice='existing', coin='APPLES', deposit='10',
+        options=values(burn_percent='0', min_collect='1'),
+    ))
+    world.confirm('quibloom_open')
+    refused('Only someone who has APPLES!', coin.make_more, world.seller.user, own.garden, '1')
+    before, held = node.rpc('getassetdata', 'APPLES'), own.held(operator.address)
+    coin.make_more(operator.user, own.garden, '12.34')
+    world.confirm('quibloom_reissue')
+    after = node.rpc('getassetdata', 'APPLES')
+    check(Decimal(str(after['amount'])) - Decimal(str(before['amount'])) == Decimal('12.34'), 'the supply is wrong')
+    check(after.get('ipfs_hash') == before.get('ipfs_hash') and after['reissuable'] == 1, 'their coin was changed')
+    check((own.held(own.pot), own.held(operator.address)) == (Decimal('22.34'), held), 'the new coins went elsewhere')
+    check(node.asset(operator.address, 'APPLES!') == 1, 'the owner token was lost')
+    own.credit(player, 10)
+    own.collect(player)
+    world.confirm('quibloom_collect')
+    burned, fund = own.held(own.burn), own.held(own.pot)
+    own.buy(player, cloth=1)
+    world.confirm('quibloom_buy')
+    check((own.held(own.burn), own.held(own.pot) - fund) == (burned, 6), 'something was destroyed')
+    return made.fee_evr
+
+
+def upkeep_scene(world):
+    """Paying to keep a quib, from the wallet and from earned coins, its stats in a wallet, and not paying."""
+    from Practice.models import ChainAction
+    from Quibloom import coin, game, quibs, upkeep
+    from Quibloom.models import Keeper
+    from Quibloom.proof import check_leaving, check_stats
+    node, operator = world.node, world.operator
+    garden = coin.create_garden(
+        operator.user, title='Boarding house', coin_choice='existing', coin='APPLES', deposit='20', options=values(
+            per_catch='0.25', care_per_hour='0', grown_bonus='0', min_collect='1', upkeep_day='1', upkeep_week='5.25',
+            upkeep_first_days='1', upkeep_grace_days='1',
+        ),
+    )
+    world.confirm('quibloom_open')
+    play = Play(world, garden)
+    ann, bea = world.make_user('ann'), world.make_user('bea')
+    world.send_asset(operator, ann, 'APPLES', 10)
+    world.send_evr(operator, bea, Decimal(5))
+    world.mine()
+
+    def paid_for():
+        quib.refresh_from_db()
+        return round((quib.paid_until - Play.clock.timestamp()) / 86400, 6)
+
+    def keep_well(account, days):
+        """The quib is looked after, but nothing is paid."""
+        Play.clock += timedelta(days=days)
+        pet = {**play.keeper(account).pet, 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100,
+               'last_time': Play.clock.timestamp()}
+        Keeper.objects.filter(pk=play.keeper(account).pk).update(pet=pet, care_from=pet, care_log=[])
+
+    # A week from the wallet, to the last satoshi.
+    play.play(ann)
+    quib = game.current_quib(play.keeper(ann))
+    before = paid_for()
+    held, evr, shown = play.held(ann.address), node.evr(ann.address), coin.fee_estimates(garden, ann.user)
+    with at_clock():
+        payment = quibs.pay_upkeep(garden, ann.user, 'week', 1)
+    paid = world.confirm('quibloom_upkeep')
+    check(payment.settled_at and paid_for() - before == 7, f'the quib is paid for {paid_for()} days')
+    check((held - play.held(ann.address), play.held(play.pot)) == (Decimal('5.25'), Decimal('25.25')), 'the price is wrong')
+    check(evr - node.evr(ann.address) == paid.fee_evr and node.evr(play.pot) == 0, 'the fee is wrong')
+    check_estimates(shown, upkeep=paid.fee_evr)
+
+    # Two days from what was earned, without a transaction. The next proof shows it.
+    while play.earned(ann) < 4:
+        play.play(ann)
+    earned, before, sent = play.earned(ann), paid_for(), ChainAction.objects.count()
+    with at_clock():
+        upkeep.pay_from_earned(garden, ann.user, 'day', 2)
+    check((earned - play.earned(ann), ChainAction.objects.count() - sent) == (2, 0), 'it was not taken from what was earned')
+    check(abs(paid_for() - before - 2) < Decimal('0.001'), f'the quib is paid for {paid_for()} days')
+    payout = play.collect(ann)
+    world.confirm('quibloom_collect')
+    check(payout.amount == earned - 2, f'{payout.amount} was paid')
+    check('upkeep' in {entry['kind'] for entry in play.check_payout(payout, ann)['entries']}, 'the proof hides the upkeep')
+
+    # The transfer to the wallet carries the stats. Someone else goes on from them, a month later.
+    keep_well(ann, 0)
+    shown = coin.fee_estimates(garden, ann.user)
+    with at_clock():
+        quibs.take_out(garden, ann.user)
+    taken = world.confirm('quibloom_take_out')
+    check_estimates(shown, take_out=taken.fee_evr)
+    record = play.message_of(taken.txid)
+    quib.refresh_from_db()
+    check(record == quib.saved and check_stats(record, quib)[0] and record['asset'] == quib.asset, 'the stats are wrong')
+    left = paid_for()
+    world.send_asset(ann, bea, quib.asset, 1)
+    world.mine()
+    Play.clock += timedelta(days=30)
+    with at_clock():
+        quibs.bring_in(garden, bea.user, quib.asset)
+    world.confirm('quibloom_bring_in')
+    pet = play.keeper(bea).pet
+    check(all(pet[key] == value for key, value in record['pet'].items() if key != 'last_time'), 'it is another pet')
+    check(abs(paid_for() - left) < 0.001, 'what was paid does not count on')
+
+    # Overdue: it cannot be taken out. But it stays while the fund cannot pay what its player earned.
+    fund = play.held(play.pot)
+    play.credit(bea, fund + 5)
+    check(play.collect(bea).amount == fund, 'the fund was not emptied')
+    world.confirm('quibloom_collect')
+    keep_well(bea, paid_for() + 0.5)
+
+    def leave():
+        with at_clock():
+            return quibs.leave_unpaid_quibs(garden)
+    with at_clock():
+        refused('upkeep is not paid', quibs.take_out, garden, bea.user)
+    check((leave(), paid_for()) == (0, -0.5), 'it did not get its days to pay late')
+    keep_well(bea, 1)
+    check((leave(), paid_for(), play.held(play.pot)) == (0, 0, 0), 'it was not held while the fund was empty')
+    check(quib.upkeep_log[-1][1] == 'held' and quib.status == 'playing', f'the log is {quib.upkeep_log}')
+    with at_clock():
+        upkeep.pay_from_earned(garden, bea.user, 'day', 2)
+    check((paid_for(), play.earned(bea)) == (2, 3), 'it was not saved with earned coins')
+
+    # With coins in the fund again, not paying ends it.
+    coin.deposit(operator.user, garden, '10')
+    world.confirm('quibloom_deposit')
+    keep_well(bea, 3.5)
+    check(leave() == 1 and paid_for() <= -1 and quib.left_reason == 'unpaid', 'it did not leave')
+    evr = node.evr(bea.address)
+    check(quibs.burn_departed(garden) == 1, 'it was not sent to be burned')
+    burned = world.confirm('quibloom_burn')
+    check(node.evr(bea.address) - evr == quibs.BURN_RESERVE - burned.fee_evr, 'the rest of the reserve did not come back')
+    check(node.asset(play.burn, quib.asset) == 1, 'the asset was not burned')
+    document = play.message_of(burned.txid)
+    ok, findings = check_leaving(document)
+    check(ok and document['reason'] == 'unpaid', f'the proof is not right: {findings}')
+    document['upkeep_log'][1][5] = '0.01'
+    check(not check_leaving(document)[0], 'another price was believed')
+    check(coin.garden_stats(garden)['upkeep'] == Decimal('5.25'), 'the upkeep is not in the numbers')
+    return paid.fee_evr, taken.fee_evr, burned.fee_evr
+
+
+def at_clock():
+    return patch('Quibloom.game.timezone.now', lambda: Play.clock)
+
+
+def _last_care(play, account):
+    from django.db import transaction
+    from Quibloom import game, proof
+    with transaction.atomic():
+        return proof.seal_care(game.locked_keeper(play.garden, account.user))
+
+
+def outage(play):
+    """The site was off for ten days. Nobody loses a quib to that."""
+    from Quibloom import quibs, uptime
+    from Quibloom.models import Outage, Quib
+    account = play.world.make_user('late')
+    play.world.send_evr(play.world.operator, account, Decimal(20))
+    play.world.mine()
+    quib = play.adopt(account)
+    play.act(account, 'hatch', utc_offset=0)
+    with patch('Quibloom.game.timezone.now', lambda: Play.clock):
+        uptime.beat(serving=True)
+        Play.clock += timedelta(days=10)
+        uptime.beat(serving=True)
+        quibs.visit_absent(play.garden)
+        check(Outage.objects.count() == 1, 'the outage was not noticed')
+        quibs.burn_departed(play.garden)
+    quib = Quib.objects.get(pk=quib.pk)
+    check(quib.status == 'playing' and in_vault(play, quib.asset), 'a quib was lost to an outage')
 
 
 def run(world):
     world.set_up_practice()
     pip, kim = world.make_user('pip'), world.make_user('kim')
     (meadow, orchard, river), open_fee = open_games(world)
-    (collect_fee, buy_fee), document = free_play(meadow, pip)
+    (collect_fee, buy_fee), document = first_play(meadow, pip)
     fakes = forgeries(meadow, pip, document)
     troubles(meadow, pip)
     races(meadow, pip, kim)
-    check(world.node.evr(pip.address) == world.node.evr(kim.address) == 0, 'a player needed EVR')
     apples_fee, evr_fee = other_coins(orchard, river, pip, kim)
     served, join_fee = one_block(meadow, world.make_user('lou'))
     ordinary_coin(meadow)
     stats = everything_adds_up(meadow)
+    quib_fees = quibs_as_assets(meadow)
+    leaving_fee = leaving(world)
+    upkeep_fees = upkeep_scene(world)
+    more_fee = coin_supply(world, meadow, river)
+    outage(meadow)
+    check([world.node.evr(play.pot) for play in (meadow, orchard)] == [BAIT, BAIT], 'a game paid a fee')
     return (
         f'fees in EVR: open {open_fee}, collect {collect_fee} (APPLES {apples_fee}, EVR {evr_fee}), buy {buy_fee}, '
         f'collect that joins small payments {join_fee}; {fakes} forged proofs refused; {served} payouts fit in one block; '
-        f'{stats["burned"].normalize():f} Spark burned'
+        f'{stats["burned"].normalize():f} Spark burned; '
+        f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
+        f'bring in {quib_fees[3]}, burn {leaving_fee}; '
+        f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}; '
+        f'making more of a coin {more_fee}'
     )

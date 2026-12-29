@@ -39,3 +39,10 @@ static func creature(form: String, px := 200.0) -> CreatureView:
 	c.mood = "happy"
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
+
+
+## The player's own quib, in its own look.
+static func own_quib(form: String, px := 200.0) -> CreatureView:
+	var c := creature(form, px)
+	c.looks = Game.quib.get("looks", {})
+	return c

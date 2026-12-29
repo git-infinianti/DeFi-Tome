@@ -24,7 +24,6 @@
             <dl class="quib-facts">
                 <div><dt>Coin</dt><dd>{{ game.coin }}</dd></div>
                 <div><dt>Reward fund</dt><dd>{% if stats %}{{ stats.pot|amount }} {{ game.coin_name }}{% else %}–{% endif %}</dd></div>
-                {% if game.coin != 'EVR' %}<div><dt>For network fees</dt><dd>{% if stats %}{{ stats.fee_evr|amount }} EVR{% else %}–{% endif %}</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{% if stats %}{{ stats.players|amount }}{% else %}–{% endif %}</dd></div>
             </dl>
             <div class="page-actions"><a class="btn" href="{% url 'quibloom_manage_garden' game.pk %}" aria-label="Manage {{ game.title }}">Manage</a><a class="btn" href="{% url 'quibloom' game.pk %}" aria-label="Play {{ game.title }}">Play</a></div>

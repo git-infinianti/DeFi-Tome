@@ -98,14 +98,29 @@ func _run() -> void:
 	site.follow = game
 	game.pet = site.pet
 	game.bag.assign(site.STARTER)
-	game.next_baby = "minquib"
 	game.retry()
 	set_hour(14)
+	await shot("adopt")
+	site.adopt(0)
+	site.quib.status = "making"
+	game.fetch()
+	await shot("adopt_making")
+	site.quib.status = "playing"
+	game.fetch()
 	await shot("hatch_start")
 	game.hatch(0.6)
 	await shot("hatch_part")
 	game.hatch(1.0)
-	await create_timer(3.2).timeout
+	await create_timer(1.4).timeout
+	await shot("reveal_0")
+	for level in range(1, 5):
+		site.adopt(level)
+		game.fetch()
+		main._show("hatch")
+		game.hatch(1.0)
+		await create_timer(1.0).timeout
+		await shot("reveal_%d" % level)
+	main.screen._finish()
 	needs(92, 84, 88, 90)
 	await shot("home")
 	needs(62, 24, 12, 55)
@@ -114,7 +129,16 @@ func _run() -> void:
 	game.pet.neglect_seconds = 18.8 * 3600.0
 	game.changed.emit()
 	await shot("home_warning")
+	site.paid_until = site.now() - 3600.0
+	game.fetch()
+	await shot("home_both")
 	needs(60, 70, 80, 70)
+	await shot("home_overdue")
+	site.paid_until = site.now() + 5.5 * 3600.0
+	game.fetch()
+	await shot("home_due")
+	site.paid_until = 0.0
+	game.fetch()
 	main._on_go("feed")
 	await shot("feed")
 	await items()
@@ -145,15 +169,13 @@ func _run() -> void:
 	await create_timer(3.5).timeout
 	await shot("evolve")
 	main._on_go("evolve_seen")
-	await shot("home_solquib")
+	await shot("home_grown")
 	main._show("collection")
 	await shot("collection")
-	main._on_go("confirm_egg")
-	await shot("confirm_egg")
 	main._show("home")
-	needs(0, 0, 0, 0)
-	move_clock(25 * 3600.0)
-	game._advance()
-	await create_timer(2.5).timeout
+	needs(60, 70, 80, 70)
+	site.paid_until = site.now() - site.GRACE
+	game.fetch()
+	await create_timer(0.6).timeout
 	await shot("gone")
 	quit()

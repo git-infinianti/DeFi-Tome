@@ -1,0 +1,19 @@
+[
+{"id":"cherry","name":"Cherry red","level":0,"light":"ff8a80","base":"e0404e","shade":"97244a"},
+{"id":"sky","name":"Sky blue","level":0,"light":"a9deff","base":"4f9fe8","shade":"2f5fb0"},
+{"id":"leaf","name":"Leaf green","level":0,"light":"b5ea86","base":"58b256","shade":"2c7352"},
+{"id":"straw","name":"Straw","level":0,"light":"fff0b0","base":"e8c063","shade":"a97a3e"},
+{"id":"stone","name":"Stone grey","level":0,"light":"d3d9e6","base":"98a2ba","shade":"5b6484"},
+{"id":"tangerine","name":"Tangerine","level":1,"light":"ffcb85","base":"fb8b33","shade":"b84d2b"},
+{"id":"lilac","name":"Lilac","level":1,"light":"e4d0ff","base":"ae87ea","shade":"6d4fb3"},
+{"id":"snow","name":"Snow white","level":1,"light":"ffffff","base":"e6ecfa","shade":"a3b0d4"},
+{"id":"rose","name":"Rose pink","level":1,"light":"ffd0de","base":"ff85ac","shade":"c2487f"},
+{"id":"ink","name":"Ink black","level":2,"light":"6a6f9a","base":"363a5e","shade":"1c1d38"},
+{"id":"lagoon","name":"Lagoon","level":2,"light":"9dfbe8","base":"27c2b8","shade":"12748c"},
+{"id":"wine","name":"Royal purple","level":2,"light":"d78bf2","base":"8a35c4","shade":"4c1c86"},
+{"id":"electric","name":"Electric lime","level":3,"light":"f6ffa6","base":"c2f53a","shade":"58a81f"},
+{"id":"hotpink","name":"Neon pink","level":3,"light":"ffb3f0","base":"ff3fc0","shade":"a0189a"},
+{"id":"silver","name":"Moon silver","level":3,"light":"ffffff","base":"bccbe8","shade":"6273ae"},
+{"id":"gold","name":"Pure gold","level":4,"light":"fff9c4","base":"ffc935","shade":"b8701a"},
+{"id":"starlight","name":"Starlight","level":4,"light":"e8fffb","base":"8fb8ff","shade":"8b46e6"}
+]

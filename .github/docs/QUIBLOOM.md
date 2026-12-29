@@ -1,7 +1,7 @@
 # Quibloom
 
-Quibloom is the pet game of the casino. Players earn a coin by looking after a pet, and pay
-for items in the game with it. There is no betting. Admins can open as many games as they
+Quibloom is the pet game of the casino. Players pay for a pet of their own, a **quib**, earn a
+coin by looking after it, and pay for items in the game with that coin. There is no betting. Admins can open as many games as they
 like, each with its own coin, rules, reward fund and pets. Like the
 [practice area](PRACTICE_AREA.md) it is built on, it always uses the **test network**, and
 nothing in it has money value.
@@ -13,25 +13,148 @@ a testnet node that this site can reach, IPFS running, and test EVR in an admin'
 
 | Coin | What it costs |
 |---|---|
-| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 test EVR. The whole supply goes in the reward fund, and more can never be made |
+| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 test EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |
 | A coin in your wallet, or EVR | What you put in the reward fund |
 
-Rewards, limits, prices, the part of each purchase that is destroyed, and how much care a pet
-needs all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
+A new coin gets the details that people see in the explorer: name, description, picture, website and
+every other field of the [metadata specification](ASSET_METADATA_SPEC.md). The form fills in a name, a
+type and a description. The rules of the game are added. All of it is on IPFS, so without IPFS a new
+coin can't be made. A picture is stored as soon as you choose it, everything else when you confirm.
+
+Rewards, limits, prices, the part of each purchase that is destroyed (0% unless you change it, with
+up to 2 decimal places), how much care a pet needs and how rare the special looks are all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
 form checks everything and shows it once more before it sends anything. **The rules are fixed
 from then on**, so that nobody's rewards change halfway. The game opens after the next block.
 
-Then add EVR for network fees on the game's page. Without it players pay their own fees, and
-new players usually have no EVR. An EVR game pays them from its reward fund.
+The fund is only for rewards. **The game never pays a network fee**, also not in a game with EVR.
+Players pay their own, and see each fee before they pay it.
 
 A game can be paused. Pets then stay as they are, nobody earns or buys, and players can still
 collect. Coins put in a fund can't be taken out again through the site.
 
+## Quibs
+
+Each pet is a one-of-a-kind asset, `ROOT#QUIB-XXXXXXXX`, with a look that no other quib has. A
+player has one at a time in a game, and can't play without.
+
+- **Paying:** `/casino/quibloom/<game>/new/` shows the full cost first. The network destroys the
+  5 test EVR for making the asset. The player also pays the network fee, and sets
+  `quibs.BURN_RESERVE` (0.04 test EVR) aside for the day the quib leaves. Change goes back. IPFS must be running, because it
+  keeps the picture and the description. If it is off, nothing is paid.
+- **Look:** drawn at one of five levels, from common to ultra rare. The game's options set the
+  chances. The level changes the look only, not what a quib earns.
+- **A fair draw:** the site shows the fingerprint of a secret, then the player adds a word, and both
+  decide the look. The asset holds all of it, so `Quibloom.draw.check_draw` can repeat the draw. The
+  page of each quib (`/casino/quibloom/quib/<number>/`) does that.
+- **The egg is only a surprise on this site.** What is inside is in the public description of the
+  asset from the start, so somebody who looks there can read it before hatching.
+
+The things to wear and their levels are in `Tome/Quibloom/art/`. **Don't change, reorder or remove
+any of them after quibs were made:** older draws can't be repeated any more.
+
+### Leaving for good
+
+A quib with two or more empty needs for 24 hours in a row (an option) leaves, and its asset is
+burned. The player gets no refund and keeps what was earned. A quib whose upkeep stays unpaid leaves in the
+same way, see [below](#upkeep). Before burning, the site plays the
+last stretch of care again, or adds up the upkeep, and burns only if the quib leaves in that too. The record goes to IPFS,
+the burn carries its hash, and the page of the quib shows both. The EVR that was set aside pays the
+fee, and what is left of it goes back to the player in the same transaction. If the network ever
+asks for more than that, or IPFS is off, the burn waits.
+
+Nothing has to be scheduled. A visit to a game or its gallery also looks at some players who are
+away, longest unseen first, and burns what is waiting. While nobody visits, that waits too.
+`refresh_quibloom` does all of it at once.
+
+### Outages
+
+The site writes down once a minute that it is running. After a gap of more than 5 minutes, time
+stood still for every pet during the gap. This also covers a computer that slept. It does **not**
+cover a site that runs but can't be reached from outside, or one where only IPFS or the node is
+off: pets can still be looked after then, but nothing can be bought. Pause the game in such a case.
+
+### Who holds the asset
+
+While a quib plays, the game holds its asset, at an address of its own together with the EVR that was
+set aside. That way the site can burn it. The player can take a quib or an egg out to their own
+wallet, **except while it is about to leave**: with two or more empty needs, or with unpaid upkeep. The EVR set aside pays that fee, and the rest of it comes along. In a wallet
+time stands still for the quib: it earns nothing and can't be burned. Whoever holds it can bring it
+back into the same game, if they have no quib there. They pay the network fee and set 0.04 test EVR
+aside again.
+
+The stats go along: age, stage, needs, food eaten, average care and the upkeep that is still paid.
+They are stored on IPFS, the transfer to the wallet carries the hash, and the page of the quib shows
+them. Back in the game, it goes on from exactly these. If IPFS is off, nothing is moved.
+
+## What it costs a player from day to day
+
+Hatching, care, rounds and growing up are kept by the site and need no payment. Upkeep does, in the
+coin of the game. Collecting, buying, moving a quib and paying upkeep from a wallet also have a
+network fee in test EVR. The player pays it.
+
+A player without EVR can still pay upkeep from what they earned, and the rest waits until they can
+pay the fee for collecting it. The daily gift is free where the game has it. A quib that is about to leave gets
+one free helping when its player has nothing for the need that is empty.
+
+### Upkeep
+
+| Time | Default price |
+|---|---|
+| 1 day | 10 |
+| 1 week | 60 |
+| 30 days | 220 |
+| 365 days | 2,400 |
+
+These are options of a game. A price of 0 means that this time is not offered, and one of them has to
+be above 0. Games opened before there was upkeep have none.
+
+- **Paying:** players choose a time, 1 to 12 of it at once, up to 2 years ahead. They pay from their
+  wallet, or from coins they earned and did not collect. Nothing is ever taken by itself.
+- **When:** the first 3 days after hatching are included (an option). Time doesn't count for an egg,
+  in a wallet, in a paused game or during an outage.
+- **Not paid in time:** the player has 3 more days (an option), with a warning and the date in the
+  game and on its page. The days that are late have to be paid too. After that the quib leaves for good.
+- **It doesn't leave** while the fund holds less than its player has earned, while a payment is on
+  its way, or while the node can't be asked.
+
+## When a coin runs out
+
+All of a new coin starts in the fund. Purchases and upkeep return to it. If the game destroys a part of
+each purchase, that part doesn't come back. If more is earned than
+comes back, the fund can still run empty. Then nothing is lost:
+
+- Collecting waits. Earned coins stay counted, and are paid once the fund has enough again. That
+  takes upkeep from wallets, purchases, a deposit by an admin, or [making more](#making-more-of-a-coin).
+- Earned coins can still pay upkeep. That needs no coins from the fund.
+- No quib leaves for unpaid upkeep while the fund owes its player more than it holds. It gets 24 more
+  hours each time.
+
+Destroyed coins never come back. A game with a high part destroyed therefore needs more deposits.
+
+### Making more of a coin
+
+This works only when the coin is **reissuable** on the network. For a new coin, tick "Let me make more
+later" when you open the game. Without it the number is fixed for good. A coin that already existed
+keeps what its maker chose, and the form shows which it is. EVR can't be made here.
+
+On the page of the game in Casino admin, type how much to make and check it. It costs 100 test EVR,
+which the network destroys, and a network fee. The admin pays both. All that is made goes in the
+reward fund, up to 21,000,000,000 in all. The page of the coin shows players that more can be made,
+and when it was.
+
+- The owner token of a coin made for a game stays in the fund of that game, so any casino admin can
+  make more there. For any other coin, the admin needs `NAME!` in their own wallet.
+- "Never again after this" fixes the number for good. It can't be undone, and works without making more.
+- What people read about a coin made here is stored again with the new number. That of other coins stays.
+
 ## How coins move
 
-- **Collecting** is one transaction from the game's fund to the player. It carries the proof.
+- **Collecting** is one transaction from the game's fund to the player. It carries the proof, and
+  the player pays the fee.
 - **Buying** is one transaction from the player: the chosen part to the network's burn address,
   the rest to the fund.
+- **Upkeep** from a wallet is one transaction from the player to the fund. From earned coins nothing
+  is sent: they stay in the fund, and the next payout is that much smaller.
 - The site's database holds the pets, the bags and what was earned but not collected.
   Balances are read from the network.
 
@@ -58,8 +181,11 @@ What it does **not** show:
 
 ## Limits to know about
 
-- **The site holds the keys** of every fund and of every player's wallet.
-- When a fund is empty, collecting waits until players spend coins or an admin adds some.
+- **The site holds the keys** of every fund, of every quib in play and of every player's wallet.
+- The site knows its secret before the player chooses a word. It can't change the draw after that,
+  but the player has to trust that it doesn't refuse a draw it dislikes.
+- That a coin can run out, see [above](#when-a-coin-runs-out).
+- Nobody is told by mail that upkeep is due. Players see it when they visit.
 - Proofs are public, and show when somebody played and which address was paid.
 
 ## Unfinished transactions
@@ -73,3 +199,7 @@ waiting for a visit.
 
     python Tome/manage.py test Quibloom
     python scripts/e2e_practice.py --evrmored /path/to/evrmored --only quibloom
+
+Not tested yet: a real IPFS node (the checks use one in memory), the public test network (they use
+a private one), Evrmore 2.0, upkeep over real days (the checks move the clock), several web server
+processes under load, and a long outage of a server that is in use.

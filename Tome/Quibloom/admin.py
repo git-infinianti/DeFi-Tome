@@ -33,7 +33,7 @@ class KeeperAdmin(ReadOnlyAdmin):
 
 @admin.register(models.Payout)
 class PayoutAdmin(ReadOnlyAdmin):
-    list_display = ('id', 'keeper', 'amount', 'fee_paid_by_game', 'action', 'created_at')
+    list_display = ('id', 'keeper', 'amount', 'action', 'created_at')
     list_select_related = ('keeper', 'action')
     list_filter = ('keeper__garden',)
     search_fields = ('keeper__user__username', 'action__txid', 'proof_cid')
@@ -52,3 +52,34 @@ class OrderAdmin(ReadOnlyAdmin):
     list_select_related = ('keeper', 'action')
     list_filter = ('keeper__garden',)
     search_fields = ('keeper__user__username', 'action__txid')
+
+
+@admin.register(models.Quib)
+class QuibAdmin(ReadOnlyAdmin):
+    # The draw is not here, because what is in an egg is a surprise for its player. Pages show it once it hatched.
+    fields = ('garden', 'keeper', 'status', 'asset', 'commitment', 'paid_until', 'left_reason', 'left_at', 'burn_proof_cid', 'created_at')
+    list_display = ('__str__', 'garden', 'keeper', 'status', 'left_at', 'created_at')
+    list_select_related = ('garden', 'keeper')
+    list_filter = ('status', 'garden')
+    search_fields = ('asset', 'keeper__user__username')
+
+
+@admin.register(models.Upkeep)
+class UpkeepAdmin(ReadOnlyAdmin):
+    list_display = ('id', 'quib', 'keeper', 'period', 'count', 'amount', 'settled_at', 'action', 'created_at')
+    list_select_related = ('quib', 'keeper', 'action')
+    list_filter = ('period', 'quib__garden')
+    search_fields = ('quib__asset', 'action__txid')
+
+
+@admin.register(models.QuibMove)
+class QuibMoveAdmin(ReadOnlyAdmin):
+    list_display = ('id', 'quib', 'kind', 'keeper', 'settled_at', 'action', 'created_at')
+    list_select_related = ('quib', 'keeper', 'action')
+    list_filter = ('kind', 'quib__garden')
+    search_fields = ('quib__asset', 'action__txid')
+
+
+@admin.register(models.Outage)
+class OutageAdmin(ReadOnlyAdmin):
+    list_display = ('start', 'end')

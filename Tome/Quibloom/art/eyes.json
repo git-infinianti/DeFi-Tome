@@ -1,0 +1,21 @@
+[
+{"id":"bright","name":"Bright eyes","level":0},
+{"id":"hazel","name":"Hazel eyes","level":0,"eye":"4a2a18","glow":"c98a3c"},
+{"id":"blue","name":"Blue eyes","level":0,"eye":"142a5c","glow":"4f9cf0"},
+{"id":"green","name":"Green eyes","level":0,"eye":"123c2c","glow":"4cc070"},
+{"id":"freckles","name":"Freckled cheeks","level":0,"under":[[0,6,"dark"],[-1,5,"dark"],[2,6,"dark"]]},
+{"id":"lashes","name":"Long lashes","level":1,"eye":"3a1c40","glow":"a868c8","cheek":"ff7fa8","over":[[-1,0,"eye"],[-1,-1,"eye"],[1,-1,"eye"]]},
+{"id":"rosy","name":"Rosy cheeks","level":1,"eye":"40202c","glow":"d86878","cheek":"ff5878","under":[[-1,5,"cheek"],[0,5,"cheek"]]},
+{"id":"amber","name":"Amber eyes","level":1,"eye":"4c2408","glow":"ffb42c"},
+{"id":"brows","name":"Bold brows","level":1,"over":[[0,-2,"eye"],[1,-2,"eye"],[2,-1,"eye"]]},
+{"id":"panda","name":"Panda patches","level":2,"eye":"141828","glow":"7c90d0","under":[[0,-1,"dark"],[1,-1,"dark"],[2,-1,"dark"],[3,-1,"dark"],[-1,0,"dark"],[0,0,"dark"],[1,0,"dark"],[2,0,"dark"],[3,0,"dark"],[4,0,"dark"],[-1,1,"dark"],[0,1,"dark"],[1,1,"dark"],[2,1,"dark"],[3,1,"dark"],[4,1,"dark"],[-1,2,"dark"],[0,2,"dark"],[1,2,"dark"],[2,2,"dark"],[3,2,"dark"],[4,2,"dark"],[-1,3,"dark"],[0,3,"dark"],[1,3,"dark"],[2,3,"dark"],[3,3,"dark"],[4,3,"dark"],[-1,4,"dark"],[0,4,"dark"],[1,4,"dark"],[2,4,"dark"],[3,4,"dark"],[4,4,"dark"],[0,5,"dark"],[1,5,"dark"],[2,5,"dark"],[3,5,"dark"]]},
+{"id":"violet","name":"Violet eyes","level":2,"eye":"341468","glow":"b45cff","cheek":"ff9cd8"},
+{"id":"mask","name":"Bandit mask","level":2,"eye":"1c1830","glow":"ffb84c","under":[[-3,0,"dark"],[-2,0,"dark"],[-1,0,"dark"],[0,0,"dark"],[1,0,"dark"],[2,0,"dark"],[3,0,"dark"],[4,0,"dark"],[5,0,"dark"],[6,0,"dark"],[-3,1,"dark"],[-2,1,"dark"],[-1,1,"dark"],[0,1,"dark"],[1,1,"dark"],[2,1,"dark"],[3,1,"dark"],[4,1,"dark"],[5,1,"dark"],[6,1,"dark"],[-3,2,"dark"],[-2,2,"dark"],[-1,2,"dark"],[0,2,"dark"],[1,2,"dark"],[2,2,"dark"],[3,2,"dark"],[4,2,"dark"],[5,2,"dark"],[6,2,"dark"],[-3,3,"dark"],[-2,3,"dark"],[-1,3,"dark"],[0,3,"dark"],[1,3,"dark"],[2,3,"dark"],[3,3,"dark"],[4,3,"dark"],[5,3,"dark"],[6,3,"dark"]]},
+{"id":"teardrop","name":"Clown tears","level":2,"eye":"20204c","glow":"58b8f8","cheek":"ff7088","under":[[1,5,"48b8ff"],[2,5,"48b8ff"],[1,6,"48b8ff"]]},
+{"id":"cat","name":"Emerald gaze","level":3,"eye":"0c3830","glow":"38ffa0","cheek":"60e0b0","under":[[-1,0,"glow"],[-2,-1,"glow"]],"over":[[-1,0,"eye"],[-1,-1,"eye"],[1,-1,"eye"]]},
+{"id":"ember","name":"Ember eyes","level":3,"eye":"5c0c18","glow":"ff5c1c","cheek":"ffa050","under":[[-1,1,"ff7c2c"],[-1,2,"ffc048"],[-2,0,"ff5024"]]},
+{"id":"frozen","name":"Frozen gaze","level":3,"eye":"1c4c90","glow":"7cf0ff","cheek":"a0d8ff","under":[[0,5,"e0fcff"],[-1,4,"a0e8ff"],[-1,5,"e0fcff"]]},
+{"id":"starlit","name":"Starlit eyes","level":4,"eye":"2c1080","glow":"ff78f0","cheek":"ffd84c","under":[[-1,4,"ffe45c"],[-2,5,"fff8c0"],[-1,6,"ffe45c"],[-1,5,"ffffff"],[0,5,"ffe45c"]],"over":[[-1,0,"eye"],[-1,-1,"eye"],[1,-1,"eye"]]},
+{"id":"sunken_gold","name":"Golden eyes","level":4,"eye":"6c3400","glow":"ffd838","cheek":"ffcf50","under":[[-1,5,"ffe060"],[0,5,"ffe060"],[1,5,"ffe060"],[2,5,"ffe060"],[3,5,"ffe060"],[-1,0,"ffe060"],[-1,1,"fff6b0"],[-2,-1,"ffe060"]],"over":[[0,-1,"ffe060"],[1,-1,"fff6b0"],[2,-1,"ffe060"],[3,-1,"ffe060"]]},
+{"id":"rainbow","name":"Rainbow cheeks","level":4,"eye":"28186c","glow":"58e8ff","cheek":"ff78c0","under":[[1,5,"ff6b7a"],[2,5,"ffd24c"],[1,6,"6ee08a"],[2,6,"5cb8ff"],[1,7,"b07cff"]]}
+]

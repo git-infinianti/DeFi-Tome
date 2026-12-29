@@ -1,0 +1,5 @@
+{% load site_tags %}
+{# When more of a coin was made for this game. Needs supply and coin. #}
+{% if supply.added %}<dl class="quib-facts quib-added">{% for more in supply.added %}
+    <div><dt>{{ more.at|date:"F j, Y" }}</dt><dd>{% if more.amount %}{{ more.amount|amount }} {{ coin }} added{% if more.final %}, the last ever{% endif %}{% else %}Fixed for good{% endif %}</dd></div>
+{% endfor %}</dl>{% endif %}

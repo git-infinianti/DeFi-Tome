@@ -8,9 +8,10 @@
     <div class="page-head">
         <div>
             <h1>{{ garden.title }}</h1>
-            <p class="lead">Look after your pet and earn {{ coin }}. Spend it on treats, or use it anywhere on this site.</p>
+            <p class="lead">Look after your quib and earn {{ coin }}. Spend it on treats, or use it anywhere on this site.</p>
         </div>
         <div class="page-actions">
+            <a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a>
             <a class="btn" href="{% url 'quibloom_coin' garden.pk %}">How {{ coin }} works</a>
             {% if can_manage %}<a class="btn" href="{% url 'quibloom_manage_garden' garden.pk %}">Manage</a>{% endif %}
             <a class="btn" href="{% url 'dec_poker_lobby' %}">Casino</a>
@@ -23,13 +24,19 @@
     <div class="warning-box"><h3>Being set up</h3><p>This game opens after the next block, in about a minute.</p></div>
     {% endif %}
 
-    <div class="quib-layout" id="quibloom" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-least="{{ min_collect }}">
+    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}"{% if garden.coin == 'EVR' %} data-is-evr{% endif %}>
         <div class="quib-game">
             <iframe id="quib-frame" src="{% url 'quibloom_frame' garden.pk %}" title="Quibloom, the game" allow="autoplay"></iframe>
         </div>
 
         <div class="quib-side">
             {% include "quibloom/_waiting.html" %}
+
+            {# Empty for a pet from before every pet was a quib. #}
+            <section class="panel quib-card" id="quib-card">{% include "quibloom/_card.html" %}</section>
+
+            {# Empty for an egg, and in a game without upkeep. #}
+            <section class="panel quib-card" id="quib-upkeep">{% include "quibloom/_upkeep.html" %}</section>
 
             <section class="panel" id="earnings">
                 <h2>Your {{ coin }}</h2>
@@ -46,7 +53,7 @@
                 <form method="post" action="{% url 'quibloom_collect' garden.pk %}" id="quib-collect">
                     {% csrf_token %}
                     <button type="submit"{% if not can_collect %} disabled{% endif %}>Collect</button>
-                    <small>You can collect from {{ min_collect|amount }} {{ coin }}.</small>
+                    <small>You can collect from {{ min_collect|amount }} {{ coin }}. <span data-fee="collect"></span></small>
                 </form>
                 <p class="quib-note" id="quib-status" role="status"></p>
                 {% if payouts %}
@@ -90,14 +97,14 @@
                     {% endfor %}
                 </ul>
                 <div class="quib-total">
-                    <p><strong>Total: <span id="quib-total">0 {{ coin }}</span></strong><small id="quib-short" role="status"></small></p>
+                    <p><strong>Total: <span id="quib-total">0 {{ coin }}</span></strong><small id="quib-short" role="status"></small><small class="is-fee" data-fee="buy"></small></p>
                     <button type="submit"{% if garden.status != 'open' %} disabled{% endif %}>Buy</button>
                 </div>
             </form>
         </section>
     </div>
 
-    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. {% if rules.free_fees_per_day %}The game pays the network fee for your first {{ rules.free_fees_per_day }} payments a day while it can. After that, a payment costs a little test EVR.{% else %}Each payment costs a little test EVR for the network.{% endif %}</p>
+    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. Feeding your quib and playing rounds need no payment. Collecting, buying, moving a quib, and paying upkeep from your wallet have a network fee, which you pay in test EVR. If you run out of it, your {{ coin }} waits for you.</p>
 </div>
 {% endwith %}
 <script src="{% static 'js/quibloom-page.js' %}"></script>

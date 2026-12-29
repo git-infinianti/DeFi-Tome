@@ -17,7 +17,8 @@
     <dl class="quib-stats">
         <div class="stat-card"><dt class="stat-label">In the reward fund</dt><dd class="stat-value">{{ stats.pot|amount }}</dd></div>
         <div class="stat-card"><dt class="stat-label">Paid to players</dt><dd class="stat-value">{{ stats.paid_out|amount }}</dd></div>
-        <div class="stat-card"><dt class="stat-label">Destroyed by this game</dt><dd class="stat-value">{{ stats.burned|amount }}</dd></div>
+        {% if rules.burn_percent %}<div class="stat-card"><dt class="stat-label">Destroyed by this game</dt><dd class="stat-value">{{ stats.burned|amount }}</dd></div>{% endif %}
+        {% if offers %}<div class="stat-card"><dt class="stat-label">Upkeep from wallets</dt><dd class="stat-value">{{ stats.upkeep|amount }}</dd></div>{% endif %}
         <div class="stat-card"><dt class="stat-label">Players</dt><dd class="stat-value">{{ stats.players|amount }}</dd></div>
     </dl>
     {% elif no_numbers %}
@@ -29,14 +30,25 @@
     <section class="panel">
         <h2>Where {{ coin }} goes</h2>
         <ol class="quib-loop">
-            <li><strong>Reward fund</strong><span>{% if garden.is_new_coin %}All {% if stats %}{{ stats.supply|amount }} {% endif %}{{ coin }} started here. No more can ever be made.{% else %}Filled by the people who run this game.{% endif %}</span></li>
-            <li><strong>Players</strong><span>Earn it by looking after a pet.</span></li>
-            <li><strong>Shop</strong><span>Spend it on food and treats.</span></li>
+            <li><strong>Reward fund</strong><span>{% if garden.is_new_coin %}{% if supply.first %}The first {{ supply.first|amount }} {{ coin }}{% else %}All {{ coin }}{% endif %} started here.{% if supply %} {% if supply.reissuable %}More can be made.{% else %}No more can ever be made.{% endif %}{% endif %}{% else %}Filled by the people who run this game.{% endif %}</span></li>
+            <li><strong>Players</strong><span>Earn it by looking after their quib.</span></li>
+            <li><strong>Shop{% if offers %} and upkeep{% endif %}</strong><span>{% if offers %}Spend it on food and treats, and on keeping their quib.{% else %}Spend it on food and treats.{% endif %}</span></li>
             <li class="quib-split">
-                {% if rules.burn_percent != 100 %}<div><strong>{% if rules.burn_percent %}The rest goes back{% else %}It goes back{% endif %}</strong><span>To the reward fund, for the next player.</span></div>{% endif %}
-                {% if rules.burn_percent %}<div class="is-gone"><strong>{{ rules.burn_percent }}% is destroyed</strong><span>Gone for good, so {{ coin }} slowly gets rarer.</span></div>{% endif %}
+                {% if rules.burn_percent != 100 %}<div><strong>{% if rules.burn_percent %}The rest goes back{% else %}It goes back{% endif %}</strong><span>To the reward fund, for the next player.{% if offers and rules.burn_percent %} Upkeep goes there in full.{% endif %}</span></div>{% endif %}
+                {% if rules.burn_percent %}<div class="is-gone"><strong>{{ rules.burn_percent }}%{% if offers %} of purchases{% endif %} is destroyed</strong><span>Gone for good, so {{ coin }} slowly gets rarer.</span></div>{% endif %}
             </li>
         </ol>
+    </section>
+
+    <section class="panel">
+        <h2>What if {{ coin }} runs out?</h2>
+        <p>{% if supply.supply is None %}Players are paid only from what is in the fund.{% elif supply.reissuable %}Players are paid only from what is in the fund. {% if garden.is_new_coin %}The people who run this game{% else %}Whoever holds {{ garden.coin }}!{% endif %} can make more {{ coin }}, but nobody has to.{% else %}No more {{ coin }} can ever be made, so players are paid only from what is in the fund.{% endif %} The fund fills up again when {% if offers and rules.burn_percent != 100 %}players pay upkeep or buy something, or when {% elif offers %}players pay upkeep, or when {% elif rules.burn_percent != 100 %}players buy something, or when {% endif %}{% if can_manage %}you <a href="{% url 'quibloom_manage_garden' garden.pk %}">add coins</a>{% else %}somebody adds coins{% endif %}. Until then:</p>
+        <ul>
+            <li>What you earned stays counted, and you collect it later.</li>
+            {% if offers %}<li>You can still pay upkeep with it.</li>
+            <li>Your quib doesn't leave for unpaid upkeep while the fund holds less than you have earned.</li>{% endif %}
+        </ul>
+        {% if supply.added %}<h3>More was made</h3>{% include "quibloom/_added.html" %}{% endif %}
     </section>
 
     <div class="quib-columns">
@@ -58,9 +70,10 @@
             <h2>Good to know</h2>
             <ul>
                 <li>This is a test network. Nothing here has money value.</li>
+                <li>Players pay {{ quib_cost|amount }} test EVR for a pet, a <a href="{% url 'quibloom_quibs' garden.pk %}">quib</a>. The network destroys it, so it doesn't go to the fund or to this site.</li>
+                <li>Players pay their own network fees in test EVR, for every payment from or to their wallet. Feeding a quib and playing rounds need no payment.</li>
                 <li>This site keeps the keys to the reward fund and to your wallet, so you trust whoever runs it.</li>
                 <li>A proof shows that a game was played by the rules and in real time. It can't show that a person played it, so there is a daily limit.</li>
-                <li>If the fund runs low, collecting has to wait.</li>
             </ul>
         </section>
     </div>

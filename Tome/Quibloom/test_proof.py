@@ -99,10 +99,78 @@ class ProofTests(PlayerMixin, TestCase):
 
     def test_several_pets_in_one_proof(self):
         self.play_a_day()
-        self.act('new_egg')
+        self.take_out()
         self.hatch()
         self.wait(hours=1)
         self.assertRight(self.collect())
+
+    def test_a_quib_that_was_out_goes_on(self):
+        self.play_a_day()
+        self.collect()
+        quib = self.take_out()
+        self.wait(days=2)
+        self.bring_in(quib)
+        self.wait(hours=1)
+        built = self.collect()
+        self.assertIn('1 quib came into the game', dict((f[0], f[1]) for f in self.assertRight(built))['Care'])
+        self.assertEqual(built['entries'][0]['data']['quib'], quib.asset)
+        del built['entries'][0]['data']['brought_in']
+        built['previous'] = ''
+        self.assertFalse(proof.check_proof(built)[0])
+
+    def test_a_move_that_never_happened_leaves_no_gap(self):
+        self.play_a_day()
+        quib = self.take_out()
+        self.wait(hours=1)
+        with transaction.atomic():
+            game.resume_quib(game.locked_keeper(self.garden, self.user), quib)
+        self.wait(hours=1)
+        built = self.collect()
+        self.assertRight(built)
+        self.assertNotIn('brought_in', json.dumps(built))
+
+    def test_a_proof_from_before_players_paid_all_fees(self):
+        old = {key: value for key, value in self.garden.options.items() if not key.startswith('chance_')}
+        self.garden.options = {**old, 'free_fees_per_day': 20}
+        self.garden.save()
+        self.play_a_day()
+        built = self.collect()
+        self.assertEqual(built['rules']['free_fees_per_day'], 20)
+        self.assertRight(built)
+
+    def test_leaving_is_proved(self):
+        self.hatch()
+        self.wait(hours=5)
+        self.act('feed', kind='sun')
+        self.let_go()
+        quib = self.quib()
+        document = json.loads(json.dumps(proof.leaving_proof(quib)))
+        ok, findings = proof.check_leaving(document)
+        self.assertTrue(ok, findings)
+        self.assertIn(f'{quib.left_at:%d %b %Y, %H:%M}', findings[1][1])
+        self.assertNotIn('lena', json.dumps(document))
+        for edit in (
+            lambda d: d.update(asset='PRACTICE#OTHER'),
+            lambda d: d['entry']['data'].update(until=quib.left_at.timestamp() - 60),
+            lambda d: d['entry']['data'].update(log=[]) or d['entry']['data'].update(until=d['entry']['data']['pet']['last_time']),
+            lambda d: d['rules'].update(leave_hours=2),
+            lambda d: d['entry'].update(kind='round'),
+            lambda d: d['entry']['data']['pet'].update(stage=3),
+        ):
+            forged = copy.deepcopy(document)
+            edit(forged)
+            self.assertFalse(proof.check_leaving(forged)[0])
+        for junk in ({}, [], None, 'x', {**document, 'entry': None}, {**document, 'rules': 5}):
+            self.assertFalse(proof.check_leaving(junk)[0])
+
+    def test_leaving_in_a_skip_is_proved(self):
+        self.hatch()
+        self.give(skip_day=5)
+        self.act('use', item='skip_day')
+        self.assertIn('left', self.act('use', item='skip_day')[0])
+        self.assertEqual(self.quib().left_at, self.moment)
+        ok, findings = proof.check_leaving(proof.leaving_proof(self.quib()))
+        self.assertTrue(ok, findings)
 
     def test_forgeries_are_found(self):
         self.play_a_day()

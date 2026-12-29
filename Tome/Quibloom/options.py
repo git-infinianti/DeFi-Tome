@@ -21,9 +21,17 @@ class Option:
     low: object = 0
     high: object = 1_000_000
     help: str = ''
+    # For games from before there was this option, when that is not the default.
+    missing: object = None
+    # Decimal places of a percentage. One that has them is a Decimal, like an amount.
+    places: int = 0
+
+    @property
+    def is_decimal(self):
+        return self.kind == COIN or self.places > 0
 
 
-REWARDS, SHOP, PET = 'Rewards', 'Shop', 'Pet'
+REWARDS, SHOP, PET, QUIBS, UPKEEP = 'Rewards', 'Shop', 'Pet', 'Quibs', 'Upkeep'
 
 OPTIONS = (
     Option('care_per_hour', REWARDS, 'Good care, per hour', COIN, Decimal(2),
@@ -34,17 +42,28 @@ OPTIONS = (
            help='Catches above this are for fun only.'),
     Option('grown_bonus', REWARDS, 'When a baby grows up after good care', COIN, Decimal(100)),
     Option('min_collect', REWARDS, 'Smallest amount to collect', COIN, Decimal(10), Decimal('0.00000001')),
-    Option('free_fees_per_day', REWARDS, 'Network fees the game pays per player and day', WHOLE, 20, 0, 1000,
-           help='After that, or when the fund has no EVR, players pay their own.'),
     *(Option(f'price_{item}', SHOP, rules.ITEMS[item][0], COIN, Decimal(price), Decimal('0.00000001'),
              help=rules.ITEMS[item][1]) for item, price in rules.PRICES.items()),
-    Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, 50, 0, 100,
-           help='The rest goes back to the reward fund.'),
+    Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, Decimal(0), 0, 100, places=2,
+           help='The rest goes back to the reward fund. With 0, all of it does.'),
     Option('daily_gift', PET, 'Free drops and a cloth every day', YES_NO, True),
     Option('needs_speed', PET, 'How fast needs drop', PERCENT, 100, 25, 400, help='100 is the normal speed.'),
     Option('grow_hours', PET, 'Hours until a baby grows up', WHOLE, 72, 1, 720),
     Option('leave_hours', PET, 'Hours of neglect before a pet leaves', WHOLE, 24, 2, 240,
-           help='The clock runs while two or more needs are empty.'),
+           help='The clock runs while two or more needs are empty. The pet then leaves for good, and its asset is destroyed.'),
+    Option('chance_uncommon', QUIBS, 'Chance of an uncommon quib', PERCENT, 25, 0, 100,
+           help='All other quibs are common. How rare a quib is changes its look, not what it earns.'),
+    Option('chance_rare', QUIBS, 'Chance of a rare quib', PERCENT, 13, 0, 100),
+    Option('chance_epic', QUIBS, 'Chance of an epic quib', PERCENT, 6, 0, 100),
+    Option('chance_ultra', QUIBS, 'Chance of an ultra rare quib', PERCENT, 1, 0, 100),
+    *(Option(f'upkeep_{period}', UPKEEP, label, COIN, Decimal(price), help=text, missing=Decimal(0))
+      for period, label, price, text in (
+          ('day', 'To keep a quib for a day', 10, 'All upkeep goes to the reward fund. 0 means that this is not offered.'),
+          ('week', 'For a week', 60, ''), ('month', 'For 30 days', 220, ''), ('year', 'For 365 days', 2400, ''),
+      )),
+    Option('upkeep_first_days', UPKEEP, 'Days included with a new quib', WHOLE, 3, 0, 30, help='Counted from when it hatches.'),
+    Option('upkeep_grace_days', UPKEEP, 'Days to pay late', WHOLE, 3, 1, 30,
+           help='A quib that is still not paid for after these leaves for good, and its asset is destroyed.'),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 
@@ -59,7 +78,12 @@ def defaults():
 
 def read(values, units):
     """Options typed into the form (key -> text), checked. units: decimal places of the coin."""
-    return {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
+    chosen = {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
+    if sum(chosen[option.key] for option in OPTIONS if option.group == QUIBS) > 100:
+        raise OptionError('Quibs: the four chances cannot be more than 100 together.')
+    if not any(chosen[option.key] > 0 for option in OPTIONS if option.group == UPKEEP and option.kind == COIN):
+        raise OptionError('Upkeep: set a price for at least one of day, week, month or year.')
+    return chosen
 
 
 def _read_one(option, value, units):
@@ -73,6 +97,11 @@ def _read_one(option, value, units):
         raise OptionError(f'{option.label}: enter a number from {option.low:f} to {option.high:,}.'
                           if isinstance(option.low, Decimal) else
                           f'{option.label}: enter a number from {option.low} to {option.high:,}.')
+    if option.places:
+        if number != round(number, option.places):
+            raise OptionError(f'{option.label}: use at most {option.places} decimal places.')
+        # 2.50 and 2.5 are the same rule, so they are stored the same.
+        return Decimal(f'{number.normalize():f}')
     if option.kind != COIN:
         if number != int(number):
             raise OptionError(f'{option.label}: enter a whole number.')
@@ -90,6 +119,11 @@ def to_json(values):
 
 
 def from_json(stored):
+    """Stored options. An older game can miss some, and have others that are gone."""
+    chosen = {
+        option.key: stored.get(option.key, option.default if option.missing is None else option.missing)
+        for option in OPTIONS
+    }
     return {
-        option.key: Decimal(stored[option.key]) if option.kind == COIN else stored[option.key] for option in OPTIONS
+        option.key: Decimal(chosen[option.key]) if option.is_decimal else chosen[option.key] for option in OPTIONS
     }

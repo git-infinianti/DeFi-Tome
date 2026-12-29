@@ -1,0 +1,46 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Quibs of {{ garden.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>Quibs of {{ garden.title }}</h1>
+            <p class="lead">No two look the same. A quib that is not looked after leaves for good and is destroyed.</p>
+        </div>
+        <div class="page-actions"><a class="btn btn-primary" href="{% url 'quibloom' garden.pk %}">Play {{ garden.title }}</a></div>
+    </div>
+
+    <section class="panel">
+        <h2>How rare they are</h2>
+        <div class="table-wrap"><table class="quib-rarity">
+            <thead><tr><th>Level</th><th>Chance</th><th>Possible looks</th><th>Hatched so far</th></tr></thead>
+            <tbody>{% for level, name, chance, looks, count in levels %}<tr>
+                <td>{% include "quibloom/_level.html" %}</td><td>{{ chance }}%</td><td>{{ looks|amount }}</td><td>{% if count %}<a href="?level={{ level }}" aria-label="Show the {{ count }} {{ name|lower }} quibs">{{ count|amount }}</a>{% else %}0{% endif %}</td>
+            </tr>{% endfor %}</tbody>
+        </table></div>
+        <p class="muted">{{ made|amount }} made in all. {{ eggs|amount }} not hatched yet, {{ gone|amount }} gone for good.</p>
+    </section>
+
+    {% if chosen is not None %}<p><strong>Only {{ chosen_name|lower }} quibs.</strong> <a href="?">Show all</a></p>{% endif %}
+    {% if quibs %}
+    <ul class="quib-gallery">{% for one in quibs %}
+        <li{% if one.quib.left_at %} class="is-gone"{% endif %}><a href="{% url 'quibloom_quib' one.quib.pk %}">
+            <img src="{% url 'quibloom_picture' one.quib.pk %}?form={{ one.form }}" alt="" width="256" height="256" loading="lazy">
+            <strong>{{ one.name }}</strong>
+            <span>{% if one.is_egg %}<span class="muted">Not hatched yet</span>{% else %}{% include "quibloom/_level.html" with level=one.level name=one.rarity %}{% endif %}{% if one.quib.left_at %} <span class="muted">Gone</span>{% elif one.quib.status == 'out' %} <span class="muted">In a wallet</span>{% endif %}</span>
+        </a></li>
+    {% endfor %}</ul>
+    {% if page.paginator.num_pages > 1 %}
+    <nav class="quib-pages" aria-label="Pages">
+        {% if page.has_previous %}<a class="btn" href="?{% if chosen is not None %}level={{ chosen }}&amp;{% endif %}page={{ page.previous_page_number }}">Newer</a>{% endif %}
+        <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="btn" href="?{% if chosen is not None %}level={{ chosen }}&amp;{% endif %}page={{ page.next_page_number }}">Older</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <p class="info-box">Nobody has a quib here yet. The first one could be yours.</p>
+    {% endif %}
+</div>
+{% endblock %}
