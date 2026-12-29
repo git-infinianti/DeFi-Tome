@@ -1,0 +1,425 @@
+extends Node
+## Autoload "Game": the pet and the bag as the site knows them. What the player does shows at
+## once, goes to the site, and the site's answer decides.
+
+signal changed
+## Pet events ("woke", "slept", "evolved", "left") plus "hatched", "fed_sun", "fed_moon",
+## "played", "wiped", "light", "gift", "rescue", "used_<item id>", "round_refused" and
+## "undone" (what was shown did not happen after all).
+signal event(name: String)
+## The site refused something. `line` says why.
+signal trouble(line: String)
+## The site has played a round again. The result is {"score", "counted", "earned"}: empty when
+## the round does not count, and without an amount when nobody can tell any more.
+signal counted(result: Dictionary)
+
+const STAND_IN := "res://tests/stand_in_site.gd"
+const NO_CONNECTION := "No connection. Trying again in a moment."
+const PAUSED := "This game is paused. Your pet waits for you, just as it is now."
+## Seconds between two looks at the site's state, usually, after something happened, and while
+## there is no connection.
+const FETCH_EVERY := 120.0
+const FETCH_SOON := 3.0
+const FETCH_AGAIN := 5.0
+## Everyday care uses these up. The site gives a new player some.
+const BASICS: Array[String] = ["sun_drop", "moon_drop", "cloth"]
+## Hours that the pet lives through at once with each time skip.
+const SKIPS: Dictionary[String, float] = {"skip_hour": 1.0, "skip_six": 6.0, "skip_day": 24.0}
+## How many of an item fit in the bag. Also in Tome/Quibloom/rules.py, where it must be the same.
+const BASIC_MAX := 20
+const BAG_MAX := 5
+
+var site: Site
+var pet: Pet = Pet.new()
+## Item id -> how many.
+var bag: Dictionary[String, int] = {}
+## A spark net is waiting for the next round.
+var net_armed: bool = false
+## Which baby comes out of the egg. Empty until the site has said so.
+var next_baby: String = ""
+## What the site says about this game. An admin chose it. Amounts of the coin are text, because
+## a float cannot hold them all.
+var coin: String = ""
+var prices: Dictionary = {}  # item id -> amount
+var grown_bonus: String = "0"
+var min_collect: String = "0"
+var daily_gift: bool = true
+## The game is paused: time stands still for the pet, and nothing can be done.
+var paused: bool = false
+## What was earned and can be collected.
+var earned: String = "0"
+## What the wallet holds, or "" when nobody knows.
+var wallet: String = ""
+## Lights caught in a round that can still count today.
+var catches_left: int = 0
+## The round that the site has begun: seed, width, height and net. Empty while there is none.
+var open_round: Dictionary = {}
+## The site's state has arrived at least once.
+var known: bool = false
+## Why the site cannot be reached, or "" while all is well.
+var lost: String = ""
+## A gift arrived that the player has not been told about yet.
+var gift_news: bool = false
+## The same for a rescue helping.
+var rescue_news: bool = false
+
+## The site's clock minus ours, in seconds.
+var _clock_shift: float = 0.0
+var _until_fetch: float = FETCH_EVERY
+## What the site said last.
+var _state: Dictionary = {}
+## Actions for the site, oldest first. An empty one asks for the state.
+var _queue: Array[Dictionary] = []
+var _waiting: bool = false  # for the answer to the first of them
+## An action that may have arrived although no answer came.
+var _doubtful: Dictionary = {}
+## The round_start whose answer is wanted.
+var _start: Dictionary = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	pet.utc_offset = _utc_offset()  # for the sky while loading
+	if site == null:
+		site = Site.new() if OS.has_feature("web") else load(STAND_IN).new()
+	site.answered.connect(_on_answered)
+	site.refresh_asked.connect(fetch)
+	site.wallet_told.connect(_on_wallet_told)
+	site.shown.connect(_on_shown)
+	site.open()
+	var timer := Timer.new()
+	timer.wait_time = 1.0
+	timer.autostart = true
+	timer.timeout.connect(_on_tick)
+	add_child(timer)
+	# Wait for the main scene, so that it hears the first answer.
+	fetch.call_deferred()
+
+
+## The time on the site.
+func now() -> float:
+	return Time.get_unix_time_from_system() + _clock_shift
+
+
+# --- What the player does -----------------------------------------------------
+
+## Warms the egg by `amount` (1.0 is a full hatch). True when it hatches.
+func hatch(amount: float) -> bool:
+	if not known or pet.stage != Pet.Stage.EGG:
+		return false
+	if blocked() != "" or next_baby == "":  # it cannot hatch just now
+		amount = minf(amount, 0.999 - pet.hatch_progress)
+	pet.utc_offset = _utc_offset()
+	var hatched := pet.add_hatch(amount, now(), next_baby)
+	if hatched:
+		_send({"action": "hatch", "utc_offset": pet.utc_offset})
+		_done("hatched")
+	else:
+		changed.emit()
+	return hatched
+
+
+## Uses up one drop. A refused drop stays in the bag.
+func feed(kind: String) -> bool:
+	_advance()
+	var id := kind + "_drop"
+	return _can_use(id) and _acted(pet.feed(kind), "fed_" + kind, {"action": "feed", "kind": kind}, id)
+
+
+## Uses up one cloth, unless the pet is clean already.
+func wipe() -> bool:
+	_advance()
+	return _can_use("cloth") and _acted(pet.wipe(), "wiped", {"action": "wipe"}, "cloth")
+
+
+func toggle_light() -> void:
+	_advance()
+	if not _may_act():
+		return
+	var before := pet.light_on
+	pet.set_light(not before)
+	_acted(pet.light_on != before, "light", {"action": "light", "on": pet.light_on})
+
+
+## Uses one item. When the pet refuses it, the item stays in the bag.
+func use(id: String) -> bool:
+	match id:
+		"sun_drop": return feed("sun")
+		"moon_drop": return feed("moon")
+		"cloth": return wipe()
+	_advance()
+	if not _can_use(id):
+		return false
+	var events: Array[String] = []
+	if SKIPS.has(id) and pet.is_alive():
+		events = pet.skip(SKIPS[id] * 3600.0)
+	elif not _apply(id):
+		return false
+	_acted(true, "used_" + id, {"action": "use", "item": id}, id)
+	for e in events:
+		event.emit(e)
+	return true
+
+
+func _apply(id: String) -> bool:
+	match id:
+		"big_sun": return pet.feed("sun", 2)
+		"big_moon": return pet.feed("moon", 2)
+		"soft_brush": return pet.wipe(2.0 * Pet.WIPE)
+		"night_timer": return pet.set_night_timer()
+		"spark_net":
+			if net_armed or not pet.is_alive():
+				return false
+			net_armed = true
+			return true
+	return false
+
+
+func new_egg() -> void:
+	if not _may_act():
+		return
+	pet.new_egg(now())
+	next_baby = ""
+	_send({"action": "new_egg"})
+	_done("")
+
+
+## Asks the site for a round in a field of this size. It is ready when `open_round` is filled, unless
+## "round_refused" comes first. The armed net is used up.
+func start_round(width: int, height: int) -> void:
+	open_round = {}
+	_start = {"action": "round_start", "width": width, "height": height}
+	_send(_start)
+
+
+## The player leaves without a round that counts.
+func leave_round() -> void:
+	open_round = {}
+	_start = {}
+
+
+## The round is over: the taps and the tick it ended at. True when the pet enjoyed it.
+func end_round(taps: Array, end: int) -> bool:
+	leave_round()
+	_advance()
+	var played := pet.play()
+	_send({"action": "round_end", "taps": taps, "end": end})
+	_done("played" if played else "")
+	return played
+
+
+func held(id: String) -> int:
+	return bag.get(id, 0)
+
+
+## How many of an item fit in the bag.
+static func most(id: String) -> int:
+	return BASIC_MAX if id in BASICS else BAG_MAX
+
+
+## The page around the game sells the items and pays out.
+func open_shop(id := "") -> void:
+	site.tell({"quibloom": "shop", "item": id})
+
+
+func collect() -> void:
+	site.tell({"quibloom": "collect"})
+
+
+## Why nothing can be done right now, or "".
+func blocked() -> String:
+	return lost if lost != "" else PAUSED if paused else ""
+
+
+## The same, but tells the player why not.
+func _may_act() -> bool:
+	if paused:
+		trouble.emit(PAUSED)
+	return known and blocked() == ""
+
+
+func _can_use(id: String) -> bool:
+	return known and blocked() == "" and held(id) > 0
+
+
+func _acted(ok: bool, event_name: String, action: Dictionary, uses := "") -> bool:
+	if ok:
+		if uses != "":
+			bag[uses] -= 1
+		_send(action)
+		_done(event_name)
+	return ok
+
+
+func _done(event_name: String) -> void:
+	changed.emit()
+	if event_name != "":
+		event.emit(event_name)
+
+
+# --- Talking with the site ----------------------------------------------------
+
+## Asks for the state.
+func fetch() -> void:
+	_until_fetch = FETCH_EVERY if lost == "" else FETCH_AGAIN
+	if _waiting and lost != "":
+		return
+	if lost != "":
+		_queue.push_front({})  # what waits behind it goes out once the site is back
+	else:
+		_queue.append({})
+	_send_next()
+
+
+## The player asked for another try.
+func retry() -> void:
+	lost = ""
+	changed.emit()
+	fetch()
+
+
+func _send(action: Dictionary) -> void:
+	_queue.append(action)
+	if lost == "":
+		_send_next()
+
+
+func _send_next() -> void:
+	if not _waiting and not _queue.is_empty():
+		_waiting = true
+		site.send(_queue[0])
+
+
+func _on_answered(reply: Dictionary) -> void:
+	var action: Dictionary = _queue.pop_front()
+	_waiting = false
+	if reply.get("state") is Dictionary:
+		_on_state(action, reply)
+	else:
+		_on_lost(action, str(reply.get("problem", "")))
+
+
+func _on_state(action: Dictionary, reply: Dictionary) -> void:
+	lost = ""
+	_state = reply.state
+	_clock_shift = float(_state.now) - Time.get_unix_time_from_system()
+	_read_game()
+	if _queue.is_empty():
+		_adopt()
+	changed.emit()
+	if not reply.get("ok", false):
+		_on_refused(action, str(reply.get("problem", "")))
+	elif is_same(action, _start):
+		open_round = _state.round
+		net_armed = false
+	elif action.get("action") == "round_end":
+		counted.emit(reply.get("round_result", {}))
+	if _state.gift:
+		gift_news = true
+		event.emit("gift")
+	if _state.rescue:
+		rescue_news = true
+		event.emit("rescue")
+	_send_next()
+
+
+func _on_refused(action: Dictionary, why: String) -> void:
+	if is_same(action, _doubtful):
+		# It had arrived the first time. What it earned is in the state.
+		if action.get("action") == "round_end":
+			counted.emit({"score": 0, "counted": 0, "earned": ""})
+		return
+	if why != "":
+		trouble.emit(why)
+	event.emit("undone")
+	if action.get("action") == "round_end":
+		counted.emit({})
+	_forget_start(action)
+
+
+func _forget_start(action: Dictionary) -> void:
+	if is_same(action, _start):
+		leave_round()
+		event.emit("round_refused")
+
+
+## Goes back to what the site said last. The end of a round is sent again once the site can be
+## reached, because sending it twice does no harm. Anything else is for the player to repeat.
+func _on_lost(action: Dictionary, why: String) -> void:
+	lost = why if why != "" else NO_CONNECTION
+	_until_fetch = FETCH_AGAIN
+	_queue.push_front(action)
+	_queue = _queue.filter(func(a: Dictionary) -> bool: return a.get("action") == "round_end")
+	if not action.is_empty():
+		_doubtful = action
+	if known and not action.is_empty():
+		_adopt()
+		event.emit("undone")
+	_forget_start(action)
+	changed.emit()
+
+
+## Takes over what the site says about the game and the coins.
+func _read_game() -> void:
+	coin = _state.coin
+	prices = _state.prices
+	grown_bonus = _state.grown_bonus
+	min_collect = _state.min_collect
+	daily_gift = _state.daily_gift
+	paused = _state.paused
+	catches_left = int(_state.catches_left_today)
+	if _state.earned != earned or not known:
+		earned = _state.earned
+		site.tell({"quibloom": "earned", "earned": earned})
+
+
+## Takes over the pet and the bag from the site.
+func _adopt() -> void:
+	var warmth := pet.hatch_progress if pet.stage == Pet.Stage.EGG else 0.0
+	pet = Pet.from_dict(_state.pet, _state.speed_percent, _state.grow_hours, _state.leave_hours)
+	if pet.stage == Pet.Stage.EGG:
+		pet.hatch_progress = warmth  # only this browser knows how long the egg was held
+		pet.utc_offset = _utc_offset()
+	bag.clear()
+	for id: String in _state.bag:
+		bag[id] = int(_state.bag[id])
+	net_armed = _state.net_armed
+	next_baby = str(_state.next_baby)
+	known = true
+	_advance()
+
+
+func _on_wallet_told(amount: String) -> void:
+	wallet = amount
+	changed.emit()
+
+
+## Browsers stop hidden tabs. The screens know what to do from the days of the phone app.
+func _on_shown(visible: bool) -> void:
+	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_RESUMED if visible else NOTIFICATION_APPLICATION_PAUSED)
+	if visible:
+		_advance()
+		fetch()
+
+
+func _utc_offset() -> float:
+	return float(Time.get_time_zone_from_system().get("bias", 0)) * 60.0
+
+
+## Brings the pet up to date and passes on what happened.
+func _advance() -> void:
+	if not known or paused:
+		return
+	var events := pet.advance_to(now())
+	if not events.is_empty():
+		_until_fetch = minf(_until_fetch, FETCH_SOON)
+	changed.emit()
+	for e in events:
+		event.emit(e)
+
+
+func _on_tick() -> void:
+	_advance()
+	_until_fetch -= 1.0
+	if _until_fetch <= 0.0 and (known or lost == ""):
+		fetch()

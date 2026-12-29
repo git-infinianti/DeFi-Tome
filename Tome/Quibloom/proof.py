@@ -1,0 +1,325 @@
+"""Proof of game: nothing is paid that the site has not played again.
+
+Everything that earns coins becomes a ProofEntry with all that is needed to repeat it: a round
+is its seed and the taps, care is the pet at the start and what was done when. A payout carries
+its entries in one proof, and check_proof() repeats them from that proof alone.
+
+What it shows: the game was played by its rules and in real time. What it cannot show: that a
+person played rather than a program, that the items used were in the bag, or that the site
+itself recorded honestly. The daily limit is there for the first of these.
+"""
+import hashlib
+import json
+from datetime import datetime, timezone as datetime_timezone
+from decimal import Decimal
+
+from . import options
+from .care import BABY, HOUR, NEEDS, WIPE, Pet, as_number
+from .models import ProofEntry
+from .round import MAX_SIDE, MAX_TAPS, MAX_TICKS, MIN_SIDE, TICKS, RoundError, replay
+from .rules import SKIP_HOURS
+
+VERSION = 1
+SATS = 100_000_000
+# Seconds that the clocks of the site and the browser may differ in a round.
+CLOCK_SLACK = 2
+# What may differ between the end of one care and the start of the next: time stands still while a game is paused.
+NOT_CHAINED = ('last_time',)
+
+
+# Amounts
+
+def plain(amount):
+    """An amount as text, without zeros at the end."""
+    return f'{Decimal(amount).normalize():f}'
+
+
+def coins(sats):
+    return Decimal(sats) / SATS
+
+
+def sats(amount):
+    return int(amount * SATS)
+
+
+def care_worth(points, values):
+    """Satoshis for care points, where values are the options of the game."""
+    return int(Decimal(points) * values['care_per_hour'] * SATS / Decimal(HOUR))
+
+
+def rules_hash(options_json, coin):
+    """What decides rewards, as one fingerprint."""
+    text = json.dumps({'version': VERSION, 'coin': coin, 'options': options_json}, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+# Care
+
+def pet_rules(values):
+    return {
+        'speed_percent': values['needs_speed'], 'grow_hours': values['grow_hours'], 'leave_hours': values['leave_hours'],
+    }
+
+
+def do(pet, action, arg):
+    """Do one thing with a pet, as written in a care log. Returns (whether the pet took it, what happened)."""
+    if action == 'light':
+        changed = pet.is_alive() and pet.light_on != arg
+        pet.set_light(arg)
+        return changed, []
+    if action == 'play':
+        return pet.play(), []
+    if action == 'use' and arg in SKIP_HOURS:
+        return pet.is_alive(), pet.skip(SKIP_HOURS[arg] * HOUR)
+    if action == 'use' and arg in USES:
+        return USES[arg](pet), []
+    raise ValueError('There is no such action.')
+
+
+USES = {
+    'sun_drop': lambda pet: pet.feed('sun'),
+    'moon_drop': lambda pet: pet.feed('moon'),
+    'big_sun': lambda pet: pet.feed('sun', 2),
+    'big_moon': lambda pet: pet.feed('moon', 2),
+    'cloth': lambda pet: pet.wipe(),
+    'soft_brush': lambda pet: pet.wipe(2.0 * WIPE),
+    'night_timer': lambda pet: pet.set_night_timer(),
+}
+
+
+def play_care(start, log, until, values):
+    """The pet at `until`, when it was `start` and all in the log was done with it."""
+    pet = Pet.from_dict(start, **pet_rules(values))
+    for time, action, arg in log:
+        pet.advance_to(time)
+        if not do(pet, action, arg)[0]:
+            raise ValueError('The pet would have refused that.')
+    pet.advance_to(until)
+    return pet
+
+
+def seal_care(keeper):
+    """Turn the open care of a locked keeper into an entry, up to their last visit.
+
+    What it is worth comes from playing it again, so a check of the proof gets the same amount.
+    """
+    if not keeper.care_from:
+        return
+    values, until = keeper.garden.rules, keeper.pet['last_time']
+    pet = play_care(keeper.care_from, keeper.care_log, until, values)
+    if until > keeper.care_from['last_time'] or keeper.care_log:
+        amount = care_worth(pet.care_points, values)
+        ProofEntry.objects.create(
+            keeper=keeper, kind=ProofEntry.KIND_CARE, amount_sats=amount,
+            data={'pet': keeper.care_from, 'until': until, 'log': keeper.care_log},
+        )
+        keeper.earned_sats += amount
+        bonus = sats(values['grown_bonus'])
+        if pet.grew_well and bonus:
+            ProofEntry.objects.create(
+                keeper=keeper, kind=ProofEntry.KIND_GROWN, amount_sats=bonus,
+                data={'form': pet.form, 'care_until': until},
+            )
+            keeper.earned_sats += bonus
+    keeper.pet = pet.to_dict()
+    keeper.care_from = keeper.pet if pet.is_alive() else {}
+    keeper.care_log = []
+    keeper.care_sats = 0
+    keeper.save()
+
+
+# The proof of a payout
+
+def open_entries(keeper):
+    """What was not collected yet, oldest first."""
+    return keeper.proof_entries.filter(payout=None).order_by('id')
+
+
+def build_proof(keeper, amount, to_address):
+    """The proof for paying `amount` (Decimal) to a locked keeper whose care is sealed.
+
+    It holds all open entries. What they are worth beyond the amount is carried to the next proof.
+    """
+    garden = keeper.garden
+    entries = list(open_entries(keeper))
+    carried_in = keeper.earned_sats - sum(entry.amount_sats for entry in entries)
+    before = keeper.payouts.exclude(action__status='failed').first()
+    return {
+        'version': VERSION,
+        'game': garden.title,
+        'rules': garden.options,
+        'rules_hash': rules_hash(garden.options, garden.coin),
+        'coin': garden.coin,
+        'to': to_address,
+        'entries': [{'kind': e.kind, 'amount': plain(coins(e.amount_sats)), 'data': e.data} for e in entries],
+        'carried_in': plain(coins(carried_in)),
+        'carried_out': plain(coins(keeper.earned_sats) - amount),
+        'amount': plain(amount),
+        'previous': before.proof_cid if before else '',
+    }
+
+
+def check_proof(proof):
+    """Play everything in a proof again. Returns (whether all is right, [(what, detail, whether it is right)])."""
+    findings = []
+    for label, check in (
+        ('Rules', _check_rules), ('Rounds', _check_rounds), ('Care', _check_care),
+        ('Growing up', _check_grown), ('Total', _check_total),
+    ):
+        try:
+            detail, ok = check(proof), True
+        except Wrong as wrong:
+            detail, ok = str(wrong), False
+        except Exception:  # A forged proof can hold anything.
+            detail, ok = 'This part cannot be read.', False
+        if detail:
+            findings.append((label, detail, ok))
+    return all(ok for _label, _detail, ok in findings), findings
+
+
+class Wrong(Exception):
+    """What does not add up in a proof."""
+
+
+def _need(condition, message):
+    if not condition:
+        raise Wrong(message)
+
+
+def _entries(proof, kind):
+    return [entry for entry in proof['entries'] if entry['kind'] == kind]
+
+
+def _amount(value):
+    amount = Decimal(value) if isinstance(value, str) else None
+    _need(amount is not None and amount.is_finite(), 'An amount is not a number.')
+    return amount
+
+
+def _coin(proof):
+    return proof['coin'].rsplit('/', 1)[-1]
+
+
+def _count(number, one, many=''):
+    return f'{number} {one if number == 1 else many or one + "s"}'
+
+
+def _check_rules(proof):
+    _need(proof['version'] == VERSION, 'This is not a version of the proof that can be checked here.')
+    _need(set(entry['kind'] for entry in proof['entries']) <= {'care', 'round', 'grown'}, 'There is an unknown kind of entry.')
+    options.from_json(proof['rules'])
+    _need(proof['rules_hash'] == rules_hash(proof['rules'], proof['coin']), 'The rules do not match their fingerprint.')
+    return 'The rules match their fingerprint.'
+
+
+def _check_rounds(proof):
+    values, rounds = options.from_json(proof['rules']), _entries(proof, 'round')
+    total, per_day, seeds, last_end = 0, {}, set(), 0
+    for number, entry in enumerate(rounds, 1):
+        data, name = entry['data'], f'Round {number}'
+        problem = round_problem(data['width'], data['height'], data['taps'], data['end'])
+        _need(not problem and type(data['net']) is bool, f'{name}: {problem or "it cannot be read."}')
+        try:
+            score = replay(data['seed'], data['width'], data['height'], data['net'], data['taps'], data['end']).score
+        except RoundError as error:
+            raise Wrong(f'{name}: {error}') from None
+        counted = data['counted']
+        _need(score == data['score'], f'{name}: played again, it gives {_count(score, "light")} and not {data["score"]}.')
+        _need(type(counted) is int and 0 <= counted <= score, f'{name}: more lights were counted than caught.')
+        _need(_amount(entry['amount']) == counted * values['per_catch'], f'{name}: the amount does not fit the lights.')
+        _need(ticks_allowed(data['started'], data['ended']) >= data['end'], f'{name}: it was played faster than time passes.')
+        _need(last_end <= data['started'] <= data['ended'], f'{name}: it began before the one before had ended.')
+        _need(data['seed'] not in seeds, f'{name}: it is in the proof twice.')
+        seeds.add(data['seed'])
+        last_end = data['ended']
+        day = datetime.fromtimestamp(data['ended'], datetime_timezone.utc).date()
+        per_day[day] = per_day.get(day, 0) + counted
+        _need(per_day[day] <= values['catches_per_day'], f'{name}: more lights were counted than one day allows.')
+        total += counted
+    if rounds:
+        return f'{_count(len(rounds), "round")} played again tap by tap, with {_count(total, "light")} that counted.'
+
+
+def round_problem(width, height, taps, end):
+    """Why a round with these values cannot be played again, or ''."""
+    if not all(type(side) is int and MIN_SIDE <= side <= MAX_SIDE for side in (width, height)):
+        return 'The field has an impossible size.'
+    if type(end) is not int or not 0 < end <= MAX_TICKS:
+        return 'The round has an impossible length.'
+    if not isinstance(taps, list) or len(taps) > MAX_TAPS:
+        return 'The taps cannot be read.'
+    for tap in taps:
+        if not isinstance(tap, list) or len(tap) != 3 or any(type(value) is not int for value in tap):
+            return 'The taps cannot be read.'
+        if not 0 <= tap[0] <= end or not 0 <= tap[1] <= width or not 0 <= tap[2] <= height:
+            return 'There are taps outside of the field or the round.'
+    return ''
+
+
+def ticks_allowed(started, ended):
+    """How many ticks can have been played between two moments."""
+    return int((ended - started + CLOCK_SLACK) * TICKS)
+
+
+def _check_care(proof):
+    values, cares = options.from_json(proof['rules']), _entries(proof, 'care')
+    before, earlier = None, bool(proof['previous'])
+    seconds, actions = 0, 0
+    for number, entry in enumerate(cares, 1):
+        data, name = entry['data'], f'Care {number}'
+        start, log, until = data['pet'], data['log'], data['until']
+        times = [start['last_time'], *(line[0] for line in log), until]
+        _need(all(as_number(time) is not None for time in times) and times == sorted(times), f'{name}: the times are not in order.')
+        if not _is_newborn(start):
+            # A pet that was there before must be the one that the last care ended with.
+            _need(_same_pet(before, start) if before else earlier, f'{name}: the pet does not come from the care before.')
+        _need(before is None or start['last_time'] >= before['last_time'], f'{name}: it began before the last care had ended.')
+        try:
+            pet = play_care(start, log, until, values)
+        except ValueError:
+            raise Wrong(f'{name}: something was done that the pet would have refused.') from None
+        _need(sats(_amount(entry['amount'])) == care_worth(pet.care_points, values), f'{name}: lived again, it is worth another amount.')
+        before = pet.to_dict()
+        seconds += until - start['last_time']
+        actions += len(log)
+    if cares:
+        return f'{_count(round(seconds / HOUR), "hour")} of care lived again, with {_count(actions, "action")}.'
+
+
+def _is_newborn(pet):
+    return pet['stage'] == BABY and pet['age_seconds'] == 0 and pet['care_sum'] == 0 and all(pet[need] == 100 for need in NEEDS)
+
+
+def _same_pet(before, start):
+    return all(before[key] == start.get(key) for key in before if key not in NOT_CHAINED)
+
+
+def _check_grown(proof):
+    """A baby grows up once, so every bonus must follow the care in which it did."""
+    values, last, grown = options.from_json(proof['rules']), None, []
+    for entry in proof['entries']:
+        if entry['kind'] == 'grown':
+            _need(last is not None, 'A bonus is not for a baby that grew up in the care before it.')
+            pet = play_care(last['pet'], last['log'], last['until'], values)
+            _need(pet.grew_well and pet.form == entry['data']['form'], 'A bonus is not for a baby that grew up after good care.')
+            _need(_amount(entry['amount']) == values['grown_bonus'], 'A bonus has the wrong amount.')
+            grown.append(pet.form)
+            last = None
+        elif entry['kind'] == 'care':
+            last = entry['data']
+    if grown:
+        return f'{_count(len(grown), "baby", "babies")} grew up after good care: {", ".join(grown)}.'
+
+
+def _check_total(proof):
+    earned = sum((_amount(entry['amount']) for entry in proof['entries']), Decimal(0))
+    carried_in, carried_out, amount = (_amount(proof[key]) for key in ('carried_in', 'carried_out', 'amount'))
+    _need(all(_amount(entry['amount']) >= 0 for entry in proof['entries']) and amount > 0 and carried_out >= 0,
+          'An amount is below zero.')
+    _need(carried_in == 0 or proof['previous'], 'Something is carried over, but there is no earlier proof.')
+    _need(carried_in + earned == carried_out + amount, 'The amounts do not add up.')
+    parts = [f'{plain(earned)} earned']
+    if carried_in:
+        parts.append(f'{plain(carried_in)} left over from before')
+    detail = f'{" and ".join(parts)}, {plain(amount)} {_coin(proof)} paid'
+    return f'{detail}, {plain(carried_out)} kept for next time.' if carried_out else f'{detail}.'

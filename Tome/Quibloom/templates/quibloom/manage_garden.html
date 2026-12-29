@@ -1,0 +1,76 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Manage {{ garden.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+{% with coin=garden.coin_name %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>{{ garden.title }}</h1>
+            <p class="lead">{% if garden.status == 'open' %}Open. Players can earn, buy and collect.{% elif garden.status == 'paused' %}Paused. Pets wait as they are, and players can still collect.{% else %}Being set up. It opens after the next block, in about a minute.{% endif %}</p>
+        </div>
+        <div class="page-actions">
+            {% if is_ready %}<form method="post">{% csrf_token %}<input type="hidden" name="step" value="{% if garden.status == 'open' %}pause{% else %}open{% endif %}"><button type="submit" class="btn-secondary">{% if garden.status == 'open' %}Pause the game{% else %}Open the game again{% endif %}</button></form>{% endif %}
+            <a class="btn" href="{% url 'quibloom' garden.pk %}">Play</a>
+        </div>
+    </div>
+    {% if is_down %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>The game can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
+    {% if stats and not is_evr and not stats.fee_evr and garden.rules.free_fees_per_day %}<div class="warning-box"><h3>No EVR for network fees</h3><p>Until you add some below, players pay their own network fees. New players usually have none, so they can't collect.</p></div>{% endif %}
+    {% include "quibloom/_waiting.html" %}
+
+    <div class="quib-columns">
+        <section class="panel">
+            <h2>Coin and fund</h2>
+            <dl class="quib-facts">
+                <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network=testnet">{{ garden.coin }}</a>{% endif %}</dd></div>
+                {% if stats %}
+                <div><dt>In the reward fund</dt><dd>{{ stats.pot|amount }} {{ coin }}</dd></div>
+                <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
+                <div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>
+                {% if not is_evr %}<div><dt>For network fees</dt><dd>{{ stats.fee_evr|amount }} EVR</dd></div>{% endif %}
+                <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
+                {% endif %}
+                <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>
+                <div><dt>Address of the fund</dt><dd class="hash-value">{{ garden.pot.address }}</dd></div>
+            </dl>
+        </section>
+
+        <section class="panel">
+            <h2>Add to the reward fund</h2>
+            <p class="muted">{% if is_evr %}Also pays the network fees of players. {% endif %}It comes from your wallet and can't be taken out again.</p>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="deposit">
+                <div class="form-group">
+                    <label for="deposit">{{ coin }} to add</label>
+                    <input type="text" name="amount" id="deposit" inputmode="decimal" autocomplete="off" required>
+                </div>
+                <button type="submit"{% if not is_ready %} disabled{% endif %}>Add {{ coin }}</button>
+            </form>
+            {% if not is_evr %}
+            <hr>
+            <h2>Add EVR for network fees</h2>
+            <p class="muted">{% if garden.rules.free_fees_per_day %}The game pays the fee for a player's first {{ garden.rules.free_fees_per_day }} payments a day while it has EVR.{% else %}Not needed: in this game, players pay their own fees.{% endif %}</p>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="fees">
+                <div class="form-group">
+                    <label for="fees">Test EVR to add</label>
+                    <input type="text" name="amount" id="fees" inputmode="decimal" autocomplete="off" value="10" required>
+                </div>
+                <button type="submit"{% if not is_ready %} disabled{% endif %}>Add EVR</button>
+            </form>
+            {% endif %}
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>Rules</h2>
+        <p class="muted">Fixed since the game was opened, so that nobody's rewards change halfway. For other rules, open a new game.</p>
+        {% include "quibloom/_options.html" %}
+    </section>
+    <a href="{% url 'quibloom_manage' %}" class="back-link">← Back to all games</a>
+</div>
+{% endwith %}
+{% endblock %}

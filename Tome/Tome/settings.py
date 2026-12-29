@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     'Media',
     'Poker',
     'Practice',
+    'Quibloom',
     'Settings',
     'User',
     'Wallet',
