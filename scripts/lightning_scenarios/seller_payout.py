@@ -2,6 +2,7 @@
 
 Everything goes through the pages. The asset, the payment and the payout are read from the nodes.
 """
+import re
 import time
 from decimal import Decimal
 from unittest.mock import patch
@@ -83,7 +84,7 @@ def _sold_and_paid_out(world, listing, node):
     from Lightning.models import Payout
     network, person, client = world.lightning, world.seller.user, world.client(world.seller)
     before = [world.node.asset(someone.address, ASSET) for someone in (world.seller, world.buyer)]
-    evr = world.node.evr(world.buyer.address)
+    evr, sellers_evr = world.node.evr(world.buyer.address), world.node.evr(world.seller.address)
     purchase, payment = _buy(world, listing, 7)
     check(earnings.balance(person) == 0, 'the seller is owed bitcoin before the buyer has the asset')
     until(purchase, 'completed', world)
@@ -92,13 +93,14 @@ def _sold_and_paid_out(world, listing, node):
     after = [world.node.asset(someone.address, ASSET) for someone in (world.seller, world.buyer)]
     check((before[0] - after[0], after[1] - before[1]) == (7, 7), f'the asset went from {before} to {after}')
     check(Decimal('0.9') < world.node.evr(world.buyer.address) - evr < 1, 'the EVR did not come along')
+    costs = sellers_evr - world.node.evr(world.seller.address), 1 - (world.node.evr(world.buyer.address) - evr)
 
     page, move = reverse('lightning_mine'), reverse('lightning_payout')
-    check('<strong>7,002</strong> sats' in client.get(page).content.decode(), 'the page shows another balance')
+    check('<strong>6,931</strong> sats' in client.get(page).content.decode(), 'the page shows another balance')
     # Nobody else can move it. The site has no coins outside its channel yet, so nor can the seller.
-    world.client(world.buyer).post(move)
-    client.post(move)
-    check(not Payout.objects.exists() and earnings.balance(person) == 7002, 'the balance changed')
+    world.client(world.buyer).post(move, {'fee': '1000'})
+    client.post(move, {'fee': '1000'})
+    check(not Payout.objects.exists() and earnings.balance(person) == 6931, 'the balance changed')
 
     address = node.cli('newaddress', 'p2wkh')['address']
     network.buyer.cli('sendcoins', '--force', f'--addr={address}', '--amt=50000')
@@ -107,10 +109,14 @@ def _sold_and_paid_out(world, listing, node):
     while int(node.cli('walletbalance')['confirmed_balance']) < 50_000:
         check(time.monotonic() < until_coins, "the site's node did not get its coins")
         time.sleep(0.2)
+    fee = re.search(r'name="fee" value="(\d+)"', client.get(page).content.decode())
+    check(fee, 'the page does not show the network fee')
+    client.post(move)
+    check(not Payout.objects.exists(), 'paid out without a fee that the seller agreed to')
     for _twice in range(2):
-        client.post(move)
+        client.post(move, {'fee': fee[1]})
     payout = Payout.objects.get()
-    check(payout.status == Payout.SENT and payout.sats == 7002, f'{payout}: {payout.error}')
+    check(payout.status == Payout.SENT and payout.sats == 6931, f'{payout}: {payout.error}')
     network.mine()
     # Read from the Bitcoin node, not from the site.
     found = network.bitcoin_rpc('getrawtransaction', payout.txid, 1)
@@ -120,4 +126,5 @@ def _sold_and_paid_out(world, listing, node):
         check(time.monotonic() < deadline, 'the payout did not arrive in the wallet')
         time.sleep(0.2)
     check(earnings.balance(person) == earnings.owed() == 0, 'something is still owed')
-    print(f'      7002 sats sold, {payout.fee_sats} network fee, {payout.arrives} in the wallet', flush=True)
+    print(f'      seller paid {costs[0]} EVR, collecting cost the buyer {costs[1]} EVR', flush=True)
+    print(f'      7002 sats sold, 71 for the site, {payout.fee_sats} network fee, {payout.arrives} in the wallet', flush=True)

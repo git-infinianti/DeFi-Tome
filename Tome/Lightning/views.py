@@ -403,21 +403,16 @@ def _node_of(user):
         return None, str(exc)
 
 
-def _is_held(user, client):
-    """Whether the site receives the bitcoin for this person and owes it to them."""
-    return client is not None and not user.is_staff and lnd.is_site_node(client)
-
-
 @login_required
 @password_required('put this up for sale', recent_ok=True)
 @lightning_view
 def sell(request):
     node_client, node_problem = _node_of(request.user)
-    is_held = _is_held(request.user, node_client)
+    is_held = earnings.is_held(request.user, node_client)
     context = {
         'has_node': node_client is not None, 'node_problem': node_problem, 'is_held': is_held,
         'only_staff_can_sell': bool(settings.LIGHTNING_LND_URL) and not lnd.can_pay_out(),
-        'min_payout': earnings.MIN_PAYOUT,
+        'min_payout': earnings.MIN_PAYOUT, 'upkeep_percent': settings.LIGHTNING_UPKEEP_PERCENT,
     }
     if node_client is None:
         return render(request, 'lightning/sell.html', context)
@@ -471,11 +466,20 @@ def mine(request):
             'left': left if listing.is_active else 0,
             'url': request.build_absolute_uri(reverse('lightning_offer', args=[listing.token])),
         })
+    balance, payout_fee, payout_problem = earnings.balance(request.user), None, ''
+    if balance >= earnings.MIN_PAYOUT:
+        try:
+            payout_fee = earnings.payout_fee(balance)
+        except LightningError as exc:
+            payout_problem = str(exc)
     return render(request, 'lightning/mine.html', {
         'listings': listings,
         'sales': LightningSale.objects.filter(listing__seller=request.user)[:PAGE_SIZE],
         'purchases': LightningPurchase.objects.filter(buyer=request.user)[:PAGE_SIZE],
-        'balance': earnings.balance(request.user),
+        'balance': balance,
+        'payout_fee': payout_fee,
+        'payout_arrives': balance - (payout_fee or 0),
+        'payout_problem': payout_problem,
         'payouts': request.user.bitcoin_payouts.all()[:PAGE_SIZE],
         'min_payout': earnings.MIN_PAYOUT,
         'has_own_node': LightningNode.objects.filter(user=request.user).exists(),
@@ -488,7 +492,10 @@ def mine(request):
 @lightning_view
 def payout(request):
     """Send what the site holds for this person to the bitcoin address in their own wallet."""
-    worked, sent = attempt(request, earnings.pay_out, request.user)
+    fee = request.POST.get('fee', '')
+    # The fee they saw. Without one, nothing was agreed.
+    agreed = int(fee) if fee.isascii() and fee.isdecimal() and len(fee) < 9 else 0
+    worked, sent = attempt(request, earnings.pay_out, request.user, agreed)
     if worked and sent.is_open:
         messages.info(request, 'We are still sending your bitcoin. You can leave this page, and it goes on by itself.')
     elif worked:

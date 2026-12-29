@@ -30,13 +30,27 @@ Buyer and seller need not trust each other. Both trust this site while they use 
 runs it holds the keys and the secrets. The site and the seller's node must also stay on during
 a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the wallets.
 
+## Who pays for what
+
+| Cost | Paid by |
+| --- | --- |
+| Evrmore fee for locking the item | The seller, from their wallet, with 1 EVR for the buyer |
+| Evrmore fee for collecting it | The buyer, out of that 1 EVR |
+| Evrmore fee for taking it back | The seller, out of that 1 EVR |
+| Lightning fee for the payment | The buyer's wallet app |
+| Bitcoin fee for a payout, or for sending test bitcoin | Whoever moves the bitcoin |
+| Opening and closing channels of the site's node | The operator, helped by the 1% from sellers who use it |
+
 ## Paying sellers
 
 Anyone can sell without setting anything up. The site's own node receives the bitcoin, and the site
 owes it to the seller. Under **My sales and purchases** they see the amount and move all of it, from
 1,000 sats, to the bitcoin address in their wallet.
 
-- **The seller pays the network fee**, usually about 300 sats. It is taken from the amount.
+- **The seller pays the network fee**, usually about 300 sats. It is taken from the amount, and shown before they agree.
+- **The site keeps 1% of each sale**, rounded up to a whole sat, towards the cost of the node's channels.
+  Change it with `LIGHTNING_UPKEEP_PERCENT` in `.env`; 0 turns it off. A listing keeps the rate it was
+  made with. Sellers with their own node pay nothing, because the site's node does no work for them.
 - Payouts are ordinary Bitcoin payments from the node's coins **outside** channels, but sales arrive
   **inside** channels. So the node needs coins of its own as well. If it has too few, the seller is
   told to try later and keeps the full balance. Use **Move bitcoin to the node** to add some.

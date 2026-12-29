@@ -33,7 +33,7 @@
                 <span>You pay</span>
                 <strong data-total>{% if total is not None %}{{ total|amount }} sats{% else %}...{% endif %}</strong>
             </div>
-            {% if listing %}<p class="help-text">This includes 2 sats: one for the EVR that comes with it, and one that EvrLight needs.</p>{% endif %}
+            {% if listing %}<p class="help-text">This includes 2 sats: one for the EVR that comes with it, and one that EvrLight needs. Your wallet app may add a small Lightning fee of its own.</p>{% endif %}
             {% if not user.is_authenticated %}
             <button type="submit" class="btn">Sign in to buy</button>
             <p class="help-text">New here? <a href="{% url 'register' %}">Create a free account</a>, then come back to this page.</p>
@@ -65,7 +65,7 @@
             <h2>Good to know</h2>
             <dl class="lightning-facts">
                 {% if listing and left is not None and form %}<div><dt>Left to sell</dt><dd>{{ left|amount }}</dd></div>{% endif %}
-                {% if evr %}<div><dt>Comes with it</dt><dd>{{ evr|amount }} test EVR, to cover network fees</dd></div>{% endif %}
+                {% if evr %}<div><dt>Comes with it</dt><dd>{{ evr|amount }} test EVR. The fee for delivery to your wallet comes out of it</dd></div>{% endif %}
                 <div><dt>Asset</dt><dd><a href="{% url 'explorer_asset_detail' asset_name %}?network=testnet">{{ asset_name }}</a></dd></div>
             </dl>
             {% if listing.note %}<p class="lightning-seller-note"><span>From the seller</span>{{ listing.note }}</p>{% endif %}

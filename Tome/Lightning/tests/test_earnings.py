@@ -1,5 +1,6 @@
 """Selling through the site's own node: who is owed what, and paying it out exactly once."""
 from datetime import timedelta
+from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
 
@@ -92,9 +93,9 @@ class EarningsCase(TradeTestCase):
         self.stand_in('Lightning.lnd.wallet_node', lambda: self.site)
         self.stand_in('Lightning.lnd.payout_node', lambda: self.site)
 
-    def sell(self, preimage='11' * 32):
+    def sell(self, preimage='11' * 32, listing=None):
         """A whole sale to someone elsewhere: paid, collected and kept."""
-        sale = self.paid_sale(preimage=preimage)
+        sale = self.paid_sale(listing, preimage)
         seller.step_sale(sale)
         self.chain.mine()
         seller.step_sale(sale)
@@ -115,6 +116,18 @@ class BalanceTests(EarningsCase):
         out = StringIO()
         call_command('lightning_owed', stdout=out)
         self.assertEqual(out.getvalue().strip(), str(sale.sats))
+
+    @override_settings(LIGHTNING_UPKEEP_PERCENT=Decimal('1'))
+    def test_the_site_keeps_what_the_seller_agreed_to(self):
+        listing = self.make_listing(upkeep_percent=Decimal('1.5'))
+        sale = self.sell(listing=listing)
+        # 1.5% of 2,002 sats is 30.03, rounded up. A new rate only counts for new listings.
+        self.assertEqual((sale.upkeep_sats, earnings.balance(self.anna), earnings.owed()), (31, 1971, 1971))
+        with patch('Lightning.seller.chain.check_spent_index'):
+            made = seller.create_listing(self.anna, 'GOLD', 100, 1, 1)
+            self.assertEqual(made.upkeep_percent, 1)
+            self.anna.is_staff = True
+            self.assertEqual(seller.create_listing(self.anna, 'GOLD', 100, 1, 1).upkeep_percent, 0)
 
     def test_staff_and_own_nodes_are_not_owed_anything(self):
         self.anna.is_staff = True
@@ -144,7 +157,7 @@ class PayoutTests(EarningsCase):
         self.sats = self.sell().sats
 
     def pay_out(self):
-        payout = earnings.pay_out(self.anna)
+        payout = earnings.pay_out(self.anna, 1000)
         payout.refresh_from_db()
         return payout
 
@@ -158,9 +171,16 @@ class PayoutTests(EarningsCase):
         with self.assert_refused('from 1,000 sats'):
             self.pay_out()
 
+    def test_a_higher_fee_than_agreed_is_refused(self):
+        fee = earnings.payout_fee(self.sats)
+        with self.assert_refused('Look at the new amount'):
+            earnings.pay_out(self.anna, fee - 1)
+        self.assertEqual((Payout.objects.count(), self.site.sent), (0, []))
+        self.assertEqual(earnings.pay_out(self.anna, fee).fee_sats, fee)
+
     def test_nobody_gets_someone_elses(self):
         with self.assert_refused('from 1,000 sats'):
-            earnings.pay_out(self.ben)
+            earnings.pay_out(self.ben, 1000)
         self.assertEqual(self.site.sent, [])
 
     def test_two_requests_at_once(self):
@@ -171,11 +191,11 @@ class PayoutTests(EarningsCase):
             sats = real(user)
             if not others:
                 others.append(True)
-                earnings.pay_out(user)
+                earnings.pay_out(user, 1000)
             return sats
 
         with patch('Lightning.earnings.balance', balance), self.assertRaises(LightningError), transaction.atomic():
-            earnings.pay_out(self.anna)
+            earnings.pay_out(self.anna, 1000)
         self.assertEqual(len(self.site.sent), 1)
 
     def test_a_lost_answer_is_found_and_not_paid_again(self):
@@ -260,26 +280,29 @@ class PageTests(EarningsCase):
     def test_selling_needs_no_setup(self):
         page = self.client.get(reverse('lightning_sell'))
         self.assertContains(page, 'Put it up for sale')
+        self.assertContains(page, '1% of the price')
         self.assertContains(page, 'This site receives it and holds it for you')
         self.assertContains(self.client.get(reverse('lightning_node')), "You don't need this to sell")
         self.assertNotContains(self.client.get(reverse('lightning_mine')), 'My Lightning node')
 
     def test_moving_the_bitcoin(self):
         sale = self.sell()
-        self.assertContains(self.client.get(reverse('lightning_mine')), 'Move all to my wallet')
+        page = self.client.get(reverse('lightning_mine'))
+        self.assertContains(page, 'Move all to my wallet')
+        self.assertContains(page, f'{sale.sats - 286:,} sats')
         self.assertContains(self.client.get(reverse('lightning_bitcoin')), 'Move them here')
         self.assertEqual(self.client.get(reverse('lightning_payout')).status_code, 405)
-        page = self.client.post(reverse('lightning_payout'), follow=True)
+        page = self.client.post(reverse('lightning_payout'), {'fee': '1000'}, follow=True)
         self.assertContains(page, 'on their way to your wallet')
         self.assertNotContains(page, 'Move all to my wallet')
-        self.client.post(reverse('lightning_payout'))
+        self.client.post(reverse('lightning_payout'), {'fee': '1000'})
         self.assertEqual(len(self.site.sent), 1)
         self.assertLess(self.site.sent[0][1], sale.sats)
 
     def test_a_slow_node(self):
         self.sell()
         self.site.is_lost = True
-        page = self.client.post(reverse('lightning_payout'), follow=True)
+        page = self.client.post(reverse('lightning_payout'), {'fee': '1000'}, follow=True)
         self.assertContains(page, 'still sending your bitcoin')
         self.assertContains(page, 'On the way')
 
@@ -289,7 +312,7 @@ class PageTests(EarningsCase):
         session = self.client.session
         session.pop('password_confirmed_at', None)
         session.save()
-        self.client.post(reverse('lightning_payout'))
+        self.client.post(reverse('lightning_payout'), {'fee': '1000'})
         self.assertEqual(self.site.sent, [])
 
     @override_settings(LIGHTNING_LND_PAYOUT_MACAROON='')

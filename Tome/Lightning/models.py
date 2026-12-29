@@ -64,6 +64,8 @@ class LightningListing(models.Model):
     max_quantity = models.PositiveBigIntegerField(default=1)
     # EVR that travels with the asset, so the buyer can pay to collect it and to use it later.
     evr_bundle = models.DecimalField(**AMOUNT_FIELD, default=Decimal('1'))
+    # What the site keeps of each sale for running its node, as shown to the seller when they agreed.
+    upkeep_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     note = models.CharField(max_length=280, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
     ended_reason = models.CharField(max_length=255, blank=True)
@@ -166,7 +168,13 @@ class LightningSale(SwapRecord):
     node_is_private = models.BooleanField(default=False, editable=False)
     # The payment arrives at the site's own node, which owes it to the seller. See earnings.py.
     is_held_by_site = models.BooleanField(default=False, editable=False)
+    # The part of the payment that stays with the site.
+    upkeep_sats = models.PositiveBigIntegerField(default=0)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=WAITING, db_index=True)
+
+    @property
+    def for_seller(self):
+        return self.sats - self.upkeep_sats
 
     def __str__(self):
         return f'Sale of {self.quantity} {self.asset_name} ({self.status})'

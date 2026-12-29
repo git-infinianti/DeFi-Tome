@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+from decimal import Decimal
 from pathlib import Path
 from decouple import AutoConfig
 from django.core.exceptions import ImproperlyConfigured
@@ -289,6 +290,11 @@ LIGHTNING_LND_WALLET_MACAROON = config('LIGHTNING_LND_WALLET_MACAROON', default=
 # Pays sellers what the node received for them. This key can spend the node's coins, so keep it private.
 # Empty = only staff sell through the node, and others have to connect their own.
 LIGHTNING_LND_PAYOUT_MACAROON = config('LIGHTNING_LND_PAYOUT_MACAROON', default='')
+# What sellers without a node of their own leave to the site from each sale, in percent. It pays for the
+# node's channels. A listing keeps the rate it was made with.
+LIGHTNING_UPKEEP_PERCENT = config('LIGHTNING_UPKEEP_PERCENT', default='1', cast=lambda value: Decimal(value or '1'))
+if not 0 <= LIGHTNING_UPKEEP_PERCENT <= 50:
+    raise ImproperlyConfigured('LIGHTNING_UPKEEP_PERCENT must be from 0 to 50.')
 # Relays that carry offers between EvrLight apps, comma-separated wss:// addresses. Empty = this site only.
 EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS')
 

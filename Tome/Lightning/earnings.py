@@ -2,14 +2,17 @@
 
 Someone who sells without a Lightning node of their own is paid through the site's. The site then
 owes them that bitcoin until they move it to the bitcoin address in their wallet. The balance is
-worked out from finished sales and payouts each time, so there is no number that could drift.
+worked out from finished sales, less the site's part for running the node, and payouts each time, so there is no number that could drift.
 
 A payout is a raw transaction: we choose the coins, the node signs, we check and save the result, and
 only then is it sent. Every new attempt sends the same transaction, so nobody can be paid twice.
 """
 import logging
+import math
 from datetime import timedelta
+from decimal import Decimal
 
+from django.conf import settings
 from django.db import IntegrityError
 from django.db.models import F, Sum
 from django.utils import timezone
@@ -36,18 +39,37 @@ def _total(records):
     return records.aggregate(total=Sum('sats'))['total'] or 0
 
 
+def _for_sellers(sales):
+    return sales.aggregate(total=Sum(F('sats') - F('upkeep_sats')))['total'] or 0
+
+
+def upkeep_percent(user, node):
+    """What the site keeps of a person's sales. Nothing when it doesn't hold their bitcoin."""
+    return settings.LIGHTNING_UPKEEP_PERCENT if is_held(user, node) else Decimal(0)
+
+
+def upkeep(listing, sats):
+    """The site's part of a payment, rounded up to whole sats."""
+    return math.ceil(sats * listing.upkeep_percent / 100)
+
+
+def is_held(user, node):
+    """Whether the site receives the bitcoin for this person and owes it to them."""
+    return node is not None and not user.is_staff and lnd.is_site_node(node)
+
+
 def _earned():
     return LightningSale.objects.filter(is_held_by_site=True, status=LightningSale.COMPLETED)
 
 
 def balance(user):
     """The sats this site holds for a person, without what is already being paid out."""
-    return _total(_earned().filter(listing__seller=user)) - _total(Payout.objects.filter(user=user))
+    return _for_sellers(_earned().filter(listing__seller=user)) - _total(Payout.objects.filter(user=user))
 
 
 def owed():
     """The sats on the site's node that belong to sellers."""
-    return _total(_earned()) - _total(Payout.objects.filter(status=Payout.SENT))
+    return _for_sellers(_earned()) - _total(Payout.objects.filter(status=Payout.SENT))
 
 
 # ---------- Paying out ----------
@@ -78,8 +100,14 @@ def _choose(node, sats, payout=None):
     raise LightningError(SHORT_OF_COINS)
 
 
-def pay_out(user):
-    """Send everything the site holds for a person to their own bitcoin address."""
+def payout_fee(sats):
+    """The network fee for moving this much right now."""
+    lnd.payout_node()  # refuses when payouts are off
+    return _choose(lnd.wallet_node(), sats)[1]
+
+
+def pay_out(user, agreed_fee):
+    """Send everything the site holds for a person to their own bitcoin address, for at most this fee."""
     # In this order: a payout that is saved after the count takes our number, so ours is refused.
     number = Payout.objects.filter(user=user).count() + 1
     sats = balance(user)
@@ -90,6 +118,8 @@ def pay_out(user):
     if not overview.is_synced:
         raise LightningError('The node is still catching up with the Bitcoin network. Try again when it is done.')
     coins, fee = _choose(lnd.wallet_node(), sats)
+    if fee > agreed_fee:
+        raise LightningError(f'The network fee is {fee:,} sats now. Look at the new amount and try again.')
     try:
         payout = Payout.objects.create(
             user=user, number=number, sats=sats, fee_sats=fee, address=overview.address, coins=coins,

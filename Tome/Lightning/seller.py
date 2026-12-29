@@ -20,7 +20,7 @@ from Practice.chain import PracticeError, balance, practice_network, user_addres
 from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
-from . import bolt11, chain, lnd, nostr, offers
+from . import bolt11, chain, earnings, lnd, nostr, offers
 from .errors import LightningError
 from .models import LightningListing, LightningSale
 from .steps import FREE, advance, new_lease, save
@@ -145,10 +145,11 @@ def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, not
     if held < max_quantity:
         raise LightningError(f'You have {held} {asset} to sell. Choose a largest quantity up to that.')
     _check_evr(user)
-    lnd.check_node(_sellers_node(user))
+    node = _sellers_node(user)
+    lnd.check_node(node)
     listing = LightningListing(
         seller=user, asset_name=asset, price_sats=price_sats, min_quantity=min_quantity, max_quantity=max_quantity,
-        evr_bundle=EVR_BUNDLE, note=note.strip()[:280], is_shared=is_shared, nostr_key=nostr.new_key(), **_new_offer(),
+        evr_bundle=EVR_BUNDLE, upkeep_percent=earnings.upkeep_percent(user, node), note=note.strip()[:280], is_shared=is_shared, nostr_key=nostr.new_key(), **_new_offer(),
     )
     price(listing, max_quantity)  # refuses a total that is too large
     listing.save()
@@ -222,7 +223,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
     node = _sellers_node(listing.seller)
     lnd.check_node(node)
     _check_room(node, sats)
-    details = node.details()
+    details, is_held = node.details(), earnings.is_held(listing.seller, node)
 
     try:
         with transaction.atomic():
@@ -239,7 +240,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
                 invoice_expires_at=timezone.now() + timedelta(seconds=INVOICE_SECONDS),
                 node_url=details['url'], node_macaroon=details['macaroon_hex'],
                 node_certificate=details['certificate_pem'], node_is_private=details['allow_private'],
-                is_held_by_site=lnd.is_site_node(node) and not listing.seller.is_staff,
+                is_held_by_site=is_held, upkeep_sats=earnings.upkeep(listing, sats) if is_held else 0,
                 # Ours until the invoice is made, so that nobody takes its absence for a cancelled sale.
                 **new_lease(),
             )

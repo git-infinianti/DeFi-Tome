@@ -176,7 +176,7 @@ def _payouts(world, node):
     _until(lambda: len(lnd.wallet_node().own_coins()) >= 3, True, 'coins for payouts')
 
     before = all_coins()
-    payout = earnings.pay_out(person)
+    payout = earnings.pay_out(person, 400)
     check(payout.status == Payout.SENT, payout.error)
     network.mine()
     _until(seller_has, payout.arrives, 'the payout')
@@ -192,7 +192,7 @@ def _payouts(world, node):
         raise lnd.LndUnavailable('No answer.')
 
     with patch.object(lnd.LndClient, 'publish', lose_answer):
-        second = earnings.pay_out(person)
+        second = earnings.pay_out(person, 400)
     check(second.status == Payout.SENDING, 'a lost answer counts as sent')
     # Sending the same transaction again changes nothing.
     try:
