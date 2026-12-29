@@ -1,0 +1,228 @@
+/* Quibloom: the page around the game, and how Spark works. Colors and controls come from app-theme.css. */
+.quibloom .panel h2 { margin-top: 0; }
+.quibloom .panel ul { margin: 0; padding-left: 1.25rem; }
+.quibloom .panel ul li + li { margin-top: 0.4rem; }
+.quibloom .panel ul.quib-ways,
+.quibloom .panel ul.quib-shelf { padding: 0; list-style: none; }
+.quib-note { margin: 0; color: var(--app-muted); font-size: 0.95rem; }
+.quib-note:empty { display: none; }
+
+/* ---------- Playing ---------- */
+
+.quib-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+    gap: 1.5rem 2rem;
+    align-items: start;
+    margin-bottom: 1.5rem;
+}
+
+.quib-game iframe {
+    display: block;
+    width: 100%;
+    height: clamp(560px, 100svh - 110px, 780px);
+    border: 1px solid var(--app-line-strong);
+    border-radius: 24px;
+    /* The night sky of the game, while it loads. */
+    background: #14162e;
+}
+
+.quib-side { min-width: 0; }
+.quib-side .panel:last-child,
+.quib-shop.panel { margin-bottom: 0; }
+/* A panel that scrolls sideways would stop the total from staying in view. */
+.quib-shop.panel { grid-column: 1 / -1; overflow: visible; padding-bottom: 0.75rem; scroll-margin-top: 84px; }
+
+.quib-amounts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.1rem; }
+.quib-amounts > div { min-width: 0; }
+.quib-amounts .stat-label { display: block; }
+.quib-amounts .stat-value { font-size: 1.8rem; line-height: 1.2; }
+
+#quib-collect { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+#quib-collect + .quib-note { margin-top: 1rem; }
+
+.quib-ways li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.15rem 1rem; }
+.quibloom .panel .quib-ways li + li,
+.quibloom .panel .quib-shelf li + li { margin-top: 0; }
+.quib-ways li { padding: 0.75rem 0; border-top: 1px solid var(--app-line); }
+.quib-ways li:last-child { padding-bottom: 0; }
+.quib-ways span { color: var(--app-text-secondary); }
+
+/* ---------- Shop ---------- */
+
+.quibloom .quib-shelf li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8rem auto;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    margin: 0;
+    padding: 0.9rem 0.75rem;
+    border-top: 1px solid var(--app-line);
+    scroll-margin-top: 84px;
+}
+
+.quib-shelf li.is-chosen { background: var(--app-accent-soft); }
+.quib-item label { margin: 0; color: var(--app-text); font-size: 1rem; font-weight: 600; }
+.quib-item > span { display: block; color: var(--app-text-secondary); font-size: 0.95rem; }
+.quib-price { color: var(--app-text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+.quib-stepper { display: flex; align-items: center; gap: 0.35rem; }
+.quib-stepper button { width: 44px; min-height: 44px; padding: 0; font-size: 1.25rem; }
+.quib-stepper input { width: 3.5rem; padding-inline: 0.25rem; text-align: center; appearance: textfield; }
+.quib-stepper input::-webkit-inner-spin-button { display: none; }
+
+.quib-total {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 0.75rem;
+    border-top: 1px solid var(--app-line-strong);
+    background: var(--app-surface);
+}
+
+.quib-total p { margin: 0; font-variant-numeric: tabular-nums; }
+.quib-total small { display: block; color: var(--app-warning); }
+.quib-total small:empty { display: none; }
+.quib-total [type="submit"] { min-width: 8rem; }
+
+/* ---------- How Spark works ---------- */
+
+.quib-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin: 0 0 1.5rem; }
+.quib-stats dd { margin: 0; }
+
+.quib-loop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr); align-items: center; gap: 2.25rem; margin: 0; padding: 0; list-style: none; }
+.quib-loop > li { position: relative; }
+.quib-loop > li:not(.quib-split),
+.quib-split > div { padding: 1rem; border: 1px solid var(--app-line-strong); border-radius: var(--app-radius-sm); background: var(--app-surface-raised); }
+.quib-split { display: grid; gap: 0.75rem; }
+.quib-loop strong { display: block; margin-bottom: 0.2rem; }
+.quib-loop span { color: var(--app-text-secondary); font-size: 0.95rem; }
+.quib-split > div { border-color: var(--app-accent); }
+.quib-split > .is-gone { border-color: var(--app-warning); }
+.quib-loop > li + li::before {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 2.25rem / 2);
+    color: var(--app-muted);
+    font-size: 1.25rem;
+    content: "→";
+    transform: translate(50%, -50%);
+}
+
+.quib-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1.5rem; }
+.quib-columns .panel { margin: 0; }
+
+/* ---------- Proof of game ---------- */
+
+.quib-payouts li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.25rem 1rem; padding: 0.5rem 0; border-top: 1px solid var(--app-line); }
+.quibloom .panel ul.quib-payouts,
+.quibloom .panel ul.quib-findings { padding: 0; list-style: none; }
+.quibloom .panel .quib-payouts li + li,
+.quibloom .panel .quib-findings li + li { margin-top: 0; }
+#earnings h3 { margin-top: 1.5rem; }
+.quib-verdict { border-color: var(--app-accent); }
+.quib-verdict.is-wrong { border-color: var(--app-danger); }
+.quib-findings li { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; gap: 0.15rem 1rem; padding: 0.65rem 0; border-top: 1px solid var(--app-line); }
+.quib-findings .positive,
+.quib-findings .negative { font-weight: 600; }
+.quib-lines { max-height: 40rem; overflow-y: auto; }
+.quib-lines th:last-child,
+.quib-lines td:last-child { text-align: right; }
+.quib-raw { margin: 1rem 0 0; }
+.quib-raw pre { max-height: 24rem; margin: 0 1rem 1rem; }
+
+.quib-facts { margin: 0; }
+.quib-facts > div { display: flex; justify-content: space-between; gap: 0.25rem 1.5rem; padding: 0.55rem 0; border-bottom: 1px solid var(--app-line); }
+.quib-facts > div:last-child { border-bottom: 0; }
+.quib-facts dt { color: var(--app-muted); }
+.quib-facts dd { margin: 0; text-align: right; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
+.quib-facts .hash-value { overflow-wrap: anywhere; }
+.quib-facts + p { margin-top: 1rem; }
+
+/* ---------- Running games ---------- */
+
+.quib-options { columns: 3 260px; column-gap: 2rem; }
+.quib-options > div { margin-bottom: 1.5rem; break-inside: avoid; }
+
+.quib-manage { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
+.quib-manage .panel { margin: 0; }
+.quib-manage h2 { margin: 0; overflow-wrap: anywhere; }
+.quib-manage .page-actions { margin-top: 1rem; }
+.quib-columns + .panel { margin-top: 1.5rem; }
+
+.quib-create { max-width: 960px; margin-inline: auto; }
+.quib-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 1.25rem 1.5rem; align-items: start; }
+.quib-field { min-width: 0; }
+.quib-field small { display: block; margin-top: 0.35rem; }
+.quib-field.has-error :is(input, select) { border-color: var(--app-danger); }
+.quib-error { margin: 0.35rem 0 0; color: var(--app-danger); font-size: 0.95rem; }
+.quib-check label { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; color: var(--app-text); }
+.quib-check input { flex: none; margin: 0.15rem 0 0; }
+
+.quib-with-unit { position: relative; display: flex; }
+.quib-with-unit input { flex: 1; min-width: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+.quib-with-unit span {
+    display: flex;
+    align-items: center;
+    max-width: 45%;
+    padding: 0 0.8rem;
+    overflow: hidden;
+    border: 1px solid var(--app-line-strong);
+    border-left: 0;
+    border-start-end-radius: var(--app-radius-sm);
+    border-end-end-radius: var(--app-radius-sm);
+    background: var(--app-surface-raised);
+    color: var(--app-muted);
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.quib-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
+.quib-choice label { display: flex; gap: 0.75rem; margin: 0; padding: 1rem; border: 1px solid var(--app-line-strong); border-radius: var(--app-radius-sm); cursor: pointer; }
+.quib-choice label:has(:checked) { border-color: var(--app-accent); background: var(--app-accent-soft); }
+.quib-choice input { flex: none; margin-top: 0.2rem; }
+.quib-choice strong { display: block; color: var(--app-text); }
+.quib-create:has(#coin_new:checked) .quib-if-existing,
+.quib-create:has(#coin_existing:checked) .quib-if-new { display: none; }
+
+.quib-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 1.5rem; padding: 0.9rem 1rem; border-radius: var(--app-radius-sm); background: var(--app-surface-raised); }
+.quib-scale span { flex: 1 1 280px; }
+.quib-estimate { margin: 1.5rem 0 0; font-weight: 500; }
+.quib-send { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+
+/* ---------- Casino lobby ---------- */
+
+.quib-invite { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: center; gap: 1.25rem 2rem; }
+.quib-invite img { display: block; width: 100%; height: auto; border-radius: var(--app-radius-sm); image-rendering: pixelated; }
+.quib-invite p { max-width: 60ch; color: var(--app-text-secondary); }
+.quib-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); grid-column: 1 / -1; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.quib-games li { display: flex; flex-direction: column; padding: 1.1rem; border: 1px solid var(--app-line-strong); border-radius: var(--app-radius-sm); background: var(--app-surface-raised); }
+.quib-games h3 { overflow-wrap: anywhere; }
+.quib-games .page-actions { margin-top: auto; }
+
+/* ---------- Smaller screens ---------- */
+
+@media (max-width: 900px) {
+    .quib-layout { grid-template-columns: minmax(0, 1fr); }
+    .quib-game { width: min(100%, 420px); margin-inline: auto; }
+    .quib-loop { grid-template-columns: minmax(0, 1fr); }
+    .quib-loop > li + li::before { top: calc(-2.25rem / 2); right: 50%; content: "↓"; }
+}
+
+@media (max-width: 600px) {
+    /* Edge to edge. A strip of the page stays in view below, because a finger on the game doesn't scroll. */
+    .quib-game { width: 100vw; margin-inline: calc(50% - 50vw); }
+    .quib-game iframe { height: clamp(480px, 100svh - 150px, 780px); border-inline: 0; border-radius: 0; }
+    .quib-invite { grid-template-columns: minmax(0, 1fr); }
+    .quib-lines :is(th, td) { padding-inline: 0.4rem; }
+    .quib-ways li { grid-template-columns: minmax(0, 1fr); }
+    .quib-findings li { grid-template-columns: minmax(0, 1fr) auto; }
+    .quib-findings li > span:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+    .quibloom .quib-shelf li { grid-template-columns: minmax(0, 1fr) auto; margin-inline: -0.6rem; padding-inline: 0.6rem; }
+    .quib-item { grid-column: 1 / -1; }
+    .quib-price { text-align: left; }
+    .quib-total { padding-inline: 0; }
+}

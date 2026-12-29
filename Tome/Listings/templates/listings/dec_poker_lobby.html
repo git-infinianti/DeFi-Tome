@@ -1,10 +1,11 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags casino_tags %}
+{% load static site_tags poker_tags casino_tags quibloom_tags %}
 
 {% block title %}Casino{% endblock %}
 
 {% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
-<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
+<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 
 {% block content %}
 <div class="wrap">
@@ -25,6 +26,8 @@
         </div>
         <a class="play-link" href="{% url 'dec_poker_practice' %}">Open the practice table</a>
     </section>
+
+    {% quibloom_lobby show_admin_link %}
 
     {% include "poker/_lobby_section.html" %}
 

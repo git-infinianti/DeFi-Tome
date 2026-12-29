@@ -1,0 +1,480 @@
+"""What a player does in a game of Quibloom, kept by the site.
+
+Every call locks the player's row first and lets the pet live up to now, and only then does
+what was asked. Two calls at once therefore wait for each other, and nothing is lost or
+counted twice.
+
+What care has earned is never added up along the way. It is worked out each time from the
+pet as it was at the start (care_from) and what was done since (care_log), exactly as a check
+of the proof does it, so how often somebody looks makes no difference. See proof.py.
+"""
+import random
+import secrets
+from datetime import datetime, timezone as datetime_timezone
+
+from django.db import transaction
+from django.utils import timezone
+
+from . import proof, rules
+from .care import BABY_FORMS, DAY, EGG, HOUR, Pet, as_number
+from .models import Garden, Keeper, ProofEntry
+from .round import MAX_SIDE, MIN_SIDE, RoundError, replay
+
+GIFT_HOUR = 7
+MAX_UTC_OFFSET = 14 * HOUR
+# Open care becomes an entry of the proof when this much was done in it.
+LONG_LOG = 100
+# Nobody needs the switch more often than this in a minute, and each time is kept for the proof.
+LIGHTS_PER_MINUTE = 20
+
+
+class GameError(Exception):
+    """The game refuses this. The message is shown to the player."""
+
+
+# The player's row
+
+def keeper_for(garden, user):
+    """The player's keeper in a game. A new player gets an egg and a starter bag."""
+    keeper = Keeper.objects.filter(garden=garden, user=user).first()
+    if keeper is None:
+        now = timezone.now().timestamp()
+        pet = Pet()
+        pet.new_egg(now)
+        keeper, _created = Keeper.objects.get_or_create(garden=garden, user=user, defaults={
+            'pet': pet.to_dict(),
+            'next_baby': _next_baby(pet),
+            'bag': dict(rules.STARTER),
+            'gift_day': _gift_day(pet, now),
+        })
+    return keeper
+
+
+def locked_keeper(garden, user):
+    """The player's keeper, kept from everyone else. Call inside a transaction, before reading anything else."""
+    # Writing first makes SQLite hand out its single write lock, which select_for_update does not.
+    if not Keeper.objects.filter(garden=garden, user=user).update(updated_at=timezone.now()):
+        keeper_for(garden, user)
+    return Keeper.objects.select_for_update().get(garden=garden, user=user)
+
+
+# The bag
+
+def bag_room(keeper, item):
+    """How many more of an item fit in the bag."""
+    if item not in rules.PRICES:
+        return 0
+    return max(rules.most(item) - _held(keeper, item), 0)
+
+
+def add_items(keeper, items):
+    """Put items ({id: how many}) in the bag of a locked keeper. What does not fit is left out."""
+    for item, count in items.items():
+        keeper.bag[item] = _held(keeper, item) + min(count, bag_room(keeper, item))
+    keeper.save(update_fields=['bag', 'updated_at'])
+
+
+def remove_items(keeper, items):
+    """Take items ({id: how many}) out of the bag of a locked keeper, as far as they are still there."""
+    for item, count in items.items():
+        keeper.bag[item] = max(_held(keeper, item) - count, 0)
+    keeper.save(update_fields=['bag', 'updated_at'])
+
+
+def _held(keeper, item):
+    return keeper.bag.get(item, 0)
+
+
+# What the site calls
+
+def visit(garden, user):
+    """Bring the pet up to now. Returns (what happened, the state for the game)."""
+    with transaction.atomic():
+        turn = _Turn(locked_keeper(garden, user))
+        turn.save()
+        return turn.events, turn.state()
+
+
+def state(garden, user):
+    return visit(garden, user)[1]
+
+
+def act(garden, user, action, data):
+    """Do one thing for the player. Returns (what happened, the state for the game).
+
+    A GameError leaves everything as it was, as if the player had not come at all, except
+    that a round with impossible taps is over.
+    """
+    if action == 'round_end':
+        return _end_round(garden, user, data)
+    do = ACTIONS.get(action) if isinstance(action, str) else None
+    if do is None:
+        raise GameError('The game does not know how to do that. Please reload the page.')
+    with transaction.atomic():
+        turn = _Turn(locked_keeper(garden, user))
+        turn.need_open()
+        do(turn, data)
+        turn.save()
+        return turn.events, turn.state()
+
+
+def pause(garden):
+    """Close an open game for a while. Care up to now is kept. Time stands still for the pets until reopen()."""
+    with transaction.atomic():
+        # Writing first takes the lock, so that no visit falls in between.
+        if Garden.objects.filter(pk=garden.pk, status=Garden.STATUS_OPEN).update(status=Garden.STATUS_PAUSED):
+            for keeper in _keepers_with_care(garden):
+                _Turn(keeper, is_open=True).save()
+    garden.refresh_from_db(fields=['status'])
+
+
+def reopen(garden):
+    """Open a paused game again. The pets go on from where they were."""
+    with transaction.atomic():
+        if Garden.objects.filter(pk=garden.pk, status=Garden.STATUS_PAUSED).update(status=Garden.STATUS_OPEN):
+            now = timezone.now().timestamp()
+            for keeper in _keepers_with_care(garden):
+                proof.seal_care(keeper)
+                if keeper.care_from:
+                    keeper.pet['last_time'] = max(now, keeper.pet['last_time'])
+                    keeper.care_from = keeper.pet
+                    keeper.save()
+    garden.refresh_from_db(fields=['status'])
+
+
+def _keepers_with_care(garden):
+    return Keeper.objects.select_for_update().filter(garden=garden).exclude(care_from={})
+
+
+class _Turn:
+    """One call for one player, whose keeper is locked. Starts by bringing the pet up to now."""
+
+    def __init__(self, keeper, is_open=None):
+        self.keeper = keeper
+        self.garden = keeper.garden
+        self.values = self.garden.rules
+        self.is_open = self.garden.status == Garden.STATUS_OPEN if is_open is None else is_open
+        # Time never goes back, even when the clock of the site is corrected.
+        seen = keeper.pet['last_time']
+        self.now = max(timezone.now().timestamp(), seen)
+        self.events = []
+        self.gift = self.rescue = False
+        pet_rules = proof.pet_rules(self.values)
+        if not self.is_open:
+            self.pet = Pet.from_dict(keeper.pet, **pet_rules)
+            return
+        if keeper.care_from:
+            self.pet = proof.play_care(keeper.care_from, keeper.care_log, self.now, self.values)
+            self.events = [event for time, event in self.pet.happened if time > seen]
+        else:
+            self.pet = Pet.from_dict(keeper.pet, **pet_rules)
+            self.pet.advance_to(self.now)
+        self._value_care()
+        self.gift = self._give_gift()
+        self.rescue = self._rescue()
+
+    def save(self):
+        """Keep it all. Care becomes an entry of the proof at the end of a stretch, and when a baby grew up in it."""
+        if not self.is_open:
+            return
+        self._value_care()
+        self.keeper.pet = self.pet.to_dict()
+        self.keeper.save()
+        if self.pet.grew_well or not self.pet.is_alive() or len(self.keeper.care_log) >= LONG_LOG:
+            proof.seal_care(self.keeper)
+
+    def state(self):
+        keeper, values = self.keeper, self.values
+        return {
+            'now': self.now,
+            'pet': self.pet.to_dict(),
+            'next_baby': keeper.next_baby,
+            'bag': {item: _held(keeper, item) for item in rules.PRICES},
+            'net_armed': keeper.net_armed,
+            'gift': self.gift,
+            'rescue': self.rescue,
+            'round': self._round(),
+            'paused': not self.is_open,
+            'coin': self.garden.coin_name,
+            'earned': proof.plain(earned(keeper)),
+            'prices': {item: proof.plain(self.garden.price(item)) for item in rules.PRICES},
+            'per_catch': proof.plain(values['per_catch']),
+            'catches_left_today': self.catches_left(),
+            'grown_bonus': proof.plain(values['grown_bonus']),
+            'min_collect': proof.plain(values['min_collect']),
+            'daily_gift': values['daily_gift'],
+            **proof.pet_rules(values),
+        }
+
+    def _round(self):
+        keeper = self.keeper
+        if not keeper.round_seed:
+            return None
+        width, height = keeper.round_size
+        return {'seed': keeper.round_seed, 'width': width, 'height': height, 'net': keeper.round_net}
+
+    def _value_care(self):
+        self.keeper.care_sats = proof.care_worth(self.pet.care_points, self.values)
+
+    def catches_left(self):
+        """How many lights can still count on this UTC day."""
+        played = self.keeper.play_today if self.keeper.play_day == self._utc_day() else 0
+        return max(self.values['catches_per_day'] - played, 0)
+
+    def count_lights(self, score):
+        """Count what was caught in a round, as far as the day allows. Returns how many."""
+        left = self.catches_left()
+        counted = min(score, left)
+        self.keeper.play_day = self._utc_day()
+        self.keeper.play_today = self.values['catches_per_day'] - left + counted
+        return counted
+
+    def _utc_day(self):
+        return datetime.fromtimestamp(self.now, datetime_timezone.utc).date()
+
+    def do(self, action, arg):
+        """Do something with the pet, and write it down for the proof. Returns (whether it took it, what happened)."""
+        done, happened = proof.do(self.pet, action, arg)
+        if done:
+            self.keeper.care_log.append([self.now, action, arg])
+        return done, happened
+
+    # Free help
+
+    def _give_gift(self):
+        """The basics, once a day. Only a later day counts, so moving to another time zone gives no extra gifts."""
+        today = _gift_day(self.pet, self.now)
+        if not self.values['daily_gift'] or not self.pet.is_alive() or today <= self.keeper.gift_day:
+            return False
+        self.keeper.gift_day = today
+        given = False
+        for item, count in rules.GIFT.items():
+            room = bag_room(self.keeper, item)
+            if room:
+                self.keeper.bag[item] = _held(self.keeper, item) + min(count, room)
+                given = True
+        if given:
+            self.events.append('gift')
+        return given
+
+    def _rescue(self):
+        """One free helping for a pet that is about to leave, when the player has nothing to help it with.
+
+        Looking in the wallet would mean asking the network on every visit, so what the player
+        could collect right now counts instead.
+        """
+        if self.pet.seconds_to_leaving() < 0.0 or earned(self.keeper) >= self.values['min_collect']:
+            return False
+        given = []
+        if self.pet.food <= 0.0 and not self._holds_any('sun_drop', 'moon_drop', 'big_sun', 'big_moon'):
+            given += ['sun_drop', 'moon_drop']
+        if self.pet.clean <= 0.0 and not self._holds_any('cloth', 'soft_brush'):
+            given.append('cloth')
+        for item in given:
+            self.keeper.bag[item] = 1
+        if given:
+            self.events.append('rescue')
+        return bool(given)
+
+    # What the actions need
+
+    def _holds_any(self, *items):
+        return any(_held(self.keeper, item) for item in items)
+
+    def need_open(self):
+        if not self.is_open:
+            raise GameError('This game is paused. Your pet waits for you, just as it is now.')
+
+    def need_pet(self):
+        if self.pet.stage == EGG:
+            raise GameError('Your egg has not hatched yet.')
+        if not self.pet.is_alive():
+            raise GameError('Your pet has left. You can start a new egg.')
+
+    def need(self, item):
+        if not self._holds_any(item):
+            raise GameError(f'You have no {rules.ITEMS[item][0].lower()} left.')
+
+    def take(self, item):
+        self.keeper.bag[item] -= 1
+
+
+def earned(keeper):
+    """What a player could collect, as Decimal, rounded down to what the coin can be split into."""
+    piece = 10 ** (8 - keeper.garden.units)
+    return proof.coins((keeper.earned_sats + keeper.care_sats) // piece * piece)
+
+
+def _gift_day(pet, now):
+    """The number of the player's local day, where a day begins at GIFT_HOUR."""
+    return int((now + pet.utc_offset - GIFT_HOUR * HOUR) // DAY)
+
+
+def _next_baby(pet):
+    """Any baby can come out of an egg, but one that has not been seen yet is twice as likely."""
+    return random.choice(BABY_FORMS + tuple(kind for kind in BABY_FORMS if kind not in pet.babies))
+
+
+# The actions. Each gets the turn and what the browser sent, which can be anything.
+
+def _hatch(turn, data):
+    offset = as_number(data.get('utc_offset'))
+    if offset is None:
+        raise GameError('The game could not read the time of your device. Please reload the page.')
+    pet, keeper = turn.pet, turn.keeper
+    if pet.stage != EGG:
+        raise GameError('There is no egg to hatch.')
+    is_first = not pet.babies
+    pet.utc_offset = max(-MAX_UTC_OFFSET, min(offset, MAX_UTC_OFFSET))
+    pet.add_hatch(1.0, turn.now, keeper.next_baby)
+    keeper.next_baby = ''
+    keeper.care_from = pet.to_dict()
+    keeper.care_log = []
+    if is_first:
+        # The starter bag is the gift of the first day, which is only known now.
+        keeper.gift_day = _gift_day(pet, turn.now)
+    turn.events.append('hatched')
+
+
+def _new_egg(turn, data):
+    turn.save()
+    proof.seal_care(turn.keeper)
+    # A fresh object: the care of the old pet is paid.
+    turn.pet = Pet.from_dict(turn.keeper.pet, **proof.pet_rules(turn.values))
+    turn.pet.new_egg(turn.now)
+    turn.keeper.care_from = {}
+    turn.keeper.next_baby = _next_baby(turn.pet)
+    turn.keeper.round_seed = ''
+
+
+def _feed(turn, data):
+    kind = data.get('kind')
+    if kind not in ('sun', 'moon'):
+        raise GameError('Choose a sun drop or a moon drop.')
+    _use(turn, {'item': f'{kind}_drop'})
+
+
+def _wipe(turn, data):
+    _use(turn, {'item': 'cloth'})
+
+
+def _light(turn, data):
+    on = data.get('on')
+    if not isinstance(on, bool):
+        raise GameError('The light can only be on or off.')
+    turn.need_pet()
+    recent = [line for line in turn.keeper.care_log if line[1] == 'light' and line[0] > turn.now - 60]
+    if len(recent) >= LIGHTS_PER_MINUTE:
+        raise GameError('The light needs a short rest. Try again in a minute.')
+    if turn.do('light', on)[0]:
+        turn.events.append('light')
+
+
+# Why a pet does not take an item.
+REFUSED = {
+    'sun_drop': 'Your pet is full right now.', 'moon_drop': 'Your pet is full right now.',
+    'big_sun': 'Your pet is full right now.', 'big_moon': 'Your pet is full right now.',
+    'cloth': 'Your pet is clean already.', 'soft_brush': 'Your pet is clean already.',
+    'night_timer': 'A night timer is running already.',
+}
+EVENTS = {'sun_drop': 'fed_sun', 'moon_drop': 'fed_moon', 'cloth': 'wiped'}
+
+
+def _use(turn, data):
+    item = data.get('item')
+    if not isinstance(item, str) or item not in rules.ITEMS:
+        raise GameError('There is no such item.')
+    turn.need_pet()
+    turn.need(item)
+    happened = []
+    if item == 'spark_net':
+        if turn.keeper.net_armed:
+            raise GameError(f'{rules.ITEMS[item][0]}: one is ready for your next round already.')
+        turn.keeper.net_armed = True
+    else:
+        done, happened = turn.do('use', item)
+        if not done:
+            raise GameError(REFUSED[item])
+    turn.take(item)
+    turn.events += [EVENTS.get(item, f'used_{item}'), *happened]
+
+
+def _round_start(turn, data):
+    size = [data.get('width'), data.get('height')]
+    if any(type(side) is not int or not MIN_SIDE <= side <= MAX_SIDE for side in size):
+        raise GameError('The game does not fit in this window. Make it larger or smaller and try again.')
+    turn.need_pet()
+    if turn.pet.is_asleep():
+        raise GameError('Your pet is asleep. Play again in the morning.')
+    if not turn.pet.can_play():
+        raise GameError('Your pet is as happy as can be. Play again a little later.')
+    keeper = turn.keeper
+    keeper.round_seed = secrets.token_hex(32)
+    keeper.round_started_at = datetime.fromtimestamp(turn.now, datetime_timezone.utc)
+    keeper.round_size = size
+    keeper.round_net = keeper.net_armed
+    keeper.net_armed = False
+
+
+ACTIONS = {
+    'hatch': _hatch, 'new_egg': _new_egg, 'feed': _feed, 'wipe': _wipe, 'light': _light, 'use': _use,
+    'round_start': _round_start,
+}
+
+
+# The end of a round
+
+def _end_round(garden, user, data):
+    """Play the round again to find its score, and count it. The state also has the "round_result"."""
+    # A long round takes a moment to play again, so that is done before anything is locked.
+    played = keeper_for(garden, user)
+    if not played.round_seed:
+        raise GameError('There is no round being played.')
+    score, problem = _play_again(played, data)
+    with transaction.atomic():
+        turn = _Turn(locked_keeper(garden, user))
+        turn.need_open()
+        keeper = turn.keeper
+        if keeper.round_seed != played.round_seed:
+            raise GameError('There is no round being played.')
+        keeper.round_seed = ''
+        counted = 0 if problem else turn.count_lights(score)
+        if counted:
+            _add_round(turn, played.round_seed, data, score, counted)
+        # A pet that fell asleep before the end missed the fun, but what was caught still counts.
+        if not problem and turn.do('play', None)[0]:
+            turn.events.append('played')
+        turn.save()
+        result = turn.state()
+    if problem:
+        raise GameError(problem)
+    result['round_result'] = {
+        'score': score, 'counted': counted, 'earned': proof.plain(counted * turn.values['per_catch']),
+    }
+    return turn.events, result
+
+
+def _play_again(keeper, data):
+    """The score of a round, or (0, why it does not count)."""
+    width, height = keeper.round_size
+    taps, end = data.get('taps'), data.get('end')
+    if proof.round_problem(width, height, taps, end):
+        return 0, 'The game could not read this round, so it does not count.'
+    if end > proof.ticks_allowed(keeper.round_started_at.timestamp(), timezone.now().timestamp()):
+        return 0, 'This round was faster than time passes, so it does not count.'
+    try:
+        return replay(keeper.round_seed, width, height, keeper.round_net, taps, end).score, ''
+    except RoundError:
+        return 0, 'This round could not be played again, so it does not count.'
+
+
+def _add_round(turn, seed, data, score, counted):
+    keeper = turn.keeper
+    width, height = keeper.round_size
+    amount = proof.sats(counted * turn.values['per_catch'])
+    ProofEntry.objects.create(keeper=keeper, kind=ProofEntry.KIND_ROUND, amount_sats=amount, data={
+        'seed': seed, 'width': width, 'height': height, 'net': keeper.round_net,
+        'started': keeper.round_started_at.timestamp(), 'ended': turn.now,
+        'taps': data['taps'], 'end': data['end'], 'score': score, 'counted': counted,
+    })
+    keeper.earned_sats += amount

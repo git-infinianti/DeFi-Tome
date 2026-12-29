@@ -1,0 +1,95 @@
+"""What an admin chooses when creating a game. Fixed from then on, so that nobody's rewards change halfway.
+
+Defaults are those of Quibloom 0.6.0, for a coin of which a player earns about a hundred a day.
+Amounts of the coin are Decimal in Python and strings in the database.
+"""
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+from . import rules
+
+COIN, WHOLE, PERCENT, YES_NO = 'coin', 'whole', 'percent', 'yes_no'
+
+
+@dataclass(frozen=True)
+class Option:
+    key: str
+    group: str
+    label: str
+    kind: str
+    default: object
+    low: object = 0
+    high: object = 1_000_000
+    help: str = ''
+
+
+REWARDS, SHOP, PET = 'Rewards', 'Shop', 'Pet'
+
+OPTIONS = (
+    Option('care_per_hour', REWARDS, 'Good care, per hour', COIN, Decimal(2),
+           help='All of it while the four needs average 100, half at 50, and nothing below 40.'),
+    Option('per_catch', REWARDS, 'Each light caught in a round', COIN, Decimal(1),
+           help='A golden light counts as three.'),
+    Option('catches_per_day', REWARDS, 'Lights that count per player and day', WHOLE, 200, 0, 100_000,
+           help='Catches above this are for fun only.'),
+    Option('grown_bonus', REWARDS, 'When a baby grows up after good care', COIN, Decimal(100)),
+    Option('min_collect', REWARDS, 'Smallest amount to collect', COIN, Decimal(10), Decimal('0.00000001')),
+    Option('free_fees_per_day', REWARDS, 'Network fees the game pays per player and day', WHOLE, 20, 0, 1000,
+           help='After that, or when the fund has no EVR, players pay their own.'),
+    *(Option(f'price_{item}', SHOP, rules.ITEMS[item][0], COIN, Decimal(price), Decimal('0.00000001'),
+             help=rules.ITEMS[item][1]) for item, price in rules.PRICES.items()),
+    Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, 50, 0, 100,
+           help='The rest goes back to the reward fund.'),
+    Option('daily_gift', PET, 'Free drops and a cloth every day', YES_NO, True),
+    Option('needs_speed', PET, 'How fast needs drop', PERCENT, 100, 25, 400, help='100 is the normal speed.'),
+    Option('grow_hours', PET, 'Hours until a baby grows up', WHOLE, 72, 1, 720),
+    Option('leave_hours', PET, 'Hours of neglect before a pet leaves', WHOLE, 24, 2, 240,
+           help='The clock runs while two or more needs are empty.'),
+)
+BY_KEY = {option.key: option for option in OPTIONS}
+
+
+class OptionError(ValueError):
+    """The message is shown to the admin."""
+
+
+def defaults():
+    return {option.key: option.default for option in OPTIONS}
+
+
+def read(values, units):
+    """Options typed into the form (key -> text), checked. units: decimal places of the coin."""
+    return {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
+
+
+def _read_one(option, value, units):
+    if option.kind == YES_NO:
+        return value in (True, 'on', '1', 'true')
+    try:
+        number = Decimal(str(value if value is not None else '').strip())
+    except InvalidOperation:
+        raise OptionError(f'{option.label}: enter a number.') from None
+    if not number.is_finite() or not option.low <= number <= option.high:
+        raise OptionError(f'{option.label}: enter a number from {option.low:f} to {option.high:,}.'
+                          if isinstance(option.low, Decimal) else
+                          f'{option.label}: enter a number from {option.low} to {option.high:,}.')
+    if option.kind != COIN:
+        if number != int(number):
+            raise OptionError(f'{option.label}: enter a whole number.')
+        return int(number)
+    if number != round(number, units):
+        raise OptionError(
+            f'{option.label}: this coin only comes in whole numbers.' if units == 0
+            else f'{option.label}: this coin has at most {units} decimal places.'
+        )
+    return number
+
+
+def to_json(values):
+    return {key: f'{value:f}' if isinstance(value, Decimal) else value for key, value in values.items()}
+
+
+def from_json(stored):
+    return {
+        option.key: Decimal(stored[option.key]) if option.kind == COIN else stored[option.key] for option in OPTIONS
+    }

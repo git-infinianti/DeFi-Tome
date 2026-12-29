@@ -1,0 +1,551 @@
+"""Collecting coins with a proof of game, and paying with them. The network is replaced by a small ledger."""
+from datetime import timedelta
+from decimal import Decimal
+from io import StringIO
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.core.management import call_command
+from django.test import TestCase
+
+from Media.kubo_api import StorageUnavailable
+from Practice.actions import fail_action, refresh_actions
+from Practice.chain import EVR, AtomicTransaction, NodeUnavailable, Output, Party, PracticeError, to_amount, to_sats
+from Practice.models import ChainAction, PracticeIssuer
+from Wallet.models import UserWallet, WalletAddress
+from Wallet.rpc import TRANSACTION_ABSENT, BroadcastUncertain, TransactionRejected
+
+from . import coin, game, options, proof
+from .models import Garden, Keeper, Order, Payout, ProofEntry
+from .test_game import NOON
+from .test_round import play
+
+SPARK, APPLES = 'PRACTICE/SPARK', 'APPLES'
+CID = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+FEE = Decimal('0.01')
+AHEAD = TransactionRejected('txn-mempool-conflict')
+
+
+class CoinTestCase(TestCase):
+    def setUp(self):
+        self.anna = User.objects.create_user('anna')
+        self.ben = User.objects.create_user('ben')
+        self.staff = User.objects.create_user('staff', is_staff=True)
+        self.site = UserWallet.objects.create(user=User.objects.create_user('site'), name='site', entropy='00' * 16)
+        PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.address('treasury'))
+        self.units = {APPLES: 2}
+        self.stored = []
+        # (address, coin) -> satoshis, and what the network answers to the next transactions.
+        self.ledger = {
+            ('staff', EVR): to_sats(500), ('staff', APPLES): to_sats(1000), ('treasury', 'PRACTICE!'): to_sats(1),
+        }
+        self.answers = []
+        self.signed = {}
+        self.payers = []
+        test = self
+
+        def build(transaction):
+            _picked, payer_evr = transaction._collect()
+            transaction._pick(transaction.payer, EVR, payer_evr + to_sats(FEE))
+            txid = f'{len(test.signed) + 1:064x}'
+            test.signed[txid] = transaction
+            return {'txid': txid, 'signed': txid, 'fee': FEE}
+
+        for target, stand_in in {
+            'Practice.chain.AtomicTransaction.build': build,
+            'Practice.chain.spendable_outputs': self.outputs,
+            'Practice.chain.call': self.call,
+            'Practice.actions.submit_signed_transaction': self.submit,
+            'Practice.actions.lookup_transaction': lambda txid: TRANSACTION_ABSENT,
+            'Practice.actions.confirmations': lambda txid: None,
+            'Quibloom.coin.spendable_outputs': self.outputs,
+            'Quibloom.coin.user_party': lambda user: Party({user.username: 'key'}, user.username),
+            'Quibloom.coin.user_addresses': lambda user: [user.username],
+            'Quibloom.coin.new_vault': lambda: self.address(f'pot{Garden.objects.count() + 1}'),
+            'Quibloom.coin.store_asset_metadata': self.store,
+            'Quibloom.coin._resolve_fee_satoshis': lambda *args: to_sats(FEE),
+            'Quibloom.coin.publish_metadata': self.publish,
+            'Quibloom.coin.call': self.call,
+            'Quibloom.coin._resolve_burn_address': lambda key: 'burn',
+        }.items():
+            patcher = patch(target, stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    # ---------- The stand-in for the network ----------
+
+    def address(self, name):
+        return WalletAddress.objects.create(
+            wallet=self.site, network_mode='testnet', address=name, wif='key',
+            account=0, index=WalletAddress.objects.count(), is_change=False,
+        )
+
+    def outputs(self, addresses, asset):
+        return [
+            Output(address, 0, address, asset, sats)
+            for (address, name), sats in self.ledger.items() if name == asset and address in addresses and sats
+        ]
+
+    def call(self, method, coin_name):
+        self.assertEqual(method, 'getassetdata')
+        if coin_name in self.units:
+            return {'name': coin_name, 'units': self.units[coin_name], 'amount': 1000}
+
+    def store(self, document):
+        self.stored.append(document)
+        return CID
+
+    def publish(self, asset, **metadata):
+        self.metadata = metadata
+        return 'cid'
+
+    def submit(self, txid):
+        answer = self.answers.pop(0) if self.answers else None
+        if answer is not None:
+            raise answer
+        transaction = self.signed[txid]
+        self.payers.append(transaction.payer.change)
+        moves = [(sender.change, to, asset, sats) for sender, to, asset, sats, *_rest in transaction.moves]
+        if transaction.issue:
+            self.units[transaction.issue['name']] = transaction.issue['units']
+            self.add(transaction.issue['to'], transaction.issue['name'], to_sats(transaction.issue['quantity']))
+        for sender, to, asset, sats in moves:
+            self.add(sender, asset, -sats)
+            self.add(to, asset, sats)
+        self.add(transaction.payer.change, EVR, -to_sats(FEE))
+
+    def add(self, address, asset, sats):
+        self.ledger[address, asset] = self.ledger.get((address, asset), 0) + sats
+
+    # ---------- Helpers ----------
+
+    def held(self, address, asset=SPARK):
+        return to_amount(self.ledger.get((address, asset), 0))
+
+    def confirm(self):
+        ChainAction.objects.filter(status=ChainAction.STATUS_SENT).update(status=ChainAction.STATUS_CONFIRMED)
+
+    def create(self, fees='10', **changes):
+        values = {**options.to_json(options.defaults()), **changes.pop('options', {})}
+        garden = coin.create_garden(self.staff, **{'title': 'Meadow', 'coin_choice': 'new', 'options': values, **changes})
+        self.confirm()
+        if fees:
+            coin.fund_fees(self.staff, garden, fees)
+            self.confirm()
+        self.payers.clear()
+        return garden
+
+    def orchard(self, deposit='500', **changes):
+        """A game with an existing coin that has 2 decimal places."""
+        return self.create(title='Orchard', coin_choice='existing', coin=APPLES, deposit=deposit, **changes)
+
+    def keeper(self, user, garden=None):
+        return game.keeper_for(garden or self.garden, user)
+
+    def earn(self, user, amount, garden=None):
+        keeper = self.keeper(user, garden)
+        sats = to_sats(amount)
+        ProofEntry.objects.create(keeper=keeper, kind=ProofEntry.KIND_ROUND, amount_sats=sats, data={})
+        Keeper.objects.filter(pk=keeper.pk).update(earned_sats=keeper.earned_sats + sats)
+
+    def earned(self, user, garden=None):
+        return to_amount(self.keeper(user, garden).earned_sats)
+
+    def open_entries(self, user, garden=None):
+        return proof.open_entries(self.keeper(user, garden)).count()
+
+    def bag(self, user, item):
+        return self.keeper(user).bag.get(item, 0)
+
+    def give(self, user, amount, asset=SPARK):
+        self.add('bank', asset, -to_sats(amount))
+        self.add(user.username, asset, to_sats(amount))
+
+    def resolve_later(self):
+        """Look again at open transactions, long after they were sent."""
+        with patch('Practice.actions.STILL_SENDING', timedelta(minutes=-1)):
+            refresh_actions()
+
+    def refuses(self, text, function, *args):
+        with self.assertRaisesMessage(PracticeError, text):
+            function(*args)
+
+
+class CreateTests(CoinTestCase):
+    def test_a_new_coin_goes_to_the_fund(self):
+        garden = coin.create_garden(
+            self.staff, title=' The  Meadow ', coin_choice='new', new_name='glow', new_supply='5000', new_units='1',
+            options=options.to_json({**options.defaults(), 'per_catch': Decimal('0.5')}),
+        )
+        self.assertEqual(
+            (garden.title, garden.coin, garden.coin_name, garden.units, garden.is_new_coin, garden.status),
+            ('The Meadow', 'PRACTICE/GLOW', 'Glow', 1, True, Garden.STATUS_SETTING_UP),
+        )
+        self.assertEqual(garden.rules['per_catch'], Decimal('0.5'))
+        self.assertEqual(self.held('pot1', 'PRACTICE/GLOW'), 5000)
+        terms = self.metadata['terms']
+        self.assertEqual((terms['fund'], terms['options'], terms['rules_hash']), ('pot1', garden.options, garden.rules_hash))
+        self.assertEqual(garden.rules_hash, proof.rules_hash(garden.options, garden.coin))
+        self.refuses('being set up', coin.require_open, garden)
+        self.confirm()
+        self.assertEqual(coin.require_open(garden).status, Garden.STATUS_OPEN)
+
+    def test_an_existing_coin_is_deposited(self):
+        garden = self.orchard()
+        self.assertEqual((garden.coin_name, garden.units, garden.is_new_coin, garden.metadata_cid), (APPLES, 2, False, ''))
+        self.assertEqual(self.held('pot1', APPLES), 500)
+        coin.deposit(self.staff, garden, '12.5')
+        self.assertEqual(self.held('pot1', APPLES), Decimal('512.5'))
+
+    def test_what_cannot_be_created(self):
+        self.create()
+        for changes, message in (
+            ({'title': ' '}, 'title'), ({'title': 'meadow'}, 'already is a game'),
+            ({'coin_choice': ''}, 'Choose a new coin'),
+            ({}, 'already exists'), ({'new_name': '1X'}, 'name of the coin'), ({'new_name': 'A__B'}, 'name of the coin'),
+            ({'new_name': 'X' * 14}, 'name of the coin'),
+            ({'new_name': 'GLOW', 'new_supply': '1.5'}, 'number of coins'),
+            ({'new_name': 'GLOW', 'new_supply': '21000000001'}, 'number of coins'),
+            ({'new_name': 'GLOW', 'new_units': '9'}, 'decimal'),
+            ({'new_name': 'GLOW', 'options': {'per_catch': '0.5'}}, 'whole numbers'),
+            ({'coin_choice': 'existing', 'coin': ''}, 'Choose a coin'),
+            ({'coin_choice': 'existing', 'coin': 'X#1'}, 'ordinary coin'),
+            ({'coin_choice': 'existing', 'coin': APPLES}, 'more than zero'),
+            ({'coin_choice': 'existing', 'coin': APPLES, 'deposit': '1.001'}, '2 decimal places'),
+            ({'coin_choice': 'existing', 'coin': APPLES, 'deposit': '5000'}, 'You need 5000 APPLES'),
+        ):
+            with self.subTest(changes):
+                self.refuses(message, lambda: self.create(**{'title': 'Other', **changes}))
+        self.assertEqual(Garden.objects.count(), 1)
+
+    def test_a_refused_game_frees_its_title(self):
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', self.create)
+        failed = Garden.objects.get()
+        self.assertEqual(failed.status, Garden.STATUS_FAILED)
+        self.refuses('could not be set up', coin.collect, failed, self.anna)
+        self.assertEqual(self.create().title, 'Meadow')
+
+    def test_only_a_new_coin_needs_the_practice_area(self):
+        PracticeIssuer.objects.all().delete()
+        self.refuses('practice area is not set up', self.create)
+        self.assertEqual(self.orchard().coin, APPLES)
+
+    def test_stats(self):
+        garden = self.orchard()
+        self.give(self.anna, 100, APPLES)
+        coin.buy(garden, self.anna, {'cloth': 2})
+        self.earn(self.ben, '12.5', garden)
+        coin.collect(garden, self.ben)
+        self.confirm()
+        self.assertEqual(coin.garden_stats(garden), {
+            'supply': 1000, 'pot': Decimal('493.5'), 'burned': 6, 'paid_out': Decimal('12.5'),
+            'fee_evr': 10 - 2 * FEE, 'players': 2,
+        })
+        self.assertEqual(coin.wallet_amount(garden, self.anna), 88)
+
+
+class CollectTests(CoinTestCase):
+    def setUp(self):
+        super().setUp()
+        self.garden = self.create()
+
+    def test_a_payout_carries_its_proof(self):
+        self.earn(self.anna, 12)
+        self.earn(self.anna, 8)
+        payout = coin.collect(self.garden, self.anna)
+        self.assertEqual((payout.amount, payout.proof_cid, payout.fee_paid_by_game), (20, CID, True))
+        self.assertEqual(self.held('anna'), 20)
+        self.assertEqual((payout.entries.count(), self.open_entries(self.anna), self.earned(self.anna)), (2, 0, 0))
+        self.assertEqual(self.stored, [payout.proof])
+        self.assertEqual((payout.proof['to'], payout.proof['amount']), ('anna', '20'))
+        *_rest, message, _expires = list(self.signed.values())[-1].moves[0]
+        self.assertEqual(message, CID)
+        self.refuses('from 10 Spark on', coin.collect, self.garden, self.anna)
+
+    def test_a_real_round_and_real_care(self):
+        moment = [NOON]
+        with patch('Quibloom.game.timezone.now', lambda: moment[0]):
+            game.act(self.garden, self.anna, 'hatch', {'utc_offset': 0})
+            moment[0] += timedelta(hours=5)
+            drawn = game.act(self.garden, self.anna, 'round_start', {'width': 300, 'height': 400})[1]['round']
+            played = play(drawn['seed'], drawn['width'], drawn['height'], drawn['net'], every=12)
+            moment[0] += timedelta(seconds=played.clock / 60 + 1)
+            game.act(self.garden, self.anna, 'round_end', {'taps': played.taps, 'end': played.clock})
+            payout = coin.collect(self.garden, self.anna)
+        ok, findings = proof.check_proof(payout.proof)
+        self.assertTrue(ok, findings)
+        self.assertEqual({entry['kind'] for entry in payout.proof['entries']}, {'care', 'round'})
+        self.assertGreater(self.earned(self.anna), 0)
+
+    def test_without_ipfs_nothing_is_paid(self):
+        self.earn(self.anna, 50)
+        with patch('Quibloom.coin.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.refuses('stays yours', coin.collect, self.garden, self.anna)
+        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna), self.held('anna')), (50, 1, 0))
+
+    def test_a_refused_payout_gives_everything_back_once(self):
+        self.earn(self.anna, 50)
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', coin.collect, self.garden, self.anna)
+        for _again in range(2):
+            self.assertEqual((self.earned(self.anna), self.open_entries(self.anna), self.held('anna')), (50, 1, 0))
+            fail_action(Payout.objects.get().action, 'again')
+        coin.collect(self.garden, self.anna)
+        self.assertEqual(self.stored[0], self.stored[1])
+
+    def test_a_lost_answer_keeps_the_coins_aside(self):
+        self.earn(self.anna, 50)
+        self.answers = [BroadcastUncertain('lost'), TransactionRejected('no')]
+        self.assertEqual(coin.collect(self.garden, self.anna).action.status, ChainAction.STATUS_SENDING)
+        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna)), (0, 0))
+        self.refuses('from 10 Spark on', coin.collect, self.garden, self.anna)
+        self.resolve_later()
+        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna)), (50, 1))
+
+    def overtaken(self, meanwhile):
+        """Something happens after the proof was made, and before the payment is saved."""
+        build = AtomicTransaction.build
+
+        def slow(transaction):
+            with patch('Practice.chain.AtomicTransaction.build', build):
+                meanwhile()
+            return build(transaction)
+        return patch('Practice.chain.AtomicTransaction.build', slow)
+
+    def test_collecting_twice_at_once_pays_once(self):
+        self.earn(self.anna, 50)
+        with self.overtaken(lambda: coin.collect(self.garden, self.anna)):
+            self.refuses('already collected', coin.collect, self.garden, self.anna)
+        self.assertEqual((self.held('anna'), self.earned(self.anna), Payout.objects.count()), (50, 0, 1))
+
+    def test_collecting_only_what_was_left_over_pays_once(self):
+        self.earn(self.anna, 50)
+        self.ledger['pot1', SPARK] = to_sats(20)
+        coin.collect(self.garden, self.anna)
+        self.ledger['pot1', SPARK] = to_sats(100)
+        with self.overtaken(lambda: coin.collect(self.garden, self.anna)):
+            self.refuses('already collected', coin.collect, self.garden, self.anna)
+        self.assertEqual((self.held('anna'), self.earned(self.anna), Payout.objects.count()), (50, 0, 2))
+        self.assertEqual((self.stored[-1]['carried_in'], self.stored[-1]['entries']), ('30', []))
+
+    def test_what_is_earned_meanwhile_waits_for_the_next_proof(self):
+        self.earn(self.anna, 50)
+        with self.overtaken(lambda: self.earn(self.anna, 15)):
+            payout = coin.collect(self.garden, self.anna)
+        self.assertEqual((payout.amount, payout.entries.count()), (50, 1))
+        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna)), (15, 1))
+        self.assertEqual(coin.collect(self.garden, self.anna).proof['carried_in'], '0')
+
+    def test_someone_else_was_just_ahead(self):
+        self.earn(self.anna, 50)
+        self.answers = [AHEAD]
+        self.assertEqual(coin.collect(self.garden, self.anna).amount, 50)
+        self.assertEqual((self.held('anna'), self.earned(self.anna)), (50, 0))
+        self.earn(self.anna, 50)
+        self.answers = [AHEAD, AHEAD]
+        self.refuses('ahead of you', coin.collect, self.garden, self.anna)
+        self.assertEqual(self.earned(self.anna), 50)
+
+    def test_an_almost_empty_fund(self):
+        self.earn(self.anna, 50)
+        self.ledger['pot1', SPARK] = to_sats(30)
+        payout = coin.collect(self.garden, self.anna)
+        self.assertEqual((payout.amount, payout.proof['carried_out']), (30, '20'))
+        self.assertEqual(self.earned(self.anna), 20)
+        self.refuses('fund is empty', coin.collect, self.garden, self.anna)
+
+    def test_what_the_coin_cannot_be_split_into_is_kept(self):
+        garden = self.orchard()
+        self.earn(self.anna, '12.34567891', garden)
+        payout = coin.collect(garden, self.anna)
+        self.assertEqual((payout.amount, payout.proof['carried_out']), (Decimal('12.34'), '0.00567891'))
+        self.assertEqual(self.earned(self.anna, garden), Decimal('0.00567891'))
+        self.assertEqual(self.held('anna', APPLES), Decimal('12.34'))
+
+    def test_games_are_separate(self):
+        garden = self.orchard()
+        self.earn(self.anna, 50, garden)
+        self.refuses('You have earned 0 so far', coin.collect, self.garden, self.anna)
+        coin.collect(garden, self.anna)
+        self.assertEqual((self.held('anna'), self.held('anna', APPLES)), (0, 50))
+
+    def test_a_paused_game_still_pays(self):
+        self.earn(self.anna, 50)
+        coin.set_paused(self.garden, True)
+        self.refuses('is paused', coin.buy, self.garden, self.anna, {'cloth': 1})
+        self.assertEqual(coin.collect(self.garden, self.anna).amount, 50)
+        coin.set_paused(self.garden, False)
+        self.assertEqual(coin.require_open(self.garden), self.garden)
+
+    def test_many_small_payments_are_joined(self):
+        self.earn(self.anna, 50)
+        outputs = self.outputs
+
+        def pieces(addresses, asset):
+            if addresses == ['anna'] and asset == SPARK:
+                return [Output('small', index, 'anna', SPARK, to_sats(10)) for index in range(150)]
+            return outputs(addresses, asset)
+        with patch('Quibloom.coin.spendable_outputs', pieces), patch('Practice.chain.spendable_outputs', pieces):
+            coin.collect(self.garden, self.anna)
+        moves = [(sender.change, to, sats) for sender, to, _coin, sats, *_rest in list(self.signed.values())[-1].moves]
+        self.assertEqual(moves, [('pot1', 'anna', to_sats(50)), ('anna', 'anna', to_sats(1000))])
+
+
+class EvrGameTests(CoinTestCase):
+    def setUp(self):
+        super().setUp()
+        self.garden = self.create(coin_choice='existing', coin=EVR, deposit='20', fees='')
+
+    def test_the_proof_goes_in_a_note(self):
+        self.earn(self.anna, 15)
+        coin.collect(self.garden, self.anna)
+        sent = list(self.signed.values())[-1]
+        self.assertEqual((sent.moves[0][4], sent.note), ('', coin.cid_digest(CID)))
+        self.assertEqual(len(sent.note), 64)
+        self.assertEqual((self.held('anna', EVR), self.held('pot1', EVR)), (15, 5 - FEE))
+
+    def test_the_fund_keeps_enough_for_the_fee(self):
+        self.earn(self.anna, 50)
+        payout = coin.collect(self.garden, self.anna)
+        self.assertEqual((payout.amount, payout.fee_paid_by_game), (20 - FEE, True))
+        self.assertEqual(self.held('pot1', EVR), 0)
+
+    def test_buying_with_evr(self):
+        self.give(self.anna, 11, EVR)
+        coin.buy(self.garden, self.anna, {'cloth': 1})
+        self.assertEqual((self.held('anna', EVR), self.held('burn', EVR), self.held('pot1', EVR)), (5, 3, 23 - FEE))
+
+    def test_a_player_without_change_for_the_fee(self):
+        garden = self.create(
+            title='Own fees', coin_choice='existing', coin=EVR, deposit='20', fees='', options={'free_fees_per_day': 0},
+        )
+        self.give(self.anna, 6, EVR)
+        self.refuses('leaves it to its players', coin.buy, garden, self.anna, {'cloth': 1})
+
+
+class FeeTests(CoinTestCase):
+    def setUp(self):
+        super().setUp()
+        self.garden = self.create(options={'free_fees_per_day': 2})
+        self.earn(self.anna, 50)
+
+    def test_the_player_pays_when_the_fund_cannot(self):
+        self.ledger['pot1', EVR] = 0
+        self.refuses('has no test EVR left', coin.collect, self.garden, self.anna)
+        self.assertEqual((self.earned(self.anna), self.open_entries(self.anna)), (50, 1))
+        self.ledger['anna', EVR] = to_sats(1)
+        self.assertFalse(coin.collect(self.garden, self.anna).fee_paid_by_game)
+        self.assertEqual(self.payers, ['anna'])
+
+    def test_free_fees_run_out_for_one_player(self):
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', coin.collect, self.garden, self.anna)
+        coin.collect(self.garden, self.anna)
+        coin.buy(self.garden, self.anna, {'cloth': 1})
+        self.refuses('already paid it 2 times', coin.buy, self.garden, self.anna, {'cloth': 1})
+        self.ledger['anna', EVR] = to_sats(1)
+        self.assertFalse(coin.buy(self.garden, self.anna, {'cloth': 1}).fee_paid_by_game)
+        self.earn(self.ben, 10)
+        self.assertTrue(coin.collect(self.garden, self.ben).fee_paid_by_game)
+        self.assertEqual(self.payers, ['pot1', 'pot1', 'anna', 'pot1'])
+
+    def test_no_answer_from_the_node_is_not_a_missing_fee(self):
+        with patch('Practice.chain.spendable_outputs', side_effect=NodeUnavailable('no answer')):
+            self.refuses('no answer', coin.collect, self.garden, self.anna)
+
+
+class BuyTests(CoinTestCase):
+    def setUp(self):
+        super().setUp()
+        self.garden = self.create()
+        self.give(self.anna, 10_000)
+        self.keeper(self.anna)
+
+    def buy(self, user, items, garden=None):
+        return coin.buy(garden or self.garden, user, items)
+
+    def test_half_is_burned_and_the_rest_goes_back(self):
+        pot = self.held('pot1')
+        order = self.buy(self.anna, {'sun_drop': 3, 'cloth': 2, 'spark_net': 0})
+        self.assertEqual((order.total, order.burned, order.items), (27, 13, {'sun_drop': 3, 'cloth': 2}))
+        self.assertIsNotNone(order.delivered_at)
+        self.assertEqual((self.held('burn'), self.held('pot1') - pot, self.held('anna')), (13, 14, 9973))
+        self.assertEqual((self.bag(self.anna, 'sun_drop'), self.bag(self.anna, 'cloth')), (7, 5))
+        coin.deliver_paid()
+        self.assertEqual(self.bag(self.anna, 'sun_drop'), 7)
+
+    def test_each_game_has_its_own_prices_and_burning(self):
+        for part, burned in ((0, 0), (100, Decimal('0.15')), (33, Decimal('0.04'))):
+            garden = self.create(
+                title=f'Burns {part}', coin_choice='existing', coin=APPLES, deposit='10',
+                options={'burn_percent': part, 'price_cloth': '0.15'},
+            )
+            self.give(self.anna, 1, APPLES)
+            before = self.held('burn', APPLES), self.held(garden.pot.address, APPLES)
+            order = self.buy(self.anna, {'cloth': 1}, garden)
+            self.assertEqual((order.total, order.burned), (Decimal('0.15'), burned))
+            self.assertEqual(self.held('burn', APPLES) - before[0], burned)
+            self.assertEqual(self.held(garden.pot.address, APPLES) - before[1], Decimal('0.15') - burned)
+
+    def test_what_cannot_be_bought(self):
+        for basket in (None, [], {'gold': 1}, {'cloth': -1}, {'cloth': 1.5}, {'cloth': True}, {'cloth': '1'}):
+            self.refuses('not for sale', self.buy, self.anna, basket)
+        self.refuses('Choose something', self.buy, self.anna, {'cloth': 0})
+        self.refuses('has room for 17 more', self.buy, self.anna, {'cloth': 18})
+        self.refuses('This costs 6 Spark, and you have 0', self.buy, self.ben, {'cloth': 1})
+        self.assertFalse(Order.objects.exists())
+
+    def test_a_refused_payment_delivers_nothing(self):
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', self.buy, self.anna, {'cloth': 1})
+        coin.deliver_paid()
+        self.assertEqual((self.bag(self.anna, 'cloth'), self.held('anna')), (3, 10_000))
+
+    def test_a_lost_answer_delivers_later_and_keeps_room(self):
+        self.answers = [BroadcastUncertain('lost')]
+        order = self.buy(self.anna, {'cloth': 17})
+        self.assertIsNone(order.delivered_at)
+        self.assertEqual(self.bag(self.anna, 'cloth'), 3)
+        self.refuses('no room for another', self.buy, self.anna, {'cloth': 1})
+        ChainAction.objects.filter(pk=order.action_id).update(status=ChainAction.STATUS_SENT)
+        coin.deliver_paid(user=self.ben)
+        coin.deliver_paid(self.orchard())
+        self.assertEqual(self.bag(self.anna, 'cloth'), 3)
+        coin.deliver_paid(self.garden, self.anna)
+        coin.deliver_paid()
+        self.assertEqual(self.bag(self.anna, 'cloth'), 20)
+
+    def test_items_wait_when_a_gift_filled_the_bag(self):
+        self.answers = [BroadcastUncertain('lost')]
+        order = self.buy(self.anna, {'cloth': 17})
+        ChainAction.objects.filter(pk=order.action_id).update(status=ChainAction.STATUS_CONFIRMED)
+        game.add_items(self.keeper(self.anna), {'cloth': 1})
+        coin.deliver_paid()
+        self.assertEqual(self.bag(self.anna, 'cloth'), 4)
+        game.remove_items(self.keeper(self.anna), {'cloth': 1})
+        coin.deliver_paid()
+        self.assertEqual(self.bag(self.anna, 'cloth'), 20)
+
+    def test_a_payment_that_fails_after_all_takes_the_items_back(self):
+        order = self.buy(self.anna, {'cloth': 5, 'spark_net': 1})
+        game.remove_items(self.keeper(self.anna), {'cloth': 6})
+        fail_action(order.action, 'lost')
+        fail_action(order.action, 'lost')
+        self.assertEqual((self.bag(self.anna, 'cloth'), self.bag(self.anna, 'spark_net')), (0, 0))
+        coin.deliver_paid()
+        self.assertEqual(self.bag(self.anna, 'spark_net'), 0)
+
+    def test_the_command_settles_everything(self):
+        self.answers = [None, BroadcastUncertain('lost')]
+        values = options.to_json(options.defaults())
+        garden = coin.create_garden(
+            self.staff, title='New', coin_choice='existing', coin=APPLES, deposit='5', options=values,
+        )
+        self.buy(self.anna, {'cloth': 1})
+        with patch('Practice.actions.confirmations', return_value=1):
+            out = StringIO()
+            call_command('refresh_quibloom', stdout=out)
+        garden.refresh_from_db()
+        self.assertEqual((garden.status, self.bag(self.anna, 'cloth')), (Garden.STATUS_OPEN, 4))
+        self.assertIn('0 games are being set up, and 0 purchases', out.getvalue())
