@@ -21,6 +21,7 @@ from django.views.decorators.http import require_GET
 from Casino.age import adults_only
 from Practice.actions import refresh_actions
 from Practice.page import practice_view
+from Quibloom.network import evr_name
 
 from . import bank, play
 from .api import round_answer
@@ -142,6 +143,11 @@ def _config(game, **more):
     }
 
 
+def _jackpot(house):
+    """The EVR that any slot machine can pay now, to read. Nothing while there is too little."""
+    return plain(coins(play.jackpot(house)).quantize(Decimal('0.01'), ROUND_DOWN)) if play.jackpot(house) else None
+
+
 def _purses(seat):
     """What a player won in other coins and did not move to their wallet yet."""
     return [(purse.coin_name, _short(purse.balance_sats)) for purse in seat.purses.filter(balance_sats__gt=0)] if seat else []
@@ -168,6 +174,7 @@ def home(request, house_id):
         **_bar(house, seat, 'lucky'), 'groups': _groups(cabinets), 'is_paused': house.status == House.STATUS_PAUSED,
         'is_setting_up': house.status == House.STATUS_SETTING_UP, 'min_bet': house.rules['min_bet'], 'purses': _purses(seat),
         'has_chips': bool(seat and seat.balance_sats), 'open_round': open_round,
+        'jackpot': _jackpot(house), 'jackpot_odds': house.rules['jackpot_odds'],
         'open_game': open_round and BY_SLUG[open_round.game],
     })
 
@@ -207,8 +214,8 @@ def _show_game(request, house, one, at=None):
     return render(request, 'lucky/game.html', {
         **_bar(house, seat, one.slug), **about(one, at), 'odds_url': reverse('lucky_odds', args=[house.pk]), 'machine': at,
         'name': at.title if at else one.name, 'pool': at and _short(at.pool_sats),
-        'config': _config(one, place=f'{house.pk}-{at.pk}' if at else str(house.pk), coin=house.coin_name, urls=urls, machine=at and at.pk),
-        'others': others,
+        'config': _config(one, place=f'{house.pk}-{at.pk}' if at else str(house.pk), coin=house.coin_name, urls=urls, machine=at and at.pk, evr=evr_name(house.network_mode)),
+        'others': others, 'jackpot': at and _jackpot(house), 'jackpot_odds': house.rules['jackpot_odds'],
     })
 
 
@@ -268,6 +275,7 @@ def _row(one):
         'round': one, 'name': one.machine.title if one.machine else BY_SLUG[one.game].name, 'staked': coins(one.staked_sats),
         'paid': coins(one.paid_sats), 'paid_coin': one.paid_coin_name, 'pays_chips': one.pays_chips,
         'difference': coins(one.paid_sats - one.staked_sats) if one.pays_chips else None, 'can_check': one.book.revealed_at is not None,
+        'jackpot': coins(one.jackpot_sats or 0),
     }
 
 

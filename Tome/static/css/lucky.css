@@ -529,3 +529,9 @@ button.vp-card:hover { background: none; }
 @media (prefers-reduced-motion: reduce) {
     .reel.is-turning .strip { animation: none; }
 }
+
+/* ---------- The jackpot of all slot machines ---------- */
+
+.lucky-jackpot { display: flex; align-items: center; gap: 0.9rem; margin: 0 0 1.25rem; padding: 0.75rem 1rem; border: 1px solid var(--lucky-gold); border-radius: var(--app-radius-sm); text-align: left; }
+.lucky-jackpot img { flex: none; }
+.lucky-jackpot strong { display: block; color: var(--lucky-gold); font-size: 1.25rem; }

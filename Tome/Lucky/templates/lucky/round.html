@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}A round of {{ name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% if config %}{% include "lucky/_game_scripts.html" %}{% endif %}{% endblock %}
 {% block content %}
@@ -21,6 +21,7 @@
                 <dl class="lucky-facts">
                     <div><dt>Bet{% if staked != bet %}, with every raise{% endif %}</dt><dd>{{ staked|amount }} {{ coin }}</dd></div>
                     <div><dt>Got back</dt><dd>{{ paid|amount }} {{ paid_coin }}</dd></div>
+                    {% if jackpot %}<div><dt>And the jackpot</dt><dd>{{ jackpot|amount }} {% evr %}</dd></div>{% endif %}
                     {% if pays_chips %}<div><dt>Difference</dt><dd>{% if difference < 0 %}{{ gap|amount }} less{% elif difference > 0 %}{{ gap|amount }} more{% else %}None{% endif %}</dd></div>{% endif %}
                 </dl>
                 {% if moves %}<h3>What was done</h3><ol class="lucky-moves">{% for move in moves %}<li>{{ move }}</li>{% endfor %}</ol>{% endif %}

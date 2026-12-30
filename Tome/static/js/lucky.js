@@ -282,6 +282,8 @@ window.Lucky = (() => {
         function showPool() {
             const shown = find('pool');
             if (shown && state.machine) shown.textContent = amount(toSats(state.machine.pool));
+            const jackpot = find('jackpot');
+            if (jackpot) jackpot.textContent = amount(toSats(state.jackpot) / 1000000n * 1000000n);
         }
 
         function clearResult() {
@@ -392,6 +394,11 @@ window.Lucky = (() => {
             result.className = isWin ? 'is-win' : '';
             result.textContent = [game.verdict?.(round), moneyText(round)].filter(Boolean).join(' ');
             const parts = [];
+            if (round.jackpot) {
+                parts.push(el('p', {className: 'lucky-jackpot is-won'}, sprite('crown', 48), el('span', {},
+                    el('strong', {textContent: `You won the jackpot of ${amount(toSats(round.jackpot))} ${config.evr}!`}), ' ',
+                    el('a', {href: config.urls.cashier, textContent: 'Move it to your wallet at the cashier'}))));
+            }
             if (round.trophy) {
                 parts.push(el('p', {className: 'lucky-trophy'}, sprite('crown', 32), el('span', {},
                     `This is a rare result: ${round.trophy.title}. `,

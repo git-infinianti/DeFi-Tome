@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}My rounds at {{ house.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
 {% block content %}
@@ -28,7 +28,7 @@
         <tbody>{% for row in rows %}<tr>
             <td><a href="{% url 'lucky_round' row.round.pk %}">{{ row.name }}</a><small>{{ row.round.created_at|date:"M j, H:i" }}{% if not row.can_check %}, secret comes later{% endif %}</small></td>
             <td class="is-number">{{ row.staked|amount }}</td>
-            <td class="is-number{% if row.difference > 0 %} is-win{% endif %}">{{ row.paid|amount }}{% if not row.pays_chips %} {{ row.paid_coin }}{% endif %}</td>
+            <td class="is-number{% if row.difference > 0 %} is-win{% endif %}">{{ row.paid|amount }}{% if not row.pays_chips %} {{ row.paid_coin }}{% endif %}{% if row.jackpot %} <small>and the jackpot of {{ row.jackpot|amount }} {% evr %}</small>{% endif %}</td>
         </tr>{% endfor %}</tbody>
     </table></div>
     {% if page.paginator.num_pages > 1 %}

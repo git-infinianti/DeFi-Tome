@@ -1,9 +1,11 @@
 """The front room, the page of each game, and rounds to look back at."""
 from decimal import Decimal
 
-from Casino.models import PlayerSettings
 from django.test import SimpleTestCase
 from django.urls import reverse
+
+from Casino.models import PlayerSettings
+from Practice.chain import to_sats
 
 from . import floor, play
 from .games import BY_SLUG, GAMES
@@ -77,6 +79,20 @@ class FloorTests(BankTestCase):
         self.assertEqual(self.client.get(page).status_code, 302)
         self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': page}), page)
         self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': 'https://evil.example'}), reverse('dec_poker_lobby'))
+
+    def test_the_jackpot_is_shown_where_it_can_be_won(self):
+        self.assertNotContains(self.get('lucky', self.house.pk), 'Jackpot:')
+        till = self.house.pot
+        House.objects.filter(pk=self.house.pk).update(till=till, till_sats=to_sats('3482.7561'))
+        self.assertContains(self.get('lucky', self.house.pk), 'Jackpot: 3,482.75 test EVR')
+        self.give(self.house, 50)
+        House.objects.filter(pk=self.house.pk).update(till_sats=to_sats('3482.7561'))
+        self.client.force_login(self.anna)
+        machine = self.house.machines.first()
+        self.assertContains(self.get('lucky_machine', self.house.pk, machine.pk), 'data-jackpot>3,482.75<')
+        self.spin(self.house, '0.1')
+        Round.objects.update(jackpot_sats=to_sats('12.5'))
+        self.assertContains(self.get('lucky_rounds', self.house.pk), 'and the jackpot of 12.5 test EVR')
 
     def test_totals_are_of_every_round(self):
         self.give(self.house, 50)

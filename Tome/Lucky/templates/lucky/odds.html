@@ -14,6 +14,8 @@
 
     {% if jackpot %}{% include "lucky/_money_jackpot.html" %}{% endif %}
 
+    {% if house.daily_wheel.is_open %}<p class="lucky-note">The <a href="{% url 'lucky_daily' house.pk %}">daily wheel</a> shows its odds on its own page, because they change with what is left to win.</p>{% endif %}
+
     <nav aria-label="Games on this page"><ul class="money-index">
         {% for row in machines %}<li><a href="#{{ row.anchor }}">{{ row.name }}</a></li>{% endfor %}
         {% for row in games %}<li><a href="#{{ row.anchor }}">{{ row.name }}</a></li>{% endfor %}

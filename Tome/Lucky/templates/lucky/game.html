@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}{{ name }} at {{ house.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% include "lucky/_game_scripts.html" %}{% endblock %}
 {% block content %}
@@ -31,10 +31,12 @@
             <section class="lucky-card">
                 <h2>The prizes in this machine</h2>
                 <dl class="lucky-facts">
+                    {% if jackpot %}<div><dt>Jackpot</dt><dd><span data-jackpot>{{ jackpot|amount }}</span> {% evr %}</dd></div>{% endif %}
                     <div><dt>It pays</dt><dd>{{ machine.coin_name }}</dd></div>
                     <div><dt>In its pool now</dt><dd><span data-pool>{{ pool|amount }}</span></dd></div>
                 </dl>
                 <p class="lucky-note">Every prize comes out of this pool. {% if machine.pays_chips %}Bets go into it.{% else %}You bet {{ coin }}, and wins are paid in {{ machine.coin_name }}. You can move those to your wallet at the cashier.{% endif %} When the pool can't pay the biggest win any more, the machine closes by itself.</p>
+                {% if jackpot %}<p class="lucky-note">The jackpot belongs to all slot machines together. Each chip you bet is 1 chance in {{ jackpot_odds|amount }} to win all of it, on top of what the round pays.</p>{% endif %}
                 {% if machine.past_terms %}<p class="lucky-note">The settings of this machine were changed before. <a href="{{ odds_url }}#machine-{{ machine.pk }}">See what changed</a></p>{% endif %}
             </section>
             {% endif %}
