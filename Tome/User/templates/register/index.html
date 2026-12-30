@@ -24,6 +24,7 @@
             {% include "social_auth/buttons.html" %}
             <form method="POST" action="{% url 'register' %}" id="registerForm">
                 {% csrf_token %}
+                {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
 
                 <div class="form-group">
                     <label for="username">Username</label>
@@ -47,6 +48,7 @@
                 </div>
 
                 <button type="submit">Create account</button>
+                <small style="display: block; margin-top: 0.75rem; color: var(--app-muted)">By creating an account, you agree to the <a href="{% url 'terms' %}">terms of service</a>. The <a href="{% url 'privacy' %}">privacy policy</a> says what we keep about you.</small>
             </form>
 
             <div class="auth-links">

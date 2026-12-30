@@ -10,7 +10,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from User.models import SocialAccount
+from User.models import EmailVerification, SocialAccount
 from User.social_views import FLOW_SESSION_KEY, SIGNUP_SESSION_KEY
 
 
@@ -267,3 +267,77 @@ class AvailabilityTests(SocialAuthTestCase):
         with override_settings(GOOGLE_OAUTH_CLIENT_SECRET='', DISCORD_OAUTH_CLIENT_ID=''):
             self.assertNotContains(self.client.get(reverse('login')), 'Continue with')
             self.assertEqual(self.client.post(reverse('social_start', args=['google'])).status_code, 404)
+
+
+class DiscordRoleTests(SocialAuthTestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('holder', 'holder@example.com', PASSWORD)
+        EmailVerification.objects.create(user=self.user, is_verified=True)
+        self.url = reverse('discord_role')
+
+    def ask(self):
+        sent = self.client.post(self.url)
+        return {key: values[0] for key, values in parse_qs(urlsplit(sent['Location']).query).items()}
+
+    def come_back(self, sent, put=None, **query):
+        with (
+            patch('User.social_auth.requests.post', return_value=response({'access_token': 'token'})),
+            patch('User.social_auth.requests.put', return_value=put or response({})) as self.put,
+        ):
+            return self.client.get(
+                reverse('social_callback', args=['discord']), {'code': 'abc', 'state': sent['state'], **query}, follow=True,
+            )
+
+    def test_sends_only_the_two_facts(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(self.url), 'Continue with Discord')
+        sent = self.ask()
+        self.assertEqual(sent['scope'], 'role_connections.write')
+        self.assertEqual(sent['redirect_uri'], 'http://testserver/user/social/discord/callback/')
+        self.assertContains(self.come_back(sent), 'Go back to Discord')
+        self.assertEqual(
+            self.put.call_args.args[0],
+            'https://discord.com/api/v10/users/@me/applications/discord-id/role-connection',
+        )
+        self.assertEqual(self.put.call_args.kwargs['headers'], {'Authorization': 'Bearer token'})
+        self.assertEqual(self.put.call_args.kwargs['json'], {
+            'platform_name': 'DeFi Tome',
+            'metadata': {'email_confirmed': '1', 'member_since': self.user.date_joined.isoformat()},
+        })
+        # It is no way to sign in.
+        self.assertFalse(SocialAccount.objects.exists())
+
+    def test_unconfirmed_email(self):
+        EmailVerification.objects.update(is_verified=False)
+        self.client.force_login(self.user)
+        self.come_back(self.ask())
+        self.assertEqual(self.put.call_args.kwargs['json']['metadata']['email_confirmed'], '0')
+
+    def test_nothing_is_sent_when_refused_forged_or_signed_out(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.come_back(self.ask(), code=''), 'nothing changed')
+        self.put.assert_not_called()
+        self.assertContains(self.come_back(self.ask(), state='other'), 'expired')
+        self.put.assert_not_called()
+        sent = self.ask()
+        self.client.logout()
+        self.come_back(sent)
+        self.put.assert_not_called()
+
+    def test_failure_at_discord_is_explained(self):
+        self.client.force_login(self.user)
+        refusal = Mock(raise_for_status=Mock(side_effect=requests.HTTPError('403')))
+        with self.assertLogs('User.social_auth', 'WARNING'):
+            self.assertContains(self.come_back(self.ask(), put=refusal), 'Discord did not accept that')
+
+    def test_people_without_an_account_can_make_one_and_come_back(self):
+        login = self.client.get(self.url, follow=True)
+        self.assertRedirects(login, f'{reverse("login")}?next={self.url}')
+        self.assertContains(login, f'{reverse("register")}?next={self.url}')
+        self.assertContains(self.client.get(reverse('register'), {'next': self.url}), f'name="next" value="{self.url}"')
+
+    @override_settings(DISCORD_OAUTH_CLIENT_SECRET='')
+    def test_without_keys_it_says_so(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(self.url), 'not set up yet')
+        self.assertContains(self.client.post(self.url), 'not set up yet')

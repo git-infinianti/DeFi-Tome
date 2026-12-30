@@ -1,0 +1,25 @@
+{% extends "site/base.html" %}
+
+{% block title %}Discord role{% endblock %}
+
+{% block content %}
+    <div class="auth">
+        <div class="card">
+            <h1>Get your Discord role</h1>
+            {% if is_available %}
+            <p class="lead" style="margin-bottom: 1rem">Some Discord servers give a role to people with a DeFi Tome account. If you agree, we tell Discord:</p>
+            <ul style="margin-bottom: 1rem">
+                <li>whether your email address is confirmed</li>
+                <li>when you opened your account: {{ user.date_joined|date:"F j, Y" }}</li>
+            </ul>
+            <p style="margin-bottom: 1.25rem">Discord may show this on your profile. We don't send your username, email address or balance. If something changes later, come back here to send it again.</p>
+            <form method="post">
+                {% csrf_token %}
+                <button type="submit">Continue with Discord</button>
+            </form>
+            {% else %}
+            <p class="lead">This is not set up yet. The person who runs this site has to connect Discord first.</p>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

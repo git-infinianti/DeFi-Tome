@@ -20,6 +20,26 @@ Serve DeFi Tome over HTTPS when the bot runs on another machine, because the
 key is sent with every request. While `COMPANION_BOT_KEY` is empty the API
 answers 503 and the page says the companion is not available.
 
+## Linked roles
+
+A server can give a role to people with a DeFi Tome account. The person opens the role in
+Discord, comes to `/discord/role/`, signs in and agrees. The site then tells Discord whether
+their email address is confirmed and when they opened the account, and keeps no access. The
+facts are as old as that visit.
+
+1. Set up [Discord sign-in](SOCIAL_SIGN_IN.md#discord) with the application the bot uses.
+2. On that application's **General Information** page, fill in:
+   - **Linked Roles Verification URL**: `<site address>/discord/role/`
+   - **Terms of Service URL**: `<site address>/terms/`
+   - **Privacy Policy URL**: `<site address>/privacy/`
+   - **Interactions Endpoint URL**: leave it empty. The bot gets its commands another way, and
+     an address here would stop them.
+3. Restart the bot. It tells Discord what a role can ask for each time it starts.
+4. In a server, open **Server Settings > Roles**, pick a role, then **Links**, and add the application.
+
+`SITE_CONTACT` in `.env` is the address for questions shown on the terms and privacy pages. Those
+pages describe what this code does, so change them when that changes.
+
 ## API
 
 All paths are under `/api/v1/companion/` and need the `X-Companion-Key` header.

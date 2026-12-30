@@ -27,7 +27,7 @@
             </form>
 
             <div class="auth-links">
-                <p>New here? <a href="{% url 'register' %}">Create an account</a></p>
+                <p>New here? <a href="{% url 'register' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Create an account</a></p>
                 <p><a href="{% url 'wallet_login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Sign in with an Evrmore wallet</a></p>
             </div>
         </div>

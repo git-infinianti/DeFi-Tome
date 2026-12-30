@@ -1,0 +1,82 @@
+{% extends "site/base.html" %}
+
+{% block title %}Privacy policy{% endblock %}
+
+{% block styles %}{% include "site/legal_style.html" %}{% endblock %}
+
+{% block content %}
+    <div class="legal">
+        <div class="page-head">
+            <div>
+                <h1>Privacy policy</h1>
+                <p class="lead">What DeFi Tome and Evrmore Bot, its companion on Discord, know about you and who else sees it. Last changed on December 30, 2026.</p>
+            </div>
+        </div>
+
+        <section>
+            <h2>In short</h2>
+            <p>We keep what the site and the bot need to work. We don't sell it and we show no ads. What happens on the Evrmore network is public forever. "We" means the person who runs this site and this bot.</p>
+        </section>
+
+        <section>
+            <h2>What the site keeps</h2>
+            <ul>
+                <li><strong>Your account:</strong> username, email address, settings, and your password in a form that can't be read back.</li>
+                <li><strong>Your wallets:</strong> addresses, balances, and the keys and recovery words, which are stored encrypted. The site can open them, because it has to sign what you send.</li>
+                <li><strong>What you do here:</strong> swaps, orders, sales, items and files you make, posts, games, bets and results, and that you said you are 18 or older.</li>
+                <li><strong>Google or Discord, if you connect them:</strong> your ID there, and your email address or username. We don't keep access to those accounts.</li>
+                <li><strong>Other services, if you connect them:</strong> for example your SafeTrade keys, stored encrypted, and what SafeTrade says about your account.</li>
+                <li><strong>Technical details:</strong> your internet address and browser type can be recorded when you sign in with a wallet and in the server's logs.</li>
+            </ul>
+            <p>Your browser keeps cookies that keep you signed in and remember that it was used for your account, and a few game settings. We use no advertising or tracking cookies.</p>
+        </section>
+
+        <section>
+            <h2>What the Discord bot keeps</h2>
+            <ul>
+                <li><strong>Your Discord ID and username,</strong> to know which wallet is yours, and which DeFi Tome account if you link one.</li>
+                <li><strong>Your Discord wallet:</strong> its addresses, keys and recovery words. The bot stores these on our computer without encryption, so keep only small amounts there.</li>
+                <li><strong>A log</strong> of what was sent, to which address, and of errors, with your Discord ID and username.</li>
+            </ul>
+            <p>The bot works with commands. It does not keep the messages people write in servers. If you link your account, the bot can read your DeFi Tome username, balance, items and open trades. It can't spend from that wallet.</p>
+        </section>
+
+        <section>
+            <h2>Discord roles</h2>
+            <p>Some servers give a role to people with a DeFi Tome account. If you agree to that, we tell Discord two things: whether your email address is confirmed, and when you opened your account. Your username, email address and balance are not sent. Discord may show the two facts on your profile. We don't keep access to your Discord account. To take it back, remove the connection in Discord, under User Settings.</p>
+        </section>
+
+        <section>
+            <h2>What is public</h2>
+            <ul>
+                <li>Everything on the Evrmore network: addresses, amounts, items and messages. It can't be deleted, also not by us.</li>
+                <li>Files, pictures and item details stored on IPFS.</li>
+                <li>Your offers and sales, which can also be shown on other copies of DeFi Tome and in EvrLight apps. Sales for bitcoin show your username.</li>
+                <li>Your username and results on the arcade leaderboard, unless you hide yourself there. The weekly post on Discord shows wallet addresses instead.</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Who else receives something</h2>
+            <ul>
+                <li><strong>Google</strong> sends the fonts of these pages, so it sees your internet address. The bot also has Google draw the QR code of your deposit address.</li>
+                <li><strong>Discord,</strong> for everything you do with the bot there.</li>
+                <li><strong>Companies that carry our traffic and email,</strong> such as Cloudflare and our email provider.</li>
+                <li><strong>Services you choose to use,</strong> such as Google sign-in, SafeTrade or a Bitcoin wallet.</li>
+                <li><strong>Authorities,</strong> if the law requires it.</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>How long, and your choices</h2>
+            <p>We keep this information while your account or Discord wallet exists. You can remove Google and Discord in Settings, and use <code>/unlink</code> in Discord.</p>
+            <p>You can ask us for a copy of what we have about you, or to correct or delete it. Take your coins and items out first, because deleting a wallet here deletes its keys. We may keep what the law tells us to keep.</p>
+        </section>
+
+        <section>
+            <h2>Changes and questions</h2>
+            <p>If this policy changes, the date at the top changes too. The rules for using the site and the bot are in the <a href="{% url 'terms' %}">terms of service</a>.</p>
+            <p>Questions or requests? {% include "site/contact.html" %}</p>
+        </section>
+    </div>
+{% endblock %}

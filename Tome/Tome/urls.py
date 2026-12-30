@@ -18,12 +18,15 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from Casino.urls import moved_to
 from Lucky import elsewhere
-from User import views as user_views
+from User import social_views, views as user_views
 from Welcome.views import welcome_pool
 
 urlpatterns = [
     path('', user_views.home, name='home'),
     path('learn/', user_views.learn, name='learn'),
+    path('terms/', user_views.terms, name='terms'),
+    path('privacy/', user_views.privacy, name='privacy'),
+    path('discord/role/', social_views.discord_role, name='discord_role'),
     path('admin/', admin.site.urls),
     path('user/', include('User.urls')),
     path('wallet/', include('Wallet.urls')),

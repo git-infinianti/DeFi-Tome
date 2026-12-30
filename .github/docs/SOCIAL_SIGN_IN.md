@@ -46,6 +46,7 @@ also set `DJANGO_TRUST_PROXY_SSL_HEADER=True`, or the return address starts with
 - **Connecting and removing** a provider asks for the password.
 - Accounts are matched on the provider's permanent id, never on email or username.
 - Google and Discord tokens are used once and not stored.
+- The same Discord keys and return address serve [roles for people with an account](DISCORD_COMPANION.md#linked-roles).
 - Signing in with Discord does not link the [companion bot](DISCORD_COMPANION.md),
   which has its own one-time code.
 

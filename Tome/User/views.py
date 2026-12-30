@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import render, redirect
 from django.contrib.auth.models import User
 from django.contrib.auth import login as auth_login, authenticate, logout as auth_logout
@@ -329,6 +330,14 @@ def manage_evrmore_wallet_authentication(request):
 def learn(request):
     """Plain-English guide to the app, open to everyone."""
     return render(request, 'site/learn.html', {'welcome': pool_here()})
+
+
+def terms(request):
+    return render(request, 'site/terms.html', {'site_contact': settings.SITE_CONTACT})
+
+
+def privacy(request):
+    return render(request, 'site/privacy.html', {'site_contact': settings.SITE_CONTACT})
 
 
 def home(request):

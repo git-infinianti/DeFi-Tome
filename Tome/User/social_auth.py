@@ -136,13 +136,13 @@ def new_flow_secrets():
     }
 
 
-def authorization_url(provider, redirect_uri, flow):
+def authorization_url(provider, redirect_uri, flow, scope=None):
     digest = hashlib.sha256(flow['verifier'].encode()).digest()
     params = {
         'response_type': 'code',
         'client_id': provider.client_id,
         'redirect_uri': redirect_uri,
-        'scope': provider.scope,
+        'scope': scope or provider.scope,
         'state': flow['state'],
         'nonce': flow['nonce'],
         'code_challenge': base64.urlsafe_b64encode(digest).rstrip(b'=').decode(),
@@ -152,8 +152,8 @@ def authorization_url(provider, redirect_uri, flow):
     return f'{provider.authorize_url}?{urlencode(params)}'
 
 
-def fetch_identity(provider, code, redirect_uri, flow):
-    """Trade the one-time code for the person's identity at the provider."""
+def _with_tokens(provider, code, redirect_uri, flow, use):
+    """Trade the one-time code for tokens, and return what use makes of them. The tokens are not kept."""
     try:
         response = requests.post(
             provider.token_url,
@@ -169,7 +169,34 @@ def fetch_identity(provider, code, redirect_uri, flow):
             allow_redirects=False,
         )
         response.raise_for_status()
-        return provider.fetch_identity(provider, response.json(), flow['nonce'])
+        return use(response.json())
     except (requests.RequestException, jwt.PyJWTError, KeyError, TypeError, ValueError, AttributeError) as error:
         logger.warning('%s sign-in failed: %s: %s', provider.name, type(error).__name__, error)
         raise SocialAuthError(f'{provider.name} did not confirm the sign-in.') from error
+
+
+def fetch_identity(provider, code, redirect_uri, flow):
+    """Trade the one-time code for the person's identity at the provider."""
+    return _with_tokens(
+        provider, code, redirect_uri, flow,
+        lambda tokens: provider.fetch_identity(provider, tokens, flow['nonce']),
+    )
+
+
+# Lets the site write what a Discord server can ask for before it gives a role, and nothing else.
+DISCORD_ROLE_SCOPE = 'role_connections.write'
+
+
+def send_role_facts(provider, code, redirect_uri, flow, facts):
+    """Tell Discord the facts about this person. Evrmore Bot tells Discord which facts exist (discord_bot.py)."""
+    def send(tokens):
+        response = requests.put(
+            f'https://discord.com/api/v10/users/@me/applications/{provider.client_id}/role-connection',
+            headers={'Authorization': f"Bearer {tokens['access_token']}"},
+            json={'platform_name': 'DeFi Tome', 'metadata': facts},
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            allow_redirects=False,
+        )
+        response.raise_for_status()
+
+    _with_tokens(provider, code, redirect_uri, flow, send)

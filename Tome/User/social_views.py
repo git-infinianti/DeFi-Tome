@@ -22,11 +22,13 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from .models import EmailVerification, SocialAccount
 from .password_check import password_required
 from .social_auth import (
+    DISCORD_ROLE_SCOPE,
     PROVIDERS,
     SocialAuthError,
     authorization_url,
     fetch_identity,
     new_flow_secrets,
+    send_role_facts,
 )
 from .next_url import requested_next_url
 from .two_step import finish_sign_in
@@ -59,15 +61,19 @@ def _is_fresh(record, seconds):
 def social_start(request, provider_key):
     """Send the person to the provider. Someone already signed in is connecting it."""
     provider = _provider_or_404(provider_key)
+    return _send_to(request, provider, next=requested_next_url(request))
+
+
+def _send_to(request, provider, scope=None, **details):
     flow = {
         **new_flow_secrets(),
         'provider': provider.key,
         'link_user_id': request.user.pk,
-        'next': requested_next_url(request),
         'started_at': int(time.time()),
+        **details,
     }
     request.session[FLOW_SESSION_KEY] = flow
-    return redirect(authorization_url(provider, _callback_url(request, provider), flow))
+    return redirect(authorization_url(provider, _callback_url(request, provider), flow, scope))
 
 
 @require_GET
@@ -75,7 +81,11 @@ def social_start(request, provider_key):
 def social_callback(request, provider_key):
     provider = _provider_or_404(provider_key)
     flow = request.session.pop(FLOW_SESSION_KEY, None)
-    back_to = 'settings' if request.user.is_authenticated else 'login'
+    for_role = flow is not None and flow.get('for_role', False)
+    if for_role:
+        back_to = 'discord_role'
+    else:
+        back_to = 'settings' if request.user.is_authenticated else 'login'
 
     if (
         flow is None
@@ -92,6 +102,9 @@ def social_callback(request, provider_key):
         messages.info(request, f'You did not finish with {provider.name}, so nothing changed.')
         return redirect(back_to)
 
+    if for_role:
+        return _finish_role(request, provider, code, flow)
+
     try:
         identity = fetch_identity(provider, code, _callback_url(request, provider), flow)
     except SocialAuthError:
@@ -101,6 +114,32 @@ def social_callback(request, provider_key):
     if request.user.is_authenticated:
         return _connect(request, provider, identity)
     return _sign_in_or_sign_up(request, provider, identity, flow['next'])
+
+
+@login_required
+@never_cache
+@require_http_methods(['GET', 'POST'])
+def discord_role(request):
+    """Where Discord sends people who want a server role that asks for a DeFi Tome account."""
+    provider = PROVIDERS['discord']
+    if request.method == 'POST' and provider.is_configured:
+        return _send_to(request, provider, DISCORD_ROLE_SCOPE, for_role=True)
+    return render(request, 'social_auth/discord_role.html', {'is_available': provider.is_configured})
+
+
+def _finish_role(request, provider, code, flow):
+    is_verified = EmailVerification.objects.filter(user=request.user, is_verified=True).exists()
+    facts = {
+        'email_confirmed': str(int(is_verified)),
+        'member_since': request.user.date_joined.isoformat(),
+    }
+    try:
+        send_role_facts(provider, code, _callback_url(request, provider), flow, facts)
+    except SocialAuthError:
+        messages.error(request, 'Discord did not accept that. Please try again.')
+    else:
+        messages.success(request, 'Discord knows about your account now. Go back to Discord to get your role.')
+    return redirect('discord_role')
 
 
 def _connect(request, provider, identity):
