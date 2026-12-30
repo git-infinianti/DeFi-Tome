@@ -1,0 +1,38 @@
+from django.urls import path
+
+from . import api, cashier, floor, manage, trophy_pages
+
+urlpatterns = [
+    path('practice/', floor.practice, name='lucky_practice'),
+    path('practice/api/state/', api.practice_state, name='lucky_practice_state'),
+    path('practice/api/start/', api.practice_start, name='lucky_practice_start'),
+    path('practice/api/move/', api.practice_move, name='lucky_practice_move'),
+    path('practice/api/reveal/', api.practice_reveal, name='lucky_practice_reveal'),
+    path('practice/<slug:slug>/', floor.practice_game, name='lucky_practice_game'),
+    path('manage/', manage.manage, name='lucky_manage'),
+    path('manage/new/', manage.create, name='lucky_create'),
+    path('manage/<int:house_id>/', manage.manage_house, name='lucky_manage_house'),
+    path('manage/<int:house_id>/deposit/', manage.deposit, name='lucky_deposit'),
+    path('manage/<int:house_id>/withdraw/', manage.withdraw, name='lucky_withdraw'),
+    path('manage/<int:house_id>/pause/', manage.set_paused, name='lucky_pause'),
+    path('proof/<int:transfer_id>/', cashier.proof_page, name='lucky_proof'),
+    path('round/<int:round_id>/', floor.round_page, name='lucky_round'),
+    path('trophy/<int:trophy_id>/', trophy_pages.trophy_page, name='lucky_trophy'),
+    path('trophy/<int:trophy_id>/picture.png', trophy_pages.trophy_picture, name='lucky_trophy_picture'),
+    path('trophy/<int:trophy_id>/make/', trophy_pages.make_trophy, name='lucky_make_trophy'),
+    path('<int:house_id>/', floor.home, name='lucky'),
+    path('<int:house_id>/play/<slug:slug>/', floor.game, name='lucky_game'),
+    path('<int:house_id>/rounds/', floor.rounds, name='lucky_rounds'),
+    path('<int:house_id>/cashier/', cashier.cashier, name='lucky_cashier'),
+    path('<int:house_id>/cashier/buy/', cashier.buy, name='lucky_buy'),
+    path('<int:house_id>/cashier/bring/', cashier.bring, name='lucky_bring'),
+    path('<int:house_id>/cashier/cash-out/', cashier.cash_out, name='lucky_cash_out'),
+    path('<int:house_id>/cashier/sell/', cashier.sell, name='lucky_sell'),
+    path('<int:house_id>/coin/', cashier.coin_page, name='lucky_coin'),
+    path('<int:house_id>/odds/', cashier.odds, name='lucky_odds'),
+    path('<int:house_id>/trophies/', trophy_pages.trophies, name='lucky_trophies'),
+    path('<int:house_id>/api/state/', api.state, name='lucky_state'),
+    path('<int:house_id>/api/start/', api.start, name='lucky_start'),
+    path('<int:house_id>/api/move/', api.move, name='lucky_move'),
+    path('<int:house_id>/api/reveal/', api.reveal, name='lucky_reveal'),
+]
