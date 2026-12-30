@@ -47,12 +47,9 @@ def node_problem(network):
 def waiting_on(network):
     """Offers and orders from an earlier time on this network. They count again after the switch."""
     from DeFi.models import SwapOffer
-    from django.utils import timezone
     from Listings.models import LimitOrder, StopLossOrder
     return {
-        'offers': SwapOffer.objects.filter(
-            network_mode=network, status='pending', expires_at__gt=timezone.now(),
-        ).count(),
+        'offers': SwapOffer.objects.open().filter(network_mode=network).count(),
         'orders': LimitOrder.objects.filter(
             trading_pair__network_mode=network, status__in=('pending', 'partial'),
         ).count() + StopLossOrder.objects.filter(trading_pair__network_mode=network, status='pending').count(),

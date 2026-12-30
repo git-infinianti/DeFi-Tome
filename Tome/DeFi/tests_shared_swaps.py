@@ -14,9 +14,10 @@ from django.utils import timezone
 from Lightning import nostr
 from Settings.networks import set_site_network
 from User.testing import confirm_password_recently
+from Wallet.models import WalletAddress
 
 from . import shared_swaps
-from .models import P2PSwapTransaction, SharedSwap, SharedSwapTrade, SwapOffer
+from .models import OfferHold, P2PSwapTransaction, SharedSwap, SharedSwapTrade, SwapOffer
 from .settlement_recovery import complete_swap_settlement
 
 ADDRESS, BUYER = 'mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8', 'mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn'
@@ -122,6 +123,25 @@ class BelievingTests(SharedSwapCase):
         self.assertEqual(self.shown(), [])
         shared_swaps.remember([self.event(age=45)])  # older than the end
         self.assertEqual(self.shown(), [])
+
+    def test_an_offer_that_stands_until_it_is_taken_down(self):
+        hold = OfferHold(status='open', vault=WalletAddress(address=ADDRESS, wif='the key of the offer'))
+        with patch.object(shared_swaps, '_holds', return_value=True), \
+                patch.object(self.node, 'on_signmessagewithprivkey', create=True) as sign:
+            sign.side_effect = lambda wif, text: f'{ADDRESS} signed {hash(text)}'
+            offer = self.offer(expires_at=None)
+            offer.hold = hold
+            event = shared_swaps._offer_event(offer)
+        self.assertEqual(sign.call_args.args[0], 'the key of the offer')
+        content = json.loads(event['content'])
+        self.assertEqual(content['address'], ADDRESS)
+        # Older copies want an end date within 366 days.
+        self.assertLess(content['expires'], time.time() + 366 * 86400)
+        for expires, has_end in ((content['expires'], False), (int(time.time()) + 365 * 86400 - 60, True)):
+            SharedSwap.objects.all().delete()
+            shared_swaps.remember([self.event(expires=expires)])
+            self.assertEqual(self.shown(), ['ART#One'])
+            self.assertEqual(SharedSwap.objects.get().expires_at is not None, has_end)
 
     def test_an_offer_that_is_no_longer_repeated_disappears(self):
         shared_swaps.remember([self.event(age=60)])

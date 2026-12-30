@@ -21,8 +21,10 @@ Anyone can run DeFi Tome from this repository. Open swaps on one copy show up on
 
 Market orders are not shared. They are filled by the site they are on.
 
-An offer on the relay names the item, the price, the end date and the seller's address, never a
-username. The relay is public, and anyone can keep a copy.
+While an item is up for swap, it waits at an address of the site that was made for this offer alone, with
+1 EVR for network fees. An offer on the relay names the item, the price, the end date and that address, never a
+username. An offer without an end is sent with a date a year ahead, which moves along each time it is
+repeated, so copies that have not been updated can read it too. The relay is public, and anyone can keep a copy.
 
 ## How it stays safe
 
@@ -33,7 +35,9 @@ username. The relay is public, and anyone can keep a copy.
 - **The seller's copy signs only a fair swap**: exactly the item, nothing else of the seller's, for at
   least the price, while the offer stands.
 - **An ended offer is over.** No half signed by the seller ever leaves their site.
-- The buyer pays the network fee. A copy that has been silent for 15 minutes disappears from the list,
+- A payment from another copy arrives at the address of the offer. The seller's copy sends it on to their
+  wallet with the rest of the EVR, and that EVR pays the fee.
+- The buyer pays the network fee of the swap. A copy that has been silent for 15 minutes disappears from the list,
   because it could not answer.
 
 A copy is on Testnet or on Mainnet, as its admin chose in Settings. It shows, shares and settles swaps

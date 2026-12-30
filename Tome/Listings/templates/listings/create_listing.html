@@ -93,20 +93,35 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="expiry_days">Days until the offer ends</label>
-                    <input 
-                        type="number" 
-                        id="expiry_days" 
-                        name="expiry_days" 
-                        min="1"
-                        max="365"
-                        value="7"
-                        required
-                    >
-                    <div class="help-text">The offer expires after this many days.</div>
+                    <label for="ends">How long it stands</label>
+                    <select id="ends" name="ends">
+                        <option value="never">Until I take it down</option>
+                        <option value="days" {% if expiry_days %}selected{% endif %}>For a number of days</option>
+                    </select>
                 </div>
 
-                <p class="help-text">Offers are recorded publicly. You pay the network fee for that, usually about 0.01 EVR, and again if you take the offer down or it runs out. Whoever accepts it pays the fees for the swap.{% if is_sharing %} An offer to anyone also shows on other sites that run DeFi Tome, with your wallet address but not your username. People there can take it too, at your price.{% endif %}</p>
+                <div class="form-group" id="expiry-days-group">
+                    <label for="expiry_days">Days until the offer ends</label>
+                    <input type="number" id="expiry_days" name="expiry_days" min="1" max="365" inputmode="numeric" placeholder="7" value="{{ expiry_days|default:'' }}">
+                    <div class="help-text">After that nobody can take it, and your item comes back by itself.</div>
+                </div>
+                <script>
+                    (() => {
+                        const ends = document.getElementById('ends');
+                        const days = document.getElementById('expiry_days');
+                        const update = () => {
+                            const isLimited = ends.value === 'days';
+                            document.getElementById('expiry-days-group').hidden = !isLimited;
+                            days.required = isLimited;
+                            days.disabled = !isLimited;
+                        };
+                        ends.addEventListener('change', update);
+                        update();
+                    })();
+                </script>
+
+                <p class="help-text">When you publish the offer, the item and 1 EVR move from your wallet to an address of this site that is used for this offer only. The EVR pays the network fees when the offer ends. What is left comes back to you once the item is swapped or the offer is over, and so does the item if nobody took it. Until then the site holds both, so you rely on whoever runs it.</p>
+                <p class="help-text">Offers are recorded publicly. You pay the network fees for that and for moving the item, usually about 0.02 EVR. Whoever accepts it pays the fees for the swap.{% if is_sharing %} An offer to anyone also shows on other sites that run DeFi Tome, with the address that holds the item but not your username. People there can take it too, at your price.{% endif %}</p>
 
                 <div class="form-actions">
                     <a href="{% url 'available_swap_offers' %}" class="btn btn-secondary">Cancel</a>

@@ -6,8 +6,8 @@ from django.db.models import Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 from decimal import Decimal, InvalidOperation
-from . import shared_swaps
-from .models import P2PSwapTransaction, SharedSwap, SharedSwapTrade, SwapFundingLock, SwapOffer
+from . import holds, shared_swaps
+from .models import OfferHold, P2PSwapTransaction, SharedSwap, SharedSwapTrade, SwapFundingLock, SwapOffer
 from Lightning import earnings, market as bitcoin_market, relays
 from User.password_check import password_required
 from Wallet.addresses import store_wallet_address
@@ -135,6 +135,17 @@ def _require_swap_fees(buyer, token_symbol, amount):
     require_evr_with_fees(_get_user_primary_address(buyer), price_evr, transactions=3)
 
 
+def _get_seller_amount(swap_offer, network_mode):
+    """How many of the offered item can change hands now."""
+    if swap_offer.hold:
+        if swap_offer.hold.status != OfferHold.OPEN:
+            return Decimal('0')
+        return holds.held(swap_offer.hold, swap_offer.offer_token)
+    return _get_available_token_amount(
+        swap_offer.initiator, swap_offer.offer_token, network_mode, exclude_offer_id=swap_offer.id,
+    )
+
+
 def _release_offer_funding_locks(swap_offer):
     SwapFundingLock.objects.filter(
         swap_offer=swap_offer,
@@ -169,7 +180,7 @@ def accept_swap_offer(request, offer_id):
                 messages.error(request, 'This atomic swap is no longer available.')
                 return redirect('available_swap_offers')
 
-            if swap_offer.expires_at < timezone.now():
+            if swap_offer.is_over:
                 swap_offer.status = 'expired'
                 swap_offer.save(update_fields=['status', 'updated_at'])
                 record_atomic_swap_stage_event(
@@ -177,8 +188,8 @@ def accept_swap_offer(request, offer_id):
                     stage='swap_expired',
                     actor_username=request.user.username,
                     actor_user=request.user,
-                    # The visitor did nothing, so the person whose offer ended pays.
-                    payer=swap_offer.initiator,
+                    # The visitor did nothing, so the EVR held with the offer pays, or the person who made it.
+                    payer=swap_offer.hold or swap_offer.initiator,
                     details={'reason': 'offer_expired_before_acceptance'},
                 )
                 messages.error(request, 'This atomic swap has expired.')
@@ -206,12 +217,11 @@ def accept_swap_offer(request, offer_id):
                 messages.error(request, 'Atomic swaps only support one unique asset (NFT) on the offered side.')
                 return redirect('available_swap_offers')
 
-            seller_available = _get_available_token_amount(
-                swap_offer.initiator,
-                swap_offer.offer_token,
-                current_network,
-                exclude_offer_id=swap_offer.id,
-            )
+            try:
+                seller_available = _get_seller_amount(swap_offer, current_network)
+            except Exception as exc:
+                messages.error(request, str(exc))
+                return redirect('available_swap_offers')
             if seller_available < swap_offer.offer_amount:
                 messages.error(request, 'Swap initiator does not have enough unlocked asset balance for settlement.')
                 return redirect('available_swap_offers')
@@ -315,9 +325,14 @@ def accept_swap_offer(request, offer_id):
             if not seller_address or not buyer_address:
                 raise Exception('Both parties need a wallet address before settlement can begin.')
 
-            seller_wif = _derive_user_wif_for_address(swap_offer.initiator, seller_address)
+            seller_wif = None if swap_offer.hold else _derive_user_wif_for_address(swap_offer.initiator, seller_address)
             buyer_wif = _derive_user_wif_for_address(request.user, buyer_address)
-            if swap_offer.request_token.upper() == 'EVR':
+            if swap_offer.hold:
+                tx_data = None
+                signed_tx = holds.build_swap(
+                    swap_offer, buyer_address, buyer_wif, normalized_offer_amount, normalized_request_amount,
+                )['signed']
+            elif swap_offer.request_token.upper() == 'EVR':
                 tx_data = create_raw_atomic_asset_evr_swap_transaction(
                     seller_address=seller_address,
                     buyer_address=buyer_address,
@@ -334,7 +349,8 @@ def accept_swap_offer(request, offer_id):
                     buyer_asset_name=swap_offer.request_token,
                     buyer_asset_quantity=normalized_request_amount,
                 )
-            signed_tx = sign_raw_transaction(tx_data['raw_tx'], wif_keys=[seller_wif, buyer_wif])
+            if tx_data:
+                signed_tx = sign_raw_transaction(tx_data['raw_tx'], wif_keys=[seller_wif, buyer_wif])
             signed_txid = signed_transaction_id(signed_tx)
         except Exception as exc:
             released_offer = release_swap_settlement(
@@ -512,10 +528,19 @@ def cancel_swap_offer(request, offer_id):
                 stage='swap_cancelled',
                 actor_username=request.user.username,
                 actor_user=request.user,
+                # The EVR held with the offer pays for this record.
+                payer=swap_offer.hold or request.user,
                 details={'reason': 'initiator_cancelled_swap'},
             )
 
-        messages.success(request, 'Atomic swap removed and all settlement locks released.')
+        if swap_offer.hold:
+            holds.try_step(swap_offer.hold)
+            messages.success(
+                request, f'The offer is down. {swap_offer.offer_token} and what is left of the EVR are on their way '
+                'back to your wallet.',
+            )
+        else:
+            messages.success(request, 'Atomic swap removed and all settlement locks released.')
         return redirect('my_swap_offers')
     
     context = {
@@ -530,10 +555,11 @@ def my_swap_offers(request):
     offers = SwapOffer.objects.filter(
         initiator=request.user,
         network_mode=get_current_network_mode(),
-    ).order_by('-created_at')
-    
+    ).select_related('hold').order_by('-created_at')
+
     context = {
         'offers': offers,
+        'returning': OfferHold.objects.here().filter(user=request.user, status=OfferHold.CLOSING),
         'is_sharing': relays.is_configured() and shared_swaps.can_send(get_current_network_mode()),
         'can_share_listings': relays.is_configured(),
         'bitcoin_listings': [
@@ -550,14 +576,11 @@ def available_swap_offers(request):
     purge_expired_swap_offers(network_mode=current_network)
 
     # Show atomic swaps that are:
-    # 1. Pending
-    # 2. Not expired
-    # 3. Either no counterparty or counterparty is current user
-    # 4. Not created by current user
-    offers = SwapOffer.objects.filter(
+    # 1. Open: not taken, not over, and the item is where it should be
+    # 2. Either no counterparty or counterparty is current user
+    # 3. Not created by current user
+    offers = SwapOffer.objects.open().filter(
         Q(network_mode=current_network),
-        Q(status='pending'),
-        Q(expires_at__gt=timezone.now()),
         Q(counterparty__isnull=True) | Q(counterparty=request.user)
     ).exclude(
         initiator=request.user

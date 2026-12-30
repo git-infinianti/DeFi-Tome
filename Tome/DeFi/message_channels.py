@@ -16,7 +16,7 @@ from API.unified_workflow_policy import (
     UNIFIED_WORKFLOW_CHANNEL_KEY,
     UNIFIED_WORKFLOW_POLICY_VERSION,
 )
-from DeFi.models import SwapOffer
+from DeFi.models import OfferHold, SwapOffer
 from Media.kubo_api import KuboAPIUploader
 from Tome.rpc_client import RPC, using_network_mode
 from Wallet.models import WalletAddress, WalletProfile
@@ -83,7 +83,10 @@ def _get_channel_signer_for_active_network(policy):
 
 
 def _fee_payer_key(payer, network_mode):
-    """The address and key of the person whose action is being recorded."""
+    """The address and key of the person whose action is being recorded, or of the EVR held with an offer."""
+    if isinstance(payer, OfferHold):
+        from DeFi import holds
+        return holds.fee_key(payer)
     # Listings.dec_service imports this module.
     from Listings.dec_service import _primary_address_and_wif
 
@@ -156,7 +159,7 @@ def record_atomic_swap_stage_event(
 ):
     """Record one step of a swap and publish it.
 
-    payer pays the network fee for publishing. It defaults to actor_user.
+    payer pays the network fee for publishing: a person, or the hold of an offer. It defaults to actor_user.
     """
     aggregate_sequence = _reserve_atomic_swap_event_sequence(swap_offer)
     payload = build_swap_transfer_payload(

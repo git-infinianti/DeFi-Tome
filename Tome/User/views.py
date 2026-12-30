@@ -334,10 +334,8 @@ def home(request):
         return render(request, 'site/landing.html')
 
     network_mode = get_current_network_mode()
-    available_swaps = SwapOffer.objects.filter(
+    available_swaps = SwapOffer.objects.open().filter(
         network_mode=network_mode,
-        status='pending',
-        expires_at__gt=timezone.now(),
     ).filter(
         Q(counterparty__isnull=True) | Q(counterparty=request.user),
     ).exclude(initiator=request.user).select_related('initiator').order_by('-created_at')[:4]

@@ -69,6 +69,7 @@ def run_once():
 
 def _move_along():
     """The trades of the network in use."""
+    from DeFi import holds
     for sale in LightningSale.objects.here().filter(status__in=LightningSale.OPEN_STATUSES).order_by('id'):
         _try(seller.step_sale, sale)
     for purchase in LightningPurchase.objects.here().filter(
@@ -88,6 +89,8 @@ def _move_along():
     ).exclude(invoice='').filter(Q(sale=None) | Q(sale__status__in=LightningSale.OPEN_STATUSES))
     for purchase in late:
         _try(buyer.recheck, purchase)
+    # Last, so that an offer that has just ended sends back what is left of it.
+    _try(holds.work)
 
 
 def _try(function, *args):

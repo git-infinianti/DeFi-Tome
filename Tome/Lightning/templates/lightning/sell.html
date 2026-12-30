@@ -41,6 +41,7 @@
             {% for error in form.non_field_errors %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endfor %}
             {% include "lightning/_field.html" with field=form.asset %}
             {% include "lightning/_field.html" with field=form.price_sats %}
+            {% include "lightning/_field.html" with field=form.total %}
             <div class="lightning-pair">
                 {% include "lightning/_field.html" with field=form.min_quantity %}
                 {% include "lightning/_field.html" with field=form.max_quantity %}
@@ -52,10 +53,11 @@
                 <small>It then shows in EvrLight apps, such as EvrLight Desktop, and on other sites that run DeFi Tome, so more people can buy it. The item, price, quantities and a code for this listing become public, and copies can stay after you end it. Your username and note are not sent. Assets with a / in the name stay on this site.</small>
             </div>
             {% endif %}
-            <h3>What each sale costs you</h3>
+            <h3>What it costs you</h3>
             <dl class="lightning-facts">
-                <div><dt>Goes to the buyer</dt><dd>1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %}</dd></div>
-                <div><dt>Evrmore network fee</dt><dd>usually 0.01 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %}</dd></div>
+                <div><dt>Held with your offer</dt><dd>1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %}, and what is left comes back</dd></div>
+                <div><dt>Evrmore network fees</dt><dd>usually under 0.05 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} for each sale, out of what is held</dd></div>
+                {% if can_share %}<div><dt>Sale to someone in another app</dt><dd>1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} that the buyer keeps</dd></div>{% endif %}
                 {% if is_held and upkeep_percent %}<div><dt>Running the site's Lightning node</dt><dd>{{ upkeep_percent|amount }}% of the price</dd></div>{% endif %}
                 {% if is_held %}<div><dt>Moving bitcoin to your wallet</dt><dd>the Bitcoin network fee at that time, shown before you agree</dd></div>{% endif %}
             </dl>
@@ -63,14 +65,15 @@
         </form>
     </section>
     <section class="card">
-        <h2>What happens when someone buys</h2>
+        <h2>What happens</h2>
         <ul class="lightning-list">
-            <li>The buyer pays, and the payment waits.</li>
-            <li>The item leaves your wallet and is locked for that buyer.</li>
+            <li>When you post it, the item and 1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} move from your wallet to an address of this site that is used for this offer only.</li>
+            <li>A buyer pays, and the payment waits.</li>
+            <li>The item is locked for that buyer.</li>
             <li>The buyer collects it, and the bitcoin becomes yours in the same moment.</li>
-            <li>If the buyer doesn't collect it, the item comes back to your wallet and the payment goes back to them. This can take a few hours.</li>
+            <li>If the buyer doesn't collect it, the payment goes back to them and the item is for sale again. This can take a few hours.</li>
         </ul>
-        <p class="muted">The 1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} pays the buyer's network fee for collecting the item, and they keep the rest. If they don't collect it, the EVR comes back to you with the item, less the fee for returning both. Keep some {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} in your wallet.</p>
+        <p class="muted">The 1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} pays the network fees of your offer. Once everything is sold or you take the offer down, what is left comes back to your wallet, with anything unsold.{% if can_share %} Other EvrLight apps let the buyer keep the 1 EVR that comes with an item. For those sales, and when several people buy at once, more EVR comes from your wallet, so keep some there.{% else %} When several people buy at once, more EVR comes from your wallet, so keep some there.{% endif %}</p>
         {% if is_held %}
         <h3>Where your bitcoin goes</h3>
         <p>This site receives it and holds it for you. Until you move it, you rely on whoever runs the site. From {{ min_payout|amount }} sats, one click under <a href="{% url 'my_swap_history' %}">My swaps</a> sends it all to the bitcoin address in your wallet. You see the exact network fee first.</p>{% if upkeep_percent %}
@@ -81,7 +84,7 @@
             <a class="btn btn-secondary" href="{% url 'lightning_node' %}">Connect my node</a>
         </details>
         {% endif %}
-        <p class="muted">Until something sells, it stays in your wallet, and you can end the listing at any time.</p>
+        <p class="muted">The offer stands until you take it down, which you can do at any time. While it stands, the site holds your item, so you rely on whoever runs the site.</p>
     </section>
 </div>
 {% endif %}

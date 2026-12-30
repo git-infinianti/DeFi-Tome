@@ -15,6 +15,7 @@ from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.models import DexMarketEventMessage, MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_CHANNEL_KEY, UNIFIED_WORKFLOW_POLICY_VERSION
 from Media.models import IPFSUpload
+from Practice.chain import PracticeError
 from User.testing import confirm_password_recently
 from Wallet.models import TrackedAsset
 from Wallet.rpc import InsufficientSpendableBalance
@@ -39,6 +40,10 @@ class UniqueAssetMetadataTests(SimpleTestCase):
 
 class AtomicSwapCreationTestCase(TestCase):
 	def setUp(self):
+		# What moves to the address of an offer is tested in DeFi/tests_holds.py.
+		self.new_hold = self.enterContext(patch('DeFi.holds.new_hold', return_value=None))
+		self.deposit = self.enterContext(patch('DeFi.holds.deposit'))
+		self.enterContext(patch('DeFi.holds.check'))
 		self.user = User.objects.create_user(username='seller', password='testpass123')
 		self.client = Client()
 		MessageChannelPolicy.objects.create(
@@ -271,6 +276,43 @@ class AtomicSwapCreationTestCase(TestCase):
 		response, _download_json = self._offer_item_with_asset_data(no_details)
 		self.assertEqual(response.status_code, 302)
 		self.assertEqual(NFT.objects.filter(token_id='COLLECTIBLE#007').count(), 3)
+
+	def _offer_for(self, **fields):
+		self.client.login(username='seller', password='testpass123')
+		confirm_password_recently(self.client)
+		with (
+			patch('Listings.views._get_user_asset_balances', return_value=({'COLLECTIBLE#007': Decimal('1')}, None)),
+			patch('Listings.views.RPC.getassetdata', return_value={'name': 'COLLECTIBLE#007', 'has_ipfs': 0}),
+			patch('Listings.views.record_atomic_swap_stage_event') as self.record_event,
+		):
+			self.record_event.return_value.status = 'broadcasted'
+			return self.client.post(reverse('create_listing'), {
+				'price': '10', 'token_offered': 'COLLECTIBLE#007', 'preferred_token': 'EVR', **fields,
+			})
+
+	def test_offer_stands_until_it_is_taken_down_unless_days_are_chosen(self):
+		for fields, days in (
+			({}, None), ({'ends': 'never', 'expiry_days': '7'}, None), ({'ends': 'days', 'expiry_days': '30'}, 30),
+		):
+			with self.subTest(fields):
+				SwapOffer.objects.all().delete()
+				self.assertEqual(self._offer_for(**fields).status_code, 302)
+				ends = SwapOffer.objects.get().expires_at
+				self.assertEqual(ends and round((ends - timezone.now()) / timedelta(days=1)), days)
+				self.assertEqual(SwapOffer.objects.open().count(), 1)
+		SwapOffer.objects.all().delete()
+		for wrong in ('', '0', '366', 'x'):
+			with self.subTest(wrong):
+				self.assertContains(self._offer_for(ends='days', expiry_days=wrong), 'Invalid numeric input')
+		self.assertFalse(SwapOffer.objects.exists())
+
+	def test_offer_is_taken_down_when_its_item_did_not_move(self):
+		self.deposit.side_effect = PracticeError('The network did not accept this.')
+		self.assertContains(self._offer_for(), 'The network did not accept this.')
+		self.assertEqual(SwapOffer.objects.get().status, 'cancelled')
+		self.assertEqual(
+			[call.kwargs['stage'] for call in self.record_event.call_args_list], ['offer_created', 'swap_cancelled'],
+		)
 
 	def test_item_whose_details_cannot_be_read_is_still_refused(self):
 		cases = [

@@ -655,7 +655,7 @@ def _sync_markets_from_address(address):
 )
 def create_listing(request):
     """Create unique-asset-only atomic swap offers with chain-backed metadata."""
-    from DeFi import shared_swaps
+    from DeFi import holds, shared_swaps
     from DeFi.models import SwapOffer
     from django.utils import timezone
     from datetime import timedelta
@@ -945,7 +945,10 @@ def create_listing(request):
         token_offered = normalize_asset_name(request.POST.get('token_offered'))
         preferred_token = request.POST.get('preferred_token', 'EVR').strip().upper()
         counterparty_username = request.POST.get('counterparty', '').strip()
-        expiry_days = request.POST.get('expiry_days', '7').strip()
+        # Empty = it stands until it is taken down.
+        expiry_days = request.POST.get('expiry_days', '').strip()
+        if request.POST.get('ends') == 'never':
+            expiry_days = ''
 
         if active_channel_policy is None:
             messages.error(request, 'Atomic swaps require a verified active messaging channel for the full swap lifecycle.')
@@ -970,10 +973,12 @@ def create_listing(request):
 
         try:
             price_decimal = Decimal(price)
-            expiry_days_int = int(expiry_days)
+            expiry_days_int = int(expiry_days) if expiry_days else None
+            if request.POST.get('ends') == 'days' and expiry_days_int is None:
+                raise ValueError('Enter after how many days the offer ends.')
             if price_decimal <= 0:
                 raise ValueError('Price must be greater than zero.')
-            if expiry_days_int < 1 or expiry_days_int > 365:
+            if expiry_days_int is not None and not 1 <= expiry_days_int <= 365:
                 raise ValueError('Expiry must be between 1 and 365 days.')
             price_decimal = normalize_amount_for_asset(
                 price_decimal,
@@ -1024,12 +1029,13 @@ def create_listing(request):
             return _render({'price': price, 'token_offered': token_offered, 'counterparty': counterparty_username, 'expiry_days': expiry_days, 'preferred_token': preferred_token})
 
         try:
+            holds.check(request.user, token_offered, Decimal('1'))
             with transaction.atomic():
                 # Lock the seller so that two requests can't offer the same item at once.
                 User.objects.select_for_update().get(pk=request.user.pk)
                 if SwapOffer.objects.filter(
                     Q(status__in=['settling', 'accepted'])
-                    | Q(status='pending', expires_at__gt=timezone.now()),
+                    | Q(status='pending', expires_at__gt=timezone.now()) | Q(status='pending', expires_at=None),
                     initiator=request.user,
                     network_mode=current_network,
                     offer_token=token_offered,
@@ -1065,7 +1071,7 @@ def create_listing(request):
                     is_listed=True,
                 )
 
-                expires_at = timezone.now() + timedelta(days=expiry_days_int)
+                expires_at = timezone.now() + timedelta(days=expiry_days_int) if expiry_days_int else None
                 swap_offer = SwapOffer.objects.create(
                     initiator=request.user,
                     counterparty=counterparty,
@@ -1076,6 +1082,7 @@ def create_listing(request):
                     request_amount=price_decimal,
                     network_mode=current_network,
                     expires_at=expires_at,
+                    hold=holds.new_hold(request.user, token_offered, Decimal('1'), wanted=preferred_token),
                     escrow_id=f'atomic-swap-{uuid.uuid4()}',
                 )
                 channel_message = record_atomic_swap_stage_event(
@@ -1091,13 +1098,29 @@ def create_listing(request):
                         or 'The atomic swap messaging channel could not publish offer_created.'
                     )
 
-                messages.success(request, f'Unique-asset atomic swap created successfully with settlement asset {preferred_token}. Expires in {expiry_days_int} days.')
-                return redirect('available_swap_offers')
+            try:
+                holds.deposit(swap_offer.hold)
+            except Exception as exc:
+                # Nothing was sent, so nobody could take this offer.
+                SwapOffer.objects.filter(pk=swap_offer.pk, status='pending').update(
+                    status='cancelled', settlement_error=str(exc), updated_at=timezone.now(),
+                )
+                record_atomic_swap_stage_event(
+                    swap_offer, stage='swap_cancelled', actor_username=request.user.username,
+                    actor_user=request.user, details={'reason': 'item_not_moved'},
+                )
+                raise
+            ends = f'ends in {expiry_days_int} days' if expiry_days_int else 'stands until you take it down'
+            messages.success(
+                request, f'{token_offered} is on offer, and this {ends}. The site holds it with '
+                f'{holds.HELD_EVR} EVR for network fees, and what is left comes back to you.',
+            )
+            return redirect('available_swap_offers')
         except Exception as exc:
             messages.error(request, f'Error creating atomic swap: {str(exc)}')
             return _render({'price': price, 'token_offered': token_offered, 'counterparty': counterparty_username, 'expiry_days': expiry_days, 'preferred_token': preferred_token})
 
-    return _render({'expiry_days': '7', 'token_offered': normalize_asset_name(request.GET.get('asset'))})
+    return _render({'token_offered': normalize_asset_name(request.GET.get('asset'))})
 
 @login_required
 def settlement_token_step(request):

@@ -88,8 +88,8 @@ def slow_worker(world):
     held(world, purchase.sale)
     build, built = chain.build_funding, []
 
-    def slow(*args):
-        result = build(*args)
+    def slow(*args, **options):
+        result = build(*args, **options)
         if not built:
             built.append(result)
             LightningSale.objects.filter(pk=purchase.sale_id).update(busy_until=timezone.now() - timedelta(seconds=1))
@@ -111,15 +111,18 @@ def slow_worker(world):
 def two_sales_at_once(world):
     """Two sales choose the same coins. The network takes one, and the other is made again."""
     from Lightning import chain, seller
-    purchases = [buy(world, listing_for(world), quantity) for quantity in (2, 3)]
+    listing, purchases = listing_for(world), []
+    for quantity in (2, 3):
+        listing.refresh_from_db()
+        purchases.append(buy(world, listing, quantity))
     payments = [world.lightning.pay(purchase.invoice) for purchase in purchases]
     for purchase in purchases:
         held(world, purchase.sale)
     first, second = (purchase.sale for purchase in purchases)
     build, built = chain.build_funding, []
 
-    def cross(*args):
-        result = build(*args)
+    def cross(*args, **options):
+        result = build(*args, **options)
         if not built:
             built.append(result)
             seller.step_sale(_reload(second))

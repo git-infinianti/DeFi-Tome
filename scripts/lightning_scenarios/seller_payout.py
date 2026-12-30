@@ -10,7 +10,7 @@ from unittest.mock import patch
 from e2e_regtest import check
 from setup_lightning import PAYOUT_CALLS, WALLET_CALLS
 
-from lightning_scenarios.trades import ASSET, until
+from lightning_scenarios.trades import ASSET, owned, until
 
 
 def run(world):
@@ -39,10 +39,12 @@ def _list(world):
     client, url = world.client(world.seller), reverse('lightning_sell')
     check('This site receives it and holds it for you' in client.get(url).content.decode(), 'no form for the seller')
     response = client.post(url, {
-        'asset': ASSET, 'price_sats': '1000', 'min_quantity': '1', 'max_quantity': '50', 'note': '',
+        'asset': ASSET, 'price_sats': '1000', 'total': '50', 'min_quantity': '1', 'max_quantity': '50',
+        'note': '',
     })
     listing = LightningListing.objects.filter(seller=world.seller.user).first()
     check(response.status_code == 302 and listing, f'the listing was not made: {response.status_code}')
+    world.mine()
     return listing
 
 
@@ -65,7 +67,7 @@ def _buy(world, listing, quantity):
 def _not_collected(world, listing):
     """Asset and payment go back, so nothing may be owed."""
     from Lightning import buyer, earnings
-    before = world.node.asset(world.seller.address, ASSET)
+    before = owned(world, world.seller)
     purchase, payment = _buy(world, listing, 3)
     with patch.object(buyer, 'step_purchase'):
         until(purchase.sale, 'locked')
@@ -74,7 +76,7 @@ def _not_collected(world, listing):
         world.mine(3)
         until(purchase.sale, 'refunded')
     check(payment.result()['status'] == 'FAILED', 'the payment did not go back')
-    check(world.node.asset(world.seller.address, ASSET) == before, 'the asset did not come back')
+    check(owned(world, world.seller) == before, 'the asset did not come back')
     check(earnings.balance(world.seller.user) == earnings.owed() == 0, 'something is owed for a failed sale')
     until(purchase, 'expired')
 
@@ -84,17 +86,19 @@ def _sold_and_paid_out(world, listing, node):
     from Lightning import bitcoin, earnings
     from Lightning.models import Payout
     network, person, client = world.lightning, world.seller.user, world.client(world.seller)
-    before = [world.node.asset(someone.address, ASSET) for someone in (world.seller, world.buyer)]
-    evr, sellers_evr = world.node.evr(world.buyer.address), world.node.evr(world.seller.address)
+    before = [owned(world, someone) for someone in (world.seller, world.buyer)]
+    vault = listing.hold.vault.address
+    evr, held_evr = world.node.evr(world.buyer.address), world.node.evr(vault)
     purchase, payment = _buy(world, listing, 7)
     check(earnings.balance(person) == 0, 'the seller is owed bitcoin before the buyer has the asset')
     until(purchase, 'completed', world)
     until(purchase.sale, 'completed')
     check(payment.result()['status'] == 'SUCCEEDED', 'the payment was not kept')
-    after = [world.node.asset(someone.address, ASSET) for someone in (world.seller, world.buyer)]
+    after = [owned(world, someone) for someone in (world.seller, world.buyer)]
     check((before[0] - after[0], after[1] - before[1]) == (7, 7), f'the asset went from {before} to {after}')
-    check(Decimal('0.9') < world.node.evr(world.buyer.address) - evr < 1, 'the EVR did not come along')
-    costs = sellers_evr - world.node.evr(world.seller.address), 1 - (world.node.evr(world.buyer.address) - evr)
+    check(world.node.evr(world.buyer.address) == evr, 'the EVR went to the buyer')
+    cost = held_evr - world.node.evr(vault)
+    check(0 < cost < Decimal('0.1'), f'the sale cost {cost} of the EVR that is held')
 
     page, move = reverse('my_swap_history'), reverse('lightning_payout')
     check('<strong>6,931</strong> sats' in client.get(page).content.decode(), 'the page shows another balance')
@@ -127,5 +131,5 @@ def _sold_and_paid_out(world, listing, node):
         check(time.monotonic() < deadline, 'the payout did not arrive in the wallet')
         time.sleep(0.2)
     check(earnings.balance(person) == earnings.owed() == 0, 'something is still owed')
-    print(f'      seller paid {costs[0]} EVR, collecting cost the buyer {costs[1]} EVR', flush=True)
+    print(f'      the sale cost {cost} EVR of what the seller put in', flush=True)
     print(f'      7002 sats sold, 71 for the site, {payout.fee_sats} network fee, {payout.arrives} in the wallet', flush=True)

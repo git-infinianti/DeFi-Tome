@@ -212,6 +212,14 @@ The affected quantity stays reserved, so it cannot be filled twice.
    This refuses if the transaction is on the network. A fill with no recorded
    transaction id cannot be checked, so inspect both addresses first.
 
+## Offers whose item did not come back
+
+The background worker, `run_lightning`, sends back the item and the rest of the EVR when an offer ends, and
+tries again until it works. `runserver` starts it by itself. If something is still held after a few
+minutes, check that the worker runs and that the node answers. The seller sees the reason under My offers,
+and it is saved as `error` on the offer's `OfferHold`. Never delete an `OfferHold` whose status is not
+`closed`: it is the site's only record of whose items those are.
+
 ## Swap events missing from the message channel
 
 Each event passes on the single channel token. Events in the same block reuse the
