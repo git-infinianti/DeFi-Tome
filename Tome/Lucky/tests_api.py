@@ -1,9 +1,9 @@
-"""What the pages ask for, with real and pretend chips."""
+"""What the pages ask for."""
 import json
 
 from django.urls import reverse
 
-from .models import House, Round
+from .models import House, Machine, Round
 from .tests_bank import APPLES, BankTestCase
 
 
@@ -51,15 +51,13 @@ class ApiTests(BankTestCase):
         self.client.logout()
         self.assertFalse(self.ask('state')['ok'])
 
-    def test_practice_needs_no_account(self):
-        self.client.logout()
-        state = self.ask('state', prefix='lucky_practice', args=[])
-        self.assertEqual(state['balance'], '1000')
-        answer = self.ask('start', {'game': 'blackjack', 'bet': '10', 'word': 'x'}, 'lucky_practice', [])
-        while not answer['round']['is_done']:
-            round = answer['round']
-            answer = self.ask('move', {'round': round['id'], 'count': round['count'], 'move': 'stand'}, 'lucky_practice', [])
-        self.assertTrue(answer['ok'])
-        self.assertIsNone(self.ask('state', prefix='lucky_practice', args=[])['round'])
-        self.assertEqual(self.ask('reveal', {}, 'lucky_practice', [])['revealed']['rounds'], 1)
-        self.assertFalse(Round.objects.exists())
+    def test_a_slot_machine(self):
+        machine = self.machine(self.house, amount=100, max_bet='0.1')
+        url = f"{reverse('lucky_state', args=[self.house.pk])}?machine={machine.pk}"
+        shown = self.client.get(url).json()['machine']
+        self.assertEqual((shown['pool'], shown['min_bet'], shown['highest'], shown['pays_chips']), ('100', '0.01', '0.1', True))
+        self.assertFalse(self.ask('start', {'game': 'lucky-lanterns', 'bet': '0.01', 'word': 'x'})['ok'])
+        answer = self.ask('start', {'game': 'lucky-lanterns', 'bet': '0.01', 'word': 'x', 'machine': machine.pk})
+        self.assertEqual((answer['ok'], answer['round']['paid_coin'], answer['machine']['id']), (True, 'APPLES', machine.pk))
+        Machine.objects.update(status='closed')
+        self.assertIsNone(self.client.get(url).json()['machine'])

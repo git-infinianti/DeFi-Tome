@@ -40,6 +40,10 @@ class Draw:
             if number < fair:
                 return number % count
 
+    def ticket(self, count, of):
+        """Whether this wins, with a chance of count in of. Both can be larger than below() can take."""
+        return ((self._four() << 32) + self._four()) * of < count << 64
+
     def shuffled(self, items):
         """All items in a random order, drawn one by one."""
         rest = list(items)

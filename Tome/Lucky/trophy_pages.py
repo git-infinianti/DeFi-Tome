@@ -25,7 +25,7 @@ KEPT_SECONDS = 24 * 60 * 60
 
 
 def _all():
-    return Trophy.objects.select_related('house', 'seat', 'round__book', 'action')
+    return Trophy.objects.select_related('house', 'seat', 'round__book', 'round__machine__house', 'round__seat__house', 'action')
 
 
 def _is_mine(request, trophy):

@@ -68,7 +68,7 @@ def facts_of(round, result, level):
     symbols, cards = _won_with(BY_SLUG[round.game], result.view)
     return {
         'game': round.game, 'level': level, 'symbols': symbols, 'cards': cards,
-        'times': _times(Fraction(round.paid_sats, round.bet_sats)), 'seed': f'{round.book.commitment}:{round.number}',
+        'times': _times(result.paid), 'seed': f'{round.book.commitment}:{round.number}',
     }
 
 

@@ -1,9 +1,11 @@
 """The casino of the arcade. An admin can open several, each with its own coin, options and money.
 
 Who holds which coins on the network is always read from there. Between two payments the site counts: the bank is
-what belongs to the casino itself, and each seat has the chips of one player. All of it lies at one address, the pot,
-so the pot holds at least the bank and all seats together. Amounts are in satoshis, hundred-millionths of a coin.
+what belongs to the casino itself, each seat has the chips of one player, each slot machine has a pool of the coin
+that it pays, and purses hold what players won in other coins. All of it lies at one address, the pot, so the pot
+holds of each coin as much as all of these together. Amounts are in satoshis, hundred-millionths of a coin.
 """
+from decimal import Decimal
 from functools import cached_property
 
 from django.conf import settings
@@ -45,10 +47,11 @@ class House(models.Model):
     rules_hash = models.CharField(max_length=64)
     metadata_cid = models.CharField(max_length=100, blank=True)
     pot = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
-    # EVR that players paid for chips. Empty where chips are not sold.
-    reserve = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    # Holds the jackpot: most of the EVR that players paid for chips. Empty where chips are not sold.
+    till = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     bank_sats = models.BigIntegerField(default=0)
-    reserve_sats = models.BigIntegerField(default=0)
+    # The jackpot as it stands. What somebody won of it is in their purse.
+    till_sats = models.BigIntegerField(default=0)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_SETTING_UP, db_index=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     open_action = models.ForeignKey('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
@@ -62,7 +65,7 @@ class House(models.Model):
         constraints = [
             models.UniqueConstraint(fields=('network_mode', 'title'), name='lucky_one_title_per_network'),
             models.CheckConstraint(condition=models.Q(bank_sats__gte=0), name='lucky_bank_not_below_zero'),
-            models.CheckConstraint(condition=models.Q(reserve_sats__gte=0), name='lucky_reserve_not_below_zero'),
+            models.CheckConstraint(condition=models.Q(till_sats__gte=0), name='lucky_till_not_below_zero'),
         ]
 
     def __str__(self):
@@ -75,7 +78,63 @@ class House(models.Model):
 
     @property
     def sells_chips(self):
-        return self.reserve_id is not None
+        return self.rules['chip_price'] > 0
+
+
+class Machine(models.Model):
+    """One slot machine, looked after by the admins. It has a pool of its own, in the one coin that it pays, and never takes from another."""
+
+    STATUS_SETTING_UP, STATUS_OPEN, STATUS_PAUSED, STATUS_CLOSED, STATUS_FAILED = 'setting_up', 'open', 'paused', 'closed', 'failed'
+    STATUS_CHOICES = (
+        (STATUS_SETTING_UP, 'Being set up'), (STATUS_OPEN, 'Open'), (STATUS_PAUSED, 'Paused'), (STATUS_CLOSED, 'Closed'),
+        (STATUS_FAILED, 'Could not be set up'),
+    )
+
+    house = models.ForeignKey(House, on_delete=models.PROTECT, related_name='machines')
+    title = models.CharField(max_length=40)
+    # The slug of the slot game that it plays.
+    game = models.CharField(max_length=20)
+    # What it pays: the chips of the casino, or any other coin that was made on Evrmore.
+    coin = models.CharField(max_length=32)
+    coin_name = models.CharField(max_length=32)
+    units = models.PositiveSmallIntegerField()
+    pool_sats = models.BigIntegerField(default=0)
+    # What the pool held when the machine was opened. Refilling (refill.py) aims for it, so that no admin has to.
+    target_sats = models.BigIntegerField(default=0)
+    # Bets on a machine that pays another coin, in chips, until they are traded for that coin.
+    trade_sats = models.BigIntegerField(default=0)
+    # Taken out of the pool and for sale at the counter (counter.py). It pays no prizes.
+    sale_sats = models.BigIntegerField(default=0)
+    # Whether the rate follows what the bets bring in when they are traded.
+    follows_price = models.BooleanField(default=False)
+    # {'day', 'sats': taken from the bank that day, 'prices': [the coins for one chip, once a day, newest last]}.
+    refilled = models.JSONField(default=dict)
+    # {'min_bet', 'max_bet', 'rate'} as text. rate: how much of its coin it pays where a win is one chip. Always 1 with chips.
+    terms = models.JSONField()
+    # Earlier terms, oldest first: {'terms', 'until'}.
+    past_terms = models.JSONField(default=list)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_SETTING_UP, db_index=True)
+    # Closed by itself, because the pool couldn't pay the biggest win any more. It opens again once it is refilled.
+    ran_empty = models.BooleanField(default=False)
+    # Whose wallet filled the pool, gets back what is left, and pays the network fees of trades. Empty with chips: they come from the bank.
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    open_action = models.ForeignKey('Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('id',)
+        constraints = [models.CheckConstraint(condition=models.Q(pool_sats__gte=0, trade_sats__gte=0, sale_sats__gte=0), name='lucky_pool_not_below_zero')]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def pays_chips(self):
+        return self.coin == self.house.coin
+
+    def term(self, name):
+        return Decimal(self.terms[name])
 
 
 class Seat(models.Model):
@@ -88,9 +147,6 @@ class Seat(models.Model):
     balance_sats = models.BigIntegerField(default=0)
     # The balance after the last time that chips were paid out. The next proof starts there.
     carried_sats = models.BigIntegerField(default=0)
-    # Chips bought for EVR and not sold back, and what was lost on the games on balance: below zero is a win.
-    bought_sats = models.BigIntegerField(default=0)
-    lost_sats = models.BigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -105,33 +161,56 @@ class Seat(models.Model):
     def __str__(self):
         return f'Seat(house_id={self.house_id}, user_id={self.user_id}, guest={self.guest})'
 
-    @property
-    def refundable_sats(self):
-        """Chips that can be sold back for what was paid: those that were bought and not lost since."""
-        return max(0, self.bought_sats - max(0, self.lost_sats))
+
+class Purse(models.Model):
+    """What a player won in a coin other than the chips, until they move it to their wallet. A jackpot is one in EVR."""
+
+    seat = models.ForeignKey(Seat, on_delete=models.PROTECT, related_name='purses')
+    coin = models.CharField(max_length=32)
+    coin_name = models.CharField(max_length=32)
+    units = models.PositiveSmallIntegerField()
+    balance_sats = models.BigIntegerField(default=0)
+    # As for a seat.
+    carried_sats = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('coin',)
+        constraints = [
+            models.UniqueConstraint(fields=('seat', 'coin'), name='lucky_one_purse_per_coin'),
+            models.CheckConstraint(condition=models.Q(balance_sats__gte=0), name='lucky_purse_not_below_zero'),
+        ]
 
 
 class Transfer(models.Model):
     """Coins or EVR that move between a wallet and a casino. Whether it went through is in its action."""
 
-    KIND_BUY, KIND_BRING, KIND_CASH_OUT, KIND_SELL = 'buy', 'bring', 'cash_out', 'sell'
-    KIND_DEPOSIT, KIND_WITHDRAW = 'deposit', 'withdraw'
+    KIND_BUY, KIND_BRING, KIND_CASH_OUT = 'buy', 'bring', 'cash_out'
+    KIND_DEPOSIT, KIND_WITHDRAW, KIND_FILL, KIND_EMPTY = 'deposit', 'withdraw', 'fill', 'empty'
+    KIND_TRADE = 'trade'
     KIND_CHOICES = (
-        (KIND_BUY, 'Chips bought'), (KIND_BRING, 'Chips brought in'), (KIND_CASH_OUT, 'Cashed out'), (KIND_SELL, 'Chips sold back'),
+        (KIND_BUY, 'Chips bought'), (KIND_BRING, 'Chips brought in'), (KIND_CASH_OUT, 'Moved to the wallet'),
         (KIND_DEPOSIT, 'Added to the bank'), (KIND_WITHDRAW, 'Taken from the bank'),
+        (KIND_FILL, 'Added to a slot machine'), (KIND_EMPTY, 'Left in a closed slot machine'),
+        (KIND_TRADE, 'Bets traded for the coin of a slot machine'),
     )
     # They count once they are in a block. Before that the sender could still take them back.
-    INCOMING = (KIND_BUY, KIND_BRING, KIND_DEPOSIT)
-    # They leave the balance at once, and carry a proof.
-    PROVEN = (KIND_CASH_OUT, KIND_SELL)
+    INCOMING = (KIND_BUY, KIND_BRING, KIND_DEPOSIT, KIND_FILL, KIND_TRADE)
 
     house = models.ForeignKey(House, on_delete=models.PROTECT, related_name='transfers')
     # Empty for the bank.
     seat = models.ForeignKey(Seat, on_delete=models.PROTECT, null=True, blank=True, related_name='transfers')
+    # Only for what goes in and out of a slot machine.
+    machine = models.ForeignKey(Machine, on_delete=models.PROTECT, null=True, blank=True, related_name='transfers')
     kind = models.CharField(max_length=8, choices=KIND_CHOICES)
+    coin = models.CharField(max_length=32)
     amount = models.DecimalField(max_digits=20, decimal_places=8)
+    # Only for a trade: how much of the other coin it brought.
+    got = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     # What was paid for the chips. 0 where chips themselves moved.
     evr = models.DecimalField(max_digits=20, decimal_places=8, default=0)
+    # The part of that which went to the admins of the site. The rest went into the jackpot.
+    to_admins_sats = models.BigIntegerField(default=0)
     action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
     settled_at = models.DateTimeField(null=True, blank=True)
     # The proof on IPFS, which the payment carries too, and a copy for when IPFS is off.
@@ -150,12 +229,16 @@ class Entry(models.Model):
     """Something other than a round that changed the chips of a seat."""
 
     KIND_BUY, KIND_BRING, KIND_HOLDEM, KIND_GIFT = 'buy', 'bring', 'holdem', 'gift'
+    KIND_WHEEL, KIND_COUNTER = 'wheel', 'counter'
     KIND_CHOICES = (
         (KIND_BUY, 'Chips bought'), (KIND_BRING, 'Chips brought in'), (KIND_HOLDEM, "Hold'em"), (KIND_GIFT, 'Chips for a happy quib'),
+        (KIND_WHEEL, 'Daily wheel'), (KIND_COUNTER, 'Traded at the counter'),
     )
 
     seat = models.ForeignKey(Seat, on_delete=models.PROTECT, related_name='entries')
     kind = models.CharField(max_length=8, choices=KIND_CHOICES)
+    # Empty for chips.
+    coin = models.CharField(max_length=32, blank=True)
     amount_sats = models.BigIntegerField()
     # What a reader needs to look it up: {"txid": ...} or {"table": ..., "what": ...}.
     data = models.JSONField(default=dict)
@@ -197,10 +280,16 @@ class Round(models.Model):
     # Its place in the book, from 1 on.
     number = models.PositiveIntegerField()
     game = models.CharField(max_length=20, db_index=True)
+    # Only for slots, which are played at a machine. Its rate then is kept, because an admin can change it.
+    machine = models.ForeignKey(Machine, on_delete=models.PROTECT, null=True, blank=True, related_name='rounds')
+    rate = models.CharField(max_length=24, default='1')
     bet_sats = models.BigIntegerField()
     moves = models.JSONField(default=list)
     staked_sats = models.BigIntegerField()
+    # In the coin of the machine, in chips everywhere else.
     paid_sats = models.BigIntegerField(default=0)
+    # What the round won of the jackpot, in EVR. 0 when it hit while the jackpot was still too small to be won, empty when it didn't hit.
+    jackpot_sats = models.BigIntegerField(null=True, blank=True)
     # The most that the bank can still lose on it. 0 when it is done.
     at_risk_sats = models.BigIntegerField(default=0)
     is_done = models.BooleanField(default=False)
@@ -216,6 +305,19 @@ class Round(models.Model):
 
     def __str__(self):
         return f'{self.game} {self.pk}'
+
+    @property
+    def paid_coin(self):
+        """The coin that a win is paid in."""
+        return self.machine.coin if self.machine else self.seat.house.coin
+
+    @property
+    def paid_coin_name(self):
+        return self.machine.coin_name if self.machine else self.seat.house.coin_name
+
+    @property
+    def pays_chips(self):
+        return self.machine is None or self.machine.pays_chips
 
 
 class Trophy(models.Model):

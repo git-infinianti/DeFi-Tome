@@ -21,7 +21,7 @@
                     <div><dt>Game</dt><dd>{{ game }}</dd></div>
                     <div><dt>Frame</dt><dd>{{ level }}</dd></div>
                     <div><dt>Staked</dt><dd>{{ staked|amount }} {{ house.coin_name }}</dd></div>
-                    <div><dt>Paid</dt><dd>{{ paid|amount }} {{ house.coin_name }}</dd></div>
+                    <div><dt>Paid</dt><dd>{{ paid|amount }} {{ round.paid_coin_name }}</dd></div>
                     <div><dt>Times the bet</dt><dd>{{ times }}</dd></div>
                     <div><dt>Played on</dt><dd>{{ round.created_at|date:"M j, Y" }}</dd></div>
                 </dl>

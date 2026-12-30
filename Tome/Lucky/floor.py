@@ -1,4 +1,4 @@
-"""The floor of a casino: its front room, the page of each game, free practice, and rounds to look back at.
+"""The floor of a casino: its front room, the page of each game, and rounds to look back at.
 
 The games themselves run in the browser (static/js/lucky*.js) and talk to Lucky.api. These pages never decide a result.
 """
@@ -6,9 +6,10 @@ import re
 from decimal import ROUND_DOWN, Decimal
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
@@ -17,17 +18,16 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 
+from Casino.age import adults_only
 from Practice.actions import refresh_actions
-from Practice.chain import EVR
 from Practice.page import practice_view
-from Quibloom.network import evr_name
 
-from . import bank, play, practice as pretend
+from . import bank, play
 from .api import round_answer
 from .games import BY_SLUG, GAMES
 from .games.base import CARDS, MINI, SLOTS, IllegalMove
 from .games.fair import commitment
-from .models import House, Round, Seat, Trophy
+from .models import House, Machine, Round, Seat, Trophy
 from .proof import coins, is_round_right, plain, rules_hash
 
 ROUNDS_ON_A_PAGE = 30
@@ -58,11 +58,6 @@ def _house(house_id):
     return house
 
 
-def coin_label(house):
-    """What amounts are counted in. Test EVR has no value, so it always says that it is test EVR."""
-    return evr_name(house.network_mode) if house.coin == EVR else house.coin_name
-
-
 def _seat(house, user):
     """The seat of a visitor, or None. Looking around doesn't make one."""
     return Seat.objects.filter(house=house, user=user).first() if user.is_authenticated else None
@@ -78,6 +73,12 @@ def gives_back(game):
     return f'Gives back {numbers}{of_what}{note} in the long run'
 
 
+def _pays_on_average(machine):
+    """The same for a machine that pays another coin, where a percentage would need a price."""
+    average = (Decimal(BY_SLUG[machine.game].returned) / 100 * machine.term('rate')).quantize(Decimal('0.0001'), ROUND_DOWN)
+    return f'A bet of 1 {machine.house.coin_name} wins {plain(average)} {machine.coin_name} on average in the long run'
+
+
 def _card(card):
     """A card for the template, with the dressed quib that stands on a picture card."""
     rank, suit = card[:-1], card[-1]
@@ -88,6 +89,15 @@ def _cabinet(game, url, highest):
     return {
         'game': game, 'url': url, 'highest': highest, 'returned': gives_back(game), 'sprites': SCREENS.get(game.slug, ()),
         'cards': [_card(card) for card in HANDS.get(game.slug, ())],
+    }
+
+
+def _machine_cabinet(house, one):
+    game = BY_SLUG[one.game]
+    is_open = one.status == Machine.STATUS_OPEN
+    return {
+        **_cabinet(game, reverse('lucky_machine', args=[house.pk, one.pk]), plain(coins(play.highest_at(one))) if is_open else '0'),
+        'machine': one, 'pool': _short(one.pool_sats), 'returned': gives_back(game) if one.pays_chips else _pays_on_average(one),
     }
 
 
@@ -104,7 +114,7 @@ def _short(sats):
 
 def _bar(house, seat, here=''):
     """The balance and links on top of the pages."""
-    return {'house': house, 'seat': seat, 'balance': _short(seat.balance_sats) if seat else '0', 'coin': coin_label(house), 'here': here}
+    return {'house': house, 'seat': seat, 'balance': _short(seat.balance_sats) if seat else '0', 'coin': house.coin_name, 'here': here}
 
 
 def _picture_rules(game):
@@ -132,6 +142,11 @@ def _config(game, **more):
     }
 
 
+def _purses(seat):
+    """What a player won in other coins and did not move to their wallet yet."""
+    return [(purse.coin_name, _short(purse.balance_sats)) for purse in seat.purses.filter(balance_sats__gt=0)] if seat else []
+
+
 # ---------- A casino ----------
 
 @require_GET
@@ -147,69 +162,75 @@ def home(request, house_id):
         _cabinet(game, reverse('lucky_game', args=[house.pk, game.slug]), plain(coins(play.highest_bet(house, game, risk))))
         for game in play.games_of(house)
     ]
+    cabinets += [_machine_cabinet(house, one) for one in play.machines_of(house).select_related('house')]
     open_round = seat and seat.rounds.filter(is_done=False).first()
     return render(request, 'lucky/home.html', {
         **_bar(house, seat, 'lucky'), 'groups': _groups(cabinets), 'is_paused': house.status == House.STATUS_PAUSED,
-        'is_setting_up': house.status == House.STATUS_SETTING_UP, 'min_bet': house.rules['min_bet'],
+        'is_setting_up': house.status == House.STATUS_SETTING_UP, 'min_bet': house.rules['min_bet'], 'purses': _purses(seat),
         'has_chips': bool(seat and seat.balance_sats), 'open_round': open_round,
         'open_game': open_round and BY_SLUG[open_round.game],
     })
 
 
-@login_required
-@require_GET
-@never_cache
-@ensure_csrf_cookie
+def _game_page(view):
+    """What the pages of all games have in common: for adults who are signed in, never kept, with a token to play."""
+    return login_required(require_GET(never_cache(ensure_csrf_cookie(adults_only(view)))))
+
+
+@_game_page
 def game(request, house_id, slug):
     house, one = _house(house_id), BY_SLUG.get(slug)
     if one is None or not play.is_on(house, one):
         raise Http404
+    return _show_game(request, house, one)
+
+
+@_game_page
+def machine(request, house_id, machine_id):
+    house = _house(house_id)
+    one = get_object_or_404(house.machines.select_related('house').exclude(status=Machine.STATUS_FAILED), pk=machine_id)
+    if one.status not in (Machine.STATUS_OPEN, Machine.STATUS_PAUSED):
+        messages.info(request, f'{one.title} is closed. Here are the other games.')
+        return redirect('lucky', house.pk)
+    return _show_game(request, house, BY_SLUG[one.game], one)
+
+
+def _show_game(request, house, one, at=None):
+    """at: the slot machine that it is played at."""
     bank.settle(house, request.user)
     seat = play.seat_of(house, request.user)
     urls = {what: reverse(f'lucky_{what}', args=[house.pk]) for what in ('state', 'start', 'move', 'reveal', 'cashier', 'rounds', 'trophies')}
     urls.update(game=reverse('lucky_game', args=[house.pk, 'any']), login=f'{settings.LOGIN_URL}?next={request.path}',
-                round=reverse('lucky_round', args=[0]))
+                round=reverse('lucky_round', args=[0]), floor=reverse('lucky', args=[house.pk]))
+    others = [(other.name, reverse('lucky_game', args=[house.pk, other.slug])) for other in play.games_of(house) if other is not one]
+    others += [(other.title, reverse('lucky_machine', args=[house.pk, other.pk])) for other in play.machines_of(house) if other != at]
     return render(request, 'lucky/game.html', {
-        **_bar(house, seat, slug), **_about(one), 'odds_url': reverse('lucky_odds', args=[house.pk]),
-        'config': _config(one, place=str(house.pk), coin=coin_label(house), urls=urls, pretend=False),
-        'others': [(other.name, reverse('lucky_game', args=[house.pk, other.slug])) for other in play.games_of(house) if other is not one],
+        **_bar(house, seat, one.slug), **about(one, at), 'odds_url': reverse('lucky_odds', args=[house.pk]), 'machine': at,
+        'name': at.title if at else one.name, 'pool': at and _short(at.pool_sats),
+        'config': _config(one, place=f'{house.pk}-{at.pk}' if at else str(house.pk), coin=house.coin_name, urls=urls, machine=at and at.pk),
+        'others': others,
     })
 
 
-def _about(one):
-    return {
-        'game': one, 'returned': gives_back(one), 'tables': [
+MULTIPLE = re.compile(r'^([\d,.]+)x$')
+
+
+def about(one, at=None):
+    """What a page tells about a game. A machine that pays another coin has its prizes as amounts of that coin."""
+    if at is None or at.pays_chips:
+        return {'game': one, 'returned': gives_back(one), 'tables': [
             {'title': title, 'headings': headings, 'rows': rows} for title, headings, rows in one.odds()
-        ],
-    }
+        ]}
+    bet = at.term('min_bet')
 
-
-# ---------- Practice ----------
-
-@require_GET
-@never_cache
-def practice(request):
-    highest = plain(coins(pretend.MAX_BET))
-    return render(request, 'lucky/practice.html', {
-        'groups': _groups([_cabinet(one, reverse('lucky_practice_game', args=[one.slug]), highest) for one in GAMES]),
-        'coin': 'pretend chips', 'start': coins(pretend.START), 'houses': House.objects.here().filter(status=House.STATUS_OPEN),
-    })
-
-
-@require_GET
-@never_cache
-@ensure_csrf_cookie
-def practice_game(request, slug):
-    one = BY_SLUG.get(slug)
-    if one is None:
-        raise Http404
-    urls = {what: reverse(f'lucky_practice_{what}') for what in ('state', 'start', 'move', 'reveal')}
-    urls['game'] = reverse('lucky_practice_game', args=['any'])
-    return render(request, 'lucky/game.html', {
-        **_about(one), 'is_practice': True, 'coin': 'pretend chips',
-        'config': _config(one, place='practice', coin='pretend chips', urls=urls, pretend=True),
-        'others': [(other.name, reverse('lucky_practice_game', args=[other.slug])) for other in GAMES if other is not one],
-    })
+    def prize(cell):
+        found = MULTIPLE.match(str(cell))
+        return f'{plain(Decimal(found[1].replace(",", "")) * at.term("rate") * bet)} {at.coin_name}' if found else cell
+    return {'game': one, 'returned': _pays_on_average(at), 'tables': [
+        {'title': f'{title}, for a bet of {plain(bet)} {at.house.coin_name}',
+         'headings': [heading.replace(', times the bet', '') for heading in headings], 'rows': [[prize(cell) for cell in row] for row in rows]}
+        for title, headings, rows in one.odds()
+    ]}
 
 
 # ---------- Looking back ----------
@@ -222,20 +243,22 @@ def rounds(request, house_id):
     house = _house(house_id)
     seat = play.seat_of(house, request.user)
     done = seat.rounds.filter(is_done=True)
-    page = Paginator(done.select_related('book').order_by('-id'), ROUNDS_ON_A_PAGE).get_page(request.GET.get('page'))
-    totals = done.aggregate(staked=Sum('staked_sats'), paid=Sum('paid_sats'))
-    staked, paid = totals['staked'] or 0, totals['paid'] or 0
+    page = Paginator(done.select_related('book', 'machine__house', 'seat__house').order_by('-id'), ROUNDS_ON_A_PAGE).get_page(request.GET.get('page'))
+    in_chips, staked = Q(machine=None) | Q(machine__coin=house.coin), done.aggregate(sum=Sum('staked_sats'))['sum'] or 0
+    paid = done.filter(in_chips).aggregate(sum=Sum('paid_sats'))['sum'] or 0
+    others = done.exclude(in_chips).order_by().values_list('machine__coin_name').annotate(sum=Sum('paid_sats'))
     return render(request, 'lucky/rounds.html', {
         **_bar(house, seat, 'rounds'), 'page': page, 'rows': [_row(one) for one in page],
         'staked': coins(staked), 'paid': coins(paid), 'difference': coins(paid - staked),
-        'gap': coins(abs(paid - staked)), 'open_round': seat.rounds.filter(is_done=False).first(),
+        'gap': coins(abs(paid - staked)), 'other_wins': [(name, coins(sats)) for name, sats in others], 'open_round': seat.rounds.filter(is_done=False).first(),
     })
 
 
 def _row(one):
     return {
-        'round': one, 'name': BY_SLUG[one.game].name, 'staked': coins(one.staked_sats), 'paid': coins(one.paid_sats),
-        'difference': coins(one.paid_sats - one.staked_sats), 'can_check': one.book.revealed_at is not None,
+        'round': one, 'name': one.machine.title if one.machine else BY_SLUG[one.game].name, 'staked': coins(one.staked_sats),
+        'paid': coins(one.paid_sats), 'paid_coin': one.paid_coin_name, 'pays_chips': one.pays_chips,
+        'difference': coins(one.paid_sats - one.staked_sats) if one.pays_chips else None, 'can_check': one.book.revealed_at is not None,
     }
 
 
@@ -243,7 +266,7 @@ def _row(one):
 @never_cache
 def round_page(request, round_id):
     """One round, for anyone who has the link once its secret is out. Who played it is not told."""
-    one = get_object_or_404(Round.objects.select_related('book', 'seat__house'), pk=round_id)
+    one = get_object_or_404(Round.objects.select_related('book', 'seat__house', 'machine__house'), pk=round_id)
     is_mine = request.user.is_authenticated and one.seat.user_id == request.user.pk
     if one.book.revealed_at is None and not is_mine:
         raise Http404
@@ -260,7 +283,7 @@ def round_page(request, round_id):
         **_bar(house, None), **_row(one), 'game': one_game, 'is_mine': is_mine, 'gap': coins(abs(one.paid_sats - one.staked_sats)),
         'bet': coins(one.bet_sats), 'moves': describe(one), 'trophy': trophy if trophy and (is_mine or trophy.status == Trophy.STATUS_MADE) else None,
         'same_rules': same_rules, 'is_right': one.book.revealed_at is not None and is_right(one),
-        'config': shown and _config(one_game, place=str(house.pk), coin=coin_label(house), urls={}, pretend=False, shown=shown),
+        'config': shown and _config(one_game, place=str(house.pk), coin=house.coin_name, urls={}, shown=shown),
     })
 
 
@@ -268,7 +291,7 @@ def is_right(one):
     """Whether the secret is the one that was promised, and the round comes out the same when it is played again."""
     book = one.book
     return commitment(book.secret) == book.commitment and is_round_right(
-        book.secret, book.word, one.number, one.game, one.bet_sats, one.moves, one.staked_sats, one.paid_sats,
+        book.secret, book.word, one.number, one.game, one.bet_sats, one.moves, one.staked_sats, one.paid_sats, one.rate,
     )
 
 

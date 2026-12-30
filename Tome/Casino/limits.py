@@ -17,7 +17,6 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from Listings.models import DecPokerHand
@@ -97,10 +96,9 @@ def _counted_payments(user, now):
     ).values_list('joined_at', 'table__entry_evr')
     # What went into a casino, not each bet there: chips are bet again and again.
     counted += [
-        (created_at, evr or amount) for created_at, evr, amount in Transfer.objects.filter(
-            Q(kind=Transfer.KIND_BUY) | Q(kind=Transfer.KIND_BRING, house__coin='EVR'),
-            seat__user=user, house__network_mode=network, created_at__gt=since,
-        ).exclude(action__status=ChainAction.STATUS_FAILED).values_list('created_at', 'evr', 'amount')
+        (created_at, evr) for created_at, evr in Transfer.objects.filter(
+            kind=Transfer.KIND_BUY, seat__user=user, house__network_mode=network, created_at__gt=since,
+        ).exclude(action__status=ChainAction.STATUS_FAILED).values_list('created_at', 'evr')
     ]
     counted += SpendReservation.objects.filter(
         user=user, created_at__gt=now - timedelta(seconds=RESERVATION_SECONDS),
@@ -115,6 +113,27 @@ def check_break(user):
         raise SpendingLimitReached(f'You are taking a break from betting until {format_time(until)}. Free games are still open.')
 
 
+def is_adult(user):
+    """Whether the player confirmed once that they are 18 or older."""
+    return PlayerSettings.objects.filter(user=user, adult_since__isnull=False).exists()
+
+
+def confirm_adult(user):
+    if not is_adult(user):
+        PlayerSettings.objects.update_or_create(user=user, defaults={'adult_since': timezone.now()})
+
+
+def check_adult(user):
+    if not is_adult(user):
+        raise SpendingLimitReached('Confirm first that you are 18 or older. Games with bets are only for adults.')
+
+
+def check_player(user):
+    """Raise SpendingLimitReached for someone who may not bet at all right now, whatever the amount."""
+    check_adult(user)
+    check_break(user)
+
+
 def check_spend(user, amount_evr):
     """Raise SpendingLimitReached when paying amount_evr now would break the player's limits.
 
@@ -123,6 +142,7 @@ def check_spend(user, amount_evr):
     amount = Decimal(str(amount_evr))
     if amount <= 0:
         return None
+    check_adult(user)
     with transaction.atomic():
         player = _locked_settings(user)
         now = timezone.now()

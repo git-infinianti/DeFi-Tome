@@ -1,21 +1,26 @@
 """Chips in and out of a casino. The network is the small ledger of Quibloom's tests."""
 from datetime import timedelta
 from decimal import Decimal
+from fractions import Fraction
 from itertools import cycle
 from unittest.mock import patch
 
 from django.db.models import F
 from django.utils import timezone
 
-from Casino.limits import set_daily_cap, take_break
+from Casino.models import PlayerSettings
+from Casino.limits import confirm_adult, set_daily_cap, take_break
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import fail_action
 from Practice.chain import EVR, Party, PracticeError, to_sats
-from Practice.models import ChainAction
+from Practice import pools
+from Practice.models import ChainAction, TokenPool
 from Quibloom.test_coin import APPLES, CID, FEE, CoinTestCase
 
-from . import bank, options, play, proof
-from .models import House, Round, Transfer
+from . import bank, counter, machines, options, play, proof, refill
+from .games import BY_SLUG, GAMES
+from .games.base import Result
+from .models import House, Machine, Round, Transfer
 
 CHIP = 'PRACTICE/CHIP'
 
@@ -25,7 +30,7 @@ class BankTestCase(CoinTestCase):
 
     def setUp(self):
         super().setUp()
-        self.vaults = cycle(('pot', 'reserve'))
+        self.vaults = cycle(('pot', 'till'))
         for target, stand_in in {
             'Lucky.bank.spendable_outputs': self.outputs,
             'Lucky.bank.user_party': lambda user: Party({user.username: 'key'}, user.username),
@@ -36,6 +41,8 @@ class BankTestCase(CoinTestCase):
             patcher = patch(target, stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
+        for user in (self.anna, self.ben, self.staff):
+            confirm_adult(user)
 
     def store(self, document):
         if document.get('practice', {}).get('agreement') == 'casino chips':
@@ -46,7 +53,7 @@ class BankTestCase(CoinTestCase):
     def open_house(self, source=House.FROM_NEW, title='Night Garden', **values):
         settings = {key: values.pop(key) for key in list(values) if key in options.BY_KEY}
         house = bank.create_house(
-            self.staff, title=title, source=source, options={**options.to_json(options.defaults()), **settings}, **values,
+            self.staff, title=title, source=source, options={**options.to_json(options.defaults()), 'machine_share': '0', **settings}, **values,
         )
         self.confirm()
         return bank.refresh_house(house)
@@ -65,18 +72,30 @@ class BankTestCase(CoinTestCase):
         bank.buy(house, user, chips)
         self.confirm()
 
-    def spin(self, house, bet=10, game='lucky-lanterns', user=None, choice=''):
-        return play.start(house, self.seat(house, user), game, to_sats(bet), choice, 'a word')
+    def spin(self, house, bet=10, game='wheel', user=None, choice=''):
+        machine = None
+        if BY_SLUG[game].kind == 'slots':
+            machine = house.machines.filter(game=game, status='open').first() or self.machine(house, game)
+        choice = choice or ('calm' if game == 'wheel' else '')
+        return play.start(house, self.seat(house, user), game, to_sats(bet), choice, 'a word', machine and machine.pk)
+
+    def machine(self, house, game='lucky-lanterns', amount=None, **values):
+        """A slot machine that is filled from the bank, to pay for the biggest win of a bet of 10 where nothing else is said."""
+        house.refresh_from_db()
+        amount = amount or min(BY_SLUG[game].exposure * 10, proof.coins(house.bank_sats) / 5)
+        return machines.open_machine(self.staff, house, title=game, game=game, amount=amount, **values)
 
     def check_books(self, house):
         """The site never counts more than what lies at the addresses, nor less."""
         money = bank.check_money(house)
-        self.assertEqual(money['should'], money['pot'])
-        self.assertEqual(money['reserve_should'], money['reserve'])
-        self.assertGreaterEqual(money['reserve'], money['refundable'])
+        for one in money['coins']:
+            self.assertEqual(one['should'], one['pot'], one)
+        self.assertEqual(money['till_should'], money['till'])
         for seat in house.seats.all():
-            rounds = sum(paid - staked for paid, staked in seat.rounds.filter(book__transfer=None, book__is_closed=False).values_list('paid_sats', 'staked_sats'))
-            entries = sum(proof.open_entries(seat).values_list('amount_sats', flat=True))
+            rounds = sum(paid - staked for paid, staked in [
+                (one.paid_sats if one.pays_chips else 0, one.staked_sats) for one in seat.rounds.filter(book__transfer=None, book__is_closed=False)
+            ])
+            entries = sum(proof.open_entries(seat).filter(coin='').values_list('amount_sats', flat=True))
             self.assertEqual(seat.balance_sats, seat.carried_sats + rounds + entries)
 
 
@@ -136,7 +155,7 @@ class ChipTests(BankTestCase):
         self.assertEqual((transfer.evr, self.seat(self.house).balance_sats), (Decimal('0.5'), 0))
         self.confirm()
         self.assertEqual(self.seat(self.house).balance_sats, to_sats(50))
-        self.assertEqual(self.ledger['casino-reserve1', EVR], to_sats('0.5'))
+        self.assertEqual(self.ledger['casino-till1', EVR], to_sats('0.4'))
         self.confirm()
         self.assertEqual(self.seat(self.house).balance_sats, to_sats(50))
         self.check_books(self.house)
@@ -172,7 +191,7 @@ class ChipTests(BankTestCase):
         self.spin(self.house, 10)
         document = bank.cash_out(self.house, self.anna, 5).proof
         for change in (
-            lambda fake: fake.update(end='1000', amount='1000'),
+            lambda fake: fake.update(end={CHIP: '1000'}, amount='1000'),
             lambda fake: fake['books'][0].update(word='another'),
             lambda fake: fake['books'][0].update(secret='00' * 32),
             lambda fake: fake['books'][0]['rounds'][0].__setitem__(4, 10 ** 12),
@@ -204,43 +223,6 @@ class ChipTests(BankTestCase):
             bank.cash_out(self.house, self.anna)
         self.assertEqual(self.seat(self.house).balance_sats, to_sats(100))
 
-    def test_only_bought_chips_that_were_not_lost_can_be_sold_back(self):
-        self.give(self.house, 100)
-        seat = self.seat(self.house)
-        type(seat).objects.filter(pk=seat.pk).update(lost_sats=to_sats(30))
-        self.assertEqual(bank.most_out(self.seat(self.house), 'sell'), 70)
-        with self.assertRaisesMessage(PracticeError, 'at most 70'):
-            bank.sell(self.house, self.anna, 71)
-        before = self.ledger['anna', EVR]
-        sale = bank.sell(self.house, self.anna, 20)
-        self.assertEqual((sale.evr, sale.proof['paid_in_evr']), (Decimal('0.2'), '0.2'))
-        self.assertEqual(self.ledger['anna', EVR], before + to_sats('0.2') - to_sats(FEE))
-        self.check_books(self.house)
-        self.confirm()
-        self.check_books(self.house)
-        self.assertEqual(self.seat(self.house).refundable_sats, to_sats(50))
-        # New chips don't pay for old losses.
-        self.give(self.house, 10)
-        self.assertEqual(self.seat(self.house).refundable_sats, to_sats(60))
-
-    def test_brought_chips_have_no_claim_on_the_reserve(self):
-        self.give(self.house, 100, self.ben)
-        self.ledger['anna', CHIP] = to_sats(500)
-        self.ledger['casino-pot1', CHIP] -= to_sats(500)
-        House.objects.update(bank_sats=to_sats(bank.SUPPLY - 600))
-        bank.bring(self.house, self.anna, 500)
-        self.confirm()
-        with self.assertRaisesMessage(PracticeError, 'no chips that can be sold back'):
-            bank.sell(self.house, self.anna)
-        self.check_books(self.house)
-
-    def test_a_sale_that_never_happened(self):
-        self.give(self.house, 100)
-        sale = bank.sell(self.house, self.anna, 40)
-        fail_action(sale.action, 'no')
-        self.house.refresh_from_db()
-        self.assertEqual((self.seat(self.house).refundable_sats, self.house.reserve_sats), (to_sats(100), to_sats(1)))
-
     def test_limits_and_breaks(self):
         self.ledger['anna', EVR] = to_sats(100)
         set_daily_cap(self.anna, Decimal(1))
@@ -264,20 +246,321 @@ class ChipTests(BankTestCase):
             bank.buy(self.house, self.anna, 10)
         bank.cash_out(self.house, self.anna)
 
-    def test_evr_as_the_coin(self):
-        house = self.open_house(House.FROM_WALLET, 'River', coin=EVR, deposit='200', min_bet='0.01', max_bet='1', quib_chips='0')
-        self.assertIsNone(house.reserve)
-        with self.assertRaisesMessage(PracticeError, 'doesn\'t sell chips'):
-            bank.buy(house, self.anna, 1)
+    def test_evr_is_never_what_a_casino_pays(self):
+        with self.assertRaisesMessage(PracticeError, 'made on Evrmore'):
+            self.open_house(House.FROM_WALLET, 'River', coin=EVR, deposit='200')
+
+    def test_a_fifth_goes_to_the_admins_and_the_rest_is_the_jackpot(self):
+        type(self.ben).objects.filter(pk=self.ben.pk).update(is_staff=True)
+        before = self.ledger['staff', EVR]
+        self.give(self.house, 50)
+        self.assertEqual((self.ledger['staff', EVR] - before, self.ledger['casino-till1', EVR]), (to_sats('0.05'), to_sats('0.4')))
+        self.check_books(self.house)
+        with self.assertRaisesMessage(PracticeError, 'at least 0.01 EVR'):
+            bank.split_sale(Decimal('0.009'))
+
+    def test_the_jackpot(self):
+        self.give(self.house, 1000)
+        self.house.refresh_from_db()
+        self.assertEqual(play.jackpot(self.house), to_sats(8))
+        with patch('Lucky.play.hits_jackpot', return_value=True):
+            round = self.spin(self.house, 1, 'lucky-lanterns')[0]
+            again = self.spin(self.house, 1, 'lucky-lanterns')[0]
+        self.assertEqual((round.jackpot_sats, again.jackpot_sats), (to_sats(8), 0))
+        self.check_books(self.house)
+        # A jackpot that the secrets don't give is found out.
+        with self.assertRaisesMessage(PracticeError, 'don\'t add up'):
+            bank.cash_out(self.house, self.anna, coin=EVR)
+        before = self.ledger['anna', EVR]
+        with patch('Lucky.proof.hits_jackpot', return_value=True):
+            transfer = bank.cash_out(self.house, self.anna, coin=EVR)
+        self.assertEqual((transfer.amount, self.ledger['anna', EVR]), (8, before + to_sats(8) - to_sats(FEE)))
+        self.confirm()
+        self.check_books(self.house)
+
+    def test_the_chance_of_the_jackpot_is_the_bet(self):
+        hits = sum(proof.hits_jackpot('00', 'w', number, to_sats(10), 100) for number in range(4000))
+        self.assertTrue(330 < hits < 470, hits)
+
+    def test_only_for_adults(self):
+        PlayerSettings.objects.update(adult_since=None)
         self.ledger['anna', EVR] = to_sats(10)
-        bank.bring(house, self.anna, 5)
+        with self.assertRaisesMessage(PracticeError, '18 or older'):
+            bank.buy(self.house, self.anna, 50)
+        with self.assertRaisesMessage(play.LuckyError, '18 or older'):
+            self.spin(self.house, 1)
+
+
+class MachineCase(BankTestCase):
+    def setUp(self):
+        super().setUp()
+        self.house = self.open_house()
+        self.units[CHIP] = 0
+        self.give(self.house, 1000)
+        self.start = self.ledger['staff', APPLES]
+
+    def open(self, amount='600', **values):
+        machine = machines.open_machine(self.staff, self.house, **{
+            'title': 'Orchard', 'game': 'lucky-lanterns', 'coin': APPLES, 'amount': amount, 'min_bet': '1', 'max_bet': '10', 'rate': '0.5', **values,
+        })
         self.confirm()
-        play.start(house, self.seat(house), 'blackjack', to_sats('0.01'), '', 'word')
-        play.finish_abandoned(timezone.now() + timedelta(days=1))
-        transfer = bank.cash_out(house, self.anna)
-        self.assertTrue(proof.check_proof(transfer.proof)[0])
-        self.confirm()
+        bank.refresh_house(self.house)
+        machine.refresh_from_db()
+        return machine
+
+    def play(self, machine, bet=1):
+        return play.start(self.house, self.seat(self.house), machine.game, to_sats(bet), '', 'a word', machine.pk)[0]
+
+
+class MachineTests(MachineCase):
+    def test_a_casino_opens_with_one_of_each(self):
+        house = self.open_house(title='Full', new_name='CHIPS', machine_share='5')
+        self.assertEqual((house.machines.count(), {one.status for one in house.machines.all()}), (4, {'open'}))
+        self.assertEqual(house.bank_sats, to_sats(bank.SUPPLY) * 8 // 10)
         self.check_books(house)
+
+    def test_paying_another_coin(self):
+        machine = self.open()
+        self.assertEqual((machine.status, machine.owner), ('open', self.staff))
+        # The biggest win is 300 times the bet, at half an apple each.
+        self.assertEqual(play.highest_at(machine), to_sats(4))
+        self.house.refresh_from_db()
+        bank_before, staked, won = self.house.bank_sats, 0, 0
+        for _spin in range(60):
+            round = self.play(machine)
+            staked, won = staked + round.staked_sats, won + round.paid_sats
+        self.house.refresh_from_db()
+        machine.refresh_from_db()
+        purse = self.seat(self.house).purses.get()
+        self.assertGreater(won, 0)
+        self.assertEqual((purse.balance_sats, machine.pool_sats), (won, to_sats(600) - won))
+        self.assertEqual((self.house.bank_sats + machine.trade_sats, machine.trade_sats > 0), (bank_before + staked, True))
+        self.check_books(self.house)
+        transfer = bank.cash_out(self.house, self.anna, coin=APPLES)
+        self.assertEqual((transfer.proof['paid_coin'], proof.check_proof(transfer.proof)[0]), (APPLES, True))
+        self.confirm()
+        self.check_books(self.house)
+        # The chips are next, and their proof goes on from there.
+        self.play(machine)
+        transfer = bank.cash_out(self.house, self.anna)
+        self.assertTrue(proof.check_proof(transfer.proof)[0], proof.check_proof(transfer.proof))
+        self.assertEqual(sum(len(book['rounds']) for book in transfer.proof['books']), 1)
+        fail_action(transfer.action, 'no')
+        self.assertEqual(self.seat(self.house).carried_sats, to_sats(transfer.proof['start'][CHIP]))
+
+    def test_another_rate_is_not_right(self):
+        machine = self.open()
+        for _spin in range(60):
+            self.play(machine)
+        document = bank.cash_out(self.house, self.anna, coin=APPLES).proof
+        for one in document['books'][0]['rounds']:
+            one[6] = '1'
+        self.assertFalse(proof.check_proof(document)[0])
+
+    def test_it_closes_when_it_cant_pay_the_biggest_win(self):
+        machine = self.open('150', max_bet='1')
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(5))):
+            self.play(machine)
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.ran_empty, machine.pool_sats), ('closed', True, to_sats('147.5')))
+        self.assertFalse(play.machines_of(self.house))
+        with self.assertRaisesMessage(play.LuckyError, 'closed'):
+            self.play(machine)
+        # It waits to be refilled, until an admin closes it for good.
+        self.assertFalse(list(machines.return_all()))
+        machine = machines.close(machine)
+        self.assertEqual([problem for _machine, problem in machines.return_all()], [''])
+        self.assertEqual(self.ledger['staff', APPLES], self.start - to_sats('2.5'))
+        self.check_books(self.house)
+        self.confirm()
+        # Filled again it opens with the same settings.
+        machine.refresh_from_db()
+        with self.assertRaisesMessage(PracticeError, 'at least 150'):
+            machines.fill(self.staff, self.house, machine, 20)
+        machines.fill(self.staff, self.house, machine, 200)
+        self.assertFalse(list(machines.return_all()))
+        self.confirm()
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.pool_sats), ('open', to_sats(200)))
+        self.check_books(self.house)
+
+    def test_a_return_that_never_happened(self):
+        machine = machines.close(self.open())
+        action = machines.return_rest(self.house, machine)
+        fail_action(action, 'no')
+        machine.refresh_from_db()
+        # The pool is full again, so there is nothing against playing on.
+        self.assertEqual(machine.pool_sats, to_sats(600))
+
+    def test_chips_of_the_bank_go_back_to_it(self):
+        self.house.refresh_from_db()
+        before = self.house.bank_sats
+        machine = self.machine(self.house, amount=3000)
+        round = self.play(machine, 5)
+        machine.refresh_from_db()
+        self.assertEqual(machine.pool_sats, to_sats(3000) + round.staked_sats - round.paid_sats)
+        machines.close(machine)
+        self.house.refresh_from_db()
+        machine.refresh_from_db()
+        self.assertEqual((self.house.bank_sats, machine.pool_sats), (before + round.staked_sats - round.paid_sats, 0))
+        self.check_books(self.house)
+
+    def test_new_settings_are_for_new_spins(self):
+        machine = self.open()
+        round = self.play(machine)
+        machine = machines.set_terms(machine, min_bet='1', max_bet='2', rate='0.8')
+        self.assertEqual((machine.past_terms[0]['terms']['rate'], round.rate), ('0.5', '0.5'))
+        self.assertEqual(self.play(machine).rate, '0.8')
+        with self.assertRaisesMessage(PracticeError, 'at least 6000'):
+            machines.set_terms(machine, min_bet='2', max_bet='2', rate='10')
+
+    def test_what_is_refused(self):
+        for values, reason in (
+            ({'coin': EVR}, 'not EVR'), ({'game': 'wheel'}, 'one of the slot'), ({'amount': '100'}, 'at least 150'),
+            ({'rate': '0'}, 'more than 0'), ({'rate': 'x'}, 'as a number'),
+        ):
+            with self.assertRaisesMessage(PracticeError, reason):
+                self.open(**values)
+        machine = self.open()
+        machines.set_paused(machine, True)
+        with self.assertRaisesMessage(play.LuckyError, 'paused'):
+            self.play(machine)
+
+    def test_opening_that_never_happened(self):
+        machine = machines.open_machine(self.staff, self.house, title='A', game='lucky-lanterns', coin=APPLES, amount=600, min_bet=1, max_bet=1)
+        fail_action(Machine.objects.get().open_action, 'no')
+        self.assertEqual((Machine.objects.get().status, Machine.objects.get().pool_sats, machine.title), ('failed', 0, 'A'))
+
+
+class RefillTests(MachineCase):
+    """Machines that keep themselves filled."""
+
+    def test_chips_flow_between_the_pool_and_the_bank(self):
+        machine = self.machine(self.house, amount=3000)
+        self.house.refresh_from_db()
+        machine.house = self.house
+        before = self.house.bank_sats
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(200))):
+            self.play(machine, 10)
+        machine.refresh_from_db()
+        self.house.refresh_from_db()
+        # It was below half, so the bank filled it up.
+        self.assertEqual((machine.pool_sats, self.house.bank_sats), (to_sats(3000), before - to_sats(1990)))
+        self.assertEqual(machine.refilled['sats'], to_sats(1990))
+        self.check_books(self.house)
+        Machine.objects.filter(pk=machine.pk).update(pool_sats=to_sats(4600))
+        House.objects.filter(pk=self.house.pk).update(bank_sats=F('bank_sats') - to_sats(1600))
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(0))):
+            self.play(machine, 10)
+        machine.refresh_from_db()
+        self.assertEqual(machine.pool_sats, to_sats(3000))
+        self.check_books(self.house)
+
+    def test_the_bank_helps_only_so_much_a_day(self):
+        machine = self.machine(self.house, amount=3000)
+        Machine.objects.filter(pk=machine.pk).update(
+            pool_sats=to_sats(300), refilled={'day': timezone.now().date().isoformat(), 'sats': to_sats(6000)}, terms={**machine.terms, 'min_bet': '1'})
+        House.objects.filter(pk=self.house.pk).update(bank_sats=F('bank_sats') + to_sats(2700))
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(5))):
+            self.play(machine, 1)
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.ran_empty), ('closed', True))
+        list(refill.run())
+        machine.refresh_from_db()
+        self.assertEqual(machine.status, 'closed')
+        # On the next day it opens again by itself.
+        Machine.objects.filter(pk=machine.pk).update(refilled={'day': '2020-01-01', 'sats': to_sats(6000)})
+        list(refill.run())
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.pool_sats), ('open', to_sats(3000)))
+        self.check_books(self.house)
+
+    def market(self, chips=100000, apples=50000):
+        """A pool of chips and apples, at half an apple for a chip."""
+        action = ChainAction.objects.create(user=self.staff, kind='pool_open', status='confirmed', txid='00' * 32)
+        pool = TokenPool.objects.create(
+            coin_a=APPLES, coin_b=CHIP, fee_percent=Decimal('0.3'), share_asset='PRACTICE/LP', vault=self.address('market'), opened_by=self.staff,
+            open_action=action,
+        )
+        self.ledger['market', APPLES], self.ledger['market', CHIP] = to_sats(apples), to_sats(chips)
+        def state(pool, user=None):
+            return pools.PoolState(pool=pool, reserve_a=Decimal(self.ledger['market', APPLES]) / 10**8, reserve_b=Decimal(self.ledger['market', CHIP]) / 10**8,
+                                   units_a=2, units_b=0, shares_out=Decimal(1), is_ready=True)
+        patcher = patch('Practice.pools.load_state', state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return pool
+
+    def test_bets_are_traded_for_prizes(self):
+        self.market()
+        self.assertEqual(refill.rate_for(self.house, APPLES), Decimal('0.4885'))
+        machine = self.open(rate='0.48', follows_price=True)
+        Machine.objects.filter(pk=machine.pk).update(pool_sats=to_sats(400))
+        self.ledger['casino-pot1', APPLES] -= to_sats(200)
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(0))):
+            for _spin in range(100):
+                self.play(machine, 2)
+        fee_before = self.ledger['staff', EVR]
+        self.assertEqual([problem for _machine, problem in refill.run()], [''])
+        self.assertEqual(self.ledger['staff', EVR], fee_before - to_sats(FEE))
+        trade = Transfer.objects.get(kind='trade')
+        self.assertEqual(trade.amount, 200)
+        self.assertTrue(Decimal(99) < trade.got < Decimal(100))
+        # One at a time.
+        list(refill.run())
+        self.assertEqual(Transfer.objects.filter(kind='trade').count(), 1)
+        self.confirm()
+        machine.refresh_from_db()
+        self.assertEqual((machine.trade_sats, machine.pool_sats), (0, to_sats(400 + trade.got)))
+        self.check_books(self.house)
+
+    def test_a_bent_price_stops_the_trade(self):
+        self.market(apples=40000)
+        machine = self.open(rate='0.49', follows_price=True)
+        Machine.objects.filter(pk=machine.pk).update(trade_sats=to_sats(100), pool_sats=to_sats(400))
+        list(refill.run())
+        self.assertFalse(Transfer.objects.filter(kind='trade').exists())
+        machine.refresh_from_db()
+        # The prizes only move a step a day.
+        self.assertEqual(machine.terms['rate'], '0.4655')
+
+    def test_the_counter_where_nobody_sells_the_coin(self):
+        machine = self.open(rate='0.5')
+        list(refill.run())
+        machine.refresh_from_db()
+        # A machine of 600 needs 150 for the biggest win of the smallest bet, so half can go.
+        self.assertEqual((machine.pool_sats, machine.sale_sats), (to_sats(300), to_sats(300)))
+        list(refill.run())
+        self.assertEqual(counter.buy(self.house, self.anna, machine, 100), 210)
+        self.check_books(self.house)
+        machine.refresh_from_db()
+        self.assertEqual((machine.sale_sats, machine.trade_sats), (to_sats(200), to_sats(210)))
+        with self.assertRaisesMessage(PracticeError, 'for sale right now'):
+            counter.buy(self.house, self.anna, machine, 201)
+        self.assertEqual(counter.sell(self.house, self.anna, machine, 100), 190)
+        with self.assertRaisesMessage(PracticeError, 'You have 0'):
+            counter.sell(self.house, self.anna, machine, 1)
+        self.check_books(self.house)
+        transfer = bank.cash_out(self.house, self.anna)
+        self.assertTrue(proof.check_proof(transfer.proof)[0])
+        # What is for sale pays prizes again when the rest runs low.
+        machine.refresh_from_db()
+        Machine.objects.filter(pk=machine.pk).update(pool_sats=to_sats(150), sale_sats=machine.sale_sats + machine.pool_sats - to_sats(150))
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(5))):
+            self.play(machine)
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.sale_sats, machine.pool_sats), ('open', 0, to_sats('597.5')))
+        self.check_books(self.house)
+
+    def test_a_trade_that_never_happened(self):
+        self.market()
+        machine = self.open(rate='0.49')
+        Machine.objects.filter(pk=machine.pk).update(trade_sats=to_sats(100), pool_sats=to_sats(400))
+        self.add('casino-pot1', CHIP, to_sats(100))
+        list(refill.run())
+        fail_action(Transfer.objects.get(kind='trade').action, 'no')
+        machine.refresh_from_db()
+        self.assertEqual((machine.trade_sats, machine.pool_sats), (to_sats(100), to_sats(400)))
 
 
 class PlayTests(BankTestCase):
@@ -299,13 +582,12 @@ class PlayTests(BankTestCase):
     def test_the_bank_only_takes_what_it_can_pay(self):
         # 1% of the 900 that are left is 9, and blackjack can lose 4 times the bet.
         self.house.refresh_from_db()
-        from .games import BY_SLUG
         self.assertEqual(play.highest_bet(self.house, BY_SLUG['blackjack']), to_sats('2.25'))
         House.objects.update(bank_sats=to_sats('3'))
         self.house.refresh_from_db()
-        self.assertEqual(play.highest_bet(self.house, BY_SLUG['night-garden']), 0)
+        self.assertEqual(play.highest_bet(self.house, BY_SLUG['scratch']), 0)
         with self.assertRaisesMessage(play.LuckyError, 'too low'):
-            self.spin(self.house, '0.01', 'night-garden')
+            self.spin(self.house, '0.01', 'scratch')
 
     def test_an_open_round_waits_and_counts_a_move_once(self):
         while True:
@@ -326,9 +608,8 @@ class PlayTests(BankTestCase):
         self.check_books(self.house)
 
     def test_every_game_keeps_the_books_right(self):
-        from .games import GAMES
-        self.add(self.staff.username, APPLES, to_sats(1000))
-        bank.deposit(self.staff, self.house, '1000')
+        self.add(self.staff.username, APPLES, to_sats(9000))
+        bank.deposit(self.staff, self.house, '9000')
         self.confirm()
         self.house.refresh_from_db()
         for game in GAMES:

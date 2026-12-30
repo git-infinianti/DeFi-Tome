@@ -1,19 +1,19 @@
 {% extends "site/base.html" %}
 {% load static site_tags %}
-{% block title %}{{ game.name }}{% if is_practice %}, for practice{% else %} at {{ house.title }}{% endif %}{% endblock %}
+{% block title %}{{ name }} at {{ house.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% include "lucky/_game_scripts.html" %}{% endblock %}
 {% block content %}
 <div class="container lucky lucky-game is-{{ game.kind }}" data-csrf="{{ csrf_token }}">
     <div class="lucky-top">
         <div>
-            <a class="back-link" href="{% if is_practice %}{% url 'lucky_practice' %}{% else %}{% url 'lucky' house.pk %}{% endif %}">← {% if is_practice %}All practice games{% else %}{{ house.title }}{% endif %}</a>
-            <h1>{{ game.name }}</h1>
+            <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+            <h1>{{ name }}</h1>
         </div>
-        <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/chip.png' %}" alt="" width="32" height="32"><span><strong data-balance>{% if is_practice %}...{% else %}{{ balance|amount }}{% endif %}</strong> <span>{{ coin }}</span></span></p>
+        <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/chip.png' %}" alt="" width="32" height="32"><span><strong data-balance>{{ balance|amount }}</strong> <span>{{ coin }}</span></span></p>
     </div>
 
     <div class="lucky-table-top">
-        <section class="lucky-play" aria-label="{{ game.name }}">
+        <section class="lucky-play" aria-label="{{ name }}">
             <div class="lucky-stage" data-stage><p class="lucky-loading">Setting the table...</p></div>
             <div class="lucky-quib" data-quib hidden></div>
             <div class="lucky-result">
@@ -27,6 +27,17 @@
         </section>
 
         <div class="lucky-side">
+            {% if machine %}
+            <section class="lucky-card">
+                <h2>The prizes in this machine</h2>
+                <dl class="lucky-facts">
+                    <div><dt>It pays</dt><dd>{{ machine.coin_name }}</dd></div>
+                    <div><dt>In its pool now</dt><dd><span data-pool>{{ pool|amount }}</span></dd></div>
+                </dl>
+                <p class="lucky-note">Every prize comes out of this pool. {% if machine.pays_chips %}Bets go into it.{% else %}You bet {{ coin }}, and wins are paid in {{ machine.coin_name }}. You can move those to your wallet at the cashier.{% endif %} When the pool can't pay the biggest win any more, the machine closes by itself.</p>
+                {% if machine.past_terms %}<p class="lucky-note">The settings of this machine were changed before. <a href="{{ odds_url }}#machine-{{ machine.pk }}">See what changed</a></p>{% endif %}
+            </section>
+            {% endif %}
             <section class="lucky-card">
                 <h2>How it's played</h2>
                 {% for text in game.how %}<p>{{ text }}</p>{% endfor %}
@@ -52,7 +63,6 @@
                 <summary>Other games</summary>
                 <ul class="lucky-others">{% for name, url in others %}<li><a href="{{ url }}">{{ name }}</a></li>{% endfor %}</ul>
             </details>
-            {% if not is_practice %}<p class="lucky-note"><a href="{% url 'lucky_practice_game' game.slug %}">Practice {{ game.name }} for free</a>, with pretend chips.</p>{% endif %}
         </div>
     </div>
 </div>

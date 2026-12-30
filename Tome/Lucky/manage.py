@@ -23,3 +23,31 @@ def withdraw(request, *args, **kwargs):
 
 def set_paused(request, *args, **kwargs):
     raise NotImplementedError
+
+
+def new_machine(request, *args, **kwargs):
+    raise NotImplementedError
+
+
+def manage_machine(request, *args, **kwargs):
+    raise NotImplementedError
+
+
+def fill_machine(request, *args, **kwargs):
+    raise NotImplementedError
+
+
+def set_terms(request, *args, **kwargs):
+    raise NotImplementedError
+
+
+def pause_machine(request, *args, **kwargs):
+    raise NotImplementedError
+
+
+def close_machine(request, *args, **kwargs):
+    raise NotImplementedError
+
+
+def return_rest(request, *args, **kwargs):
+    raise NotImplementedError

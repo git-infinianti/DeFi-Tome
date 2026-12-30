@@ -136,10 +136,11 @@ window.Lucky = (() => {
         };
 
         let round = null;
+        let state = null;
         const table = {
             stage, config, rules: config.rules, el, sprite, motion, sound, amount,
             // A multiple of the bet, in coins. 0 bets nothing yet.
-            money: (multiple, bet = round ? toSats(round.bet) : currentBet()) => amount(BigInt(Math.floor(Number(bet) * multiple + 1e-4))),
+            money: (multiple, bet = round ? toSats(round.bet) : currentBet()) => amount(BigInt(Math.floor(Number(bet) * multiple * prizeRate() + 1e-4))),
             coin: config.coin,
             act: move => send('move', {round: round.id, count: round.count, move}),
             // Something to stand under the buttons of an open round.
@@ -149,6 +150,9 @@ window.Lucky = (() => {
         const game = makers[config.slug](table);
 
         function setRound(next) { round = next; }
+
+        // What a win of one chip pays. Only a machine that pays another coin has something else than 1.
+        function prizeRate() { return Number(round ? round.rate : state?.machine?.rate || 1); }
 
         if (config.shown) {
             // Only to look at.
@@ -169,7 +173,6 @@ window.Lucky = (() => {
         const wordField = fair.querySelector('input');
         const revealButton = find('reveal');
 
-        let state = null;
         // '', 'asking', 'showing' or 'lost'.
         let busy = 'asking';
         let busySince = 0;
@@ -200,13 +203,9 @@ window.Lucky = (() => {
 
         // ---------- The bet ----------
 
-        const need = () => toSats(state.min_bet);
-        const chips = () => {
-            const held = toSats(state.balance);
-            // Pretend chips come back when they run out.
-            return config.pretend && held < need() ? 1000n * SATS : held;
-        };
-        const highest = () => toSats(state.highest[config.slug] || '0');
+        const need = () => toSats(state.machine?.min_bet || state.min_bet);
+        const chips = () => toSats(state.balance);
+        const highest = () => toSats((config.machine ? state.machine?.highest : state.highest[config.slug]) || '0');
         const cap = () => { const step = toSats(state.step); return least(highest(), chips()) / step * step; };
 
         function currentBet() { return toSats(betField.value) || 0n; }
@@ -257,10 +256,12 @@ window.Lucky = (() => {
                     link(`Go to ${config.names[open.game]}`, config.urls.game.replace('/any/', `/${open.game}/`), true)];
             }
             if (state.is_paused) return ['This casino is closed for bets right now. Your chips are safe, and you can still cash out.', link('Go to the cashier', config.urls.cashier)];
-            if (!config.pretend && toSats(state.balance) < need()) {
+            if (config.machine && !state.machine) return ['This machine has closed: its pool could no longer pay the biggest win. Your chips and all you won are safe.', link('See the other games', config.urls.floor, true)];
+            if (toSats(state.balance) < need()) {
                 return [toSats(state.balance) ? `You have less than the smallest bet, which is ${amount(need())} ${config.coin}.` : `You have no chips here yet. The smallest bet is ${amount(need())} ${config.coin}.`,
                     link('Go to the cashier', config.urls.cashier, true)];
             }
+            if (!highest() && config.machine) return ['This machine is paused right now. Your chips are safe.', link('See the other games', config.urls.floor, true)];
             if (!highest()) return ['The bank is too low for this game right now. Your chips are safe. Try another game, or come back later.'];
             return null;
         }
@@ -276,6 +277,11 @@ window.Lucky = (() => {
             const shown = find('balance');
             shown.textContent = amount(sats);
             shown.title = plain(sats);
+        }
+
+        function showPool() {
+            const shown = find('pool');
+            if (shown && state.machine) shown.textContent = amount(toSats(state.machine.pool));
         }
 
         function clearResult() {
@@ -355,8 +361,7 @@ window.Lucky = (() => {
             find('revealed').replaceChildren(
                 el('h3', {textContent: `The secret of your last ${rounds === 1 ? 'round' : `${rounds} rounds`}`}),
                 el('dl', {className: 'lucky-fair'}, line('Secret', secret), line('Your word', word), line('Fingerprint', commitment)),
-                config.pretend ? el('p', {className: 'lucky-note', textContent: 'The fingerprint is the SHA-256 of the secret. At a casino, the site also plays each of your rounds again to show that it is right.'})
-                    : el('p', {}, 'Open any of these rounds to see it checked: ', el('a', {href: config.urls.rounds, textContent: 'My rounds'}), '.'),
+                el('p', {}, 'Open any of these rounds to see it checked: ', el('a', {href: config.urls.rounds, textContent: 'My rounds'}), '.'),
             );
         }
 
@@ -373,8 +378,9 @@ window.Lucky = (() => {
 
         // ---------- The result in words ----------
 
-        function moneyText({staked, paid}) {
+        function moneyText({staked, paid, pays_chips: paysChips, paid_coin: coin}) {
             const [bet, back] = [toSats(staked), toSats(paid)];
+            if (back && !paysChips) return `You bet ${amount(bet)} ${config.coin} and won ${amount(back)} ${coin}.`;
             if (!back) return `You lost your bet of ${amount(bet)}.`;
             if (back === bet) return `You got your ${amount(bet)} back.`;
             if (back < bet) return `You bet ${amount(bet)} and got ${amount(back)} back: ${amount(bet - back)} less.`;
@@ -382,14 +388,14 @@ window.Lucky = (() => {
         }
 
         function drawResult(isNew) {
-            const isWin = toSats(round.paid) > toSats(round.staked);
+            const isWin = round.is_win;
             result.className = isWin ? 'is-win' : '';
             result.textContent = [game.verdict?.(round), moneyText(round)].filter(Boolean).join(' ');
             const parts = [];
             if (round.trophy) {
                 parts.push(el('p', {className: 'lucky-trophy'}, sprite('crown', 32), el('span', {},
-                    config.pretend ? `This is a rare result: ${round.trophy.title}. With real chips it would have been a trophy.` : `This is a rare result: ${round.trophy.title}. `,
-                    config.pretend ? '' : el('a', {href: config.urls.trophies, textContent: 'See your trophies'}))));
+                    `This is a rare result: ${round.trophy.title}. `,
+                    el('a', {href: config.urls.trophies, textContent: 'See your trophies'}))));
             }
             (isNew && state.extras?.notes || []).forEach(note => parts.push(el('p', {className: 'lucky-extra', textContent: note})));
             const extra = game.details?.(round);
@@ -404,10 +410,10 @@ window.Lucky = (() => {
             const stop = new AbortController();
             const timer = setTimeout(() => stop.abort(), 15000);
             try {
-                const response = await fetch(config.urls[what], {
+                const response = await fetch(data || !config.machine ? config.urls[what] : `${config.urls[what]}?machine=${config.machine}`, {
                     method: data ? 'POST' : 'GET', signal: stop.signal, credentials: 'same-origin', cache: 'no-store',
                     headers: {Accept: 'application/json', ...(data && {'Content-Type': 'application/json', 'X-CSRFToken': root.dataset.csrf})},
-                    ...(data && {body: JSON.stringify(data)}),
+                    ...(data && {body: JSON.stringify(config.machine ? {...data, machine: config.machine} : data)}),
                 });
                 const isJson = (response.headers.get('Content-Type') || '').includes('json');
                 if (response.status === 401) return {gone: 'You\'re signed out. Your chips are safe. Sign in again to play on.', href: config.urls.login, label: 'Sign in'};
@@ -448,7 +454,7 @@ window.Lucky = (() => {
             if (what === 'start') {
                 clearResult();
                 setRound(null);
-                showBalance(toSats(state.balance) - (config.pretend && toSats(state.balance) < need() ? 0n : toSats(data.bet)));
+                showBalance(toSats(state.balance) - toSats(data.bet));
                 game.idle(choice);
                 game.pending?.();
             }
@@ -472,6 +478,7 @@ window.Lucky = (() => {
                 if (kept?.is_done) drawResult(false);
                 if (kept && !kept.is_done) prompt();
                 showBalance(toSats(answer.balance));
+                showPool();
                 if (answer.problem) say(answer.problem);
                 setBusy('');
                 drawControls();
@@ -480,7 +487,7 @@ window.Lucky = (() => {
             setRound(next);
             setBusy('showing');
             // The balance would tell the result before the table does.
-            showBalance(toSats(answer.balance) - (next.is_done ? toSats(next.paid) : 0n));
+            showBalance(toSats(answer.balance) - (next.is_done && next.pays_chips ? toSats(next.paid) : 0n));
             try {
                 await game.show(next, true);
             } catch (problem) {
@@ -488,6 +495,7 @@ window.Lucky = (() => {
                 console.error(problem);
             }
             showBalance(toSats(answer.balance));
+            showPool();
             if (next.is_done) drawResult(true); else prompt();
             setBusy('');
             drawControls();
@@ -525,7 +533,7 @@ window.Lucky = (() => {
             if (what === 'reveal') say(moved ? 'The new row of rounds has started.' : 'Nothing was changed. Try again.');
             else if (isOver) {
                 say('The connection was gone for a moment, but your round was played to the end. Your balance is up to date.',
-                    config.pretend ? null : link('See how it went', what === 'move' ? config.urls.round.replace('/0/', `/${before.round.id}/`) : config.urls.rounds));
+                    link('See how it went', what === 'move' ? config.urls.round.replace('/0/', `/${before.round.id}/`) : config.urls.rounds));
             } else if (answer.round) say('You\'re back. Here is your round as it stands.');
             else say('Your bet didn\'t reach the site, so nothing was bet.');
         }
@@ -542,7 +550,7 @@ window.Lucky = (() => {
             }
             say('');
             state = got.answer;
-            const last = toSats(memory.get(betKey) || '') || (config.pretend ? 10n * SATS : need());
+            const last = toSats(memory.get(betKey) || '') || need();
             setBet(last, false);
             stage.replaceChildren();
             if (state.round?.game === config.slug) {

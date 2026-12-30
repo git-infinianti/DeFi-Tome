@@ -17,10 +17,6 @@ def cash_out(request, *args, **kwargs):
     raise NotImplementedError
 
 
-def sell(request, *args, **kwargs):
-    raise NotImplementedError
-
-
 def coin_page(request, *args, **kwargs):
     raise NotImplementedError
 

@@ -6,7 +6,7 @@ from django.urls import path
 
 from Listings import dec_views
 
-from . import views
+from . import age, views
 
 
 def moved_to(prefix):
@@ -25,6 +25,7 @@ urlpatterns = [
     path('dealer/practice/', dec_views.dec_poker_practice, name='dec_poker_practice'),
     path('dealer/<int:instance_id>/', dec_views.dec_poker_instance, name='dec_poker_instance'),
     path('dealer/verify/<int:hand_id>/', dec_views.dec_poker_hand_verify, name='dec_poker_hand_verify'),
+    path('age/', age.age, name='arcade_age'),
     path('stats/', views.stats, name='casino_stats'),
     path('stats/limit/', views.save_limit, name='casino_save_limit'),
     path('stats/break/', views.start_break, name='casino_start_break'),

@@ -15,7 +15,7 @@ from Quibloom.test_coin import AHEAD, FEE
 from User.testing import confirm_password_recently
 
 from . import pixels, play, trophies, trophy_art
-from .games import GAMES
+from .games import BY_SLUG, GAMES
 from .models import Trophy
 from .tests_bank import BankTestCase
 
@@ -64,8 +64,11 @@ class TrophyTestCase(BankTestCase):
         seat = self.seat(self.house, user)
         play.reveal(self.house, seat)
         seat.books.filter(revealed_at=None).delete()
+        machine = None
+        if BY_SLUG[slug].kind == 'slots':
+            machine = self.house.machines.filter(game=slug).first() or self.machine(self.house, slug)
         with patch('Lucky.play.new_secret', return_value=f'{number:064x}'):
-            round, result = play.start(self.house, self.seat(self.house, user), slug, to_sats(10), moves[0], WORD)
+            round, result = play.start(self.house, self.seat(self.house, user), slug, to_sats(10), moves[0], WORD, machine and machine.pk)
         for made, move in enumerate(moves[1:], start=1):
             round, result = play.move(self.house, self.seat(self.house, user), round.pk, made, move)
         return Trophy.objects.get(round=round)

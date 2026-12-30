@@ -10,10 +10,10 @@
                 {% for card in one.cards %}<span class="pcard is-{{ card.suit }}{% if card.face %} is-face{% endif %}"><b>{{ card.rank }}</b><i></i>{% if card.face %}<img src="{% static 'lucky/sprites/' %}{{ card.face }}.png" alt="" width="64" height="64">{% else %}<em></em>{% endif %}</span>{% endfor %}
             </span>
             <span class="cab-text">
-                <strong>{{ one.game.name }}</strong>
+                <strong>{{ one.machine.title|default:one.game.name }}</strong>
                 <span>{{ one.game.tagline }}</span>
                 <small>{{ one.returned }}.</small>
-                <small class="cab-bet">{% if one.highest == '0' %}The bank is too low for this game right now.{% else %}Highest bet now: {{ one.highest|amount }}{% endif %}</small>
+                <small class="cab-bet">{% if one.machine %}Prizes: {{ one.pool|amount }} {{ one.machine.coin_name }}. {% if one.highest == '0' %}Paused.{% else %}Highest bet now: {{ one.highest|amount }}{% endif %}{% elif one.highest == '0' %}The bank is too low for this game right now.{% else %}Highest bet now: {{ one.highest|amount }}{% endif %}</small>
             </span>
         </a></li>
     {% endfor %}</ul>

@@ -1,18 +1,22 @@
 """The money of a casino, on the Evrmore network that it was opened on.
 
-Its coins lie at one address, the pot. What players paid for chips is EVR at another, the reserve. Chips move between
-a player's wallet and their seat in one transaction, for which the player pays the network fee. Bets need none.
+Its coins lie at one address, the pot. Chips move between a player's wallet and their seat in one transaction, for which
+the player pays the network fee. Bets need none.
 
-The reserve can always pay for every chip that can be sold back: that is only ever a chip that somebody bought, at the
-price that they paid, and only as far as they did not lose it since. Chips that were won or earned have no claim on it.
+Players buy chips from the bank for EVR. A fifth of it goes to the admins of the site in the same transaction. The rest goes
+to an address of its own, the till, and is the jackpot of all slot machines. The casino never buys chips back. All other
+prizes are coins that were made on Evrmore, never EVR.
 """
+from collections import defaultdict
 from dataclasses import dataclass
-from decimal import ROUND_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_UP, Decimal
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import F, Q
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached, check_spend, release_spend
+from Casino.limits import SpendingLimitReached, check_player, check_spend, release_spend
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import perform, undo_for
@@ -38,8 +42,8 @@ from Quibloom import coin as quibloom
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
 
-from . import options as casino_options, play, proof
-from .models import Entry, House, Transfer
+from . import machines, options as casino_options, play, proof
+from .models import Entry, House, Machine, Purse, Transfer
 from .network import on_its_network
 from .proof import coins, plain
 
@@ -71,6 +75,8 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
             coin = _require_garden(garden).coin
         coin = normalize_coin(coin)
         units, amount = coin_units(coin), parse_amount(deposit or 0, coin, 'The bank')
+    if coin == EVR:
+        raise PracticeError('A casino needs a coin that was made on Evrmore. EVR can only be used to buy chips.')
     if garden is not None and garden.network_mode != get_current_network_mode():
         raise PracticeError('This Quibloom game is on the other network.')
     try:
@@ -79,11 +85,11 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
         raise PracticeError(str(exc)) from exc
 
     payer, pot = user_party(user), new_vault()
-    reserve = new_vault() if coin != EVR and Decimal(values['chip_price']) else None
+    till = new_vault() if Decimal(values['chip_price']) else None
     rules_hash, cid = proof.rules_hash(values, coin), ''
     build = AtomicTransaction(payer)
     if source == House.FROM_NEW:
-        cid = _publish(coin, default_details(title, coin) if details is None else details, _economy(title, pot, reserve, amount, values, rules_hash))
+        cid = _publish(coin, default_details(title, coin) if details is None else details, _economy(title, pot, till, amount, values, rules_hash))
         build.issue_asset(
             'sub', coin, pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer),
         )
@@ -99,17 +105,19 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
         summary = f'Opened {title} with {plain(amount)} {coin}'
 
     def record(action):
-        House.objects.create(
+        house = House.objects.create(
             title=title, coin=coin, coin_name=quibloom.coin_title(coin), units=units, source=source, garden=garden, options=values,
-            rules_hash=rules_hash, metadata_cid=cid, pot=pot, reserve=reserve, bank_sats=to_sats(amount), created_by=user,
+            rules_hash=rules_hash, metadata_cid=cid, pot=pot, till=till, bank_sats=to_sats(amount), created_by=user,
             open_action=action,
         )
+        machines.open_first(house)
     action = perform(user, 'lucky_open', summary, build, record=record)
-    return House.objects.select_related('pot', 'reserve', 'garden', 'open_action').get(open_action=action)
+    return House.objects.select_related('pot', 'till', 'garden', 'open_action').get(open_action=action)
 
 
 @undo_for('lucky_open')
 def _undo_create(action):
+    Machine.objects.filter(house__open_action=action).update(status=Machine.STATUS_FAILED, pool_sats=0)
     for house in House.objects.filter(open_action=action):
         suffix = f' (failed {house.pk})'
         # So that the title can be used again.
@@ -164,20 +172,20 @@ def _publish(coin, details, terms):
         ) from exc
 
 
-def _economy(title, pot, reserve, supply, values, rules_hash):
+def _economy(title, pot, till, supply, values, rules_hash):
     """The rules of a new coin, for its metadata."""
+    sales = {
+        'chip_price_evr': values['chip_price'],
+        'selling': 'The casino never buys chips back and promises no value. Players can sell them to others.',
+        'evr_of_sales': '20% goes to the admins of the site and 80% into the jackpot, which players can win on the slot machines.',
+        'jackpot': till.address if till else '',
+    }
     return {
         'agreement': 'casino chips', 'casino': title, 'supply': plain(supply), 'more_can_be_made': False,
         'bank': pot.address, 'start': 'The whole supply starts in the bank of the casino. Nobody received any beforehand.',
         'betting': 'Every game says how much of all bets comes back in the long run. It is less than was bet. A bet is only taken when the '
-                   'bank can pay the biggest win.',
-        **({
-            'chip_price_evr': values['chip_price'], 'reserve': reserve.address,
-            'selling_back': 'Players can sell back what they bought and did not lose, at the price they paid. The EVR for that lies at the '
-                            'reserve address. Chips that were won can not be sold back.',
-            'dividends': 'The EVR of chips that were bought and lost goes to the holders of this coin, each by how much they hold.',
-        } if reserve else {}),
-        'options': values, 'rules_hash': rules_hash,
+                   'biggest win can be paid.',
+        **(sales if Decimal(values['chip_price']) else {}), 'options': values, 'rules_hash': rules_hash,
     }
 
 
@@ -188,6 +196,7 @@ def refresh_house(house):
     House.objects.filter(
         pk=house.pk, status=House.STATUS_SETTING_UP, open_action__status=ChainAction.STATUS_CONFIRMED,
     ).update(status=House.STATUS_OPEN)
+    machines.refresh(house)
     house.refresh_from_db(fields=['status'])
     return house
 
@@ -223,7 +232,7 @@ def deposit(user, house, amount):
     build.move(player, house.pot.address, house.coin, amount)
 
     def record(action):
-        Transfer.objects.create(house=house, kind=Transfer.KIND_DEPOSIT, amount=amount, action=action)
+        Transfer.objects.create(house=house, kind=Transfer.KIND_DEPOSIT, coin=house.coin, amount=amount, action=action)
     return perform(user, 'lucky_deposit', f'Added {plain(amount)} {house.coin} to the bank of {house.title}', build, record=record)
 
 
@@ -253,7 +262,7 @@ def withdraw(user, house, amount):
         _check_bank_has(locked, amount)
         locked.bank_sats -= to_sats(amount)
         play.save(locked, 'bank_sats')
-        Transfer.objects.create(house=house, kind=Transfer.KIND_WITHDRAW, amount=amount, action=action)
+        Transfer.objects.create(house=house, kind=Transfer.KIND_WITHDRAW, coin=house.coin, amount=amount, action=action)
     return _twice(lambda: perform(
         user, 'lucky_withdraw', f'Took {plain(amount)} {house.coin} from the bank of {house.title}', build, record=record,
     ))
@@ -277,28 +286,32 @@ def _undo_withdraw(action):
 def check_money(house):
     """What should be at the addresses of a casino, and what is. Payments that are on their way can make a short difference."""
     house.refresh_from_db()
-    seats, tables = sum(house.seats.values_list('balance_sats', flat=True)), on_tables(house)
-    # Sold back and not in a block yet: nobody's for a moment.
-    sold = sum(house.transfers.filter(
-        kind=Transfer.KIND_SELL, settled_at=None, action__status__in=ChainAction.OPEN_STATUSES,
-    ).values_list('amount', flat=True))
+    chip, tables = house.coin, on_tables(house)
+    seats = sum(house.seats.values_list('balance_sats', flat=True))
+    pools, purses = defaultdict(int), defaultdict(int)
+    for coin, sats, for_sale in house.machines.values_list('coin', 'pool_sats', 'sale_sats'):
+        pools[coin] += sats + for_sale
+    for coin, sats in Purse.objects.filter(seat__house=house).values_list('coin', 'balance_sats'):
+        purses[coin] += sats
+    # Won jackpots lie at the address of the jackpot until they are collected.
+    in_pot = {*pools, *purses, chip} - {EVR}
+    owed = {coin: pools[coin] + purses[coin] for coin in in_pot}
+    owed[chip] += house.bank_sats + seats + tables + sum(house.machines.values_list('trade_sats', flat=True))
     return {
-        'bank': coins(house.bank_sats), 'players': coins(seats + tables), 'should': coins(house.bank_sats + seats + tables) + sold,
-        'pot': balance(house.pot.address, house.coin),
-        'reserve_should': coins(house.reserve_sats), 'reserve': balance(house.reserve.address, EVR) if house.reserve else Decimal(0),
-        'refundable': refundable_evr(house),
+        'bank': coins(house.bank_sats), 'players': coins(seats + tables),
+        # Of every coin that the casino holds: what should be there, and what is.
+        'coins': [
+            {'coin': coin, 'machines': coins(pools[coin]), 'purses': coins(purses[coin]), 'should': coins(owed[coin]),
+             'pot': balance(house.pot.address, coin)}
+            for coin in sorted(owed, key=lambda one: (one != chip, one)) if owed[coin] or coin == chip
+        ],
+        'jackpot': coins(house.till_sats), 'till_should': coins(house.till_sats + purses.get(EVR, 0)), 'till': balance(house.till.address, EVR) if house.till else Decimal(0),
     }
 
 
 def on_tables(house):
     """Chips that lie on Hold'em tables, which belong to their players."""
     return 0
-
-
-def refundable_evr(house):
-    """The EVR that is needed if everyone sells back all that they can."""
-    seats = house.seats.filter(bought_sats__gt=0)
-    return sum((evr_for(house, coins(seat.refundable_sats)) for seat in seats), Decimal(0))
 
 
 # ---------- What all payments need ----------
@@ -323,6 +336,13 @@ def _payer(user, coin=None, amount=0):
     return player
 
 
+def _check_may_bet(user):
+    try:
+        check_player(user)
+    except SpendingLimitReached as exc:
+        raise PracticeError(str(exc)) from exc
+
+
 def _spending(user, evr, send):
     """Send EVR of a player into the casino, unless their own daily limit or break forbids it."""
     try:
@@ -340,21 +360,46 @@ def fees(house, user):
     """About what the network asks for each thing, in EVR, and what the player has in their wallet."""
     addresses = user_addresses(user)
     evr = spendable_outputs(addresses, EVR)
-    held = balance(addresses, house.coin) if house.coin != EVR else to_amount(sum(output.sats for output in evr))
     def about(inputs, more=0):
         return quibloom.fee_for(quibloom.INPUT_BYTES * inputs + 260 + more).quantize(Decimal('0.0001'), ROUND_UP)
     return {
-        'buy': about(2), 'bring': about(3), 'cash_out': about(3), 'sell': about(3),
-        'wallet_evr': to_amount(sum(output.sats for output in evr)), 'wallet_coin': held,
+        'buy': about(2), 'bring': about(3), 'cash_out': about(3),
+        'wallet_evr': to_amount(sum(output.sats for output in evr)), 'wallet_coin': balance(addresses, house.coin),
     }
 
 
 # ---------- Chips in ----------
 
-def evr_for(house, amount, rounding=None):
-    """What chips cost, or bring when they are sold back."""
-    price = house.rules['chip_price'] * amount
-    return price.quantize(Decimal('0.00000001'), rounding) if rounding else to_amount(to_sats(price))
+def evr_for(house, amount):
+    """What chips cost."""
+    return (house.rules['chip_price'] * amount).quantize(Decimal('0.00000001'), ROUND_UP)
+
+
+ADMIN_PART = Decimal('0.2')
+
+
+def admins():
+    """Everyone who runs this site at the moment."""
+    return get_user_model().objects.filter(Q(is_staff=True) | Q(is_superuser=True), is_active=True).order_by('pk')
+
+
+def split_sale(evr):
+    """The part of the admins in what is paid for chips: {address: EVR}, the same for each."""
+    addresses = [address for address in map(_address_of, admins()) if address]
+    if not addresses:
+        return {}
+    share = (evr * ADMIN_PART / len(addresses)).quantize(Decimal('0.00000001'), ROUND_DOWN)
+    if share < LEAST_EVR:
+        raise PracticeError(f'Buy chips for at least {plain(LEAST_EVR / ADMIN_PART * len(addresses))} EVR.')
+    return dict.fromkeys(addresses, share)
+
+
+def _address_of(user):
+    try:
+        return user_party(user).change
+    except PracticeError:
+        # Someone without a wallet can't be paid.
+        return None
 
 
 @on_its_network
@@ -364,10 +409,9 @@ def buy(house, user, amount):
     if not house.sells_chips:
         raise PracticeError('This casino doesn\'t sell chips.')
     amount = parse_amount(amount, house.coin)
-    evr = evr_for(house, amount, ROUND_UP)
-    if evr < LEAST_EVR:
-        raise PracticeError(f'Buy chips for at least {LEAST_EVR} EVR.')
+    evr = evr_for(house, amount)
     seat = play.seat_of(house, user)
+    shares = split_sale(evr)
 
     def record(action):
         locked = play.lock(house)
@@ -376,12 +420,15 @@ def buy(house, user, amount):
         # Set aside, so that the bank doesn't promise them to anybody else.
         locked.bank_sats -= to_sats(amount)
         play.save(locked, 'bank_sats')
-        Transfer.objects.create(house=house, seat=seat, kind=Transfer.KIND_BUY, amount=amount, evr=evr, action=action)
+        Transfer.objects.create(house=house, seat=seat, kind=Transfer.KIND_BUY, coin=house.coin, amount=amount, evr=evr, action=action,
+                                to_admins_sats=to_sats(sum(shares.values())))
 
     def send():
         player = _payer(user, EVR, evr)
         build = AtomicTransaction(player)
-        build.move(player, house.reserve.address, EVR, evr)
+        for address, share in shares.items():
+            build.move(player, address, EVR, share)
+        build.move(player, house.till.address, EVR, evr - sum(shares.values()))
         return perform(
             user, 'lucky_buy', f'Bought {plain(amount)} {house.coin_name} for {plain(evr)} EVR at {house.title}', build, record=record,
         )
@@ -401,26 +448,23 @@ def bring(house, user, amount):
     """Bring coins from a wallet to the seat. Returns the Transfer."""
     _require_open(house)
     amount = parse_amount(amount, house.coin)
-    if house.coin == EVR and amount < LEAST_EVR:
-        raise PracticeError(f'Bring at least {LEAST_EVR} EVR.')
+    _check_may_bet(user)
     seat = play.seat_of(house, user)
 
     def record(action):
-        Transfer.objects.create(house=house, seat=seat, kind=Transfer.KIND_BRING, amount=amount, action=action)
+        Transfer.objects.create(house=house, seat=seat, kind=Transfer.KIND_BRING, coin=house.coin, amount=amount, action=action)
 
-    def send():
-        player = _payer(user, house.coin, amount)
-        build = AtomicTransaction(player)
-        build.move(player, house.pot.address, house.coin, amount)
-        return perform(user, 'lucky_bring', f'Brought {plain(amount)} {house.coin_name} to {house.title}', build, record=record)
-    evr = amount if house.coin == EVR else 0
-    return Transfer.objects.select_related('action').get(action=_spending(user, evr, send))
+    player = _payer(user, house.coin, amount)
+    build = AtomicTransaction(player)
+    build.move(player, house.pot.address, house.coin, amount)
+    action = perform(user, 'lucky_bring', f'Brought {plain(amount)} {house.coin_name} to {house.title}', build, record=record)
+    return Transfer.objects.select_related('action').get(action=action)
 
 
 def settle(house=None, user=None):
     """Count what came in and is in a block. Each once, and safe to run at any time."""
     waiting = Transfer.objects.filter(
-        settled_at=None, kind__in=(*Transfer.INCOMING, Transfer.KIND_SELL), action__status=ChainAction.STATUS_CONFIRMED,
+        settled_at=None, kind__in=Transfer.INCOMING, action__status=ChainAction.STATUS_CONFIRMED,
     ).select_related('house', 'seat', 'action')
     if house is not None:
         waiting = waiting.filter(house=house)
@@ -437,39 +481,31 @@ def _settle(transfer):
         if not Transfer.objects.filter(pk=transfer.pk, settled_at=None).update(settled_at=timezone.now()):
             return
         sats = to_sats(transfer.amount)
-        if transfer.kind in (Transfer.KIND_DEPOSIT, Transfer.KIND_SELL):
+        if transfer.kind == Transfer.KIND_DEPOSIT:
             house.bank_sats += sats
             play.save(house, 'bank_sats')
+            return
+        if transfer.kind == Transfer.KIND_FILL:
+            machines.add(transfer.machine_id, sats)
+            return
+        if transfer.kind == Transfer.KIND_TRADE:
+            machines.add(transfer.machine_id, to_sats(transfer.got))
             return
         seat = play.fresh(transfer.seat)
         play.close_empty(seat)
         play.add_entry(seat, Entry.KIND_BUY if transfer.evr else Entry.KIND_BRING, sats, txid=transfer.action.txid)
-        if transfer.evr:
-            # Earlier losses are not held against new chips.
-            if seat.lost_sats > 0:
-                seat.bought_sats, seat.lost_sats = seat.refundable_sats, 0
-            seat.bought_sats += sats
-            play.save(seat, 'bought_sats', 'lost_sats')
-            house.reserve_sats += to_sats(transfer.evr)
-            play.save(house, 'reserve_sats')
+        if transfer.evr and house.till:
+            house.till_sats += to_sats(transfer.evr) - transfer.to_admins_sats
+            play.save(house, 'till_sats')
 
 
-# ---------- Chips out ----------
+# ---------- Out to the wallet ----------
 
 @on_its_network
-def cash_out(house, user, amount=None):
-    """Send chips from the seat to the player's wallet, all of them without an amount. Returns the Transfer."""
+def cash_out(house, user, amount=None, coin=None):
+    """Move chips, or another coin that was won here, to the player's wallet, all of it without an amount. Returns the Transfer."""
     _require_ready(house)
-    return _twice(lambda: _pay_out(house, user, Transfer.KIND_CASH_OUT, amount))
-
-
-@on_its_network
-def sell(house, user, amount=None):
-    """Sell chips back for the EVR that was paid for them. Returns the Transfer."""
-    _require_ready(house)
-    if not house.sells_chips:
-        raise PracticeError('This casino doesn\'t buy chips back.')
-    return _twice(lambda: _pay_out(house, user, Transfer.KIND_SELL, amount))
+    return _twice(lambda: _pay_out(house, user, coin or house.coin, amount))
 
 
 @dataclass(frozen=True)
@@ -477,26 +513,29 @@ class Proven:
     """What is about to be paid out, and the state that it was worked out from."""
 
     amount: Decimal
-    evr: Decimal
     document: dict
     entries: list
     books: list
 
 
-def most_out(seat, kind):
-    """The most chips that can leave a seat this way, in what the coin can be divided into."""
-    sats = seat.balance_sats if kind == Transfer.KIND_CASH_OUT else min(seat.balance_sats, seat.refundable_sats)
-    return quibloom._round_down(coins(sats), seat.house.units)
+def _held(seat, coin):
+    """Where a coin of a player is kept: the seat itself for chips, or a purse. None for a coin they never won."""
+    return seat if coin == seat.house.coin else seat.purses.filter(coin=coin).first()
 
 
-def _pay_out(house, user, kind, typed):
-    is_sale = kind == Transfer.KIND_SELL
-    typed = None if typed in (None, '') else parse_amount(typed, house.coin)
+def most_out(seat, coin=None):
+    """The most that can leave, in what the coin can be divided into."""
+    held = _held(seat, coin or seat.house.coin)
+    return quibloom._round_down(coins(held.balance_sats), seat.house.units if held is seat else held.units) if held else Decimal(0)
+
+
+def _pay_out(house, user, coin, typed):
+    typed = None if typed in (None, '') else parse_amount(typed, coin)
     seat = play.seat_of(house, user)
-    _check_out(seat, kind, typed)
+    _check_out(seat, coin, typed)
     player = _payer(user)
-    proven = _prove(house, seat, kind, typed, player.change)
-    is_right, findings = proof.check_proof(proven.document)
+    proven = _prove(house, seat, coin, typed, player.change)
+    is_right, _findings = proof.check_proof(proven.document)
     if not is_right:
         raise PracticeError('Your rounds don\'t add up when they are played again, so nothing was sent. Please tell the site admin.')
     # Slow, so not while anything is locked. record() checks that it still holds.
@@ -504,57 +543,54 @@ def _pay_out(house, user, kind, typed):
         cid = store_asset_metadata(proven.document)
     except StorageUnavailable as exc:
         raise PracticeError(
-            'The proof of your rounds could not be saved, because file storage (IPFS) is off. Nothing was sent, and your chips are '
+            'The proof of your rounds could not be saved, because file storage (IPFS) is off. Nothing was sent, and what you have is '
             'still at your seat. Try again later.'
         ) from exc
-    in_evr = is_sale or house.coin == EVR
-    # Only assets can carry a message, so with EVR the same 32 bytes go in an output of their own.
-    build = quibloom.GameTransaction(player, quibloom.cid_digest(cid) if in_evr else '')
-    if is_sale:
-        reserve = Party(keys={house.reserve.address: house.reserve.wif}, change=house.reserve.address)
-        build.move(reserve, player.change, EVR, proven.evr)
-        summary = f'Sold {plain(proven.amount)} {house.coin_name} back to {house.title} for {plain(proven.evr)} EVR'
+    name = house.coin_name if coin == house.coin else quibloom.coin_title(coin)
+    if coin == EVR:
+        # Only assets can carry a message, so with a jackpot the same 32 bytes go in an output of their own.
+        build = quibloom.GameTransaction(player, quibloom.cid_digest(cid))
+        till = Party(keys={house.till.address: house.till.wif}, change=house.till.address)
+        build.move(till, player.change, EVR, proven.amount)
     else:
-        build.move(_pot(house), player.change, house.coin, proven.amount, message='' if in_evr else cid)
-        summary = f'Cashed out {plain(proven.amount)} {house.coin_name} from {house.title}'
+        build = AtomicTransaction(player)
+        build.move(_pot(house), player.change, coin, proven.amount, message=cid)
 
     def record(action):
-        locked, now = play.lock(house), play.fresh(seat)
-        _check_out(now, kind, typed)
-        if _unproven(now) != (proven.entries, proven.books) or plain(coins(now.balance_sats)) != proven.document['end']:
+        play.lock(house)
+        now = play.fresh(seat)
+        _check_out(now, coin, typed)
+        if _unproven(now) != (proven.entries, proven.books) or proof.ends(now) != proven.document['end']:
             raise PracticeError('You played on in the meantime. Try again.')
-        sats = to_sats(proven.amount)
-        if is_sale:
-            if now.refundable_sats < sats:
-                raise PracticeError('You played on in the meantime. Try again.')
-            now.bought_sats -= sats
-            # The bank gets the chips once the payment is in a block, so that it can't lose them before.
-            locked.reserve_sats -= to_sats(proven.evr)
-            play.save(locked, 'reserve_sats')
-        now.balance_sats -= sats
+        held = _held(now, coin)
+        held.balance_sats -= to_sats(proven.amount)
+        play.save(held, 'balance_sats')
+        # The next proof starts from here, for every coin.
+        now.refresh_from_db()
         now.carried_sats = now.balance_sats
-        play.save(now, 'balance_sats', 'carried_sats', 'bought_sats')
+        play.save(now, 'carried_sats')
+        now.purses.update(carried_sats=F('balance_sats'))
         transfer = Transfer.objects.create(
-            house=house, seat=seat, kind=kind, amount=proven.amount, evr=proven.evr, action=action, proof_cid=cid, proof=proven.document,
+            house=house, seat=seat, kind=Transfer.KIND_CASH_OUT, coin=coin, amount=proven.amount, action=action, proof_cid=cid,
+            proof=proven.document,
         )
         now.entries.filter(pk__in=proven.entries).update(transfer=transfer)
         now.books.filter(pk__in=proven.books).update(transfer=transfer)
-    action = perform(user, f'lucky_{kind}', summary, build, record=record)
+    action = perform(user, 'lucky_cash_out', f'Moved {plain(proven.amount)} {name} from {house.title} to the wallet', build, record=record)
     return Transfer.objects.select_related('action').get(action=action)
 
 
-def _check_out(seat, kind, typed):
+def _check_out(seat, coin, typed):
     # One at a time, so that a payment that fails after all can always be taken back.
-    if seat.transfers.filter(kind__in=Transfer.PROVEN, action__status__in=ChainAction.OPEN_STATUSES).exists():
+    if seat.transfers.filter(kind=Transfer.KIND_CASH_OUT, action__status__in=ChainAction.OPEN_STATUSES).exists():
         raise PracticeError('Your last payment is still on its way. Try again in about a minute.')
     if seat.rounds.filter(is_done=False).exists():
         raise PracticeError('Finish your round first.')
-    most = most_out(seat, kind)
+    most = most_out(seat, coin)
     if not most:
-        raise PracticeError('You have no chips at this casino to cash out.' if kind == Transfer.KIND_CASH_OUT else (
-            'You have no chips that can be sold back. That works for chips you bought here and did not lose.'))
+        raise PracticeError('You have nothing of that here that can be moved to your wallet.')
     if typed is not None and typed > most:
-        raise PracticeError(f'You can {"cash out" if kind == Transfer.KIND_CASH_OUT else "sell back"} at most {plain(most)} {seat.house.coin_name}.')
+        raise PracticeError(f'You can move at most {plain(most)} to your wallet.')
 
 
 def _unproven(seat):
@@ -563,36 +599,34 @@ def _unproven(seat):
     )
 
 
-def _prove(house, seat, kind, typed, to_address):
+def _prove(house, seat, coin, typed, to_address):
     with transaction.atomic():
         play.lock(house)
         seat = play.fresh(seat)
-        _check_out(seat, kind, typed)
+        _check_out(seat, coin, typed)
         play.end_book(seat)
-        amount = most_out(seat, kind) if typed is None else typed
-        evr = evr_for(house, amount) if kind == Transfer.KIND_SELL else Decimal(0)
-        if kind == Transfer.KIND_SELL and evr < LEAST_EVR or house.coin == EVR and amount < LEAST_EVR:
-            raise PracticeError(f'That is less than {LEAST_EVR} EVR, which the network does not send.')
+        amount = most_out(seat, coin) if typed is None else typed
         entries, books = _unproven(seat)
-        document = proof.build_proof(seat, to_sats(amount), to_address, evr=evr if kind == Transfer.KIND_SELL else None)
-        return Proven(amount=amount, evr=evr, document=document, entries=entries, books=books)
+        if coin == EVR and amount < LEAST_EVR:
+            raise PracticeError(f'The network does not send less than {LEAST_EVR} EVR.')
+        document = proof.build_proof(seat, coin, to_sats(amount), to_address)
+        return Proven(amount=amount, document=document, entries=entries, books=books)
 
 
-def _undo_pay_out(action):
-    """The chips are back at the seat, and the next proof tells again of all that this one did."""
+@undo_for('lucky_cash_out')
+def _undo_cash_out(action):
+    """What was paid is back at the seat, and the next proof tells again of all that this one did."""
     transfer = Transfer.objects.select_related('house', 'seat').get(action=action)
-    house, seat = play.lock(transfer.house), play.fresh(transfer.seat)
-    sats = to_sats(transfer.amount)
-    if transfer.kind == Transfer.KIND_SELL:
-        house.reserve_sats += to_sats(transfer.evr)
-        play.save(house, 'reserve_sats')
-        seat.bought_sats += sats
-    seat.balance_sats += sats
-    seat.carried_sats = to_sats(transfer.proof['start'])
-    play.save(seat, 'balance_sats', 'carried_sats', 'bought_sats')
+    play.lock(transfer.house)
+    seat = play.fresh(transfer.seat)
+    started = transfer.proof['start']
+    seat.carried_sats = to_sats(started.get(transfer.house.coin, 0))
+    play.save(seat, 'carried_sats')
+    for purse in seat.purses.all():
+        purse.carried_sats = to_sats(started.get(purse.coin, 0))
+        play.save(purse, 'carried_sats')
+    held = _held(seat, transfer.coin)
+    held.balance_sats += to_sats(transfer.amount)
+    play.save(held, 'balance_sats')
     transfer.entries.update(transfer=None)
     transfer.books.update(transfer=None)
-
-
-undo_for('lucky_cash_out')(_undo_pay_out)
-undo_for('lucky_sell')(_undo_pay_out)

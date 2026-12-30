@@ -1,12 +1,13 @@
-"""The front room, the page of each game, practice, and rounds to look back at."""
+"""The front room, the page of each game, and rounds to look back at."""
 from decimal import Decimal
 
+from Casino.models import PlayerSettings
 from django.test import SimpleTestCase
 from django.urls import reverse
 
 from . import floor, play
 from .games import BY_SLUG, GAMES
-from .models import House, Round
+from .models import House, Machine, Round
 from .proof import coins
 from .tests_bank import APPLES, BankTestCase
 
@@ -14,7 +15,7 @@ from .tests_bank import APPLES, BankTestCase
 class FloorTests(BankTestCase):
     def setUp(self):
         super().setUp()
-        self.house = self.open_house(House.FROM_WALLET, coin=APPLES, deposit='1000', min_bet='0.01', max_bet='10', risk_percent='10', game_wheel=False)
+        self.house = self.open_house(House.FROM_WALLET, coin=APPLES, deposit='1000', min_bet='0.01', max_bet='10', risk_percent='10', game_scratch=False, machine_share='5')
 
     def get(self, name, *args, status=200):
         response = self.client.get(reverse(name, args=args))
@@ -26,7 +27,7 @@ class FloorTests(BankTestCase):
         self.assertContains(response, 'Sign in')
         self.assertContains(response, 'Gives back 96.17% of all bets in the long run')
         self.assertContains(response, 'Highest bet now: 10')
-        self.assertNotContains(response, 'Moon Wheel')
+        self.assertNotContains(response, 'Garden Scratch')
         self.assertFalse(self.house.seats.exists())
 
     def test_what_to_do_first(self):
@@ -50,17 +51,32 @@ class FloorTests(BankTestCase):
         self.get('lucky_game', self.house.pk, 'blackjack', status=302)
         self.client.force_login(self.anna)
         for game in GAMES:
-            response = self.get('lucky_game', self.house.pk, game.slug, status=404 if game.slug == 'wheel' else 200)
-            if game.slug != 'wheel':
+            response = self.get('lucky_game', self.house.pk, game.slug, status=404 if game.slug == 'scratch' or game.kind == 'slots' else 200)
+            if response.status_code == 200:
                 self.assertEqual(response.context['config']['slug'], game.slug)
                 self.assertContains(response, floor.gives_back(game))
         self.get('lucky_game', self.house.pk, 'no-such-game', status=404)
 
-    def test_practice_needs_no_account(self):
-        self.assertContains(self.get('lucky_practice'), 'Moon Wheel')
-        for game in GAMES:
-            self.assertContains(self.get('lucky_practice_game', game.slug), 'pretend chips')
-        self.get('lucky_practice_game', 'no-such-game', status=404)
+    def test_a_slot_machine_that_pays_another_coin(self):
+        self.client.force_login(self.anna)
+        chips = self.house.machines.first()
+        self.assertContains(self.get('lucky_machine', self.house.pk, chips.pk), 'Bets go into it')
+        Machine.objects.filter(pk=chips.pk).update(coin='GEMS', coin_name='Gems', terms={'min_bet': '2', 'max_bet': '5', 'rate': '0.5'})
+        response = self.get('lucky_machine', self.house.pk, chips.pk)
+        self.assertContains(response, 'A bet of 1 APPLES wins 0.4753 Gems on average')
+        self.assertContains(response, 'for a bet of 2 APPLES')
+        Machine.objects.update(status='closed')
+        self.assertRedirects(self.get('lucky_machine', self.house.pk, chips.pk, status=302), reverse('lucky', args=[self.house.pk]))
+
+    def test_the_question_about_age_comes_once(self):
+        PlayerSettings.objects.update(adult_since=None)
+        self.client.force_login(self.anna)
+        page = reverse('lucky_game', args=[self.house.pk, 'blackjack'])
+        question = self.client.get(page).headers['Location']
+        self.assertContains(self.client.get(question), '18 or older')
+        self.assertEqual(self.client.get(page).status_code, 302)
+        self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': page}), page)
+        self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': 'https://evil.example'}), reverse('dec_poker_lobby'))
 
     def test_totals_are_of_every_round(self):
         self.give(self.house, 50)

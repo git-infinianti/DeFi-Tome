@@ -195,6 +195,7 @@ def record_of(trophy):
         'version': VERSION, 'casino': house.title, 'network': house.network_mode, 'coin': house.coin,
         'commitment': round.book.commitment, 'secret': round.book.secret, 'word': round.book.word, 'number': round.number,
         'game': round.game, 'bet': round.bet_sats, 'moves': round.moves, 'staked': round.staked_sats, 'paid': round.paid_sats,
+        'paid_coin': round.paid_coin, 'rate': round.rate,
         'level': trophy.level, 'title': trophy.title, 'rules_hash': house.rules_hash, 'games': fingerprint(),
     }
 
@@ -230,7 +231,7 @@ def _findings(record, asset):
         return
     word, number, moves = record['word'], record['number'], record['moves']
     is_right = proof.is_round_right(
-        record['secret'], word, number, record['game'], record['bet'], moves, record['staked'], record['paid'],
+        record['secret'], word, number, record['game'], record['bet'], moves, record['staked'], record['paid'], record['rate'],
     )
     yield (
         'Round', f'Played again, it pays {plain(coins(record["paid"]))} for {plain(coins(record["staked"]))} again.' if is_right

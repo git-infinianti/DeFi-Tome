@@ -18,6 +18,7 @@
             <div><dt>Rounds</dt><dd>{{ page.paginator.count|amount }}</dd></div>
             <div><dt>You bet</dt><dd>{{ staked|amount }}</dd></div>
             <div><dt>You got back</dt><dd>{{ paid|amount }}</dd></div>
+            {% for name, won in other_wins %}<div><dt>And won in {{ name }}</dt><dd>{{ won|amount }}</dd></div>{% endfor %}
             <div><dt>Difference</dt><dd>{% if difference < 0 %}{{ gap|amount }} less{% elif difference > 0 %}{{ gap|amount }} more{% else %}None{% endif %}</dd></div>
         </dl>
         <p class="lucky-note">Amounts are in {{ coin }}. A bet counts each time, also when it is made with chips you won before.</p>
@@ -27,7 +28,7 @@
         <tbody>{% for row in rows %}<tr>
             <td><a href="{% url 'lucky_round' row.round.pk %}">{{ row.name }}</a><small>{{ row.round.created_at|date:"M j, H:i" }}{% if not row.can_check %}, secret comes later{% endif %}</small></td>
             <td class="is-number">{{ row.staked|amount }}</td>
-            <td class="is-number{% if row.difference > 0 %} is-win{% endif %}">{{ row.paid|amount }}</td>
+            <td class="is-number{% if row.difference > 0 %} is-win{% endif %}">{{ row.paid|amount }}{% if not row.pays_chips %} {{ row.paid_coin }}{% endif %}</td>
         </tr>{% endfor %}</tbody>
     </table></div>
     {% if page.paginator.num_pages > 1 %}
@@ -41,7 +42,7 @@
     <section class="lucky-card">
         <h2>No rounds yet</h2>
         <p>Once you play, every round is kept here with what you bet and what you got back.</p>
-        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky' house.pk %}">See the games</a><a class="btn" href="{% url 'lucky_practice' %}">Practice for free</a></div>
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky' house.pk %}">See the games</a></div>
     </section>
     {% endif %}
 </div>

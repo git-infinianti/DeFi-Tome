@@ -1,12 +1,12 @@
 {% extends "site/base.html" %}
 {% load static site_tags %}
-{% block title %}A round of {{ game.name }}{% endblock %}
+{% block title %}A round of {{ name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% if config %}{% include "lucky/_game_scripts.html" %}{% endif %}{% endblock %}
 {% block content %}
 <div class="container lucky lucky-game is-{{ game.kind }}">
     <div class="page-head"><div>
         {% if is_mine %}<a class="back-link" href="{% url 'lucky_rounds' house.pk %}">← My rounds</a>{% else %}<a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>{% endif %}
-        <h1>A round of {{ game.name }}</h1>
+        <h1>A round of {{ name }}</h1>
         <p class="lead">Played at {{ house.title }} on {{ round.created_at|date:"F j, Y" }} at {{ round.created_at|date:"H:i" }} UTC.</p>
     </div></div>
 
@@ -20,8 +20,8 @@
                 <h2>Result</h2>
                 <dl class="lucky-facts">
                     <div><dt>Bet{% if staked != bet %}, with every raise{% endif %}</dt><dd>{{ staked|amount }} {{ coin }}</dd></div>
-                    <div><dt>Got back</dt><dd>{{ paid|amount }} {{ coin }}</dd></div>
-                    <div><dt>Difference</dt><dd>{% if difference < 0 %}{{ gap|amount }} less{% elif difference > 0 %}{{ gap|amount }} more{% else %}None{% endif %}</dd></div>
+                    <div><dt>Got back</dt><dd>{{ paid|amount }} {{ paid_coin }}</dd></div>
+                    {% if pays_chips %}<div><dt>Difference</dt><dd>{% if difference < 0 %}{{ gap|amount }} less{% elif difference > 0 %}{{ gap|amount }} more{% else %}None{% endif %}</dd></div>{% endif %}
                 </dl>
                 {% if moves %}<h3>What was done</h3><ol class="lucky-moves">{% for move in moves %}<li>{{ move }}</li>{% endfor %}</ol>{% endif %}
                 {% if trophy %}<p><a href="{% url 'lucky_trophy' trophy.pk %}">This rare result is a trophy</a></p>{% endif %}
