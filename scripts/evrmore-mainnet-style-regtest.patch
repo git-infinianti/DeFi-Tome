@@ -1,0 +1,55 @@
+A private chain with the addresses of the main network, for end-to-end tests of real-coin mode.
+
+It gives Evrmore's regtest mode the address, key and burn-address values of mainnet. Such a node
+still mines its own chain and never talks to anyone. Never use it for a real node.
+
+    git clone --branch v1.1 https://github.com/EvrmoreOrg/Evrmore && cd Evrmore
+    git apply /path/to/evrmore-1.1.0-ubuntu-24.04.patch /path/to/evrmore-mainnet-style-regtest.patch
+    ./autogen.sh && ./configure --with-incompatible-bdb --without-gui --disable-tests --disable-bench && make -j4
+
+diff --git a/src/chainparams.cpp b/src/chainparams.cpp
+index ae0bc1e..bcb6673 100644
+--- a/src/chainparams.cpp
++++ b/src/chainparams.cpp
+@@ -600,9 +600,9 @@ public:
+             0
+         };
+ 
+-        base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,111);  // produces 'm' or 'n' as first char of address after base58 encoding
+-        base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,196);  // produces '2' as first char of address after base58 encoding
+-        base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,239);  // after base58 encoding, produces a first char of '9' for uncompressed
++        base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,33);  // produces 'm' or 'n' as first char of address after base58 encoding
++        base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,92);  // produces '2' as first char of address after base58 encoding
++        base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,128);  // after base58 encoding, produces a first char of '9' for uncompressed
+                                                                             //      WIF, 'c' for compressed WIF (as for Bitcoin)
+         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
+         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
+@@ -622,18 +622,18 @@ public:
+         nAddNullQualifierTagBurnAmount = .1 * COIN;
+ 
+         // Burn Addresses
+-        strIssueAssetBurnAddress = "n1issueAssetXXXXXXXXXXXXXXXXWdnemQ";
+-        strReissueAssetBurnAddress = "n1ReissueAssetXXXXXXXXXXXXXXWG9NLd";
+-        strIssueSubAssetBurnAddress = "n1issueSubAssetXXXXXXXXXXXXXbNiH6v";
+-        strIssueUniqueAssetBurnAddress = "n1issueUniqueAssetXXXXXXXXXXS4695i";
+-        strIssueMsgChannelAssetBurnAddress = "n1issueMsgChanneLAssetXXXXXXT2PBdD";
+-        strIssueQualifierAssetBurnAddress = "n1issueQuaLifierXXXXXXXXXXXXUysLTj";
+-        strIssueSubQualifierAssetBurnAddress = "n1issueSubQuaLifierXXXXXXXXXYffPLh";
+-        strIssueRestrictedAssetBurnAddress = "n1issueRestrictedXXXXXXXXXXXXZVT9V";
+-        strAddNullQualifierTagBurnAddress = "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH";
++        strIssueAssetBurnAddress = "EXissueAssetXXXXXXXXXXXXXXXXYiYRBD";
++        strReissueAssetBurnAddress = "EXReissueAssetXXXXXXXXXXXXXXY1ANQH";
++        strIssueSubAssetBurnAddress = "EXissueSubAssetXXXXXXXXXXXXXWW1ASo";
++        strIssueUniqueAssetBurnAddress = "EXissueUniqueAssetXXXXXXXXXXTZjZJ5";
++        strIssueMsgChannelAssetBurnAddress = "EXissueMsgChanneLAssetXXXXXXXD3mRa";
++        strIssueQualifierAssetBurnAddress = "EXissueQuaLifierXXXXXXXXXXXXW5Zxyf";
++        strIssueSubQualifierAssetBurnAddress = "EXissueSubQuaLifierXXXXXXXXXUgTjtu";
++        strIssueRestrictedAssetBurnAddress = "EXissueRestrictedXXXXXXXXXXXZZMynb";
++        strAddNullQualifierTagBurnAddress = "EXaddTagBurnXXXXXXXXXXXXXXXXb5HLXh";
+ 
+         // Global Burn Address
+-        strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";
++        strGlobalBurnAddress = "EXBurnXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN";
+ 
+         nMaxReorganizationDepth = 60; // 60 at 1 minute block timespan is +/- 60 minutes.
+         nMinReorganizationPeers = 4;

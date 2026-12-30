@@ -17,11 +17,7 @@
             <div class="page-actions"><a class="btn" href="{% url 'portfolio' %}">Wallet</a></div>
         </div>
 
-        {% if not is_testnet %}
-        <div class="alert alert-warning">
-            <p><strong>Creating things only works on Testnet for now, and this site is on Mainnet.</strong></p>
-        </div>
-        {% elif not can_create %}
+        {% if not can_create %}
         <div class="alert alert-warning">
             <p><strong>You need a wallet first.</strong> What you create goes there, and it pays the cost.</p>
             <a class="btn" href="{% url 'portfolio' %}">Make a wallet</a>
@@ -40,7 +36,7 @@
 
             {% if spendable_evr is not None %}
             <div class="alert alert-warning" id="too-little" data-balance="{{ spendable_evr|unlocalize }}" hidden>
-                <strong>You need more EVR for this.</strong> It costs <span id="needed-evr"></span> EVR plus a small network fee, and your wallet has {{ spendable_evr|amount }}. Get your address from <a href="{% url 'recieve_funds' %}">Receive</a> and ask someone with test EVR to send you some.
+                <strong>You need more EVR for this.</strong> It costs <span id="needed-evr"></span> EVR plus a small network fee, and your wallet has {{ spendable_evr|amount }}. Get your address from <a href="{% url 'recieve_funds' %}">Receive</a> and {% if user_network_mode == 'mainnet' %}send EVR to it{% else %}ask someone with test EVR to send you some{% endif %}.
             </div>
             {% endif %}
 

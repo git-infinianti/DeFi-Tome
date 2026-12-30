@@ -6,6 +6,7 @@
 
 Run it with evrmored from Evrmore 1.1 and from the 2.0 testnet build. Every page is used
 the way a visitor would use it, and results are read from the node, not from the site.
+With --mainnet the site runs as it does with real coins. See e2e_regtest.py for the node that needs.
 Only IPFS is replaced, by an in-memory store that gives the same hashes.
 
 Each module in scripts/practice_scenarios has a run(world) function.
@@ -125,6 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--evrmored', default=shutil.which('evrmored'), help='Path to the evrmored binary.')
     parser.add_argument('--only', help=f'Comma-separated scenarios from: {", ".join(SCENARIOS)}')
+    parser.add_argument('--mainnet', action='store_true', help='Run as with real coins. Needs the patched node.')
     options = parser.parse_args()
     if not options.evrmored or not os.access(options.evrmored, os.X_OK):
         parser.error('evrmored was not found; pass --evrmored /path/to/evrmored')
@@ -136,6 +138,7 @@ def main():
     node, ipfs, failures = Node(options.evrmored, workdir, wallet=True), MemoryIPFS(), 0
     try:
         node.start()
+        node.check_network()
         version = node.rpc('getnetworkinfo')['subversion']
         print(f'Node {version}')
         configure_django(node, workdir)

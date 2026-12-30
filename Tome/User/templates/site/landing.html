@@ -200,7 +200,7 @@
     <section class="band state">
         <h2>Where things stand today</h2>
         <div>
-            <p>DeFi Tome is an early test version. New accounts start on a practice network called Testnet, where coins have no real value, so you can try things without risking money.</p>
+            <p>DeFi Tome is an early test version. {% if user_network_mode == 'mainnet' %}It is on Mainnet now, where coins have real value and a trade can't be undone, so start small.{% else %}It is on a practice network called Testnet now, where coins have no real value, so you can try things without risking money.{% endif %}</p>
             <p>It has not had an independent security review yet, and the app stores the keys to the wallet it creates for you. Please don't use it to keep anything valuable.</p>
             <a class="btn" href="{% url 'learn' %}">Read the plain-English guide</a>
         </div>

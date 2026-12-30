@@ -32,7 +32,7 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
 | `GET markets/` | Active markets and last prices |
-| `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Always empty for `mainnet`, because these sales run on the test network only |
+| `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Test bitcoin on `testnet`, real bitcoin on `mainnet` |
 | `GET leaderboard/` | Card game rankings: top 10 names and win counts per game; `period` is `week` (default), `last_week` or `all` |
 | `GET announcements/` | News about what `discord_user_id` owns or follows |
 | `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |

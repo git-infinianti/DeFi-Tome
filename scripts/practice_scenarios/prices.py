@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
-from e2e_regtest import check
+from e2e_regtest import MODE, check
 
 
 def allow_reporting(user):
@@ -20,11 +20,11 @@ def second_address(account):
     from Wallet.models import WalletAddress
     from Wallet.wallet import Wallet
     stored = account.user.user_wallet
-    keys = Wallet(stored.entropy, stored.passphrase, network_mode='testnet')
+    keys = Wallet(stored.entropy, stored.passphrase, network_mode=MODE)
     # Far away from the addresses that the site hands out.
     index = 500
     record = WalletAddress.objects.create(
-        wallet=stored, network_mode='testnet', address=keys.get_address(index), wif=keys.get_wif(index),
+        wallet=stored, network_mode=MODE, address=keys.get_address(index), wif=keys.get_wif(index),
         account=0, index=index, is_change=False,
     )
     return SimpleNamespace(user=account.user, address=record.address, wif=record.wif)
@@ -34,7 +34,8 @@ def run(world):
     from django.core.cache import cache
     from django.urls import reverse
     from django.utils import timezone
-    from Practice.chain import PracticeError, practice_network
+    from Practice.chain import PracticeError
+    from Tome.rpc_client import using_network_mode
     from Practice.models import ChainAction, PriceReport, PriceSource
     from Practice.prices import trusted_price
     from Wallet.rpc import TransactionRejected
@@ -51,7 +52,7 @@ def run(world):
         return PriceReport.objects.first()
 
     def price_now():
-        with practice_network():
+        with using_network_mode(MODE):
             return trusted_price(coin)
 
     def no_price(why):

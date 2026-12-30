@@ -115,9 +115,9 @@
                 <ol>
                     <li><strong>Create a wallet.</strong> Open <a href="{% url 'portfolio' %}">Wallet</a> and give it a name. This is where your coins and items appear.</li>
                     <li><strong>Write down your recovery words.</strong> They are twelve ordinary words that can restore your wallet. Find them under <a href="{% url 'backup_wallet' %}">Back up wallet</a> and keep them on paper.</li>
-                    <li><strong>Get some practice coins.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and give it to someone who already has test EVR. DeFi Tome doesn't hand out coins itself.</li>
+                    {% if user_network_mode == 'mainnet' %}<li><strong>Get some EVR.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and send EVR to it. It is real money here. DeFi Tome doesn't sell coins itself.</li>{% else %}<li><strong>Get some practice coins.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and give it to someone who already has test EVR. DeFi Tome doesn't hand out coins itself.</li>{% endif %}
                     <li><strong>Look at what's on offer.</strong> Browse <a href="{% url 'available_swap_offers' %}">Swaps</a>. Opening an offer doesn't commit you to anything until you confirm it.</li>
-                    <li><strong>Make something of your own.</strong> <a href="{% url 'asset_creation_wizard' %}">Create a coin or item</a>, then send, swap or sell it. Anyone with a wallet can. A new name costs 500 test EVR.</li>
+                    <li><strong>Make something of your own.</strong> <a href="{% url 'asset_creation_wizard' %}">Create a coin or item</a>, then send, swap or sell it. Anyone with a wallet can. A new name costs 500 {% if user_network_mode != 'mainnet' %}test {% endif %}EVR.</li>
                 </ol>
             </section>
 
@@ -125,12 +125,12 @@
                 <h2>Parts of the app</h2>
                 <dl>
                     <dt>Wallet</dt><dd>Your coins and items, your address, and a history of what came in and went out.</dd>
-                    <dt>Swaps</dt><dd>One-to-one trades for one-of-a-kind items. One person makes an offer and another accepts it. You can also pay or be paid in Bitcoin, for now with test coins only.</dd>
+                    <dt>Swaps</dt><dd>One-to-one trades for one-of-a-kind items. One person makes an offer and another accepts it. You can also pay or be paid in Bitcoin.</dd>
                     <dt>Markets</dt><dd>For coins where every unit is the same. Buyers and sellers post prices, and the app matches them when they agree.</dd>
                     <dt>Updates</dt><dd>News from the creators of what you own, such as a new release or a warning about a fake copy. Only the person who controls an item can post about it, so you know who it is from.</dd>
                     <dt>Explorer</dt><dd>A search tool for the public record. Use it to check that a payment really happened.</dd>
                     <dt>Files</dt><dd>Pictures and documents you can attach to digital items.</dd>
-                    <dt>Practice area</dt><dd>Token pools, lending, savings and price reports. They move real coins on the test network, where coins have no value.</dd>
+                    <dt>Pools and lending</dt><dd>Token pools, lending, savings and price reports. You can lose coins with them when prices move.</dd>
                     <dt>Arcade</dt><dd>Card games against the dealer or other people, and Quibloom, a pet game that pays you in coins. You can practice the card games for free. When you bet EVR on one, you can lose it.</dd>
                 </dl>
             </section>
@@ -147,16 +147,16 @@
                     <dt>Order book</dt><dd>The list of prices people are currently willing to buy or sell at.</dd>
                     <dt>Limit order and market order</dt><dd>A limit order waits for the price you choose. A market order trades right away at the best price available.</dd>
                     <dt>Transaction</dt><dd>One entry in the public record, such as a payment or a swap. Once it is confirmed it can't be undone.</dd>
-                    <dt>Testnet and Mainnet</dt><dd>Testnet is for practice, and its coins have no value. Mainnet is the real network, where coins can be worth money.</dd>
+                    <dt>Testnet and Mainnet</dt><dd>Testnet is for practice, and its coins have no value. Mainnet is the real network, where coins can be worth money. The whole site is on one of them at a time. Now it is on {{ user_network_display }}.</dd>
                     <dt>IPFS</dt><dd>A way to store files across many computers. Files put there are public.</dd>
                 </dl>
             </section>
 
             <section id="safety">
                 <h2>Staying safe</h2>
-                <p>DeFi Tome is an early test version and has not had an independent security review. When you create a wallet here, the app also stores the information needed to open it. That is convenient for testing and wrong for savings.</p>
+                <p>DeFi Tome is an early test version and has not had an independent security review. When you create a wallet here, the app also stores the information needed to open it. That is convenient, but it is not a safe place for savings.</p>
                 <ol>
-                    <li>Stay on Testnet. You can check which network you are on at the top of every page.</li>
+                    {% if user_network_mode == 'mainnet' %}<li>Coins here are real, so only use what you can afford to lose. The network is shown at the top of every page.</li>{% else %}<li>Practise while the site is on Testnet. The network is shown at the top of every page.</li>{% endif %}
                     <li>Don't type in recovery words from a wallet you use elsewhere.</li>
                     <li>Check the address before you send. A payment to the wrong address can't be called back.</li>
                     <li>Don't share your recovery words with anyone, including people who say they work on DeFi Tome.</li>

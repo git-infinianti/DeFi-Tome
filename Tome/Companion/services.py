@@ -133,10 +133,10 @@ def active_markets(network):
 
 
 def bitcoin_offers(network):
-    """Items for sale for bitcoin, newest first. These sales run on the test network only."""
-    listings = LightningListing.objects.none()
-    if network == 'testnet':
-        listings = LightningListing.objects.select_related('seller').filter(status=LightningListing.STATUS_ACTIVE)
+    """Items for sale for bitcoin, newest first: test bitcoin on testnet, real bitcoin on mainnet."""
+    listings = LightningListing.objects.select_related('seller').filter(
+        network_mode=network, status=LightningListing.STATUS_ACTIVE,
+    )
     return {
         'network': network,
         'total': listings.count(),

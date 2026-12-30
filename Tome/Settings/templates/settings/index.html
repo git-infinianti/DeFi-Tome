@@ -248,7 +248,7 @@
                 <div class="settings-item">
                     <div>
                         <label>Network</label>
-                        <div class="description">{% if user_network_mode == 'mainnet' %}This site is on Mainnet, where coins are real.{% else %}This site is on Testnet, where coins are for practice and have no value.{% endif %} It is the same for everyone{% if not user.is_superuser %}, and an admin of the site chooses it{% endif %}.</div>
+                        <div class="description">{% if user_network_mode == 'mainnet' %}This site is on Mainnet, where coins are real.{% else %}This site is on Testnet, where coins are for practice and have no value.{% endif %} It is the same for everyone{% if not user.is_superuser %}, and an admin of the site chooses it{% endif %}.{% if user.is_superuser and user_network_mode == 'mainnet' %} While it is on Testnet, people can't reach what they have in pools, loans, savings and Quibloom on Mainnet.{% endif %}</div>
                     </div>
                     {% if not user.is_superuser %}
                     <span class="network-label">{{ user_network_display }}</span>

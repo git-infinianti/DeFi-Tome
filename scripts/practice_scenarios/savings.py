@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
-from e2e_regtest import check
+from e2e_regtest import MODE, check
 
 RATES = {'rate_30': '4.5', 'rate_90': '5.2', 'rate_180': '6.0', 'rate_365': '7.5'}
 BURN_COST = Decimal(5)
@@ -163,7 +163,8 @@ def fixed_rate_evr(world):
 
 def race(world):
     """Two people are promised the same interest at the same moment: only one gets it."""
-    from Practice.chain import AtomicTransaction, PracticeError, practice_network
+    from Practice.chain import AtomicTransaction, PracticeError
+    from Tome.rpc_client import using_network_mode
     from Practice.models import SavingsBond, SavingsDesk
     from Practice.savings import buy_bond
     desk = SavingsDesk.objects.get(coin='APPLES')
@@ -180,7 +181,7 @@ def race(world):
         return signed
 
     count = SavingsBond.objects.count()
-    with practice_network(), patch.object(AtomicTransaction, 'build', overtaken):
+    with using_network_mode(MODE), patch.object(AtomicTransaction, 'build', overtaken):
         try:
             buy_bond(world.seller.user, desk, '1000', '30')
         except PracticeError as exc:

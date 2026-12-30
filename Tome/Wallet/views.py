@@ -71,7 +71,7 @@ SAFETRADE_BASE_URL = 'https://safe.trade/api/v2'
 DEFAULT_CHANNEL_DESCRIPTION = UNIFIED_WORKFLOW_DESCRIPTION
 
 
-def _build_testnet_proposed_policies():
+def _build_proposed_policies():
     return [
         {
             'name': 'Unified DeFiTome Workflow v5 Proposal',
@@ -89,8 +89,8 @@ def _build_testnet_proposed_policies():
     ]
 
 
-def _get_testnet_proposal_by_version(target_version):
-    for proposal in _build_testnet_proposed_policies():
+def _get_proposal_by_version(target_version):
+    for proposal in _build_proposed_policies():
         if int(proposal.get('target_version', 0)) == int(target_version):
             return proposal
     return None
@@ -645,8 +645,6 @@ def asset_creation_wizard(request):
     details_form = AssetDetailsForm(request.POST or None)
     if request.method == 'POST':
         try:
-            if network_mode != 'testnet':
-                raise ValueError('This page only works on testnet.')
             source_address = _get_user_primary_address(request.user)
             if not source_address:
                 raise ValueError('Your account has no wallet yet. Open Wallet to make one.')
@@ -692,23 +690,20 @@ def asset_creation_wizard(request):
 
     # What stands in the way is shown before the form is filled in, so ask the node for the balance now.
     user_wallet = getattr(request.user, 'user_wallet', None)
-    balance_known = bool(
-        user_wallet and network_mode == 'testnet' and _sync_user_evr_balance(user_wallet) is not None
-    )
+    balance_known = bool(user_wallet and _sync_user_evr_balance(user_wallet) is not None)
 
     # After a check or a mistake the page is shown again with everything that was typed.
     recent_requests = AssetCreationRequest.objects.filter(
         creator=request.user,
         network_mode=network_mode,
     ).exclude(status=AssetCreationRequest.STATUS_ACCEPTED)[:25]
-    can_create = bool(user_wallet) and network_mode == 'testnet'
+    can_create = bool(user_wallet)
     # A link can open the form with a kind and an asset already picked.
     form_values = request.POST or {
         'asset_kind': request.GET.get('kind', ''), 'parent_asset': request.GET.get('under', ''),
     }
     return render(request, 'portfolio/asset_creation.html', {
         'active_network_mode': network_mode,
-        'is_testnet': network_mode == 'testnet',
         'can_create': can_create,
         'spendable_evr': _get_stored_network_balance(user_wallet) if balance_known else None,
         'asset_kinds': ASSET_KINDS.values(),
@@ -1361,7 +1356,7 @@ def portfolio(request):
         'portfolio_assets': _build_portfolio_asset_items(request.user, asset_balances, network_mode),
         'asset_balance_error': asset_balance_error,
         'recent_asset_issuances': _build_recent_issuance_items(request.user, network_mode),
-        'has_bitcoin': network_mode == 'testnet' and bitcoin.is_available(),
+        'has_bitcoin': bitcoin.is_available(),
         'balance_stamp': _balance_stamp(user_wallet, asset_balances) if user_wallet else '',
     }
     return render(request, 'portfolio/wallet.html', context)
@@ -1387,13 +1382,13 @@ def messaging_channel_management(request):
 
     current_network_mode = _active_network_mode()
     owned_admin_assets = _get_stored_admin_assets(request.user, current_network_mode)
-    is_testnet = current_network_mode == 'testnet'
     selected_policy = None
 
-    if is_testnet and request.GET.get('policy_id'):
+    if request.GET.get('policy_id'):
         selected_policy = MessageChannelPolicy.objects.filter(
             id=request.GET.get('policy_id'),
             manager_account=request.user,
+            network_mode=current_network_mode,
         ).first()
 
     creation_result = None
@@ -1450,18 +1445,14 @@ def messaging_channel_management(request):
             return redirect('messaging_channel_management')
 
         if action == 'promote_proposal_to_draft':
-            if not is_testnet:
-                messages.error(request, 'Draft promotion from proposals is restricted to testnet.')
-                return redirect('messaging_channel_management')
-
             policy_id = request.POST.get('policy_id')
             proposal_version = request.POST.get('proposal_version')
             source_policy = MessageChannelPolicy.objects.filter(
                 id=policy_id,
                 manager_account=request.user,
-                network_mode='testnet',
+                network_mode=current_network_mode,
             ).first()
-            proposal = _get_testnet_proposal_by_version(proposal_version or 0)
+            proposal = _get_proposal_by_version(proposal_version or 0)
 
             if not source_policy or not proposal:
                 messages.error(request, 'Unable to resolve the selected policy proposal for draft promotion.')
@@ -1470,7 +1461,7 @@ def messaging_channel_management(request):
             draft_version = int(proposal['target_version'])
             existing_draft = MessageChannelPolicy.objects.filter(
                 channel_key=source_policy.channel_key,
-                network_mode='testnet',
+                network_mode=current_network_mode,
                 version=draft_version,
             ).first()
             if existing_draft:
@@ -1504,7 +1495,7 @@ def messaging_channel_management(request):
             MessageChannelPolicy.objects.create(
                 channel_key=source_policy.channel_key,
                 channel_name=draft_channel_name,
-                network_mode='testnet',
+                network_mode=current_network_mode,
                 version=draft_version,
                 status='draft',
                 owner_account=source_policy.owner_account,
@@ -1742,8 +1733,7 @@ def messaging_channel_management(request):
         'selected_description': selected_description,
         'selected_allowed_stages': selected_allowed_stages,
         'selected_strict_rules': selected_strict_rules,
-        'is_testnet': is_testnet,
-        'proposed_policies': _build_testnet_proposed_policies() if is_testnet else [],
+        'proposed_policies': _build_proposed_policies(),
     }
     return render(request, 'portfolio/messaging_channels.html', context)
 
