@@ -43,6 +43,15 @@
         <form method="post" action="{% url 'quibloom_take_out' garden.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary"{% if why_not %} disabled{% endif %}>Take it out to my wallet</button></form>
     </div>
 </details>
+{% if can_reroll and garden.status == 'open' %}
+<details class="explain">
+    <summary>Burn it for a new one</summary>
+    <div>
+        <p>You get a new random quib right away, and this one is destroyed for good. It costs as much as any new quib, a little over {{ quib_cost|amount }} {% evr %}. You see everything before you decide.</p>
+        <a class="btn btn-secondary" href="{% url 'quibloom_reroll' garden.pk %}">See what it takes</a>
+    </div>
+</details>
+{% endif %}
 {% if movable and garden.status == 'open' %}
 <details class="explain">
     <summary>Swap it for one in your wallet ({{ movable|length }})</summary>

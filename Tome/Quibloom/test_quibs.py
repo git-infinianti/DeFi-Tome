@@ -111,7 +111,7 @@ class AdoptTests(QuibTestCase):
 
     def test_the_cost_is_shown_first(self):
         self.assertEqual(quibs.cost(self.garden, self.anna), {
-            'issue': 5, 'fee': FEE * 5 / 4, 'reserve': quibs.BURN_RESERVE,
+            'issue': 5, 'fee': FEE * 5 / 4, 'reserve': quibs.BURN_RESERVE, 'moved': 0,
             'total': 5 + FEE * 5 / 4 + quibs.BURN_RESERVE, 'wallet': 20, 'enough': True,
         })
         self.assertFalse(quibs.cost(self.garden, self.ben)['enough'])
@@ -346,7 +346,8 @@ class MoveTests(QuibTestCase):
         quibs.bring_in(self.garden, self.ben, quib.asset)
         quib.refresh_from_db()
         self.assertEqual((quib.status, quib.keeper.user), ('playing', self.ben))
-        self.assertEqual(Quib.objects.count(), 1)
+        # What was drawn for that offer waits, so that nobody gets another draw this way.
+        self.assertEqual(list(Quib.objects.exclude(pk=quib.pk).values_list('status', 'word')), [('next', 'x')])
         self.confirm()
         # And can lose it.
         self.wait(days=10)

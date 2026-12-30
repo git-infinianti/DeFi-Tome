@@ -24,7 +24,7 @@
     <div class="warning-box"><h3>Being set up</h3><p>This game opens after the next block, in about a minute.</p></div>
     {% endif %}
 
-    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-evr="{% evr %}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}">
+    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-reroll="{% url 'quibloom_reroll' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-evr="{% evr %}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}">
         <div class="quib-game">
             <iframe id="quib-frame" src="{% url 'quibloom_frame' garden.pk %}" title="Quibloom, the game" allow="autoplay"></iframe>
         </div>

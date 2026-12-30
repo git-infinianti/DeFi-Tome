@@ -7,7 +7,7 @@
     <div class="page-head">
         <div>
             <h1>{{ name }}</h1>
-            <p class="lead">{% if quib.status == 'burned' %}It left for good on {{ quib.left_at|date:"F j, Y" }}{% if quib.left_reason == 'unpaid' %} because its upkeep was not paid{% endif %}, and its asset was destroyed.{% elif quib.status == 'left' %}It left for good on {{ quib.left_at|date:"F j, Y" }}. Its asset is being destroyed.{% elif quib.status == 'making' %}It is being made right now.{% elif quib.status == 'out' %}It rests in a wallet. Time stands still for it.{% elif is_egg %}It waits to be hatched in {{ garden.title }}.{% else %}It lives in {{ garden.title }}.{% endif %}</p>
+            <p class="lead">{% if quib.left_reason == 'reroll' %}Its player burned it for a new quib on {{ quib.left_at|date:"F j, Y" }}.{% elif quib.status == 'burned' %}It left for good on {{ quib.left_at|date:"F j, Y" }}{% if quib.left_reason == 'unpaid' %} because its upkeep was not paid{% endif %}, and its asset was destroyed.{% elif quib.status == 'left' %}It left for good on {{ quib.left_at|date:"F j, Y" }}. Its asset is being destroyed.{% elif quib.status == 'making' %}It is being made right now.{% elif quib.status == 'out' %}It rests in a wallet. Time stands still for it.{% elif is_egg %}It waits to be hatched in {{ garden.title }}.{% else %}It lives in {{ garden.title }}.{% endif %}</p>
         </div>
         <div class="page-actions">
             {% if garden.network_mode == user_network_mode %}<a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a>
@@ -38,8 +38,8 @@
         <h2>What happened to it</h2>
         <ul class="quib-history">
             {% for move in history %}
-            {% if move.kind == 'burn' and quib.left_at %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
-            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% elif move.kind == 'take_out' %}Taken out of {{ move.keeper.garden.title }} to a wallet{% else %}Brought into {{ move.keeper.garden.title }}{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network={{ quib.garden.network_mode }}">See it on the network</a></li>
+            {% if move.kind == 'burn' and quib.left_at and quib.left_reason != 'reroll' %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
+            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% if quib.left_reason == 'reroll' %} by its player for a new quib{% endif %}{% elif move.kind == 'take_out' %}Taken out of {{ move.keeper.garden.title }} to a wallet{% else %}Brought into {{ move.keeper.garden.title }}{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network={{ quib.garden.network_mode }}">See it on the network</a></li>
             {% endfor %}
             {% if quib.left_at and quib.status == 'left' and not burn %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
         </ul>
@@ -67,6 +67,15 @@
         {% endfor %}</ul>
         {% if burn %}<dl class="quib-facts"><div><dt>Fingerprint of the record (IPFS)</dt><dd class="hash-value">{{ quib.burn_proof_cid }}</dd></div></dl>
         <p class="muted">The transaction that destroyed it carries this fingerprint, so the record can't be changed later.</p>{% endif %}
+        <details class="explain quib-raw"><summary>The whole record</summary><pre tabindex="0">{{ document }}</pre></details>
+    </section>
+    {% endif %}
+
+    {% if quib.left_reason == 'reroll' %}
+    <section class="panel">
+        <h2>Why it was destroyed</h2>
+        <p>Its player chose to burn it, confirmed that with their password, and got {{ quib.burn_proof.replaced_by }} for it in the same transaction. That transaction carries the fingerprint of its last stats.</p>
+        <dl class="quib-facts"><div><dt>Fingerprint of the record (IPFS)</dt><dd class="hash-value">{{ quib.burn_proof_cid }}</dd></div></dl>
         <details class="explain quib-raw"><summary>The whole record</summary><pre tabindex="0">{{ document }}</pre></details>
     </section>
     {% endif %}

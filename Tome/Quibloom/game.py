@@ -141,12 +141,12 @@ def bring_up_to_date(keeper, now=None):
     return keeper.pet['last_time']
 
 
-def stop_quib(keeper, at=None, undoing=False):
+def stop_quib(keeper, at=None, even_leaving=False):
     """Take the quib out of the game. Returns its pet, for which time stands still from now on.
 
     The caller keeps the pet in quib.pet and changes the status. What was earned stays with the player.
     at: the time of a visit since which nothing was done, for the pet exactly as it was then.
-    undoing: its move into the game never happened, so it goes even when it is about to leave.
+    even_leaving: it goes even when it is about to leave: its move into the game never happened, or it is burned.
     """
     uptime.ensure()
     quib = current_quib(keeper)
@@ -156,7 +156,7 @@ def stop_quib(keeper, at=None, undoing=False):
     turn.save()
     if turn.pet.stage == GONE:
         raise GameError('Your quib has left for good, so it can no longer be taken out.')
-    problem = '' if undoing else why_not_out(keeper, quib)
+    problem = '' if even_leaving else why_not_out(keeper, quib)
     if problem:
         raise GameError(problem)
     if at is not None:

@@ -407,6 +407,72 @@ class NewQuibTests(PageTestCase):
         self.assertEqual(self.client.get(reverse('quibloom_new', args=[paused.pk])).status_code, 302)
 
 
+class RerollTests(PageTestCase):
+    def setUp(self):
+        super().setUp()
+        self.meadow = self.garden()
+        self.old = self.quib(self.meadow)
+        self.url = reverse('quibloom_reroll', args=[self.meadow.pk])
+        self.stand_in('quibs.cost', return_value={**COST, 'reserve': Decimal(0), 'moved': Decimal('0.04'), 'total': Decimal('5.0125')})
+        self.burn = self.stand_in('quibs.reroll')
+        visit = patch('Quibloom.game.timezone.now', return_value=datetime.fromtimestamp(NOW + 60, timezone.utc))
+        visit.start()
+        self.addCleanup(visit.stop)
+        self.client.force_login(self.user)
+
+    def test_it_says_what_is_lost_and_what_it_costs(self):
+        page = self.page('quibloom_reroll', self.meadow.pk)
+        name = art.title(self.old.traits)
+        for text in (name, self.old.asset, rules.RARITIES[self.old.rarity], f'Burn {name} for good', 'Nobody can bring it back',
+                     'more days', 'Burn it and pay up to 5.0125 test EVR', '0.04 test EVR that you set aside', '<strong>55%</strong>',
+                     proof.percent(rewards.power_of(self.old))):
+            self.assertIn(text, page)
+        offered = Quib.objects.get(status=Quib.STATUS_NEXT)
+        self.assertIn(offered.commitment, page)
+        self.assertNotIn(offered.secret, page)
+        self.assertEqual(self.client.get(reverse('quibloom_quib', args=[offered.pk])).status_code, 404)
+        self.assertIn(self.url, self.page('quibloom', self.meadow.pk))
+        self.burn.assert_not_called()
+
+    def test_the_password_is_asked_every_time_and_names_the_quib(self):
+        confirm_password_recently(self.client)
+        fields = {'asset': self.old.asset, 'word': 'my own', 'agree': 'yes'}
+        response = self.client.post(self.url, fields)
+        self.assertContains(response, f'{art.title(self.old.traits)} ({rules.RARITIES[self.old.rarity].lower()}, earns ')
+        self.burn.assert_not_called()
+        self.burn.side_effect = PracticeError('Nothing was burned.')
+        response = self.client.post(self.url, {**fields, 'confirm_password': 'pw'})
+        self.burn.assert_called_once_with(self.meadow, self.user, self.old.asset, 'my own')
+        self.assertContains(response, 'Nothing was burned.')
+
+    def test_nothing_without_agreeing(self):
+        response = self.client.post(self.url, {'asset': self.old.asset})
+        self.assertContains(response, 'Tick this box first')
+        self.burn.assert_not_called()
+
+    def test_not_without_a_hatched_quib(self):
+        self.old.moves.all().delete()
+        self.old.delete()
+        self.assertRedirects(self.client.get(self.url), reverse('quibloom', args=[self.meadow.pk]))
+        Keeper.objects.all().delete()
+        self.quib(self.meadow, hatched=False)
+        self.assertNotIn(self.url + '">See', self.page('quibloom', self.meadow.pk))
+        self.assertIn('Hatch it first', self.said(self.client.get(self.url)))
+
+    def test_the_page_of_one_that_was_burned_for_another(self):
+        self.old.refresh_from_db()
+        Quib.objects.filter(pk=self.old.pk).update(
+            status=Quib.STATUS_BURNED, left_reason='reroll', left_at=datetime(2026, 5, 4, tzinfo=timezone.utc), pet=self.old.keeper.pet,
+            burn_proof={'reason': 'reroll', 'replaced_by': 'PRACTICE#QUIB-NEW'}, burn_proof_cid='QmBurn',
+        )
+        self.move(self.old, QuibMove.KIND_BURN)
+        page = self.page('quibloom_quib', self.old.pk)
+        for text in ('Its player burned it for a new quib on May 4, 2026', 'Destroyed by its player for a new quib', 'PRACTICE#QUIB-NEW', 'QmBurn'):
+            self.assertIn(text, page)
+        self.assertNotIn('neglected</span>', page)
+        self.assertIn(art.title(self.old.traits), self.page('quibloom_quibs', self.meadow.pk))
+
+
 class QuibTests(PageTestCase):
     def setUp(self):
         super().setUp()

@@ -1,18 +1,36 @@
 {% extends "site/base.html" %}
 {% load static site_tags quibloom_tags %}
-{% block title %}Get a quib{% endblock %}
+{% block title %}{% if old %}Burn your quib for a new one{% else %}Get a quib{% endif %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
 <div class="container quibloom">
     <div class="page-head">
         <div>
-            <h1>Get a quib</h1>
-            <p class="lead">Every quib is one of a kind. You get an egg, and hatching it shows who is inside. It keeps its look for life.</p>
+            <h1>{% if old %}Burn your quib for a new one{% else %}Get a quib{% endif %}</h1>
+            <p class="lead">{% if old %}Your quib is destroyed, and you get a new random one in the same moment. {% endif %}Every quib is one of a kind. You get an egg, and hatching it shows who is inside. It keeps its look for life.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a><a class="btn" href="{% url 'quibloom' garden.pk %}">Back to {{ garden.title }}</a></div>
     </div>
     {% if problem %}<div class="warning-box" role="alert"><h3>You can't pay right now</h3><p>{{ problem }}</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}
+
+    {% if old %}
+    <section class="panel quib-warning">
+        <h2>This one is destroyed for good</h2>
+        <div class="quib-own">
+            <img src="{% url 'quibloom_picture' old.quib.pk %}?form={{ old.form }}" alt="{{ old.name }}" width="112" height="112">
+            <div>
+                <h3>{{ old.name }}</h3>
+                <p>{% include "quibloom/_level.html" with level=old.level name=old.rarity %}{% if old.power %} Earns {{ old.power }}{% endif %}</p>
+                <small class="hash-value">{{ old.quib.asset }}</small>
+            </div>
+        </div>
+        <p class="quib-rule"><strong>Nobody can bring it back.</strong> Its age and how it grew are lost{% if old_upkeep %}, and so is what you paid for its upkeep{% if old_upkeep.days_left %}: {{ old_upkeep.days_left }} more day{{ old_upkeep.days_left|pluralize }}{% endif %}{% endif %}. The new one can be more common and earn less.</p>
+        <p>You keep what you earned and everything in your bag. How much you earned today still counts, so rewards don't start over.</p>
+        <p>Both happen in one transaction. If it fails, you still have this quib and have paid nothing.</p>
+        <p>Want to keep it? <a href="{% url 'quibloom' garden.pk %}">Take it out to your wallet</a> instead, unless it is about to leave, and then get a new one at the same price.</p>
+    </section>
+    {% endif %}
 
     <section class="panel">
         <h2>What can be in the egg</h2>
@@ -36,13 +54,14 @@
             <dl class="quib-facts">
                 <div><dt>Making its asset</dt><dd>{{ quib_cost|amount }} {% evr %}</dd></div>
                 <div><dt>Network fee, at most</dt><dd>{% if cost %}{{ cost.fee|amount }} {% evr %}{% else %}Not known right now{% endif %}</dd></div>
-                <div><dt>Set aside for its leaving</dt><dd>{{ reserve|amount }} {% evr %}</dd></div>
+                <div><dt>Set aside for its leaving</dt><dd>{% if cost %}{{ cost.reserve|amount }}{% else %}{{ reserve|amount }}{% endif %} {% evr %}</dd></div>
                 {% if cost %}
                 <div class="quib-sum"><dt>You pay at most</dt><dd>{{ cost.total|amount }} {% evr %}</dd></div>
                 <div><dt>In your wallet</dt><dd>{{ cost.wallet|amount }} {% evr %}</dd></div>
                 {% endif %}
             </dl>
             <p>The {{ quib_cost|amount }} {% evr %} go to nobody. The network destroys them whenever a one-of-a-kind asset is made. All change comes back to your wallet.</p>
+            {% if cost.moved %}<p>{{ cost.moved|amount }} {% evr %} that you set aside for your old quib move to the new one.</p>{% endif %}
             <p>What you set aside stays with your quib. It pays the network fee when the quib leaves or when you take it out, and the rest comes back to you.</p>
             {% if cost and not cost.enough %}<p class="quib-error">You need {{ missing|amount }} more {% evr %}. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
         </section>
@@ -69,6 +88,7 @@
 
     <form method="post" id="quib-new" class="panel">
         {% csrf_token %}
+        {% if old %}<input type="hidden" name="asset" value="{{ old.quib.asset }}">{% endif %}
         <h2>Your word</h2>
         <p>Our half of the draw was fixed before you came, and your word is the other half. So neither of us can pick what comes out.</p>
         <div class="quib-field">
@@ -84,10 +104,10 @@
             <p class="hash-value">{{ offer.commitment }}</p>
         </div></details>
         <div class="quib-field quib-check quib-agree{% if has_forgotten %} has-error{% endif %}">
-            <label><input type="checkbox" name="agree" value="yes" required{% if has_forgotten %} aria-invalid="true" aria-describedby="agree-error"{% endif %}> I understand that my quib leaves for good if I neglect it{% if offers %} or don't pay its upkeep{% endif %}, and is then destroyed.</label>
+            <label><input type="checkbox" name="agree" value="yes" required{% if has_forgotten %} aria-invalid="true" aria-describedby="agree-error"{% endif %}> {% if old %}Burn {{ old.name }} for good. I understand that my new{% else %}I understand that my{% endif %} quib leaves for good if I neglect it{% if offers %} or don't pay its upkeep{% endif %}, and is then destroyed.</label>
             {% if has_forgotten %}<p class="quib-error" id="agree-error">Tick this box first. Nothing was paid.</p>{% endif %}
         </div>
-        <button type="submit"{% if not cost.enough %} disabled{% endif %}>{% if cost %}Pay up to {{ cost.total|amount }} {% evr %}{% else %}Pay for your quib{% endif %}</button>
+        <button type="submit"{% if old %} class="btn-danger"{% endif %}{% if not cost.enough %} disabled{% endif %}>{% if old %}Burn it and pay{% if cost %} up to {{ cost.total|amount }} {% evr %}{% endif %}{% elif cost %}Pay up to {{ cost.total|amount }} {% evr %}{% else %}Pay for your quib{% endif %}</button>
     </form>
 
     {% if movable %}
