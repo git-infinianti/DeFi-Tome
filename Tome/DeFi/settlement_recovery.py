@@ -117,7 +117,7 @@ def _record_event(offer, stage, *, payer, txid='', details=None, publish=False):
         record_atomic_swap_stage_event(
             offer,
             stage=stage,
-            actor_username='settlement-recovery',
+            actor_label='settlement-recovery',
             payer=payer,
             txid=txid,
             details=details,

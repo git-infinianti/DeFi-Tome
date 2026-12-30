@@ -489,14 +489,20 @@ class DecPokerSettlementTests(TestCase):
         mock_sign_and_broadcast.assert_called_once_with("raw-message", wif_keys=["signer-wif"])
 
         # A player's hand is recorded at the player's cost.
-        with patch("Listings.dec_service._primary_address_and_wif", return_value=("player-address", "player-wif")):
-            broadcast_dec_stage(instance, "game_spend_recorded", SimpleNamespace(username="player"), {
+        with (
+            patch("Listings.dec_service._primary_address_and_wif", return_value=("player-address", "player-wif")),
+            patch("Listings.dec_service.public_address", return_value="player-address"),
+        ):
+            broadcast_dec_stage(instance, "game_spend_recorded", SimpleNamespace(username="a-username"), {
                 "wager_evr": "1",
                 "settlement_id": str(uuid.uuid4()),
             })
         self.assertEqual(mock_raw_transfer.call_args.kwargs["from_address"], "signer-address")
         self.assertEqual(mock_raw_transfer.call_args.kwargs["fee_address"], "player-address")
         mock_sign_and_broadcast.assert_called_with("raw-message", wif_keys=["signer-wif", "player-wif"])
+        payload = mock_upload.call_args.args[0]
+        self.assertEqual(payload["details"]["actor"], "player-address")
+        self.assertNotIn("a-username", str(payload))
 
     @patch("Listings.dec_service.sign_and_broadcast_raw_transaction", side_effect=Exception("txn-mempool-conflict"))
     @patch(

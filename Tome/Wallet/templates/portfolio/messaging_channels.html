@@ -479,7 +479,7 @@
                             <td>{{ row.event_type }} #{{ row.object_id }}</td>
                             <td>{{ row.stage }}</td>
                             <td><span class="status status-{{ row.status }}">{{ row.status }}</span></td>
-                            <td>{{ row.actor|default:"System" }}</td>
+                            <td class="breakable">{{ row.actor|default:"System" }}</td>
                             <td class="breakable">{{ row.payload_ipfs_cid|default:"Not uploaded" }}</td>
                             <td class="breakable">{{ row.broadcast_result|default:"Not broadcast" }}</td>
                             <td>

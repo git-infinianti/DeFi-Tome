@@ -16,6 +16,7 @@ from Casino.leaderboard import casino_board, dealer_board, holdem_board, period_
 from DeFi.models import SwapOffer
 from Lightning.models import LightningListing
 from Listings.models import LimitOrder, TradingPair
+from Wallet.addresses import stored_addresses
 from Wallet.models import TrackedAssetHolding, WalletAddress, WalletProfile
 
 NETWORKS = ('testnet', 'mainnet')
@@ -186,25 +187,27 @@ def announcement_deliveries(network):
 
 
 def leaderboard(network, period):
-    """Public rankings of the arcade. Players who hid themselves are already left out."""
+    """Public rankings of the arcade. Players who hid themselves are already left out.
+
+    address: what a post that everyone can read calls the player, instead of the name. '' without a wallet.
+    """
     starts_at, ends_at = period_bounds(period)
+    boards = {
+        'dealer': (dealer_board, ('place', 'name', 'won', 'played')),
+        'holdem': (holdem_board, ('place', 'name', 'won', 'paid_won', 'played')),
+        # best: the biggest win of one round, as a multiple of its bet.
+        'casino': (casino_board, ('place', 'name', 'best', 'won', 'played')),
+    }
+    rows = {key: board(period, network, LIST_LIMIT) for key, (board, _fields) in boards.items()}
+    addresses = stored_addresses([row['player_id'] for board in rows.values() for row in board], network)
     return {
         'network': network,
         'period': period,
         'starts_at': starts_at.isoformat() if starts_at else None,
         'ends_at': ends_at.isoformat() if ends_at else None,
-        'dealer': [
-            {key: row[key] for key in ('place', 'name', 'won', 'played')}
-            for row in dealer_board(period, network, LIST_LIMIT)
-        ],
-        'holdem': [
-            {key: row[key] for key in ('place', 'name', 'won', 'paid_won', 'played')}
-            for row in holdem_board(period, network, LIST_LIMIT)
-        ],
-        # best: the biggest win of one round, as a multiple of its bet.
-        'casino': [
-            {key: row[key] for key in ('place', 'name', 'best', 'won', 'played')}
-            for row in casino_board(period, network, LIST_LIMIT)
-        ],
+        **{
+            key: [{**{field: row[field] for field in fields}, 'address': addresses.get(row['player_id'], '')} for row in rows[key]]
+            for key, (_board, fields) in boards.items()
+        },
         'path': reverse('casino_leaderboard'),
     }
