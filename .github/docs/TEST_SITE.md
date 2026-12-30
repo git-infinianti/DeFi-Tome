@@ -2,7 +2,7 @@
 
 Runs DeFi Tome on one computer: the site, separate Evrmore testnet and mainnet full nodes,
 IPFS, scheduled jobs and daily backups. A public web address and the Discord bot are
-optional. Mainnet broadcasting is switched off.
+optional. It starts on Testnet. Once an admin switches it to Mainnet in Settings, it sends real coins.
 
 ## 1. Install Docker
 
@@ -50,7 +50,8 @@ Commands are typed in a terminal in the project folder. On Windows use `.\test-s
 
 The testnet service uses the Evrmore 2.0.0 testnet-only release; the mainnet service uses
 the stable 1.1 release. Each node has its own chain data volume and RPC endpoint. The site
-can read either network, but mainnet broadcasting remains disabled. Query the mainnet node
+uses the node of the network it is on. To keep real coins from being sent even on Mainnet, set
+`MAINNET_BROADCAST_ENABLED=False` in `deploy/.env` and start again. Query the mainnet node
 with:
 
 ```bash
@@ -209,9 +210,8 @@ the site stops the bot. To run the site without it, empty `DISCORD_BOT_TOKEN` an
 Run the bot in one place only: two copies with the same token both answer in Discord.
 
 The bot uses the network the site is on. When an admin switches it in Settings, the bot restarts
-itself on the other node within a minute. It sends coins only while the site allows it, so in this
-setup, where sending real coins is switched off, it shows balances and addresses on mainnet but
-does not send.
+itself on the other node within a minute. On Mainnet it sends real coins. It sends coins only while
+the site allows it, so `MAINNET_BROADCAST_ENABLED=False` in `deploy/.env` stops the bot too.
 
 The link between the bot and the site is already set up. The bot's channel is in
 `configuration.json` in the Evrmore-Bot repository. To run your own copy of the bot, set

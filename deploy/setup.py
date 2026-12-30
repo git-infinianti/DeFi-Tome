@@ -47,6 +47,8 @@ TESTNET_PEERS=
 
 # Emergency stop: True keeps every transaction from being sent
 CHAIN_BROADCAST_PAUSED=False
+# The same for real coins only: False keeps them from being sent, also when the site is on Mainnet
+MAINNET_BROADCAST_ENABLED=True
 
 # Created for this site. Do not change these.
 DJANGO_SECRET_KEY={django}

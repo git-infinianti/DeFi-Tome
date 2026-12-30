@@ -154,3 +154,8 @@ class DeployScriptTests(SimpleTestCase):
                 if name.endswith('.cmd'):
                     self.assertLess(site, script.index('build bot'))
                 self.assertLess(script.index('build bot'), script.index('up -d --no-build --pull never bot'))
+
+    def test_docker_can_switch_real_coins_off_in_its_env_file(self):
+        text = (settings.PROJECT_ROOT / 'deploy' / 'compose.yaml').read_text()
+        self.assertIn('MAINNET_BROADCAST_ENABLED: ${MAINNET_BROADCAST_ENABLED:-True}', text)
+        self.assertIn('\nMAINNET_BROADCAST_ENABLED=True\n', load_deploy_script('setup').TEMPLATE)
