@@ -28,6 +28,7 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | Method and path | Purpose |
 |---|---|
 | `POST link/` | Spend a code: `code`, `discord_user_id`, `discord_username` |
+| `GET network/` | The network the site is on, and `can_send`: whether the operator allows sending there. Needs no `network` |
 | `POST unlink/` | Remove a link: `discord_user_id` |
 | `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |

@@ -4,6 +4,7 @@ from . import api
 
 urlpatterns = [
     path('link/', api.link, name='companion_api_link'),
+    path('network/', api.network, name='companion_api_network'),
     path('unlink/', api.unlink, name='companion_api_unlink'),
     path('accounts/<str:discord_user_id>/', api.account, name='companion_api_account'),
     path('offers/', api.offers, name='companion_api_offers'),

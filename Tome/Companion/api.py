@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from Announcements.services import mark_delivered
 from Casino.leaderboard import PERIODS
+from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 
 from .models import CompanionLinkError, DiscordLink, DiscordLinkCode
 from .services import (
@@ -101,6 +102,18 @@ def unlink(request):
     if not deleted:
         return _error(404, 'not_linked', 'This Discord account is not linked.')
     return _ok({})
+
+
+@bot_key_required
+@require_GET
+def network(request):
+    """Which network the site is on, and whether the operator lets anyone send coins there."""
+    try:
+        assert_broadcast_allowed('sendrawtransaction', request.site_network)
+        can_send = True
+    except BroadcastBlockedError:
+        can_send = False
+    return _ok({'network': request.site_network, 'can_send': can_send})
 
 
 def _active_link(discord_user_id):

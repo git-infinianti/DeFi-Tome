@@ -162,7 +162,9 @@ services:
     image: defitome-bot
     environment:
       TOKEN: ${DISCORD_BOT_TOKEN:-}
-      RPC_URL: http://node:18819
+      # The bot uses the node of the network that the site is on.
+      RPC_TESTNET_URL: http://node:18819
+      RPC_MAINNET_URL: http://node-mainnet:8819
       RPC_USER: defitome
       PASSWORD: ${RPC_PASSWORD}
       DEFITOME_URL: http${PUBLIC_HOST:+s}://${PUBLIC_HOST:-localhost:8000}
