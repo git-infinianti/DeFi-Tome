@@ -6,7 +6,6 @@ wallet.
 """
 from django.db.models import Q
 from django.urls import reverse
-from django.utils import timezone
 
 from Announcements.services import (
     assets_of_interest,
@@ -29,11 +28,7 @@ def _number(value):
 
 
 def _open_offers(network):
-    return SwapOffer.objects.filter(
-        network_mode=network,
-        status='pending',
-        expires_at__gt=timezone.now(),
-    )
+    return SwapOffer.objects.open().filter(network_mode=network)
 
 
 def _offer_payload(offer):
@@ -43,7 +38,7 @@ def _offer_payload(offer):
         'offer_amount': _number(offer.offer_amount),
         'request_token': offer.request_token,
         'request_amount': _number(offer.request_amount),
-        'expires_at': offer.expires_at.isoformat(),
+        'expires_at': offer.expires_at.isoformat() if offer.expires_at else None,
         'path': reverse('accept_swap_offer', args=[offer.id]),
     }
 

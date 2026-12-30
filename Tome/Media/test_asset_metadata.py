@@ -202,6 +202,9 @@ class AssetMetadataDisplayTests(TestCase):
 
 
 class ThirdPartyListingTests(TestCase):
+    @patch('DeFi.holds.deposit', new=lambda hold: None)
+    @patch('DeFi.holds.new_hold', new=lambda *args, **options: None)
+    @patch('DeFi.holds.check', new=lambda *args: None)
     @patch('Listings.views.record_atomic_swap_stage_event')
     @patch('Listings.views.get_active_atomic_swap_policy')
     @patch('Listings.views.KuboAPIUploader.download_json', return_value={

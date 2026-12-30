@@ -9,9 +9,12 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import TestCase
 
+from DeFi.models import OfferHold
 from Lightning import buyer, chain, lnd, nostr, seller
 from Lightning.models import LightningListing
 from Lightning.relays import Exchange
+from Tome.rpc_client import get_current_network_mode
+from Wallet.models import UserWallet, WalletAddress
 
 from .test_bolt11 import field, make, words
 
@@ -40,10 +43,11 @@ class FakeChain:
         self.made[signed] = (txid, effect)
         return {'signed': signed, 'txid': txid, 'fee': Decimal('0.01')}
 
-    def build_funding(self, user, address, asset, quantity, evr):
+    def build_funding(self, user, address, asset, quantity, evr, hold=None):
         return self._make(lambda txid: self.fundings.update({address: (txid, asset, quantity, evr)}))
 
-    def build_collect(self, funding, asset, quantity, script, key, preimage, destination):
+    def build_collect(self, funding, asset, quantity, script, key, preimage, destination, evr_to=None):
+        self.collected_to = destination, evr_to
         return self._make(lambda txid: self.spends.update({funding.txid: (txid, preimage)}))
 
     def build_refund(self, funding, asset, quantity, script, key, timelock, destination):
@@ -172,6 +176,28 @@ class TradeTestCase(TestCase):
         self.stand_in('Lightning.seller.balance', lambda addresses, coin: self.balances[coin])
         for module in ('seller', 'buyer'):
             self.stand_in(f'Lightning.{module}.user_party', lambda user: SimpleNamespace(change=f'home of {user}'))
+        # What moves to and from the address of an offer is tested in DeFi/tests_holds.py.
+        self.at_hold = {'GOLD': Decimal(5), 'EVR': Decimal(1)}
+        self.stand_in('DeFi.holds.check', lambda user, asset, quantity: None)
+        self.stand_in('DeFi.holds.new_vault', self.new_vault)
+        self.stand_in('DeFi.holds.deposit', self.deposit)
+        self.stand_in('DeFi.holds.held', lambda hold, coin: self.at_hold[coin])
+        self.stand_in('DeFi.holds.try_step', lambda hold: None)
+        self.stand_in('DeFi.holds.work', lambda: None)
+
+    def new_vault(self):
+        number = WalletAddress.objects.count()
+        wallet, _created = UserWallet.objects.get_or_create(
+            user=User.objects.get_or_create(username='system')[0], defaults={'name': 'x', 'entropy': '00' * 16},
+        )
+        return WalletAddress.objects.create(
+            wallet=wallet, address=f'vault {number}', wif='key', account=0, index=number,
+            network_mode=get_current_network_mode(),
+        )
+
+    def deposit(self, hold):
+        hold.status = OfferHold.OPEN
+        hold.save()
 
     def stand_in(self, target, replacement):
         patcher = patch(target, replacement)

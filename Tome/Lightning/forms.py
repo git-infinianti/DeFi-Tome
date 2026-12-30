@@ -61,6 +61,11 @@ class SellForm(forms.Form):
         help_text='A sat is a tiny part of a bitcoin. 100,000,000 sats make one bitcoin.',
         widget=forms.NumberInput(attrs={'inputmode': 'numeric', 'placeholder': '1000'}),
     )
+    total = forms.IntegerField(
+        label='How many do you put up for sale?', min_value=1, initial=1,
+        help_text='They move from your wallet to the site until they are sold or you take the offer down.',
+        widget=forms.NumberInput(attrs={'inputmode': 'numeric'}),
+    )
     min_quantity = forms.IntegerField(
         label='Smallest number per sale', min_value=1, initial=1,
         widget=forms.NumberInput(attrs={'inputmode': 'numeric'}),
@@ -86,11 +91,13 @@ class SellForm(forms.Form):
     def clean(self):
         data = super().clean()
         asset, price = data.get('asset'), data.get('price_sats')
-        smallest, largest = data.get('min_quantity'), data.get('max_quantity')
+        total, smallest, largest = data.get('total'), data.get('min_quantity'), data.get('max_quantity')
         if smallest and largest and smallest > largest:
             self.add_error('max_quantity', 'This must be at least the smallest number.')
-        elif asset and largest and largest > self.held[asset]:
-            self.add_error('max_quantity', f'You have {self.held[asset]:,} of these.')
+        elif total and largest and largest > total:
+            self.add_error('max_quantity', 'This can be at most the number you put up for sale.')
+        if asset and total and total > self.held[asset]:
+            self.add_error('total', f'You have {self.held[asset]:,} of these.')
         if price and smallest and price * smallest > MAX_SATS:
             self.add_error('price_sats', f'One sale can cost at most {MAX_SATS:,} sats.')
         if asset and '/' in asset:

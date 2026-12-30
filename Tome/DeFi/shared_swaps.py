@@ -26,6 +26,7 @@ from django.utils import timezone
 
 from Lightning import chain, nostr, relays
 from Lightning.errors import LightningError
+from Practice.chain import NodeUnavailable
 from Settings.networks import site_network
 from Tome.rpc_client import (
     RPC,
@@ -49,6 +50,7 @@ from Wallet.rpc import (
     submit_signed_transaction,
 )
 
+from . import holds
 from .models import SharedSwap, SharedSwapTrade, SwapOffer
 from .settlement_recovery import complete_swap_settlement, release_swap_settlement
 
@@ -78,6 +80,9 @@ MAX_TX_CHARS = 40_000
 FINAL_SEQUENCE = 0xfffffffe  # below this, a transaction may be replaced
 MAX_AMOUNT = Decimal(21_000_000_000)
 MAX_LIFETIME = timedelta(days=366)
+# An offer has to name an end. One that stands until it is taken down names a date further away than anyone
+# can choose, and moves it along each time it is repeated.
+LONGEST_CHOICE, NO_END = timedelta(days=365), timedelta(days=365, hours=12)
 OFFER_FIELDS = {'v', 'id', 'network', 'item', 'want', 'price', 'address', 'expires', 'proof'}
 PRICE = re.compile(r'(0|[1-9][0-9]{0,10})(\.[0-9]{1,8})?')
 
@@ -128,18 +133,28 @@ def _tag(offer_id):
     return f'defi-tome/swap/{offer_id}'
 
 
+def _seller_address(offer):
+    """Where the item is: at the address of its offer, or in the wallet for an offer from before the site held them."""
+    from .views import _get_user_primary_address
+    return offer.hold.vault.address if offer.hold else _get_user_primary_address(offer.initiator)
+
+
+def _seller_key(offer, address):
+    from .views import _derive_user_wif_for_address
+    return offer.hold.vault.wif if offer.hold else _derive_user_wif_for_address(offer.initiator, address)
+
+
 def _offer_event(offer):
-    from .views import _derive_user_wif_for_address, _get_user_primary_address
-    address = _get_user_primary_address(offer.initiator)
+    address = _seller_address(offer)
     if not address or not _holds(address, offer.offer_token):
         return None
     content = {
         'v': VERSION, 'id': str(offer.reconciliation_id), 'network': offer.network_mode, 'item': offer.offer_token,
         'want': normalize_asset_name(offer.request_token), 'price': _plain(offer.request_amount), 'address': address,
-        'expires': int(offer.expires_at.timestamp()),
+        'expires': int((offer.expires_at or timezone.now() + NO_END).timestamp()),
     }
     content['proof'] = RPC.signmessagewithprivkey(
-        _derive_user_wif_for_address(offer.initiator, address), _statement(content, _site()),
+        _seller_key(offer, address), _statement(content, _site()),
     )
     return nostr.make_event(
         site_key(), KIND_SWAP, json.dumps(content, separators=(',', ':')),
@@ -300,11 +315,11 @@ def _is_resting(network):
 
 def _own_events(now):
     events, offers = [], {}
-    waiting = SwapOffer.objects.filter(
-        Q(shared_at=None) | Q(shared_at__lt=now - PUBLISH_AGAIN), status='pending', counterparty=None, expires_at__gt=now,
+    waiting = SwapOffer.objects.open().filter(
+        Q(shared_at=None) | Q(shared_at__lt=now - PUBLISH_AGAIN), counterparty=None,
         # An offer that this site could not carry out would only disappoint people elsewhere.
         network_mode=site_network() if can_send(site_network()) else None,
-    ).select_related('initiator__user_wallet')
+    ).select_related('initiator__user_wallet', 'hold__vault')
     for offer in waiting[:MAX_OWN_OFFERS]:
         if _is_resting(offer.network_mode):
             continue
@@ -365,9 +380,15 @@ def remember(events):
         SharedSwap.objects.update_or_create(site=event['pubkey'], offer_id=offer_id, defaults={
             'network_mode': offer['network'], 'item': offer['item'], 'want': offer['want'],
             'price': Decimal(offer['price']), 'address': offer['address'],
-            'expires_at': datetime.fromtimestamp(offer['expires'], tz=UTC), 'is_open': True, 'seen_at': at,
+            'expires_at': _end_of(offer), 'is_open': True, 'seen_at': at,
         })
     SharedSwap.objects.filter(seen_at__lt=timezone.now() - timedelta(days=1)).delete()
+
+
+def _end_of(offer):
+    """When an offer from another copy ends, or None when it stands until it is taken down."""
+    end = datetime.fromtimestamp(offer['expires'], tz=UTC)
+    return None if end > timezone.now() + LONGEST_CHOICE else end
 
 
 def current(network_mode, item=None):
@@ -376,7 +397,8 @@ def current(network_mode, item=None):
         return SharedSwap.objects.none()
     now = timezone.now()
     found = SharedSwap.objects.filter(
-        network_mode=network_mode, is_open=True, expires_at__gt=now, seen_at__gte=now - OFFER_LIFETIME,
+        Q(expires_at=None) | Q(expires_at__gt=now), network_mode=network_mode, is_open=True,
+        seen_at__gte=now - OFFER_LIFETIME,
     )
     return found.filter(item=item) if item else found
 
@@ -629,28 +651,28 @@ def check_half(raw, offer, seller_address):
 
 def settle(offer_id, raw):
     """Add the seller's half to a swap that a buyer elsewhere has signed, and send it. Returns its id."""
-    from .views import _derive_user_wif_for_address, _get_available_token_amount, _get_user_primary_address
+    from .views import _get_seller_amount
     gone = SharedSwapError('This offer has ended or was taken by someone else.')
     try:
-        offer = SwapOffer.objects.select_related('initiator').get(reconciliation_id=uuid.UUID(offer_id))
+        offer = SwapOffer.objects.select_related('initiator', 'hold__vault').get(reconciliation_id=uuid.UUID(offer_id))
     except (SwapOffer.DoesNotExist, ValueError) as exc:
         raise gone from exc
     if not can_send(offer.network_mode):
         raise SharedSwapError('This site can\'t send anything right now.')
 
     def is_open(record):
-        return record.status == 'pending' and record.counterparty_id is None and record.expires_at > timezone.now()
+        return record.status == 'pending' and record.counterparty_id is None and not record.is_over
 
     if not is_open(offer):
         raise gone
     with using_network_mode(offer.network_mode):
-        address = _get_user_primary_address(offer.initiator)
+        address = _seller_address(offer)
         try:
             check_half(raw, offer, address)
-            if _get_available_token_amount(offer.initiator, offer.offer_token, offer.network_mode, offer.pk) < 1:
+            if _get_seller_amount(offer, offer.network_mode) < 1:
                 raise gone
-            signed, is_complete = _sign(raw, _derive_user_wif_for_address(offer.initiator, address))
-        except NodeAway as exc:
+            signed, is_complete = _sign(raw, _seller_key(offer, address))
+        except (NodeAway, NodeUnavailable) as exc:
             raise SharedSwapError('The other site can\'t reach its Evrmore node right now.') from exc
         if not is_complete:
             raise SharedSwapError('That swap is not signed by the buyer.')
@@ -677,4 +699,6 @@ def settle(offer_id, raw):
             release_swap_settlement(offer.pk, error=str(exc), started_at=offer.settlement_started_at)
             raise SharedSwapError('The Evrmore network did not accept the swap.') from exc
         complete_swap_settlement(offer.pk, txid)
+        # The payment arrived where the item was. It goes on to the seller's wallet with the EVR that is left.
+        holds.try_step(offer.hold)
     return txid

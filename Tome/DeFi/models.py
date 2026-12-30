@@ -3,6 +3,11 @@ from django.contrib.auth.models import User
 from decimal import Decimal
 import uuid
 
+from django.db.models import Q
+from django.utils import timezone
+
+from Practice.models import NetworkQuerySet, network_field
+
 # Constants for collateral calculations
 MAX_COLLATERAL_RATIO = Decimal('999')  # Maximum healthy collateral ratio
 
@@ -188,6 +193,59 @@ class SwapTransaction(models.Model):
     def __str__(self):
         return f"SwapTransaction({self.from_amount} {self.from_token} -> {self.to_amount} {self.to_token})"
 
+class OfferHold(models.Model):
+    """Something up for sale, waiting at an address of the site that is used for this one offer.
+
+    Whatever is on that address belongs to user. How much that is, is always read from the network. See holds.py.
+    """
+
+    OPENING = 'opening'    # on its way to the address
+    OPEN = 'open'
+    CLOSING = 'closing'    # no longer needed; what is left goes back
+    CLOSED = 'closed'
+    STATUS_CHOICES = ((OPENING, 'On its way in'), (OPEN, 'Held'), (CLOSING, 'On its way back'), (CLOSED, 'Finished'))
+
+    network_mode = network_field()
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name='offer_holds')
+    vault = models.OneToOneField('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
+    asset_name = models.CharField(max_length=255)
+    quantity = models.DecimalField(max_digits=20, decimal_places=8)
+    # Pays the network fees of whatever happens to the offer. The rest goes back to user.
+    evr = models.DecimalField(max_digits=20, decimal_places=8)
+    # The coin a buyer on another copy of the site pays with. That payment arrives at the address too.
+    wanted_asset = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=OPENING, db_index=True)
+    open_action = models.ForeignKey(
+        'Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+    )
+    # The newest transaction that sends things back.
+    return_action = models.ForeignKey(
+        'Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+    )
+    error = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closing_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        ordering = ('-id',)
+
+    def __str__(self):
+        return f'{self.quantity.normalize():f} {self.asset_name} of {self.user} ({self.status})'
+
+
+class SwapOfferQuerySet(models.QuerySet):
+    def open(self):
+        """Offers that can be taken now. Without an end date, an offer stands until it is taken down."""
+        return self.filter(
+            Q(expires_at=None) | Q(expires_at__gt=timezone.now()),
+            Q(hold=None) | Q(hold__status=OfferHold.OPEN),
+            status='pending',
+        )
+
+
 class SwapOffer(models.Model):
     """Atomic unique-asset offer settled with EVR or a fungible asset."""
     NETWORK_MODE_CHOICES = [
@@ -222,7 +280,12 @@ class SwapOffer(models.Model):
     channel_event_sequence = models.PositiveIntegerField(default=0)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     escrow_id = models.CharField(max_length=100, blank=True)
-    expires_at = models.DateTimeField()
+    # Empty = it stands until the person who made it takes it down.
+    expires_at = models.DateTimeField(null=True, blank=True)
+    # Where the item waits. Empty for offers from before the site held them: those items are in the wallet.
+    hold = models.OneToOneField(
+        OfferHold, on_delete=models.PROTECT, null=True, blank=True, editable=False, related_name='swap_offer',
+    )
     settlement_temp_txid = models.CharField(max_length=100, blank=True)
     settlement_txid = models.CharField(max_length=100, blank=True)
     # Held only while a settlement is unresolved, so the same bytes can be re-sent.
@@ -234,7 +297,13 @@ class SwapOffer(models.Model):
     shared_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    
+
+    objects = SwapOfferQuerySet.as_manager()
+
+    @property
+    def is_over(self):
+        return self.expires_at is not None and self.expires_at <= timezone.now()
+
     def __str__(self):
         return f"SwapOffer({self.offer_amount} {self.offer_token} for {self.request_amount} {self.request_token})"
 
@@ -311,7 +380,8 @@ class SharedSwap(models.Model):
     want = models.CharField(max_length=255)
     price = models.DecimalField(max_digits=20, decimal_places=8)
     address = models.CharField(max_length=100)
-    expires_at = models.DateTimeField()
+    # Empty = it stands until the seller takes it down.
+    expires_at = models.DateTimeField(null=True, blank=True)
     is_open = models.BooleanField(default=True)
     seen_at = models.DateTimeField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)

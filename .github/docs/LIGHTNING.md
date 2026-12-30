@@ -45,12 +45,25 @@ a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the w
 
 | Cost | Paid by |
 | --- | --- |
-| Evrmore fee for locking the item | The seller, from their wallet, with 1 EVR for the buyer |
-| Evrmore fee for collecting it | The buyer, out of that 1 EVR |
-| Evrmore fee for taking it back | The seller, out of that 1 EVR |
+| Evrmore fee for putting items up for sale | The seller, from their wallet |
+| Evrmore fee for locking the item | The seller, out of the EVR that is held with the offer |
+| Evrmore fee for collecting it | A buyer on this site: the seller's held EVR. A buyer from another app: the 1 EVR that comes along |
+| Evrmore fee for taking it back | The seller, out of the held EVR |
+| Evrmore fee for sending back what is left | The seller, out of the held EVR |
 | Lightning fee for the payment | The buyer's wallet app |
 | Bitcoin fee for a payout, or for sending bitcoin | Whoever moves the bitcoin |
 | Opening and closing channels of the site's node | The operator, helped by the 1% from sellers who use it |
+
+### Where items wait
+
+Putting something up for sale moves it, with 1 EVR, from the seller's wallet to an address of the site
+that serves this offer only. Sales pay their fees from that EVR. When it runs low, the seller's wallet adds what
+is missing. When the offer is sold out or taken down, everything left goes back to the seller's wallet.
+
+A buyer on this site leaves the EVR from the lock with the offer. A buyer from another EvrLight app
+keeps the 1 EVR that comes with the item, because the shared rules of EvrLight promise it to them.
+
+Offers made before this was added stay in the seller's wallet until they end.
 
 ## Paying sellers
 

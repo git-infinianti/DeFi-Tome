@@ -19,6 +19,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
+from DeFi import holds
 from Practice.chain import PracticeError, explain
 from Tome.qr import build_qr_data_uri
 from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode, using_network_mode
@@ -178,7 +179,8 @@ def offer(request, token):
         'listing': listing,
         'asset_name': listing.asset_name,
         'price_sats': listing.price_sats,
-        'evr': listing.evr_bundle,
+        # What is left of the EVR returns to the offer, so the buyer gets none.
+        'evr': None if listing.hold else listing.evr_bundle,
         'left': left,
         'is_seller': is_seller,
         'total_url': reverse('lightning_offer_total', args=[listing.token]),
@@ -374,7 +376,7 @@ def sell(request):
         data = form.cleaned_data
         worked, listing = attempt(
             request, seller.create_listing, request.user, data['asset'], data['price_sats'], data['min_quantity'],
-            data['max_quantity'], note=data['note'], is_shared=data.get('is_shared', False),
+            data['max_quantity'], total=data['total'], note=data['note'], is_shared=data.get('is_shared', False),
         )
         if worked:
             messages.success(request, f'{listing.asset_name} is for sale. Share this page with anyone you like.')
@@ -397,7 +399,11 @@ def sell(request):
 def end_listing(request, token):
     listing = get_object_or_404(LightningListing.objects.here(), token=token, seller=request.user)
     if listing.is_active and attempt(request, seller.end_listing, listing)[0]:
-        messages.success(request, f'{listing.asset_name} is no longer for sale. A purchase in progress still finishes.')
+        holds.try_step(listing.hold)
+        messages.success(
+            request, f'{listing.asset_name} is no longer for sale. A purchase in progress still finishes.'
+            + (' Then what is left goes back to your wallet.' if listing.hold else ''),
+        )
     return redirect('my_swap_offers')
 
 

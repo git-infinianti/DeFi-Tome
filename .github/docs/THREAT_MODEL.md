@@ -11,6 +11,11 @@ or backup. It does not protect against someone who controls the running server,
 because the server holds the decryption key too. "No off-chain custody" in the
 README refers to swap settlement, not to key storage.
 
+Items up for swap or for sale for bitcoin, with 1 EVR each, wait at addresses made from the *site's* wallet
+words, one for each offer (`DeFi/holds.py`). A user's own recovery words do not reach them there. Back up the
+site's wallet and database together, and keep the site running until open offers have ended: only the
+background worker sends things back.
+
 ## Assets
 
 1. Wallet seeds, passphrases and private keys, including the `system` account's,

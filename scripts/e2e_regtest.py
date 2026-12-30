@@ -282,6 +282,7 @@ class World:
         """Mint ROOT#tag and hand it to the seller."""
         from Wallet.models import AssetCreationRequest
         name = f'{ROOT}#{tag}'
+        self.metadata.clear()  # of the item before
         self.issue(AssetCreationRequest.KIND_UNIQUE, name, ipfs_hash=STUB_CID)
         self.send_asset(self.operator, self.seller, name, 1)
         self.mine()
@@ -462,8 +463,8 @@ def scenario_explorer(world):
         page(name)
 
 
-def listed_swap(world, tag):
-    """List ROOT#tag on the site, accept it as the buyer, and check both sides."""
+def listed(world, tag, price='25', token='EVR', **fields):
+    """Offer ROOT#tag on the site as the seller. Returns the item and the offer."""
     from django.urls import reverse
     from DeFi.models import SwapOffer
     from Listings.metadata import build_unique_metadata_payload
@@ -474,23 +475,157 @@ def listed_swap(world, tag):
     )
     world.metadata['payload'] = payload
     response = world.client(world.seller).post(reverse('create_listing'), {
-        'price': '25', 'token_offered': asset, 'preferred_token': 'EVR', 'expiry_days': '7',
+        'price': price, 'token_offered': asset, 'preferred_token': token, **fields,
     })
     offer = SwapOffer.objects.filter(offer_token=asset).first()
     if offer is None:
         from django.contrib.messages import get_messages
         raise CheckFailed(f'listing was not created: {[str(m) for m in get_messages(response.wsgi_request)]}')
+    return asset, offer
+
+
+def listed_swap(world, tag):
+    """List ROOT#tag on the site, accept it as the buyer, and check both sides."""
+    asset, offer = listed(world, tag)
     world.mine()
 
+    check(world.node.asset(world.seller.address, asset) == 0, 'the item is still in the wallet')
+    check(world.node.asset(offer.hold.vault.address, asset) == 1, 'the site does not hold the item')
+    check(world.node.evr(offer.hold.vault.address) == 1, 'the site does not hold 1 EVR')
     before = world.snapshot(asset)
+    before.seller_asset = 1  # waiting at the address of the offer
     shown = world.accept(offer)
     offer = world.reload(offer)
     check(offer.status == 'completed', f'offer is {offer.status}: {shown} {offer.settlement_error}')
     world.mine()
     check(world.node.confirmations(offer.settlement_txid) == 1, 'recorded settlement did not confirm')
-    fee = world.check_evr_swap(before, world.snapshot(asset), '25')
+    after = world.snapshot(asset)
+    after.seller_evr -= 1  # the EVR that was held, all of it
+    fee = world.check_evr_swap(before, after, '25')
     check(world.locks(offer) == 0, 'funding locks were left behind')
+    check_empty(world, offer.hold)
     return f'fee {fee} EVR{world.unpublished_events(offer)}'
+
+
+def work():
+    """One round of the background worker, for what is held."""
+    from django.core.cache import cache
+    from DeFi import holds
+    from DeFi.models import OfferHold
+    # Only what makes it wait between two tries. Sharing remembers other things there.
+    cache.delete_many([f'offer-hold-{pk}' for pk in OfferHold.objects.values_list('pk', flat=True)])
+    holds.work()
+
+
+def check_empty(world, hold):
+    """Nothing is left at the address of an offer, and the site knows that it is finished."""
+    for _round in range(3):
+        work()
+        world.mine()
+    hold.refresh_from_db()
+    check(hold.status == 'closed', f'the hold is {hold.status}: {hold.error}')
+    left = world.node.rpc('listassetbalancesbyaddress', hold.vault.address)
+    check(not left and world.node.evr(hold.vault.address) == 0, 'something was left at the address of the offer')
+
+
+def scenario_held(world):
+    """Offered items wait at an address of the site, and always come back"""
+    from django.urls import reverse
+    from DeFi import holds
+    from DeFi.models import OfferHold, SwapOffer
+
+    node, seller = world.node, world.seller
+    had = node.evr(seller.address)
+
+    # Taken down before the item is even in a block, and after.
+    for tag, blocks in (('HELD1', 0), ('HELD2', 1)):
+        asset, offer = listed(world, tag)
+        check(offer.expires_at is None, 'an offer ends by itself')
+        if blocks:
+            world.mine()
+        world.client(seller).post(reverse('cancel_swap_offer', args=[offer.pk]))
+        check(not world.unpublished_events(offer), world.unpublished_events(offer))
+        world.mine()
+        check(node.asset(seller.address, asset) == 1, 'the item did not come back when the offer was taken down')
+        check_empty(world, offer.hold)
+    paid = had - node.evr(seller.address)
+    check(0 < paid < MAX_FEE, f'two offers cost the seller {paid} EVR')
+
+    # Runs out. The page deletes such offers, and the item comes back all the same.
+    asset, offer = listed(world, 'HELD3', ends='days', expiry_days='3')
+    world.mine()
+    from django.utils import timezone
+    SwapOffer.objects.filter(pk=offer.pk).update(expires_at=timezone.now())
+    shown = world.accept(offer)
+    check(any('expired' in message for message in shown), f'an offer that ran out was taken: {shown}')
+    world.client(seller).get(reverse('my_swap_offers'))
+    check(world.reload(offer) is None, 'the offer is still there')
+    check_empty(world, offer.hold)
+    check(node.asset(seller.address, asset) == 1, 'the item did not come back when the offer ran out')
+
+    # Paid with another coin, in the same block as the offer.
+    asset, offer = listed(world, 'HELD4', token=COIN, price='3.25')
+    coins = node.asset(seller.address, COIN)
+    shown = world.accept(offer)
+    offer = world.reload(offer)
+    check(offer.status == 'completed', f'offer is {offer.status}: {shown}')
+    world.mine()
+    check(node.asset(world.buyer.address, asset) == 1, 'the buyer does not have the item')
+    check(node.asset(seller.address, COIN) - coins == Decimal('3.25'), 'the seller got another number of coins')
+    check_empty(world, offer.hold)
+
+    # The node is away while the item goes back.
+    asset, offer = listed(world, 'HELD5')
+    world.mine()
+    SwapOffer.objects.filter(pk=offer.pk).update(status='cancelled')
+    node.stop()
+    work()
+    node.start()
+    check(OfferHold.objects.get(pk=offer.hold_id).status == 'closing', 'the return was forgotten')
+    check_empty(world, offer.hold)
+    check(node.asset(seller.address, asset) == 1, 'the item did not come back after the node was away')
+
+    # The reply to the return gets lost.
+    asset, offer = listed(world, 'HELD6')
+    world.mine()
+    SwapOffer.objects.filter(pk=offer.pk).update(status='cancelled')
+
+    def lose_reply(url, *args, **kwargs):
+        REAL_POST(url, *args, **kwargs)
+        raise requests.exceptions.ReadTimeout('e2e: reply lost')
+
+    with broadcast_fault(0, lose_reply) as fault:
+        work()
+    check(fault.fired, 'nothing was sent back')
+    check_empty(world, offer.hold)
+    check(node.asset(seller.address, asset) == 1, 'the item did not come back after a lost reply')
+
+    # Its EVR is gone. The wallet pays for the way back.
+    asset, offer = listed(world, 'HELD7')
+    world.mine()
+    from Wallet.rpc import create_and_send_evr_transaction
+    create_and_send_evr_transaction(
+        from_address=offer.hold.vault.address, to_address=world.other.address, amount_evr=Decimal('0.99'),
+        wif_keys=[offer.hold.vault.wif], fee_evr=Decimal('0.00999'),
+    )
+    world.mine()
+    SwapOffer.objects.filter(pk=offer.pk).update(status='cancelled')
+    work()
+    world.mine()
+    check(node.asset(seller.address, asset) == 1, 'the item did not come back without its EVR')
+
+    # Too little EVR: refused before anything happens.
+    poor = world.make_user('poor')
+    world.send_evr(world.operator, poor, Decimal('1.05'))
+    world.send_asset(world.seller, poor, asset, 1)
+    world.mine()
+    try:
+        holds.check(poor.user, asset, 1)
+    except Exception as exc:
+        check('You need 1.1 EVR' in str(exc), f'refused because: {exc}')
+    else:
+        raise CheckFailed('someone without enough EVR could make an offer')
+    return f'offering and taking down twice cost {paid} EVR'
 
 
 def scenario_swap_evr(world):
@@ -1080,9 +1215,10 @@ def scenario_other_sites(world):
             cache.delete('shared-swaps-read')
             shared_swaps.exchange()
 
-        first, second, third = (world.seller_unique(tag) for tag in ('SHARED1', 'shared2', 'SHARED3'))
-        for_evr = world.offer(first, amount='12.5')
-        for_coin = world.offer(second, token=COIN, amount='7.25')
+        # The first two are held by the site, and the third is from before it did that.
+        first, for_evr = listed(world, 'SHARED1', price='12.5')
+        second, for_coin = listed(world, 'shared2', price='7.25', token=COIN)
+        third = world.seller_unique('SHARED3')
         private = world.offer(third)
         SwapOffer.objects.filter(pk=private.pk).update(counterparty=world.other.user)
         # A swap whose item the seller no longer has must not appear anywhere.
@@ -1108,8 +1244,10 @@ def scenario_other_sites(world):
         check(other.ask('state', first) == ['completed', ''], f'the buyer sees {other.ask("state", first)}')
         for_evr.refresh_from_db()
         check(for_evr.status == 'completed' and node.confirmations(for_evr.settlement_txid) == 1, 'the swap did not settle')
-        after = world.snapshot(first)
-        check(after.seller_evr - before.seller_evr == Decimal('12.5'), 'the seller got another amount')
+        # The payment came by the address of the offer, and one more fee was paid out of the EVR held there.
+        got = world.node.evr(world.seller.address) - before.seller_evr - Decimal('12.5')
+        check(1 - MAX_FEE < got < 1, f'the seller got {got} EVR back besides the price')
+        check_empty(world, for_evr.hold)
         check(node.asset(other.address, first) == 1, 'the item did not arrive')
         fee = evr - node.evr(other.address) - Decimal('12.5')
         check(0 < fee < MAX_FEE, f'the buyer paid a fee of {fee}')
@@ -1121,6 +1259,7 @@ def scenario_other_sites(world):
         check(other.ask('state', second)[0] == 'completed', f'the buyer sees {other.ask("state", second)}')
         check(node.asset(other.address, second) == 1, 'the second item did not arrive')
         check(node.asset(world.seller.address, COIN) - had == Decimal('7.25'), 'the seller got another number of coins')
+        check_empty(world, for_coin.hold)
         work()
         check(other.ask('look') == [], 'swaps that are done are still shown')
 
@@ -1330,6 +1469,31 @@ def scenario_other_markets(world):
         see(for_coin, [['buy', '0.25', '3']], '0.25')
         fill(two, coin_buy, '3')
         see(for_coin, [], '0.25')
+
+        # The same seller has an item up for swap, held by the site. Neither gets in the way of the other.
+        item, offer = listed(world, 'BESIDE', price='2')
+        world.mine()
+        order, vault = place(seller, for_evr, 'sell', '1.1', '3'), offer.hold.vault.address
+        check(one.ask('look') == [[item, '2', 'EVR']], f'another site shows {one.ask("look")}')
+        fill(two, order, '1')
+        check((node.asset(vault, item), node.evr(vault)) == (1, 1), 'filling the order touched what is held')
+        # Both are taken in the same block, from two sites.
+        had = held(seller.address)
+        two.ask('look_markets')
+        check(one.ask('take', item) == 'asked', 'the swap was not asked for')
+        check(is_asked(two.ask('take_order', gold, 'EVR', 'sell', '2')), 'the trade was not asked for')
+        work()
+        world.mine()
+        check(one.ask('state', item) == ['completed', ''], f'the swap is {one.ask("state", item)}')
+        check(two.ask('market_state')['status'] == 'completed', f'the trade is {two.ask("market_state")}')
+        check_empty(world, offer.hold)
+        check(node.asset(one.address, item) == 1, 'the item did not arrive')
+        got = change(seller.address, had)
+        check(got[gold] == -2, f'the seller gave {got[gold]}')
+        back = got['EVR'] - Decimal('2') - Decimal('2.2')
+        check(1 - MAX_FEE < back < 1, f'the seller got {back} EVR back besides both prices')
+        work()
+        see(for_evr, [], '1.1')
 
         # Two people want the same order at the same moment: one gets it, the other one pays nothing.
         def rush(order, quantity):
@@ -1644,6 +1808,7 @@ SCENARIOS = {
     'swap-evr': scenario_swap_evr,
     'swap-asset': scenario_swap_asset,
     'lowercase-tag': scenario_lowercase_tag,
+    'held': scenario_held,
     'same-block': scenario_same_block,
     'replace-wallet': scenario_replace_wallet,
     'double-spend': scenario_double_spend,
