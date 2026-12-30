@@ -8,6 +8,7 @@ class Command(BaseCommand):
     help = 'Move Hold\'em tables on: expired turns, entry confirmations, refunds, prizes and tables nobody started.'
 
     def add_arguments(self, parser):
+        parser.add_argument('--network', choices=['mainnet', 'testnet'], help='Optional network filter.')
         parser.add_argument(
             '--retry-table', type=int, metavar='ID',
             help='Send again the refunds and prize of one table that are marked for checking.',
@@ -31,8 +32,10 @@ class Command(BaseCommand):
                 raise CommandError(str(exc) or 'That seat does not exist.') from exc
             self.stdout.write('The seat was released.')
 
+        here = {'network_mode': options['network']} if options['network'] else {}
         moved = problems = 0
-        for table_id in PokerTable.objects.filter(status=PokerTable.STATUS_PLAYING).values_list('pk', flat=True):
+        playing = PokerTable.objects.filter(status=PokerTable.STATUS_PLAYING, **here)
+        for table_id in playing.values_list('pk', flat=True):
             try:
                 moved += services.tick(table_id, finish_abandoned=True)
             except Exception as exc:
@@ -40,7 +43,7 @@ class Command(BaseCommand):
                 self.stderr.write(f'Table {table_id}: {exc}')
         cancelled = services.cancel_stale_tables()
         checked = 0
-        for table_id in payments.tables_with_open_payments().values_list('pk', flat=True):
+        for table_id in payments.tables_to_check().filter(**here).values_list('pk', flat=True):
             checked += 1
             try:
                 problem = services.move_payments_on(table_id)

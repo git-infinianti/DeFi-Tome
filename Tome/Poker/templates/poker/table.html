@@ -13,11 +13,12 @@
     <div class="page-head{% if table.status == 'playing' %} is-compact{% endif %}">
         <div>
             <h1>{{ table.name }}</h1>
-            {% if table.status != 'playing' %}<p class="lead">{% if table.is_free %}A free game of Texas Hold'em. The last player with chips wins.{% else %}Texas Hold'em. Each player pays {{ table.entry_evr|amount }} test EVR, and the last one with chips wins it all.{% endif %}</p>{% endif %}
+            {% if table.status != 'playing' %}<p class="lead">{% if table.is_free %}A free game of Texas Hold'em. The last player with chips wins.{% else %}Texas Hold'em. Each player pays {{ table.entry_evr|amount }} {{ coin }}, and the last one with chips wins it all.{% endif %}</p>{% endif %}
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the arcade</a></div>
     </div>
 
+    {% if not is_here %}<p class="table-notice">This table uses {% if table.network_mode == 'testnet' %}test coins{% else %}real coins{% endif %}, and the site is on the other network now. A game that has started can be finished, and payments still arrive.</p>{% endif %}
     {% for seat in my_left_seats %}
     <p class="table-notice">
         {% if seat.entry_status == 'refunded' %}Your entry was sent back. <a href="{% url 'transaction_detail' seat.refund_txid %}">See the payment</a>.
@@ -57,6 +58,9 @@
                 <input type="text" id="share-link" value="{{ share_url }}" readonly aria-label="Link to this table">
                 <button type="button" class="secondary" id="copy-link">Copy</button>
             </div>
+            {% elif not is_here %}
+            <h2>Take a seat</h2>
+            <p>Nobody can join while the site is on the other network.</p>
             {% else %}
             <h2>Take a seat</h2>
             <form method="post" action="{% url 'poker_join' table.id %}" class="new-table-form">
@@ -65,7 +69,7 @@
                     <input type="text" name="lucky_text" maxlength="64" placeholder="{{ request.user.username }}" autocomplete="off">
                     <small>Any words. They help shuffle the cards, and everyone can see them after the game.</small>
                 </label>
-                <button type="submit">{% if table.is_free %}Join for free{% else %}Pay {{ table.entry_evr|amount }} EVR and join{% endif %}</button>
+                <button type="submit">{% if table.is_free %}Join for free{% else %}Pay {{ table.entry_evr|amount }} {{ coin }} and join{% endif %}</button>
             </form>
             {% endif %}
             {% if not table.is_free %}<p class="help-text">You can leave until the game starts. Your entry comes back, less the network fee. Once the game has started, entries stay in until someone wins.</p>{% endif %}

@@ -273,6 +273,8 @@ def quote_deposit(state, amount_a=None, amount_b=None):
     amounts = [0, 0]
     amounts[rough] = _floor(min(options), units[rough])
     shares = amounts[rough] * out // reserves[rough]
+    # What the shares, once rounded down, no longer stand for stays with the person.
+    amounts[rough] = min(amounts[rough], _ceil(-(-shares * reserves[rough] // out), units[rough]))
     amounts[fine] = _ceil(shares * reserves[fine] // out + bool(shares * reserves[fine] % out), units[fine])
     names = (pool.coin_a, pool.coin_b)
     if not shares:

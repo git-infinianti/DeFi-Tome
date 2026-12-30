@@ -12,7 +12,7 @@
         <div class="form-group">
             <label for="coin">Coin</label>
             <input type="text" name="coin" id="coin" value="{{ coin }}" maxlength="31" placeholder="EVR" required>
-            <small>EVR, or the exact name of a coin on the test network. Each coin has one pot.</small>
+            <small>EVR, or the exact name of a coin on the network. Each coin has one pot.</small>
         </div>
         <div class="form-row">
             {% for setting, value in settings %}
@@ -23,8 +23,8 @@
             </div>
             {% endfor %}
         </div>
-        <p>These can't be changed later. They are stored with the receipt coin, so anyone can read them. Evrmore charges 100 EVR to create it, from your own test wallet, plus a small network fee.</p>
-        <button type="submit" class="btn">Create it for 100 test EVR</button>
+        <p>These can't be changed later. They are stored with the receipt coin, so anyone can read them. Evrmore charges 100 EVR to create it, from your own wallet, plus a small network fee.</p>
+        <button type="submit" class="btn">Create it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
     </form>
 </section>
 {% endif %}

@@ -64,7 +64,7 @@
                     <td>{{ report.price_evr|amount }} EVR</td>
                     <td>{% if report.combined %}{{ report.combined|amount }} EVR{% else %}Not counted{% endif %}</td>
                     <td>{% if report.expires_at <= now %}Ran out {% endif %}{{ report.expires_at|date:"M j, Y H:i" }}</td>
-                    <td><a class="hash-value" href="{% url 'transaction_detail' report.action.txid %}?network=testnet">{{ report.action.txid|slice:":12" }}…</a></td>
+                    <td><a class="hash-value" href="{% url 'transaction_detail' report.action.txid %}">{{ report.action.txid|slice:":12" }}…</a></td>
                     <td><a rel="nofollow" href="{% url 'price_history' coin %}?check={{ report.pk }}#check">Check on the network</a></td>
                 </tr>
             {% endfor %}

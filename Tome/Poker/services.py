@@ -478,7 +478,7 @@ def refresh(table_id):
     """What every look at a table does first: run the clock and, now and then, the payments."""
     tick(table_id)
     now = timezone.now()
-    due = payments.tables_with_open_payments().filter(pk=table_id).filter(
+    due = payments.tables_to_check().filter(pk=table_id).filter(
         Q(checked_at__isnull=True) | Q(checked_at__lt=now - timedelta(seconds=PAYMENT_CHECK_SECONDS)),
     )
     # Only one of the people watching does the check.

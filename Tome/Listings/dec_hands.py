@@ -24,11 +24,14 @@ from django.utils import timezone
 
 from API.models import MessageChannelPolicy
 from Casino.limits import check_spend, release_spend
-from Tome.rpc_client import using_network_mode
+from Tome.rpc_client import get_current_network_mode, using_network_mode
 from Wallet.rpc import (
+    RPC,
+    TRANSACTION_ABSENT,
     BroadcastUncertain,
     InsufficientFeeBalance,
     create_raw_asset_transfer_transaction,
+    lookup_transaction,
     require_evr_with_fees,
     sign_and_broadcast_raw_transaction,
 )
@@ -66,6 +69,9 @@ from .models import DecPokerGameInstance, DecPokerHand, DecPokerPayoutLedgerEntr
 
 
 logger = logging.getLogger(__name__)
+
+# How long a sent prize is watched, in case the network loses it.
+DEC_PRIZE_WATCH_TIME = timedelta(days=3)
 
 OPEN_HAND_MESSAGE = "You already have a hand at this table. Finish it before you deal again."
 
@@ -115,7 +121,32 @@ def _require_player_evr(instance, player, bet, transactions):
             raise ValueError(str(exc)) from exc
 
 
-def _send_prize(instance, player, amount):
+def _confirmations(txid):
+    """How many blocks a payment is in, or 0 while that can't be told."""
+    try:
+        return int(RPC.getrawtransaction(txid, True).get("confirmations") or 0)
+    except Exception:
+        return 0
+
+
+def _waiting_bets(hand):
+    """The bets of a hand that are not in a block yet."""
+    return [txid for txid in (hand.spend_txid, hand.double_txid) if txid and not _confirmations(txid)]
+
+
+def _depends_on(payment, bets):
+    """Whether a payment can only happen if these bets do, because it spends their change."""
+    spent = {str(item["txid"]) for item in payment["inputs"]}
+    for txid in reversed(bets):
+        if txid not in spent:
+            return False
+        spent |= {str(item.get("txid")) for item in RPC.getrawtransaction(txid, True)["vin"]}
+    return True
+
+
+def _send_prize(hand):
+    """Send the prize. Until a bet is in a block, the prize spends its change, so neither happens alone."""
+    instance, player, amount = hand.game_instance, hand.player, hand.reward_amount
     vault = instance.vault_profile.address
     with using_network_mode(instance.network_mode):
         player_address, player_wif = _primary_address_and_wif(player, instance.network_mode)
@@ -124,19 +155,21 @@ def _send_prize(instance, player, amount):
             vault_wif = _wallet_for(
                 instance.vault_profile.wallet, instance.network_mode,
             ).get_wif_for_address(vault.address)
-        return _send(
-            create_raw_asset_transfer_transaction(
-                from_address=vault.address,
-                to_address=player_address,
-                asset_name=instance.reward_asset_name,
-                asset_quantity=amount,
-                # Two prizes in the same block would otherwise block each other.
-                chain_unconfirmed=True,
-                # Players cover their own network fees, also for being paid.
-                fee_address=player_address,
-            ),
-            [vault_wif, player_wif],
+        bets = _waiting_bets(hand)
+        payment = create_raw_asset_transfer_transaction(
+            from_address=vault.address,
+            to_address=player_address,
+            asset_name=instance.reward_asset_name,
+            asset_quantity=amount,
+            # Two prizes in the same block would otherwise block each other.
+            chain_unconfirmed=True,
+            # Players cover their own network fees, also for being paid.
+            fee_address=player_address,
+            spend_from=bets,
         )
+        if bets and not _depends_on(payment, bets):
+            raise ValueError("Your prize is sent once your bet is in a block, in about a minute.")
+        return _send(payment, [vault_wif, player_wif])
 
 
 # ---------- Vault reserve ----------
@@ -228,6 +261,8 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
     wager = _playable_wager(instance, wager_evr)
     normalized_client_seed = _normalize_client_seed(client_seed)
     network_mode = _normalize_network_mode(instance.network_mode)
+    if network_mode != get_current_network_mode():
+        raise ValueError("This table is on the other network, so nobody can deal here now.")
     channel_policy = _active_dec_policy(network_mode, required_stages=DEC_REQUIRED_STAGES)
     if channel_policy is None:
         raise ValueError("A verified shared DEC messaging channel is required before playing.")
@@ -369,7 +404,8 @@ def choose_dec_poker_hand(hand, choice, swap_index=None):
         return _choose(hand, dec_rules.CHOICE_STAND, None, automatically=True)
     if choice == dec_rules.CHOICE_DOUBLE and _is_waiting(hand):
         _require_player_evr(hand.game_instance, hand.player, hand.opening_wager_evr, transactions=4)
-        reservation = check_spend(hand.player, hand.opening_wager_evr)
+        with using_network_mode(hand.game_instance.network_mode):
+            reservation = check_spend(hand.player, hand.opening_wager_evr)
         try:
             return _choose(hand, choice, swap_index, automatically=False)
         finally:
@@ -531,7 +567,7 @@ def _pay_prize(hand):
         return hand
 
     try:
-        txid = _send_prize(hand.game_instance, hand.player, hand.reward_amount)
+        txid = _send_prize(hand)
     except BroadcastUncertain as exc:
         hand.reward_status = DecPokerHand.PAYMENT_UNCERTAIN
         hand.reward_txid = exc.txid
@@ -636,7 +672,27 @@ def _publish_events(hand):
 # ---------- Hands nobody is looking at ----------
 
 
-def finish_waiting_hands(instance=None):
+def hold_lost_prizes(network=None):
+    """Hand prizes to a person that were sent and are not on the network any more. Returns how many."""
+    now, held = timezone.now(), 0
+    hands = DecPokerHand.objects.filter(
+        settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED, reward_status=DecPokerHand.PAYMENT_SENT,
+        settled_at__range=(now - DEC_PRIZE_WATCH_TIME, now - timedelta(hours=1)),
+    ).exclude(reward_txid="")
+    if network:
+        hands = hands.filter(game_instance__network_mode=network)
+    for hand in hands.order_by("pk"):
+        hand = _reload(hand)
+        with using_network_mode(hand.game_instance.network_mode):
+            lost = lookup_transaction(hand.reward_txid) == TRANSACTION_ABSENT
+        if lost:
+            hand.reward_status = DecPokerHand.PAYMENT_UNCERTAIN
+            _hold_for_a_person(hand, "The prize was sent, but the network does not have it any more.")
+            held += 1
+    return held
+
+
+def finish_waiting_hands(instance=None, network=None):
     """Stand for players who ran out of time and send prizes that are still due.
 
     Runs whenever someone uses a table and from the finish_dealer_hands command. One
@@ -650,6 +706,8 @@ def finish_waiting_hands(instance=None):
     ))
     if instance is not None:
         hands = hands.filter(game_instance=instance)
+    if network:
+        hands = hands.filter(game_instance__network_mode=network)
     counts = {"stood": 0, "paid": 0, "held": 0, "waiting": 0, "errors": 0}
     for hand in hands.order_by("pk"):
         try:

@@ -61,6 +61,8 @@ class LendingTestCase(TestCase):
         self.patch('Practice.lending.user_party', side_effect=lambda user: Party(keys={}, change=f'{user} address'))
         self.patch('Practice.lending.holds', side_effect=lambda *_args: self.holds_ticket)
         self.patch('Practice.lending._price', side_effect=self.price)
+        self.ranges = {}
+        self.patch('Practice.lending._price_range', side_effect=lambda coin: self.ranges.get(coin) or (self.price(coin),) * 2)
         self.patch('Practice.lending.new_vault', side_effect=self.vault)
         self.patch('Practice.lending.publish_metadata', return_value='Qm')
         self.patch('Practice.lending.new_name', side_effect=lambda _issuer, pattern: 'PRACTICE' + pattern.format(next(self.numbers)))
@@ -211,6 +213,16 @@ class BorrowTests(LendingTestCase):
         self.assertEqual(self.moves[:2], [(loan.escrow.address, 'EVR', 400), ('ann address', 'APPLES', 100)])
         # A tenth lent out, counting this loan: 2% + an eighth of 4%.
         self.assertEqual((loan.rate, loan.principal, loan.status), (Decimal('2.5'), 100, 'active'))
+
+    def test_a_price_that_just_changed_can_not_empty_the_pot(self):
+        """The least favourable prices of the last day decide, on both sides of the loan."""
+        lending.quote_borrow(self.market, '100', 'EVR', '400')
+        self.ranges = {'APPLES': (Decimal(2), Decimal(4))}
+        with self.assertRaisesMessage(PracticeError, 'at most 60 APPLES'):
+            lending.quote_borrow(self.market, '100', 'EVR', '400')
+        self.ranges = {'EVR': (Decimal('0.5'), Decimal(1))}
+        with self.assertRaisesMessage(PracticeError, 'at most 60 APPLES'):
+            lending.quote_borrow(self.market, '100', 'EVR', '400')
 
     def test_the_limit_is_exact(self):
         self.borrow('120', '400')

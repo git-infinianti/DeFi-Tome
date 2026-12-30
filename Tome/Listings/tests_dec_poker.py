@@ -152,7 +152,7 @@ class DecPokerAdminControlTests(TestCase):
 
         self.assertContains(
             response,
-            "The unified v5 channel is awaiting public-testnet metadata verification before instancing can begin.",
+            "The unified v5 channel is awaiting metadata verification before instancing can begin.",
         )
         mock_create_instance.assert_not_called()
 
@@ -950,10 +950,11 @@ class DecPokerFairnessTests(TestCase):
 
 
 class DecPokerSettlementTests(TestCase):
-    def test_dec_rejects_non_testnet_networks(self):
+    def test_games_run_on_either_evrmore_network(self):
         self.assertEqual(_normalize_network_mode("testnet"), "testnet")
-        with self.assertRaisesRegex(ValueError, "public Evrmore testnet"):
-            _normalize_network_mode("mainnet")
+        self.assertEqual(_normalize_network_mode("mainnet"), "mainnet")
+        with self.assertRaisesRegex(ValueError, "Unknown Evrmore network"):
+            _normalize_network_mode("regtest")
 
     @patch("Listings.dec_service.RPC.listassetbalancesbyaddress")
     def test_vault_reward_reserve_requires_the_main_reward_asset(self, mock_balances):
