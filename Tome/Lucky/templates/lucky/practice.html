@@ -1,0 +1,18 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Practice the casino games{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    {% include "lucky/_floor_sign.html" with sign_title="Practice for free" sign_text="All games of the casino with pretend chips. They cost nothing, they are worth nothing, and you don't need an account." %}
+    <p class="lucky-note">You start with {{ start|amount }} pretend chips and get new ones when they run out. The odds are the same as with real chips, so what you see here is what you can expect there.</p>
+    {% include "lucky/_floor_cabinets.html" %}
+    {% if houses %}
+    <section class="lucky-card">
+        <h2>Casinos that are open</h2>
+        <p>These play with real balances, and you can lose what you bet.</p>
+        <div class="lucky-actions">{% for house in houses %}<a class="btn" href="{% url 'lucky' house.pk %}">{{ house.title }}</a>{% endfor %}</div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

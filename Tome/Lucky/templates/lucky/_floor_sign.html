@@ -1,0 +1,9 @@
+{% load static %}
+{# The sign over the door, with the staff in front of it. #}
+<header class="lucky-sign">
+    <div class="lucky-sign-text">
+        <h1>{{ sign_title }}</h1>
+        <p class="lead">{{ sign_text }}</p>
+    </div>
+    <p class="lucky-staff" aria-hidden="true"><img class="lucky-sprite" src="{% static 'lucky/sprites/lantern.png' %}" alt="" width="64" height="64"><img class="lucky-sprite" src="{% static 'lucky/sprites/knight.png' %}" alt="" width="64" height="64"><img class="lucky-sprite" src="{% static 'lucky/sprites/queen.png' %}" alt="" width="64" height="64"><img class="lucky-sprite is-big" src="{% static 'lucky/sprites/king.png' %}" alt="" width="96" height="96"><img class="lucky-sprite" src="{% static 'lucky/sprites/wizard.png' %}" alt="" width="64" height="64"><img class="lucky-sprite" src="{% static 'lucky/sprites/joker.png' %}" alt="" width="64" height="64"><img class="lucky-sprite" src="{% static 'lucky/sprites/lantern.png' %}" alt="" width="64" height="64"></p>
+</header>

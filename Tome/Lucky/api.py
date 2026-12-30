@@ -97,6 +97,9 @@ class RealTable:
 
     def reveal(self):
         book = play.open_book(self.seat)
+        if not book.rounds_count:
+            # Such a book is thrown away, so there would be nothing to show.
+            raise play.LuckyError('Play a round first. There is nothing to check yet.')
         play.reveal(self.house, self.seat)
         book.refresh_from_db()
         return book

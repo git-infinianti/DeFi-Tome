@@ -1,0 +1,21 @@
+{% load static site_tags %}
+{# The games as cabinets, in groups. #}
+{% for title, kind, cabinets in groups %}
+<section class="cabs-group is-{{ kind }}">
+    <h2>{{ title }}</h2>
+    <ul class="cabs">{% for one in cabinets %}
+        <li><a class="cab" href="{{ one.url }}">
+            <span class="cab-screen" aria-hidden="true">
+                {% for sprite in one.sprites %}<span class="cab-window"><img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="64" height="64"></span>{% endfor %}
+                {% for card in one.cards %}<span class="pcard is-{{ card.suit }}{% if card.face %} is-face{% endif %}"><b>{{ card.rank }}</b><i></i>{% if card.face %}<img src="{% static 'lucky/sprites/' %}{{ card.face }}.png" alt="" width="64" height="64">{% else %}<em></em>{% endif %}</span>{% endfor %}
+            </span>
+            <span class="cab-text">
+                <strong>{{ one.game.name }}</strong>
+                <span>{{ one.game.tagline }}</span>
+                <small>{{ one.returned }}.</small>
+                <small class="cab-bet">{% if one.highest == '0' %}The bank is too low for this game right now.{% else %}Highest bet now: {{ one.highest|amount }}{% endif %}</small>
+            </span>
+        </a></li>
+    {% endfor %}</ul>
+</section>
+{% endfor %}

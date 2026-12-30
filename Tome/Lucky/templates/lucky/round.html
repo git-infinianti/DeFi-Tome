@@ -1,0 +1,50 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}A round of {{ game.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% if config %}{% include "lucky/_game_scripts.html" %}{% endif %}{% endblock %}
+{% block content %}
+<div class="container lucky lucky-game is-{{ game.kind }}">
+    <div class="page-head"><div>
+        {% if is_mine %}<a class="back-link" href="{% url 'lucky_rounds' house.pk %}">← My rounds</a>{% else %}<a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>{% endif %}
+        <h1>A round of {{ game.name }}</h1>
+        <p class="lead">Played at {{ house.title }} on {{ round.created_at|date:"F j, Y" }} at {{ round.created_at|date:"H:i" }} UTC.</p>
+    </div></div>
+
+    <div class="lucky-table-top">
+        <section class="lucky-play" aria-label="How it ended">
+            {% if config %}<div class="lucky-stage" data-stage><p class="lucky-loading">Loading the picture...</p></div><div class="lucky-result"><div data-details></div></div>
+            {% else %}<p class="lucky-note is-warning">This round can't be shown, because the rules of the game have changed since.</p>{% endif %}
+        </section>
+        <div class="lucky-side">
+            <section class="lucky-card">
+                <h2>Result</h2>
+                <dl class="lucky-facts">
+                    <div><dt>Bet{% if staked != bet %}, with every raise{% endif %}</dt><dd>{{ staked|amount }} {{ coin }}</dd></div>
+                    <div><dt>Got back</dt><dd>{{ paid|amount }} {{ coin }}</dd></div>
+                    <div><dt>Difference</dt><dd>{% if difference < 0 %}{{ gap|amount }} less{% elif difference > 0 %}{{ gap|amount }} more{% else %}None{% endif %}</dd></div>
+                </dl>
+                {% if moves %}<h3>What was done</h3><ol class="lucky-moves">{% for move in moves %}<li>{{ move }}</li>{% endfor %}</ol>{% endif %}
+                {% if trophy %}<p><a href="{% url 'lucky_trophy' trophy.pk %}">This rare result is a trophy</a></p>{% endif %}
+            </section>
+            <section class="lucky-card">
+                <h2>Is it right?</h2>
+                {% if not can_check %}
+                <p>The secret of this round comes later. It is shown when you cash out, or when you start a new row under "How you can tell it's fair" on any game. Then anyone with this link can check the round. Until then, only you can see this page.</p>
+                {% elif not same_rules %}
+                <p class="lucky-note is-warning">The rules of the games have changed since this casino opened, so this version of the site can't play the round again.</p>
+                {% elif is_right %}
+                <p class="lucky-check"><strong>Yes.</strong> The site just played the round again from the secret, the word and the moves, and it came out the same. The secret also matches the fingerprint that was shown before the first bet.</p>
+                {% else %}
+                <p class="lucky-note is-problem">No. Played again, this round comes out differently from what was paid. Please tell the site admin.</p>
+                {% endif %}
+                <dl class="lucky-fair">
+                    <div><dt>Fingerprint, shown before the first bet</dt><dd><code>{{ round.book.commitment }}</code></dd></div>
+                    {% if can_check %}<div><dt>Secret</dt><dd><code>{{ round.book.secret }}</code></dd></div>
+                    <div><dt>The player's word</dt><dd><code>{{ round.book.word }}</code></dd></div>{% endif %}
+                    <div><dt>Place in the row</dt><dd>{{ round.number }}</dd></div>
+                </dl>
+            </section>
+        </div>
+    </div>
+</div>
+{% endblock %}

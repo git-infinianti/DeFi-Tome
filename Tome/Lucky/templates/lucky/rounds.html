@@ -1,0 +1,48 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}My rounds at {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+        <h1>My rounds</h1>
+        <p class="lead">Everything you played here, newest first. Open a round to see how it went and to check it.</p>
+    </div></div>
+    {% include "lucky/_floor_bar.html" %}
+    {% if open_round %}<p class="lucky-note is-warning">One round is still open. <a href="{% url 'lucky_game' house.pk open_round.game %}">Go on with it</a></p>{% endif %}
+    {% if rows %}
+    <section class="lucky-card">
+        <h2>All rounds together</h2>
+        <dl class="lucky-facts">
+            <div><dt>Rounds</dt><dd>{{ page.paginator.count|amount }}</dd></div>
+            <div><dt>You bet</dt><dd>{{ staked|amount }}</dd></div>
+            <div><dt>You got back</dt><dd>{{ paid|amount }}</dd></div>
+            <div><dt>Difference</dt><dd>{% if difference < 0 %}{{ gap|amount }} less{% elif difference > 0 %}{{ gap|amount }} more{% else %}None{% endif %}</dd></div>
+        </dl>
+        <p class="lucky-note">Amounts are in {{ coin }}. A bet counts each time, also when it is made with chips you won before.</p>
+    </section>
+    <div class="lucky-table lucky-rounds" role="region" aria-label="My rounds" tabindex="0"><table>
+        <thead><tr><th scope="col">Game</th><th scope="col" class="is-number">Bet</th><th scope="col" class="is-number">Got back</th></tr></thead>
+        <tbody>{% for row in rows %}<tr>
+            <td><a href="{% url 'lucky_round' row.round.pk %}">{{ row.name }}</a><small>{{ row.round.created_at|date:"M j, H:i" }}{% if not row.can_check %}, secret comes later{% endif %}</small></td>
+            <td class="is-number">{{ row.staked|amount }}</td>
+            <td class="is-number{% if row.difference > 0 %} is-win{% endif %}">{{ row.paid|amount }}</td>
+        </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if page.paginator.num_pages > 1 %}
+    <nav class="lucky-pages" aria-label="Pages">
+        {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}">Newer</a>{% endif %}
+        <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}">Older</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <section class="lucky-card">
+        <h2>No rounds yet</h2>
+        <p>Once you play, every round is kept here with what you bet and what you got back.</p>
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky' house.pk %}">See the games</a><a class="btn" href="{% url 'lucky_practice' %}">Practice for free</a></div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

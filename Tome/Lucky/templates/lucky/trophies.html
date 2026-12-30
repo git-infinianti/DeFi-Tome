@@ -1,0 +1,45 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Trophies of {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-trophies.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head">
+        <div>
+            <h1>Trophies of {{ house.title }}</h1>
+            <p class="lead">Rare results can be turned into a trophy: a picture that exists only once and belongs to whoever holds it.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'lucky' house.pk %}">Back to {{ house.title }}</a></div>
+    </div>
+
+    {% if waiting %}
+    <section class="lucky-card is-gold">
+        <h2>Yours</h2>
+        <p class="lucky-note">Only you can see these until they are made. Making one costs {{ making_cost|amount }} {% evr %} and a small network fee. You don't have to, and they don't expire.</p>
+        {% include "lucky/_trophy_cards.html" with cards=waiting %}
+    </section>
+    {% endif %}
+
+    <section>
+        <h2>Made so far</h2>
+        {% if made %}
+        {% include "lucky/_trophy_cards.html" with cards=made %}
+        {% if page.paginator.num_pages > 1 %}
+        <nav class="lucky-pages" aria-label="Pages">
+            {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}">Newer</a>{% endif %}
+            <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}">Older</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="lucky-note">None yet. Most players never win one, so don't play for it.</p>
+        {% endif %}
+    </section>
+
+    <section class="lucky-card">
+        <h2>What a trophy is</h2>
+        <p>It is a keepsake. You can keep it in your wallet, sell it or swap it. It never changes your odds, and it may be worth nothing to others.</p>
+        <p>The frame shows how rare the result was: bronze, silver, gold or jewelled. <a href="{% url 'lucky_odds' house.pk %}">See the odds of every game</a>.</p>
+    </section>
+</div>
+{% endblock %}

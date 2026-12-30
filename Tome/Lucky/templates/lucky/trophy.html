@@ -1,0 +1,101 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}{{ trophy.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-trophies.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head">
+        <div>
+            <h1>{{ trophy.title }}</h1>
+            <p class="lead">{% if trophy.status == 'made' %}A trophy from {{ house.title }}. There is only one like it.{% elif trophy.status == 'making' %}It is being made right now. That takes about a minute.{% else %}You won this at {{ house.title }}. It can be made into a trophy that is yours to keep, sell or swap.{% endif %}</p>
+        </div>
+        {% if is_here %}<div class="page-actions"><a class="btn" href="{% url 'lucky_trophies' house.pk %}">All trophies</a></div>{% endif %}
+    </div>
+
+    <div class="trophy-columns">
+        <img class="trophy-picture" src="{% url 'lucky_trophy_picture' trophy.pk %}" alt="The picture of this trophy, in a {{ level|lower }} frame" width="512" height="512">
+        <div>
+            <section class="lucky-card">
+                <h2>The round</h2>
+                <dl class="lucky-facts">
+                    <div><dt>Game</dt><dd>{{ game }}</dd></div>
+                    <div><dt>Frame</dt><dd>{{ level }}</dd></div>
+                    <div><dt>Staked</dt><dd>{{ staked|amount }} {{ house.coin_name }}</dd></div>
+                    <div><dt>Paid</dt><dd>{{ paid|amount }} {{ house.coin_name }}</dd></div>
+                    <div><dt>Times the bet</dt><dd>{{ times }}</dd></div>
+                    <div><dt>Played on</dt><dd>{{ round.created_at|date:"M j, Y" }}</dd></div>
+                </dl>
+                <p class="lucky-note">Results like this are rare. It says nothing about the next round.</p>
+            </section>
+
+            {% if trophy.status == 'won' and is_here %}
+            <section class="lucky-card is-gold">
+                <h2>Have it made</h2>
+                <p>You get an asset, which is an item with this picture that exists only once, sent to your wallet. It never changes your odds, and nobody promises that it is worth anything.</p>
+                {% if problem %}<p class="lucky-note is-problem" role="alert">{{ problem }}</p>{% endif %}
+                <dl class="trophy-costs">
+                    <div><dt>Making it</dt><dd>{{ cost.issue|default:"5"|amount }} {% evr %}</dd></div>
+                    {% if cost %}
+                    <div><dt>Network fee, at most</dt><dd>{{ cost.fee|amount }} {% evr %}</dd></div>
+                    <div class="is-sum"><dt>You pay at most</dt><dd>{{ cost.total|amount }} {% evr %}</dd></div>
+                    <div><dt>In your wallet</dt><dd>{{ cost.wallet|amount }} {% evr %}</dd></div>
+                    {% endif %}
+                </dl>
+                <p class="lucky-note">The {{ cost.issue|default:"5"|amount }} {% evr %} go to nobody. The network destroys them whenever an item that exists only once is made. You can't get them back.</p>
+                <p class="lucky-note">The trophy carries your word &ldquo;{{ round.book.word }}&rdquo;, your bet and what it paid, for everyone to read. It doesn't carry your name.{% if not is_revealed %} The secret of your latest rounds is shown too, and your next round starts with a new one.{% endif %}</p>
+                {% if why_not %}<p class="lucky-note is-warning">{{ why_not }} <a href="{% url 'lucky' house.pk %}">Go to your round</a></p>{% endif %}
+                {% if cost and not cost.enough %}<p class="lucky-note is-warning">You need {{ cost.missing|amount }} more {% evr %}. <a href="{% url 'recieve_funds' %}">Receive some first</a>. The trophy waits for you.</p>{% endif %}
+                <form method="post" action="{% url 'lucky_make_trophy' trophy.pk %}">
+                    {% csrf_token %}
+                    <div class="lucky-actions"><button type="submit"{% if why_not or not cost.enough %} disabled{% endif %}>{% if cost %}Pay up to {{ cost.total|amount }} {% evr %}{% else %}Have it made{% endif %}</button></div>
+                </form>
+            </section>
+            {% elif trophy.status == 'won' %}
+            <p class="lucky-note is-warning">This trophy belongs to the other Evrmore network, so it can't be made while the site is on this one.</p>
+            {% elif trophy.status == 'making' %}
+            <section class="lucky-card is-gold">
+                <h2>On its way to your wallet</h2>
+                <p>Reload this page in about a minute. If it doesn't go through, you can try again.</p>
+                <p><a href="{% url 'transaction_detail' trophy.action.txid %}?network={{ house.network_mode }}">See it on the network</a></p>
+            </section>
+            {% else %}
+            <section class="lucky-card is-tide">
+                <h2>Is it real?</h2>
+                {% if check %}
+                <p><strong>{% if check.0 %}Yes. The record is complete, and the round won.{% elif check.0 is None %}Partly checked. The rest can't be checked here.{% else %}No. Something about it isn't right.{% endif %}</strong></p>
+                <ul class="trophy-checks">{% for label, detail, ok in check.1 %}
+                    <li><strong>{{ label }}</strong><span>{{ detail }}</span><span class="{{ ok|yesno:'positive,negative,muted' }}">{{ ok|yesno:"Right,Wrong,Not known" }}</span></li>
+                {% endfor %}</ul>
+                <p class="lucky-note">We read this from the asset itself just as anyone can, and played the round again. It can't show that the site drew its secret by chance.</p>
+                {% else %}
+                <p>We can't read the public record of this trophy right now. Try again in a moment.</p>
+                {% endif %}
+            </section>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if trophy.status == 'made' %}
+    <section class="lucky-card">
+        <h2>Its asset</h2>
+        <p class="trophy-code"><a href="{% url 'explorer_asset_detail' trophy.asset %}?network={{ house.network_mode }}">{{ trophy.asset }}</a></p>
+        <p>Whoever holds the asset owns the trophy. It can be sold or swapped like any other item, and gives no better odds.</p>
+        <div class="lucky-actions">
+            {% if is_mine and is_here %}<a class="btn btn-primary" href="{% url 'create_listing' %}?asset={{ trophy.asset|urlencode }}">Sell or swap it</a>{% endif %}
+            <a class="btn" href="{% url 'explorer_asset_detail' trophy.asset %}?network={{ house.network_mode }}">See it on the network</a>
+            {% if trophy.action %}<a class="btn" href="{% url 'transaction_detail' trophy.action.txid %}?network={{ house.network_mode }}">See how it was made</a>{% endif %}
+        </div>
+        <details class="explain"><summary>Check it yourself</summary><div>
+            <p>The site fixed its secret before the player chose a word, and showed the fingerprint. The two together decide the round.</p>
+            <dl class="trophy-raw">
+                <div><dt>Fingerprint shown before the first bet</dt><dd class="trophy-code">{{ round.book.commitment }}</dd></div>
+                <div><dt>The secret</dt><dd class="trophy-code">{{ round.book.secret }}</dd></div>
+                <div><dt>The player's word</dt><dd class="trophy-code">{{ round.book.word }}</dd></div>
+                <div><dt>Number of the round</dt><dd>{{ round.number }}</dd></div>
+                <div><dt>The whole record (IPFS)</dt><dd class="trophy-code">{{ trophy.metadata_cid }}</dd></div>
+            </dl>
+        </div></details>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
