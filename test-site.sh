@@ -21,10 +21,26 @@ if [ ! -f deploy/.env ] || [ ! -d deploy/backups ]; then
     docker run --rm -v "$PWD/deploy:/deploy" python:3.12-slim-bookworm python /deploy/setup.py
 fi
 
+# The bot comes after the site, and nothing that goes wrong with it stops the site.
+start_bot() {
+    if ! grep -q '^DISCORD_BOT_TOKEN=.*[A-Za-z0-9]' deploy/.env; then
+        compose rm -sf bot >/dev/null 2>&1 || true
+        return 0
+    fi
+    echo "Getting the newest Discord bot from GitHub..."
+    compose build bot || echo "The Discord bot could not be updated. Using the copy from last time, if there is one."
+    if compose up -d --no-build --pull never bot; then
+        echo "The Discord bot is starting. To follow it: ./test-site.sh logs bot"
+    else
+        echo "The Discord bot did not start. The site runs without it."
+    fi
+}
+
 case "${1:-start}" in
     start)
         compose up -d --build --remove-orphans
-        echo "DeFi Tome is starting at http://localhost:8000" ;;
+        echo "DeFi Tome is starting at http://localhost:8000"
+        start_bot ;;
     stop) compose --profile "*" down ;;
     status) compose exec site python manage.py site_status ;;
     admin) compose exec site python manage.py createsuperuser ;;

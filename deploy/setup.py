@@ -11,7 +11,7 @@ TEMPLATE = """\
 # After a change, start the site again.
 
 # Optional parts, separated by commas: domain (your own domain, through Cloudflare),
-# public (a free address, through Tailscale), bot (the Discord bot),
+# public (a free address, through Tailscale),
 # lightning (sales paid with test bitcoin; also set LIGHTNING_NETWORK)
 COMPOSE_PROFILES=
 
@@ -22,7 +22,7 @@ CLOUDFLARE_TUNNEL_TOKEN=
 # Only for signing Tailscale in without opening the link in its log
 TAILSCALE_AUTH_KEY=
 
-# Discord bot
+# Discord bot. It runs when its token is set, and is updated from GitHub at every start.
 DISCORD_BOT_TOKEN=
 COMPANION_BOT_INVITE_URL=
 # Channel id for the weekly arcade leaderboard. Empty turns it off.
