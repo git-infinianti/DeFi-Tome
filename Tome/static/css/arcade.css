@@ -167,7 +167,6 @@ body.in-arcade.theme-light {
 }
 
 .cabinet-pet { --cabinet: #9fdc7c; }
-.cabinet-people { --cabinet: #ff8fb4; }
 .cabinet-dealer { --cabinet: #ffcf8f; }
 .cabinet-practice { --cabinet: #6fd8dc; }
 
@@ -216,10 +215,6 @@ body.in-arcade.theme-light {
 
     .cabinet-screen .playing-card {
         --card-w: 46px;
-    }
-
-    .cabinet-people .playing-card {
-        --card-w: 38px;
     }
 
     .cabinet-pet .cabinet-screen {

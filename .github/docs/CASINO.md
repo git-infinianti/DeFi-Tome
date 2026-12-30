@@ -84,7 +84,8 @@ all players together have 200 spins and 3 quibs a day.
 ## Texas Hold'em
 
 Tables in a casino are played for chips. Everyone buys in with the same amount and the last player left takes it all. The casino keeps nothing.
-Tables with friends without a stake are still in the arcade. New tables with an entry in EVR can't be opened, and the ones that exist finish as before.
+Whoever opens a table can copy an invite link for friends. This is the only place for Hold'em: tables without a stake or with an entry in EVR
+can't be opened any more, and the ones that exist finish as before.
 
 The dealer game is closed. Open hands finish and pay. An admin can send what is left in a table back to whoever made it, in Arcade admin.
 

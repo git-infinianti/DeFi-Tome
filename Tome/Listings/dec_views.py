@@ -136,9 +136,6 @@ def dec_poker_lobby(request):
     return render(request, "listings/dec_poker_lobby.html", {
         "has_past_hands": past_hands.exists(),
         "game_coins": list(Garden.objects.here().filter(status=Garden.STATUS_OPEN).values_list("coin", flat=True)),
-        "queen_of_hearts": {"rank": "Q", "suit": "H"},
-        "jack_of_clubs": {"rank": "J", "suit": "C"},
-        "ten_of_diamonds": {"rank": "10", "suit": "D"},
         "show_admin_link": _can_manage_dec_admin(request.user),
         **lobby_context(request.user),
     })

@@ -287,9 +287,9 @@ the hidden cards.
 
 ## Player-against-player tables
 
-People play Texas Hold'em against each other in the arcade (`/arcade/`). Free tables and tables with
-casino chips send nothing over the network. New tables with an entry in EVR are not offered any
-more. Each one that was still open has its own address, which holds every entry until the game ends. The winner gets all of
+People play Texas Hold'em against each other in the casino, with its chips. These tables send nothing
+over the network. Free tables and tables with an entry in EVR can't be opened any more, but the ones that
+exist can be finished. Each EVR table that was still open has its own address, which holds every entry until the game ends. The winner gets all of
 them, minus the network fee. The entries are real coins on Mainnet.
 
 `run_poker_tables` plays expired turns, checks entry payments, sends refunds and

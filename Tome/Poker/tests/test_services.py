@@ -36,7 +36,7 @@ class FreeTableMixin:
         self.by_id = {user.pk: user for user in self.users}
 
     def started(self, count=3):
-        table = services.open_table(self.users[0], 'Friday', count)
+        table = services._new_table(self.users[0], 'Friday', count)
         for user in self.users[1:count]:
             services.join_table(user, table.pk)
         table.refresh_from_db()
@@ -75,7 +75,7 @@ class FreeTableTests(FreeTableMixin, TestCase):
         self.assertTrue(table.turn_deadline > timezone.now())
 
     def test_host_can_start_early_but_not_alone_and_others_cannot(self):
-        table = services.open_table(self.users[0], '', 6)
+        table = services._new_table(self.users[0], '', 6)
         self.assertEqual(table.name, "player1's table")
         with self.assertRaisesRegex(PokerError, 'at least one more'):
             services.start_table(self.users[0], table.pk)
@@ -87,7 +87,7 @@ class FreeTableTests(FreeTableMixin, TestCase):
         self.assertEqual(table.status, PokerTable.STATUS_PLAYING)
 
     def test_one_seat_each_and_no_joining_late(self):
-        table = services.open_table(self.users[0], 'x', 2)
+        table = services._new_table(self.users[0], 'x', 2)
         with self.assertRaisesRegex(PokerError, 'already have a seat'):
             services.join_table(self.users[0], table.pk)
         services.join_table(self.users[1], table.pk)
@@ -95,7 +95,7 @@ class FreeTableTests(FreeTableMixin, TestCase):
             services.join_table(self.users[2], table.pk)
 
     def test_leaving_passes_the_table_on_and_the_last_one_closes_it(self):
-        table = services.open_table(self.users[0], 'x', 6)
+        table = services._new_table(self.users[0], 'x', 6)
         services.join_table(self.users[1], table.pk)
         services.leave_table(self.users[0], table.pk)
         table.refresh_from_db()
@@ -181,7 +181,7 @@ class FreeTableTests(FreeTableMixin, TestCase):
         self.assertFalse(checks['seed'] or checks['is_valid'])
 
     def test_the_next_deal_is_committed_to_before_it_happens(self):
-        table = services.open_table(self.users[0], 'x', 2)
+        table = services._new_table(self.users[0], 'x', 2)
         promised = table.state['next_hash']
         services.join_table(self.users[1], table.pk)
         table.refresh_from_db()
@@ -189,12 +189,12 @@ class FreeTableTests(FreeTableMixin, TestCase):
 
     def test_player_can_only_be_in_a_few_games(self):
         for _table in range(services.MAX_OPEN_SEATS):
-            services.open_table(self.users[0], 'x', 6)
+            services._new_table(self.users[0], 'x', 6)
         with self.assertRaisesRegex(PokerError, 'games at once'):
-            services.open_table(self.users[0], 'x', 6)
+            services._new_table(self.users[0], 'x', 6)
 
     def test_tables_nobody_starts_are_closed_after_a_day(self):
-        table = services.open_table(self.users[0], 'x', 6)
+        table = services._new_table(self.users[0], 'x', 6)
         self.assertEqual(services.cancel_stale_tables(), 0)
         self.assertEqual(services.cancel_stale_tables(timezone.now() + timedelta(hours=25)), 1)
         table.refresh_from_db()
@@ -413,14 +413,13 @@ class PaidTableTests(TestCase):
         with using_network_mode('mainnet'):
             with self.assertRaisesMessage(services.PokerError, 'other network'):
                 services.join_table(other, table.pk)
-            self.assertEqual(services.lobby_context(other)['open_poker_tables'], [])
+            self.assertEqual(services.lobby_context(self.users[0])['my_poker_tables'], [])
             real = self.open()
             self.assertEqual((real.network_mode, real.escrow_address.network_mode), ('mainnet', 'mainnet'))
             # What is open on the other network still moves on there.
             services.leave_table(self.users[0], table.pk)
             services.move_payments_on(table.pk)
         self.assertEqual(self.statuses(table), [PokerSeat.ENTRY_REFUNDED])
-        self.assertEqual(services.lobby_context(other)['open_poker_tables'], [])
         self.assertEqual(self.statuses(real), [PokerSeat.ENTRY_SENT])
 
     def test_prize_with_unknown_outcome_is_looked_up_and_never_sent_again(self):

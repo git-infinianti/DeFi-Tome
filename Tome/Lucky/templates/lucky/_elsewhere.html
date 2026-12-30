@@ -16,7 +16,7 @@
     <h2 id="games-elsewhere-title">Games on other sites</h2>
     <p>These are open on other copies of DeFi Tome. Each game runs on the site that opened it, and you need an account there to play.</p>
     <ul class="money-list">{% for one in games %}<li>
-        <div><strong>{{ one.title }}</strong><small>{{ one.get_kind_display }}{% if one.coin %}, played with {{ one.coin_name }}{% else %}, free to play{% endif %}. {% if one.url %}{{ one.url }}{% else %}That site has no public address, so it can't be opened from here.{% endif %}</small></div>
+        <div><strong>{{ one.title }}</strong><small>{{ one.get_kind_display }}, played with {{ one.coin_name }}. {% if one.url %}{{ one.url }}{% else %}That site has no public address, so it can't be opened from here.{% endif %}</small></div>
         {% if one.url %}<a class="btn" href="{{ one.url }}/arcade/" rel="noopener noreferrer" target="_blank" aria-label="Open the site of {{ one.title }}">Open that site</a>{% endif %}
     </li>{% endfor %}</ul>
 </section>

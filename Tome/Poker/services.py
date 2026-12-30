@@ -5,7 +5,7 @@ lock before anything is read, so two requests can never act on the same position
 a move names the turn it was made for, so a stale page or a double click is refused.
 Payments are never sent while that lock is held.
 
-New tables are free, or stand in a casino and are played for its chips (Lucky.holdem).
+New tables stand in a casino and are played for its chips (Lucky.holdem). Older ones can be free.
 Tables with entries in EVR are not opened any more. Those that exist finish and pay.
 """
 
@@ -86,13 +86,12 @@ def _refuse_too_many_games(user):
         raise PokerError(f'You can be in {MAX_OPEN_SEATS} games at once. Finish or leave one first.')
 
 
-def open_table(host, name, seat_count, turn_seconds=30, lucky_text='', *, house=None, buy_in=None):
-    """Open a table and take its first seat. It is free, or in a casino, where each player buys in with so many chips."""
-    stake = {}
-    if house is not None:
-        holdem.require_open(house)
-        stake = {'house': house, 'buy_in_sats': holdem.read_buy_in(house, buy_in)}
-    return _new_table(host, name, seat_count, turn_seconds, lucky_text, **stake)
+def open_table(host, name, seat_count, turn_seconds=30, lucky_text='', *, house, buy_in):
+    """Open a table in a casino and take its first seat. Each player buys in with so many chips."""
+    holdem.require_open(house)
+    return _new_table(
+        host, name, seat_count, turn_seconds, lucky_text, house=house, buy_in_sats=holdem.read_buy_in(house, buy_in),
+    )
 
 
 def _new_table(host, name, seat_count, turn_seconds=30, lucky_text='', **stake):
@@ -734,18 +733,11 @@ def verify_record(record, previous=None):
 
 
 def lobby_context(user):
-    """Tables to show in the arcade: the user's own games and those with a free seat. Tables for chips are in their casino."""
-    tables = PokerTable.objects.filter(network_mode=get_current_network_mode(), house=None).select_related('host').annotate(
-        taken=Count('seats', filter=Q(seats__left_at__isnull=True)),
-    )
-    mine = tables.filter(
-        pk__in=PokerSeat.objects.filter(player=user, left_at__isnull=True).values('table'), status__in=OPEN_STATUSES,
-    )
-    open_tables = tables.filter(status=PokerTable.STATUS_WAITING, taken__gt=0).exclude(pk__in=mine.values('pk'))
-    return {
-        'my_poker_tables': list(mine[:MAX_OPEN_SEATS]),
-        'open_poker_tables': list(open_tables[:12]),
-    }
+    """The user's own games outside a casino. Nobody can open these any more, but they can still be finished."""
+    seats = PokerSeat.objects.filter(player=user, left_at__isnull=True)
+    return {'my_poker_tables': list(PokerTable.objects.filter(
+        network_mode=get_current_network_mode(), house=None, status__in=OPEN_STATUSES, pk__in=seats.values('table'),
+    ).annotate(taken=Count('seats', filter=Q(seats__left_at__isnull=True)))[:MAX_OPEN_SEATS])}
 
 
 def wallet_commitments(user):

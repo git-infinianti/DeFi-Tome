@@ -20,7 +20,7 @@ from Tome.rpc_client import using_network_mode
 from . import shared_games
 from .models import SharedGame
 
-GAMES = [['quibloom', 3, 'Moss Garden', 'SPARK', 'Spark'], ['holdem', 4, 'Friday', '', '']]
+GAMES = [['quibloom', 3, 'Moss Garden', 'SPARK', 'Spark'], ['holdem', 4, 'Friday', 'SPARK', 'Spark']]
 
 
 class FakeNode:
@@ -49,27 +49,6 @@ class SharedGameTests(TestCase):
 
     def shown(self):
         return [one.title for one in shared_games.open_elsewhere()]
-
-    def test_a_copy_without_an_address_tells_about_its_games(self):
-        PokerTable.objects.create(name='Friday', host=self.ann)
-        PokerTable.objects.create(name='Over', host=self.ann, status='finished')
-        PokerTable.objects.create(name='Old', host=self.ann, entry_evr=1)
-        [event], arrived = shared_games.own_events()
-        note = shared_games.parse_note(event['content'])
-        self.assertEqual([game[2] for game in note['games']], ['Friday'])
-        self.assertEqual(note['url'], '')
-        self.assertNotIn('ann', event['content'])
-        arrived({event['id']})
-        self.assertEqual(shared_games.own_events()[0], [])
-        # Once it is over, the others hear that at once, and only once.
-        PokerTable.objects.all().delete()
-        [ended], arrived = shared_games.own_events()
-        self.assertEqual(json.loads(ended['content'])['games'], [])
-        self.assertGreater(ended['created_at'], event['created_at'])
-        arrived({ended['id']})
-        self.assertEqual(shared_games.own_events()[0], [])
-        shared_games.remember([event])
-        self.assertFalse(SharedGame.objects.exists())
 
     def test_games_elsewhere_are_in_the_arcade(self):
         shared_games.remember([self.note(), self.note(nostr.new_key(), url='https://there.example', games=[
@@ -113,6 +92,10 @@ class SharedGameTests(TestCase):
                 shared_games.remember([self.note(**changes)])
                 self.assertFalse(SharedGame.objects.exists())
 
+    def test_free_tables_of_older_copies_are_left_out(self):
+        shared_games.remember([self.note(games=[GAMES[0], ['holdem', 4, 'Free', '', '']])])
+        self.assertEqual(self.shown(), ['Moss Garden'])
+
     def test_the_coin_has_to_exist(self):
         shared_games.remember([self.note(games=[['quibloom', 1, 'A', 'NOSUCH', 'None'], GAMES[0]])])
         self.assertEqual(self.shown(), ['Moss Garden'])
@@ -147,3 +130,29 @@ class CasinoNoteTests(MachineCase):
                 self.assertEqual(titles(), [])
         House.objects.update(status=House.STATUS_PAUSED)
         self.assertEqual(titles(), [])
+
+    @override_settings(PUBLIC_SITE_URL='')
+    def test_a_copy_without_an_address_tells_about_its_games(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        House.objects.update(status=House.STATUS_PAUSED)  # so that only its tables are listed
+        PokerTable.objects.create(name='Friday', host=self.anna, house=self.house, buy_in_sats=1)
+        PokerTable.objects.create(name='Over', host=self.anna, house=self.house, buy_in_sats=1, status='finished')
+        PokerTable.objects.create(name='Free', host=self.anna)
+        PokerTable.objects.create(name='Old', host=self.anna, entry_evr=1)
+        [event], arrived = shared_games.own_events()
+        note = shared_games.parse_note(event['content'])
+        self.assertEqual([game[2] for game in note['games']], ['Friday'])
+        self.assertEqual(note['url'], '')
+        self.assertNotIn('anna', event['content'])
+        arrived({event['id']})
+        self.assertEqual(shared_games.own_events()[0], [])
+        # Once it is over, the others hear that at once, and only once.
+        PokerTable.objects.all().delete()
+        [ended], arrived = shared_games.own_events()
+        self.assertEqual(json.loads(ended['content'])['games'], [])
+        self.assertGreater(ended['created_at'], event['created_at'])
+        arrived({ended['id']})
+        self.assertEqual(shared_games.own_events()[0], [])
+        shared_games.remember([event])
+        self.assertFalse(SharedGame.objects.exists())

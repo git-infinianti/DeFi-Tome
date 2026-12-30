@@ -40,13 +40,12 @@ def _own_games(network):
     if not (letters.own_url() and shared_swaps.can_send(network)):  # else Lucky/elsewhere.py tells about them
         houses = House.objects.filter(network_mode=network, status=House.STATUS_OPEN)
         games += [(SharedGame.CASINO, one.pk, one.title, one.coin, one.coin_name) for one in houses[:MAX_GAMES]]
-    # Old tables that were played for EVR take nobody new.
+    # Only tables in a casino take new players from elsewhere.
     tables = PokerTable.objects.filter(
-        network_mode=network, status=PokerTable.STATUS_WAITING, entry_evr=0,
+        network_mode=network, status=PokerTable.STATUS_WAITING, house__isnull=False,
     ).select_related('house')
     for one in tables[:MAX_GAMES]:
-        coin = (one.house.coin, one.house.coin_name) if one.house else ('', '')
-        games.append((SharedGame.HOLDEM, one.pk, one.name, *coin))
+        games.append((SharedGame.HOLDEM, one.pk, one.name, one.house.coin, one.house.coin_name))
     return [game for game in map(list, games) if _is_game(game)][:MAX_GAMES]
 
 
@@ -89,7 +88,7 @@ def _is_game(game):
     if kind not in list(SharedGame.KINDS) or type(number) is not int or not 0 < number < 2 ** 31 or not _is_text(title, 60):
         return False
     if (coin, coin_name) == ('', ''):
-        return kind == SharedGame.HOLDEM  # a table where nothing is paid
+        return kind == SharedGame.HOLDEM  # a free table, which only older copies still have
     return _is_text(coin, 32) and shared_swaps._is_name(coin) and _is_text(coin_name, 32)
 
 
@@ -154,9 +153,9 @@ def remember(events):
 
 
 def open_elsewhere():
-    """Games of other copies on the network in use that were told about a short while ago."""
+    """Games of other copies on the network in use that were told about a short while ago. Free tables are left out."""
     if not relays.is_configured():
         return SharedGame.objects.none()
     return SharedGame.objects.filter(
         network_mode=get_current_network_mode(), seen_at__gte=timezone.now() - shared_swaps.OFFER_LIFETIME,
-    )
+    ).exclude(coin='')
