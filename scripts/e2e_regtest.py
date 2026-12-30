@@ -49,7 +49,7 @@ ROOT = 'TOMEE2E'
 COIN = 'TOMECOIN'
 CHANNEL = f'{ROOT}~SWAPS'
 REAL_POST = requests.post
-# An environment variable, so that the second site of the "other-sites" scenario gets it too.
+# An environment variable, so that the second site of the "other-sites" and "other-markets" scenarios gets it too.
 MODE = 'mainnet' if '--mainnet' in sys.argv or os.environ.get('E2E_NETWORK') == 'mainnet' else 'testnet'
 os.environ['E2E_NETWORK'] = MODE
 BURN_ADDRESS = {'testnet': 'n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP', 'mainnet': 'EXBurnXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN'}[MODE]
@@ -195,6 +195,7 @@ def configure_django(node, workdir):
         'RPC_TIMEOUT_SECONDS': '60',
         # Never a public relay in a test.
         'EVRLIGHT_RELAYS': 'off',
+        'IPFS_PUBLIC_GATEWAY_URLS': 'http://127.0.0.1:1/ipfs/',
         'EVRMORE_AUTH_DATABASE_PATH': str(workdir / 'auth.sqlite3'),
     })
     sys.path.insert(0, str(TOME_DIR))
@@ -266,10 +267,11 @@ class World:
             asset_name=name, asset_quantity=quantity, wif_keys=[sender.wif],
         )['txid']
 
-    def issue(self, kind, name, **parameters):
+    def issue(self, kind, name, owner=None, **parameters):
         from Wallet.asset_creation import create_asset_for_user
+        owner = owner or self.operator
         result = create_asset_for_user(
-            self.operator.user, self.operator.address, self.operator.wif,
+            owner.user, owner.address, owner.wif,
             kind, name, parameters=parameters, broadcast=True,
         )
         self.mine()
@@ -286,11 +288,11 @@ class World:
         check(self.node.asset(self.seller.address, name) == 1, f'seller did not receive {name}')
         return name
 
-    def offer(self, asset, token='EVR', amount='10', expires_in=timedelta(days=1)):
+    def offer(self, asset, token='EVR', amount='10', expires_in=timedelta(days=1), owner=None):
         from django.utils import timezone
         from DeFi.models import SwapOffer
         return SwapOffer.objects.create(
-            initiator=self.seller.user, offer_token=asset, offer_amount=Decimal('1'),
+            initiator=(owner or self.seller).user, offer_token=asset, offer_amount=Decimal('1'),
             request_token=token, request_amount=Decimal(amount), network_mode=MODE,
             expires_at=timezone.now() + expires_in,
         )
@@ -1077,6 +1079,24 @@ def scenario_other_sites(world):
         work()
         check(other.ask('look') == [], 'swaps that are done are still shown')
 
+        # Whoever made an item can sell it from the transaction that made it.
+        fresh = f'{ROOT}#SHAREDNEW'
+        world.issue('unique', fresh, ipfs_hash=STUB_CID)
+        world.offer(fresh, amount='3', owner=world.operator)
+        lies = node.rpc('getaddressutxos', {'addresses': [world.operator.address], 'assetName': fresh})[0]
+        lies = node.rpc('gettxout', lies['txid'], lies['outputIndex'])['scriptPubKey']['type']
+        check(lies == 'new_asset', f'the new item already moved: {lies}')
+        work()
+        other.ask('look')
+        had = node.evr(world.operator.address)
+        other.ask('take', fresh)
+        work()
+        world.mine()
+        check(other.ask('state', fresh)[0] == 'completed', f'the buyer sees {other.ask("state", fresh)}')
+        check(node.asset(other.address, fresh) == 1, 'the new item did not arrive')
+        check(node.evr(world.operator.address) - had == 3, 'the maker of the new item got another amount')
+        work()
+
         # What a dishonest site could send to the seller's side.
         offer = world.offer(third, amount='10')
         built = create_raw_atomic_asset_evr_swap_transaction(
@@ -1125,6 +1145,450 @@ def scenario_other_sites(world):
     return f'the buyer on the other site paid {fee} EVR in fees'
 
 
+def scenario_other_markets(world):
+    """Orders of a market filled from two other copies of the site"""
+    from django.conf import settings
+    from django.contrib.messages import get_messages
+    from django.core.cache import cache
+    from django.urls import reverse
+    from django.utils import timezone
+    from DeFi import shared_swaps
+    from Lightning import nostr
+    from Listings import shared_markets
+    from Listings.models import BalanceLock, LimitOrder, MarketFillSettlement, OrderExecution, TradingPair
+    from Listings.views import _create_reserved_limit_order
+    from Wallet import rpc as wallet_rpc
+
+    from lightning_scenarios.relay import Relay
+
+    node, relay, gold = world.node, Relay(), 'TOMEGOLD'
+    seller, buyer, cheat = world.seller, world.buyer, world.other
+    settings.EVRLIGHT_RELAYS = [relay.url]
+    sites, fees = [], []
+
+    def work():
+        cache.delete('shared-swaps-read')
+        shared_swaps.exchange()
+
+    def held(address):
+        return {'EVR': node.evr(address), gold: node.asset(address, gold), COIN: node.asset(address, COIN)}
+
+    def change(address, before):
+        return {coin: amount - before[coin] for coin, amount in held(address).items()}
+
+    def place(account, pair, side, price, quantity):
+        """Place an order on the page. The owner pays only for recording it, which is over before anything is measured."""
+        response = world.client(account).post('/listings/dex/limit-order/', {
+            'pair_id': pair.pk, 'side': side, 'price': price, 'quantity': quantity,
+        })
+        order = LimitOrder.objects.filter(user=account.user, trading_pair=pair, side=side).order_by('-pk').first()
+        shown = [str(message) for message in get_messages(response.wsgi_request)]
+        check(order and order.price == Decimal(price) and order.status == 'pending', f'no order was placed: {shown}')
+        world.mine()
+        work()
+        order.refresh_from_db()
+        return order
+
+    def forget():
+        """Make this site tell the others about its markets again, as it does every few minutes."""
+        for pair in TradingPair.objects.all():
+            cache.delete(f'shared-market-told-{pair.pk}')
+
+    def is_asked(messages):
+        return messages == ['Your half of the trade is signed and on its way to the other site.']
+
+    def fill(site, order, quantity):
+        """Fill an order from another site and check every coin on both sides."""
+        pair, owner = order.trading_pair, seller if order.user == seller.user else buyer
+        total = order.price * Decimal(quantity)
+        site.ask('look_markets')
+        owner_had, taker_had = held(owner.address), held(site.address)
+        said = site.ask('take_order', pair.base_token, pair.quote_token, order.side, quantity)
+        check(is_asked(said), f'the trade was not asked for: {said}')
+        work()
+        world.mine()
+        state = site.ask('market_state')
+        check((state['status'], state['error']) == ('completed', ''), f'whoever filled it sees {state}')
+        check(node.confirmations(state['txid']) == 1, 'the trade did not confirm')
+        owner_got = {'EVR': Decimal(0), gold: Decimal(0), COIN: Decimal(0)}
+        sign = 1 if order.side == 'buy' else -1
+        owner_got[gold] += sign * Decimal(quantity)
+        owner_got[pair.quote_token] -= sign * total
+        check(change(owner.address, owner_had) == owner_got, f'the owner got {change(owner.address, owner_had)}, not {owner_got}')
+        taker_got = change(site.address, taker_had)
+        fee = -taker_got['EVR'] - owner_got['EVR']
+        check(0 < fee < MAX_FEE, f'whoever filled it paid a fee of {fee}')
+        check(all(taker_got[coin] == -owner_got[coin] for coin in (gold, COIN)), f'whoever filled it got {taker_got}')
+        fees.append(fee)
+        order.refresh_from_db()
+        check(order.held_quantity == 0, 'some of the order is still on hold')
+        work()
+        return state
+
+    def unchanged(order):
+        check(not MarketFillSettlement.objects.filter(status__in=MarketFillSettlement.OPEN_STATUSES).exists(), 'a fill is still open')
+        now = LimitOrder.objects.get(pk=order.pk)
+        for name in ('status', 'filled_quantity', 'held_quantity'):
+            check(getattr(now, name) == getattr(order, name), f'the {name} of the order changed to {getattr(now, name)}')
+
+    try:
+        world.send_evr(world.operator, seller, Decimal('900'))
+        world.mine()
+        world.issue('main', gold, owner=seller, quantity='1000', units=2, reissuable=True)
+        for number in (2, 3):
+            site = SecondSite(node, relay, node.datadir / f'markets-site-{number}')
+            sites.append(site)
+            world.send_evr(world.operator, SimpleNamespace(address=site.address), Decimal('100'))
+            world.mine()
+            world.send_asset(world.operator, SimpleNamespace(address=site.address), COIN, Decimal('30'))
+            world.mine()
+        world.send_evr(world.operator, cheat, Decimal('50'))
+        world.mine()
+        one, two = sites
+        two.ask('open_market', gold, 'EVR')  # it has this market itself, the first one doesn't
+
+        # All four kinds of order, seen elsewhere and filled from there.
+        for_evr = TradingPair.objects.create(base_token=gold, quote_token='EVR', network_mode=MODE)
+        for_coin = TradingPair.objects.create(base_token=gold, quote_token=COIN, network_mode=MODE)
+        sell, buy = place(seller, for_evr, 'sell', '1.25', '10'), place(buyer, for_evr, 'buy', '1.1', '8')
+        coin_sell, coin_buy = place(seller, for_coin, 'sell', '0.5', '6'), place(buyer, for_coin, 'buy', '0.25', '4')
+        expected = {
+            f'{gold}/EVR': {'orders': [['buy', '1.1', '8'], ['sell', '1.25', '10']], 'last': None},
+            f'{gold}/{COIN}': {'orders': [['buy', '0.25', '4'], ['sell', '0.5', '6']], 'last': None},
+        }
+        for site in sites:
+            seen = site.ask('look_markets')
+            check(seen == expected, f'another site shows {seen}')
+        lies = node.rpc('getaddressutxos', {'addresses': [seller.address], 'assetName': gold})
+        kinds = [node.rpc('gettxout', item['txid'], item['outputIndex'])['scriptPubKey']['type'] for item in lies]
+        check(kinds == ['new_asset'], f'the new coin already moved: {kinds}')
+
+        def see(pair, orders, last):
+            for site in sites:
+                seen = site.ask('look_markets')[str(pair)]
+                check(seen == {'orders': orders, 'last': last}, f'another site shows {seen}, not {orders} and {last}')
+
+        fill(one, sell, '4')
+        see(for_evr, [['buy', '1.1', '8'], ['sell', '1.25', '6']], '1.25')
+        fill(two, sell, '6')
+        see(for_evr, [['buy', '1.1', '8']], '1.25')
+        check(sell.status == 'filled' and sell.filled_quantity == 10, f'the order is {sell.status}')
+        fill(one, buy, '3')
+        see(for_evr, [['buy', '1.1', '5']], '1.1')
+        fill(two, buy, '5')
+        see(for_evr, [], '1.1')
+        fill(one, coin_sell, '1.5')
+        see(for_coin, [['buy', '0.25', '4'], ['sell', '0.5', '4.5']], '0.5')
+        fill(two, coin_sell, '4.5')
+        fill(one, coin_buy, '1')
+        see(for_coin, [['buy', '0.25', '3']], '0.25')
+        fill(two, coin_buy, '3')
+        see(for_coin, [], '0.25')
+
+        # Two people want the same order at the same moment: one gets it, the other one pays nothing.
+        def rush(order, quantity):
+            pair, had = order.trading_pair, [held(site.address) for site in sites]
+            for site in sites:
+                site.ask('look_markets')
+            for site in sites:
+                check(is_asked(site.ask('take_order', pair.base_token, pair.quote_token, order.side, quantity)), 'not asked for')
+            trades = OrderExecution.objects.count()
+            work()
+            check(OrderExecution.objects.count() == trades + 1, 'not exactly one trade was made')
+            world.mine()
+            states = [site.ask('market_state') for site in sites]
+            late = 0 if states[1]['status'] == 'completed' else 1  # a note has whole seconds, so either can be first
+            check(states[1 - late]['status'] == 'completed', f'they see {states}')
+            check(states[late]['status'] == 'ended' and 'Nothing was paid.' in states[late]['error'], f'they see {states}')
+            paid = change(sites[late].address, had[late])
+            check(paid == dict.fromkeys(paid, 0), f'the one who was late paid {paid}')
+            order.refresh_from_db()
+            check((order.filled_quantity, order.held_quantity) == (Decimal(quantity), 0), 'the order was filled twice')
+            work()
+            return sites[late], states[late]['error']
+
+        order = place(seller, for_evr, 'sell', '2', '2')
+        _late, error = rush(order, '2')
+        check('someone else was faster' in error or 'just used' in error, f'refused because: {error}')
+        check(order.status == 'filled', f'the order is {order.status}')
+        order = place(seller, for_evr, 'sell', '2', '10')
+        check(len(node.rpc('getaddressutxos', {'addresses': [seller.address], 'assetName': gold})) == 1, 'more than one coin')
+        late, error = rush(order, '3')
+        check('Try again in a minute' in error, f'refused because: {error}')
+        fill(late, order, '3')
+        check(order.filled_quantity == 6, 'the second try did not count')
+
+        # Looked at, then cancelled before the other person agreed.
+        one.ask('look_markets')
+        had = held(one.address)
+        world.client(seller).post(f'/listings/dex/cancel-order/{order.pk}/')
+        order.refresh_from_db()
+        check(order.status == 'cancelled', 'the order was not cancelled')
+        one.ask('take_order', gold, 'EVR', 'sell', '1')
+        work()
+        world.mine()
+        state = one.ask('market_state')
+        check(state['status'] == 'failed' and 'has ended' in state['error'], f'a cancelled order: {state}')
+        check(change(one.address, had) == dict.fromkeys(had, 0), 'a cancelled order was paid')
+        unchanged(order)
+        see(for_evr, [], '2')
+
+        # Two trades with the same buyer in one block: the change of the first pays for the second.
+        buy = place(buyer, for_evr, 'buy', '1.5', '2')
+        had = held(buyer.address)
+        for site in sites:
+            site.ask('look_markets')
+            said = site.ask('take_order', gold, 'EVR', 'buy', '1')
+            check(is_asked(said), f'the trade was not asked for: {said}')
+            work()
+        states = [site.ask('market_state') for site in sites]
+        world.mine()
+        check(all(state['status'] == 'completed' for state in states), f'they see {states}')
+        check(change(buyer.address, had) == {'EVR': Decimal(-3), gold: Decimal(2), COIN: Decimal(0)}, 'the buyer got another amount')
+
+        # Someone sells their coins elsewhere: their order fails for whoever still sees it, and is gone in the next note.
+        world.send_asset(seller, cheat, gold, 5)
+        world.mine()
+        order = place(cheat, for_evr, 'sell', '3', '5')
+        see(for_evr, [['sell', '3', '5']], '1.5')
+        world.send_asset(cheat, seller, gold, 1)
+        world.mine()
+        had = held(one.address)
+        said = one.ask('take_order', gold, 'EVR', 'sell', '5')
+        check(len(said) == 1 and not is_asked(said), f'an order without its coins was taken: {said}')
+        check(change(one.address, had) == dict.fromkeys(had, 0), 'an order without its coins was paid')
+        forget()
+        work()
+        see(for_evr, [], '1.5')
+        LimitOrder.objects.filter(pk=order.pk).update(status='cancelled')
+
+        # Someone elsewhere repeats an order as theirs, or changes it.
+        order = place(seller, for_evr, 'sell', '4', '5')
+        see(for_evr, [['sell', '4', '5']], '1.5')
+        event = [event for event in relay.events if str(order.share_id) in event['content']][-1]
+        note, row = json.loads(event['content']), json.loads(event['content'])['orders'][0]
+        relay.events.append({**event, 'content': event['content'].replace('"4"', '"0.01"')})
+        stranger = nostr.new_key()
+        empty = world.make_user('empty')  # signs its own order as it should, but holds nothing
+        for name, orders in (
+            ('copy', [row]), ('price', [[*row[:2], '0.01', *row[3:]]]), ('address', [[*row[:4], cheat.address, row[5]]]),
+            ('empty', [[*row[:4], empty.address, '']]), ('last', []),
+        ):
+            changed = {**note, 'orders': orders, 'last': [note['last'][0], '0.01', note['last'][2]]}
+            if name == 'empty':
+                text = shared_markets._statement(nostr.public_key(stranger), MODE, gold, 'EVR', orders[0])
+                orders[0][5] = node.rpc('signmessagewithprivkey', empty.wif, text)
+            relay.events.append(nostr.make_event(
+                stranger, event['kind'], json.dumps(changed), event['tags'], created_at=event['created_at'] + 1,
+            ))
+            see(for_evr, [['sell', '4', '5']], '1.5')
+            stranger = nostr.new_key()
+
+        # What a dishonest site could send for this order: 5 at 4 EVR.
+        def sign(raw):
+            return node.rpc('signrawtransaction', raw, None, [cheat.wif])['hex']
+
+        def build(gives=5, pays=20):
+            return wallet_rpc.create_raw_atomic_asset_evr_swap_transaction(
+                seller_address=seller.address, buyer_address=cheat.address, asset_name=gold, asset_quantity=gives,
+                payment_evr=Decimal(pays),
+            )
+
+        def altered(built, inputs=(), outputs=()):
+            return wallet_rpc.create_raw_transaction([*built['inputs'], *inputs], [*built['outputs'], *outputs])
+
+        def lies_at(address, name):
+            coins = node.rpc('getaddressutxos', {'addresses': [address], 'assetName': name})
+            coin = max(coins, key=lambda item: int(item['satoshis']))
+            return {'txid': coin['txid'], 'vout': coin['outputIndex']}, Decimal(int(coin['satoshis'])) / 10 ** 8
+
+        def is_evr(output, account):
+            return account.address in output and not isinstance(output[account.address], dict)
+
+        fair = build()
+        evr, evr_amount = lies_at(seller.address, 'EVR')
+        owner_token, _one = lies_at(seller.address, f'{gold}!')
+        keeps_change = {**fair, 'outputs': [
+            {cheat.address: output[seller.address]} if seller.address in output and not is_evr(output, seller) else output
+            for output in fair['outputs']
+        ]}
+        waits, replaceable = (
+            {**fair, 'inputs': [{**item, 'sequence': number} for item in fair['inputs']]} for number in (1, 0xfffffffd)
+        )
+        no_fee = {**fair, 'outputs': [
+            {cheat.address: str(Decimal(str(output[cheat.address])) + fair['fee_evr'])}
+            if is_evr(output, cheat) else output for output in fair['outputs']
+        ]}
+        check(no_fee['outputs'] != fair['outputs'] and keeps_change['outputs'] != fair['outputs'], 'nothing was changed')
+        wrong = [
+            ('5', sign(build(pays='19.99999999')['raw_tx']), 'does not match'),
+            ('5', sign(build(gives=6)['raw_tx']), 'does not match'),
+            ('5', sign(altered(keeps_change)), 'does not match'),
+            ('5', sign(altered(fair, [evr], [{cheat.address: float(evr_amount)}])), 'not for sale'),
+            ('5', sign(altered(fair, [owner_token], [{cheat.address: {'transfer': {f'{gold}!': 1}}}])), 'not for sale'),
+            ('5', fair['raw_tx'], 'not signed'),
+            ('5', sign(altered(waits)), 'not final'),
+            ('5', sign(altered(replaceable)), 'not final'),
+            ('5', sign(fair['raw_tx'][:-8] + '00100000'), 'not final'),
+            ('5', sign(altered(no_fee)), 'did not accept'),
+            ('5.01', sign(build(gives='5.01', pays='20.04')['raw_tx']), 'ended'),
+            ('0.001', sign(fair['raw_tx']), 'decimal'),
+            *(('5', raw, 'read') for raw in ('zz', '', 'ab' * 50, sign(fair['raw_tx'])[:-20], None, 5, ['ab'], 'ab' * 30_000)),
+            *((quantity, sign(fair['raw_tx']), 'read') for quantity in ('-5', '0', '5e0', 'NaN', '', None, 5, ['5'])),
+        ]
+
+        def refuse(order, cases):
+            owner = seller if order.user == seller.user else buyer
+            had = held(owner.address), held(cheat.address)
+            for number, (quantity, raw, reason) in enumerate(cases):
+                try:
+                    shared_markets.settle(str(order.share_id), quantity, raw)
+                except shared_swaps.SharedSwapError as exc:
+                    check(reason in str(exc), f'wrong half {number} was refused because: {exc}')
+                else:
+                    raise CheckFailed(f'wrong half {number}, which should fail on {reason!r}, was signed')
+                unchanged(order)
+            check(node.rpc('getrawmempool') == [], 'something was sent')
+            world.mine()
+            check((held(owner.address), held(cheat.address)) == had, 'a refused trade moved something')
+
+        refuse(order, wrong)
+        LimitOrder.objects.filter(pk=order.pk).update(status='cancelled')
+        order = place(buyer, for_evr, 'buy', '2.5', '2')
+        fair = wallet_rpc.create_raw_atomic_evr_asset_swap_transaction(buyer.address, cheat.address, gold, 2, Decimal(5))
+        dear = wallet_rpc.create_raw_atomic_evr_asset_swap_transaction(buyer.address, cheat.address, gold, 2, Decimal('5.00000001'))
+        few = wallet_rpc.create_raw_atomic_evr_asset_swap_transaction(buyer.address, cheat.address, gold, 1, Decimal(5))
+        keeps_change = {**fair, 'outputs': [
+            {cheat.address: output[buyer.address]} if is_evr(output, buyer) else output
+            for output in fair['outputs']
+        ]}
+        coin, coin_amount = lies_at(buyer.address, COIN)
+        refuse(order, [
+            ('2', sign(dear['raw_tx']), 'does not match'), ('2', sign(few['raw_tx']), 'does not match'),
+            ('2', sign(altered(keeps_change)), 'does not match'),
+            ('2', sign(altered(fair, [coin], [{cheat.address: {'transfer': {COIN: float(coin_amount)}}}])), 'not for sale'),
+            ('2', fair['raw_tx'], 'not signed'),
+        ])
+        # The fair one goes through, so nothing else was wrong with the others.
+        had = held(buyer.address)
+        shared_markets.settle(str(order.share_id), '2', sign(fair['raw_tx']))
+        world.mine()
+        check(change(buyer.address, had) == {'EVR': Decimal(-5), gold: Decimal(2), COIN: Decimal(0)}, 'the buyer got another amount')
+
+        # The trade was made, but the answer about it got lost.
+        order = place(seller, for_evr, 'sell', '5', '2')
+        one.ask('look_markets')
+        one.ask('take_order', gold, 'EVR', 'sell', '1')
+        before = len(relay.events)
+        work()
+        relay.events[before:] = [event for event in relay.events[before:] if event['kind'] != nostr.KIND_MESSAGE]
+        check(one.ask('market_state')['status'] == 'asked', 'it knows without an answer')
+        world.mine()
+        check(one.ask('market_state', True)['status'] == 'completed', f'whoever filled it sees {one.ask("market_state")}')
+        work()
+
+        # No answer at all. The other side could finish the trade until it is withdrawn.
+        for order in (order, place(buyer, for_coin, 'buy', '0.25', '2')):
+            pair, owner = order.trading_pair, seller if order.side == 'sell' else buyer
+            order.refresh_from_db()
+            two.ask('look_markets')
+            had, owner_had = held(two.address), held(owner.address)
+            said = two.ask('take_order', gold, pair.quote_token, order.side, '1')
+            check(is_asked(said), f'the trade was not asked for: {said}')
+            state = two.ask('market_state', True)
+            check(state['status'] == 'unanswered', f'whoever waits sees {state}')
+            done = node.rpc('signrawtransaction', state['half'], None, [owner.wif])
+            check(done['complete'] and node.rpc('testmempoolaccept', [done['hex']])[0]['allowed'], 'the half was no good')
+            said = two.ask('withdraw')
+            check('withdrawn' in str(said), f'withdrawing says {said}')
+            work()  # the other side reads the request only now
+            unchanged(order)
+            world.mine()
+            try:
+                node.rpc('sendrawtransaction', done['hex'])
+            except RuntimeError as exc:
+                check('inputs' in str(exc).lower(), f'refused because: {exc}')
+            else:
+                raise CheckFailed('a withdrawn trade could still be sent')
+            check(two.ask('market_state')['status'] == 'withdrawn', f'whoever withdrew sees {two.ask("market_state")}')
+            paid = change(two.address, had)
+            check(-MAX_FEE < paid.pop('EVR') < 0 and not any(paid.values()), 'withdrawing cost more than its fee')
+            check(held(owner.address) == owner_had, 'a withdrawn trade moved something')
+        fill(two, order, '1')
+
+        # The node takes a trade, but this site doesn't hear it. The amount stays on hold until the trade is found.
+        def lose_reply(url, *args, **kwargs):
+            REAL_POST(url, *args, **kwargs)
+            raise requests.exceptions.ReadTimeout('e2e: reply lost')
+
+        LimitOrder.objects.filter(trading_pair=for_evr).exclude(status='filled').update(status='cancelled')
+        order = place(seller, for_evr, 'sell', '5', '3')
+        two.ask('look_markets')
+        two.ask('take_order', gold, 'EVR', 'sell', '1')
+        with (
+            broadcast_fault(0, lose_reply) as fault,
+            patch('Wallet.rpc.lookup_transaction', return_value=wallet_rpc.TRANSACTION_UNKNOWN),
+        ):
+            work()
+        order.refresh_from_db()
+        check(fault.fired and (order.held_quantity, order.filled_quantity) == (1, 0), 'the amount is not on hold')
+        world.mine()
+        check(two.ask('market_state')['status'] == 'completed', 'whoever filled it does not see that it worked')
+        MarketFillSettlement.objects.filter(status='uncertain').update(created_at=timezone.now() - timedelta(minutes=3))
+        work()
+        order.refresh_from_db()
+        check((order.held_quantity, order.filled_quantity) == (0, 1), 'the trade was not found again')
+        page = world.client(seller).get(reverse('my_orders')).content.decode()
+        check('Someone on another DeFi Tome site' in page, 'the owner does not see the trade')
+        LimitOrder.objects.filter(pk=order.pk).update(status='cancelled')
+
+        # An owner whose EVR leaves almost nothing over, which the network won't send: never less than agreed.
+        exact = world.make_user('exact')
+        world.send_evr(world.operator, exact, Decimal('3.000001'))
+        world.mine()
+        order = _create_reserved_limit_order(exact.user, for_evr, 'buy', Decimal('1.5'), Decimal(2))
+        work()
+        one.ask('look_markets')
+        check(is_asked(one.ask('take_order', gold, 'EVR', 'buy', '2')), 'the trade was not asked for')
+        work()
+        world.mine()
+        check(one.ask('market_state')['status'] == 'completed', f'whoever filled it sees {one.ask("market_state")}')
+        check(node.asset(exact.address, gold) == 2, 'the owner got another amount')
+        check(node.evr(exact.address) == Decimal('0.00000546'), f'the owner has {node.evr(exact.address)} EVR left')
+
+        # Everything at once, also what was added to the coin later and never moved.
+        built = wallet_rpc.create_raw_asset_operation_transaction(
+            from_address=seller.address, operation_address=seller.address,
+            operation_payload={'_reissue_asset': {
+                'asset_name': gold, 'asset_quantity': 5, 'reissuable': True, 'ipfs_hash': '',
+            }},
+            burn_amount_evr=Decimal(100), burn_address=wallet_rpc._resolve_burn_address('reissue_or_remint_asset'),
+            authorization_asset_name=f'{gold}!',
+            owner_token_change_output=(seller.address, {'transfer': {f'{gold}!': 1.0}}),
+        )
+        wallet_rpc.sign_and_broadcast_raw_transaction(built['raw_tx'], [seller.wif])
+        world.mine()
+        BalanceLock.objects.filter(limit_order__status='cancelled').update(status='released')
+        everything = str(node.asset(seller.address, gold))
+        fill(two, place(seller, for_evr, 'sell', '0.01', everything), everything)
+        check(node.asset(seller.address, gold) == 0, 'the owner has something left')
+
+        text = json.dumps(relay.events)
+        secret = [seller.wif, buyer.wif, '"tx"', '"half"', state['half'], 'seller', 'operator', 'e2e-only']
+        check(not any(word in text for word in secret), 'the relay saw something private')
+        check(not any(f'"{name}"' in event['content'] for event in relay.events for name in ('buyer', 'other', 'empty', 'exact')),
+              'the relay saw a username')
+    finally:
+        settings.EVRLIGHT_RELAYS = []
+        for order in LimitOrder.objects.filter(status__in=('pending', 'partial')):
+            LimitOrder.objects.filter(pk=order.pk).update(status='cancelled')
+        for site in sites:
+            site.stop()
+        relay.shutdown()
+        relay.server_close()
+    return f'{len(fees)} trades, each paid for with {min(fees)} to {max(fees)} EVR in fees'
+
+
 SCENARIOS = {
     'transfer': scenario_transfer,
     'issue': scenario_issue,
@@ -1144,6 +1608,7 @@ SCENARIOS = {
     'own-fees': scenario_own_fees,
     'dealer-fees': scenario_dealer_fees,
     'other-sites': scenario_other_sites,
+    'other-markets': scenario_other_markets,
 }
 
 
@@ -1158,7 +1623,7 @@ def run(world, names):
         except Exception as exc:
             failures += 1
             outcome, detail = 'FAIL', f'{type(exc).__name__}: {exc}'
-            if not isinstance(exc, CheckFailed):
+            if not isinstance(exc, CheckFailed) or os.environ.get('E2E_TRACE'):
                 traceback.print_exc()
         print(f'{outcome}  {name:<13} {scenario.__doc__.splitlines()[0]}' + (f'\n      {detail}' if detail else ''), flush=True)
         # Leave the next scenario a running node and an empty mempool.

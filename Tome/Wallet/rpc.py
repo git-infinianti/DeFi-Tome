@@ -1665,6 +1665,67 @@ def create_raw_atomic_asset_evr_swap_transaction(
     }
 
 
+def create_raw_atomic_evr_asset_swap_transaction(payer_address, seller_address, asset_name, asset_quantity, payment_evr):
+    """Like create_raw_atomic_asset_evr_swap_transaction, but the seller of the asset pays the network fee.
+
+    The payer gives payment_evr and gets the asset: not one satoshi more or less.
+    """
+    if payer_address == seller_address:
+        raise Exception('Seller and buyer addresses must be different.')
+    asset_quantity, payment = Decimal(str(asset_quantity)), _to_satoshis(payment_evr)
+    if asset_quantity <= 0 or payment < DUST_THRESHOLD_SATS:
+        raise Exception('That amount is too small to trade.')
+    payer_inputs, payer_total = _select_evr_inputs(payer_address, payment, chain_unconfirmed=True)
+    asset_inputs, asset_total, _ = _select_asset_inputs(seller_address, asset_name, asset_quantity)
+    asset_change = asset_total - asset_quantity
+    # The network refuses tiny outputs, so the seller tops up tiny change.
+    payer_change = payer_total - payment
+    if payer_change:
+        payer_change = max(payer_change, DUST_THRESHOLD_SATS)
+    fee = _resolve_fee_satoshis(None, len(payer_inputs) + len(asset_inputs) + 1, 5)
+    for _ in range(4):
+        top_up = payer_change - (payer_total - payment)
+        fee_inputs, fee_total = _select_evr_inputs(seller_address, fee + top_up, chain_unconfirmed=True)
+        change = fee_total - top_up - fee
+        # The price has an output of its own, so that anyone can see what was paid.
+        outputs = [{payer_address: {'transfer': {str(asset_name): float(asset_quantity)}}}]
+        if asset_change > 0:
+            outputs.append({seller_address: {'transfer': {str(asset_name): float(asset_change)}}})
+        if payer_change:
+            outputs.append({payer_address: _evr_output_value(_satoshis_to_evr(payer_change))})
+        outputs.append({seller_address: _evr_output_value(_satoshis_to_evr(payment))})
+        if change >= DUST_THRESHOLD_SATS:
+            outputs.append({seller_address: _evr_output_value(_satoshis_to_evr(change))})
+        inputs = [*payer_inputs, *asset_inputs, *fee_inputs]
+        raw_tx = create_raw_transaction(inputs, outputs)
+        next_fee = _resolve_fee_satoshis(
+            None, len(inputs), len(outputs), tx_size_bytes=_estimate_signed_tx_size_bytes(raw_tx, len(inputs)),
+        )
+        if next_fee == fee:
+            break
+        fee = next_fee
+    return {'raw_tx': raw_tx, 'inputs': inputs, 'outputs': outputs, 'fee_evr': _satoshis_to_evr(fee)}
+
+
+def create_raw_return_transaction(address, coins):
+    """Send these EVR coins of an address, given as (input, amount), back to the address itself.
+
+    More coins of the address are added when these can't pay the network fee.
+    """
+    inputs, total = [item for item, _amount in coins], sum(_to_satoshis(amount) for _item, amount in coins)
+    fee = _resolve_fee_satoshis(None, len(inputs) + 1, 1)
+    if total < fee + DUST_THRESHOLD_SATS:
+        more, added = _select_evr_inputs(
+            address, fee + DUST_THRESHOLD_SATS - total, excluded_keys={(item['txid'], item['vout']) for item in inputs},
+            chain_unconfirmed=True,
+        )
+        inputs, total = [*inputs, *more], total + added
+        fee = _resolve_fee_satoshis(None, len(inputs), 1)
+    if total < fee + DUST_THRESHOLD_SATS:
+        raise InsufficientFeeBalance('Your wallet does not have enough EVR for the network fee.')
+    return create_raw_transaction(inputs, {address: _evr_output_value(_satoshis_to_evr(total - fee))})
+
+
 def create_and_send_atomic_asset_evr_swap_transaction(
     seller_address,
     buyer_address,

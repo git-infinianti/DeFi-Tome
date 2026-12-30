@@ -1,10 +1,12 @@
-"""Another copy of the site, for the "other-sites" scenario of e2e_regtest.py, which starts it.
+"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py, which start it.
 
 It has its own process, database and key, and does what it reads from standard input.
 """
 import json
 import os
+import re
 import sys
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,16 +23,22 @@ def main():
     from django.conf import settings
     settings.EVRLIGHT_RELAYS = [os.environ['E2E_RELAY']]
 
+    from django.contrib.messages import get_messages
     from django.core.cache import cache
     from django.urls import reverse
+    from django.utils import timezone
 
     from DeFi import shared_swaps
     from DeFi.models import SharedSwap, SharedSwapTrade
+    from Listings import shared_markets
+    from Listings.models import SharedMarketTrade, TradingPair
     site = World(None)
     client = site.client(site.buyer)
 
     def work():
         cache.delete('shared-swaps-read')
+        for trade in SharedMarketTrade.objects.all():
+            cache.delete(f'shared-market-look-{trade.pk}')
         shared_swaps.exchange()
 
     def look():
@@ -54,7 +62,64 @@ def main():
         assert client.get(reverse('my_swap_history')).status_code == 200
         return [trade.status, trade.error]
 
-    actions = {'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state}
+    def said(response):
+        assert response.status_code in (200, 302), response.status_code
+        return [str(message) for message in get_messages(response.wsgi_request)]
+
+    def plain(amount):
+        return None if amount is None else f'{Decimal(amount).normalize():f}'
+
+    def open_market(base, quote):
+        TradingPair.objects.create(base_token=base, quote_token=quote, network_mode=MODE)
+
+    def look_markets():
+        work()
+        page, found = client.get(reverse('markets')).content.decode(), {}
+        for market in shared_markets.markets(MODE):
+            name, pair = f'{market.base_token}/{market.quote_token}', (market.base_token, market.quote_token)
+            has_own = TradingPair.objects.filter(base_token=pair[0], quote_token=pair[1]).exists()
+            url = reverse('dex_orderbook' if has_own else 'shared_market', args=[market.slug])
+            assert f'<a href="{url}">{name}</a>' in page, f'{name} is not on the markets page'
+            orders = list(shared_markets.current_orders(MODE, *pair))
+            shown = client.get(url).content.decode()
+            for order in orders:
+                assert reverse('take_shared_order', args=[order.pk]) in shown, f'{order} is not on its page'
+            assert not has_own or shown.count('class="other-site"') == len(orders)
+            found[name] = {
+                'orders': sorted([order.side, plain(order.price), plain(order.quantity)] for order in orders),
+                'last': plain(market.last_price),
+            }
+        return found
+
+    def take_order(base, quote, side, quantity):
+        """Fill (part of) the only order on one side of a market, the way a person does it on the page."""
+        [order] = shared_markets.current_orders(MODE, base, quote).filter(side=side)
+        url = reverse('take_shared_order', args=[order.pk])
+        page = client.get(url).content.decode()
+        assert f'Agree and {order.side_here}' in page
+        terms = re.search('name="terms" value="([^"]+)"', page)[1]
+        return said(client.post(url, {'terms': terms, 'quantity': quantity}))
+
+    def market_state(is_late=False):
+        """The newest trade, after another round of work. is_late: more than four minutes went by."""
+        trades = SharedMarketTrade.objects.order_by('-pk')
+        if is_late:
+            trades.filter(pk=trades.first().pk).update(created_at=timezone.now() - timedelta(minutes=5))
+        work()
+        trade = trades.first()
+        page = client.get(reverse('my_orders')).content.decode()
+        assert trade.get_status_display() in page
+        assert (reverse('withdraw_shared_trade', args=[trade.pk]) in page) == trade.can_withdraw
+        return {'status': trade.status, 'error': trade.error, 'txid': trade.txid, 'half': trade.half}
+
+    def withdraw():
+        trade = SharedMarketTrade.objects.order_by('-pk').first()
+        return said(client.post(reverse('withdraw_shared_trade', args=[trade.pk])))
+
+    actions = {
+        'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,
+        'look_markets': look_markets, 'take_order': take_order, 'market_state': market_state, 'withdraw': withdraw,
+    }
     for line in sys.stdin:
         name, *arguments = json.loads(line)
         answers.write(json.dumps(actions[name](*arguments)) + '\n')

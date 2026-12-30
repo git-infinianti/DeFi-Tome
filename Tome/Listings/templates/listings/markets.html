@@ -5,7 +5,8 @@
 
 {% block styles %}
 <style>
-    .bitcoin-market {
+    .bitcoin-market,
+    .other-markets {
         margin-top: 2.75rem;
     }
 
@@ -174,6 +175,31 @@
             <a href="{% url 'create_market' %}" class="btn btn-primary" style="margin-top: 20px">Create market</a>
             {% endif %}
         </div>
+        {% endif %}
+
+        {% if other_markets %}
+        <section class="other-markets" aria-labelledby="other-title">
+            <div class="section-heading">
+                <div>
+                    <h2 id="other-title">On other DeFi Tome sites</h2>
+                    <p>People on other sites opened these orders. You can fill them from here with your own wallet. The latest price is the last trade another site told us about.</p>
+                </div>
+            </div>
+            <div class="markets-table"><table>
+                <thead><tr><th>Market</th><th>Best price to buy at</th><th>Best price to sell at</th><th>Latest price</th><th>Open orders</th></tr></thead>
+                <tbody>
+                    {% for other in other_markets %}
+                    <tr>
+                        <td><div class="market-pair"><a href="{{ other.url }}">{{ other.market.base_token }}/{{ other.market.quote_token }}</a></div></td>
+                        <td>{% if other.market.best_sell is not None %}{{ other.market.best_sell|amount }}{% else %}Nobody selling{% endif %}</td>
+                        <td>{% if other.market.best_buy is not None %}{{ other.market.best_buy|amount }}{% else %}Nobody buying{% endif %}</td>
+                        <td>{% if other.market.last_price is not None %}{{ other.market.last_price|amount }}{% else %}No trades yet{% endif %}</td>
+                        <td>{{ other.order_count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table></div>
+        </section>
         {% endif %}
 
         <section id="bitcoin" class="bitcoin-market" aria-labelledby="bitcoin-title">

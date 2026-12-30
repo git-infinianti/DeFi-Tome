@@ -272,6 +272,8 @@ class LimitOrder(models.Model):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending', db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Its name on other copies of DeFi Tome, once they have been told about it (shared_markets.py).
+    share_id = models.UUIDField(null=True, blank=True, unique=True, editable=False)
     
     def __str__(self):
         return f"{self.side.upper()} {self.quantity} {self.trading_pair.base_token} @ {self.price}"
@@ -349,8 +351,9 @@ class StopLossOrder(models.Model):
 class OrderExecution(models.Model):
     """Record of an executed order (trade)"""
     trading_pair = models.ForeignKey(TradingPair, on_delete=models.CASCADE, related_name='executions', db_index=True)
-    buyer = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='buy_executions', db_index=True)
-    seller = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='sell_executions', db_index=True)
+    # Empty for someone on another copy of DeFi Tome.
+    buyer = models.ForeignKey('auth.User', on_delete=models.CASCADE, null=True, blank=True, related_name='buy_executions', db_index=True)
+    seller = models.ForeignKey('auth.User', on_delete=models.CASCADE, null=True, blank=True, related_name='sell_executions', db_index=True)
     price = models.DecimalField(max_digits=20, decimal_places=8)
     quantity = models.DecimalField(max_digits=20, decimal_places=8)
     buyer_order = models.ForeignKey(LimitOrder, on_delete=models.SET_NULL, null=True, blank=True, related_name='buy_executions')
@@ -430,8 +433,9 @@ class MarketFillSettlement(models.Model):
     OPEN_STATUSES = (STATUS_BROADCASTING, STATUS_UNCERTAIN)
 
     trading_pair = models.ForeignKey(TradingPair, on_delete=models.CASCADE, related_name='settlements')
-    buyer = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='buy_settlements')
-    seller = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='sell_settlements')
+    # Empty for someone on another copy of DeFi Tome.
+    buyer = models.ForeignKey('auth.User', on_delete=models.CASCADE, null=True, blank=True, related_name='buy_settlements')
+    seller = models.ForeignKey('auth.User', on_delete=models.CASCADE, null=True, blank=True, related_name='sell_settlements')
     price = models.DecimalField(max_digits=20, decimal_places=8)
     quantity = models.DecimalField(max_digits=20, decimal_places=8)
     buyer_order = models.ForeignKey(LimitOrder, on_delete=models.CASCADE, null=True, blank=True, related_name='buy_settlements')
@@ -441,12 +445,127 @@ class MarketFillSettlement(models.Model):
     execution = models.OneToOneField(OrderExecution, on_delete=models.SET_NULL, null=True, blank=True, related_name='settlement')
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_BROADCASTING, db_index=True)
     txid = models.CharField(max_length=100, blank=True, default='')
+    # Only for a trade with someone on another copy of DeFi Tome, to send it again if it never arrived.
+    signed_tx = models.TextField(blank=True, default='')
     error = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f'Settlement {self.pk}: {self.quantity} {self.trading_pair.base_token} ({self.status})'
+
+
+class SharedMarket(models.Model):
+    """A market on another copy of DeFi Tome, with its latest trade as this site's own node confirms it."""
+
+    site = models.CharField(max_length=64)
+    network_mode = models.CharField(max_length=10)
+    base_token = models.CharField(max_length=255)
+    quote_token = models.CharField(max_length=255)
+    last_txid = models.CharField(max_length=64, blank=True)
+    last_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    last_trade_at = models.DateTimeField(null=True, blank=True)
+    is_open = models.BooleanField(default=True)
+    seen_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ['base_token', 'quote_token']
+        constraints = [models.UniqueConstraint(
+            fields=['site', 'network_mode', 'base_token', 'quote_token'], name='one_shared_market_per_site',
+        )]
+
+    def __str__(self):
+        return f'SharedMarket({self.base_token}/{self.quote_token})'
+
+
+class SharedOrder(models.Model):
+    """An open order on another copy of DeFi Tome, checked on this site's own node before it was saved."""
+
+    site = models.CharField(max_length=64)
+    order_id = models.CharField(max_length=36)
+    network_mode = models.CharField(max_length=10)
+    base_token = models.CharField(max_length=255)
+    quote_token = models.CharField(max_length=255)
+    side = models.CharField(max_length=4, choices=LimitOrder.ORDER_SIDE_CHOICES)  # of whoever placed it
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    quantity = models.DecimalField(max_digits=20, decimal_places=8)  # still open
+    address = models.CharField(max_length=100)
+    is_open = models.BooleanField(default=True)
+    seen_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['price', 'created_at']
+        constraints = [models.UniqueConstraint(fields=['site', 'order_id'], name='one_shared_order_per_order')]
+
+    def __str__(self):
+        return f'SharedOrder({self.side} {self.quantity} {self.base_token} at {self.price} {self.quote_token})'
+
+    @property
+    def side_here(self):
+        """What someone here does to fill it."""
+        return 'buy' if self.side == 'sell' else 'sell'
+
+    @property
+    def total(self):
+        return self.price * self.quantity
+
+
+class SharedMarketTrade(models.Model):
+    """Someone here filling an order on another copy of DeFi Tome."""
+
+    STATUS_ASKED = 'asked'
+    STATUS_COMPLETED = 'completed'
+    STATUS_FAILED = 'failed'
+    STATUS_UNANSWERED = 'unanswered'
+    STATUS_ENDED = 'ended'
+    STATUS_WITHDRAWN = 'withdrawn'
+    STATUS_CHOICES = [
+        (STATUS_ASKED, 'Waiting for the other site'),
+        (STATUS_COMPLETED, 'Completed'),
+        (STATUS_FAILED, 'Refused'),
+        (STATUS_UNANSWERED, 'No answer'),
+        (STATUS_ENDED, 'Did not go through'),
+        (STATUS_WITHDRAWN, 'Withdrawn'),
+    ]
+    # The other site has the signed half, so the trade can still go through.
+    LOOSE_STATUSES = (STATUS_FAILED, STATUS_UNANSWERED)
+
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='shared_market_trades')
+    site = models.CharField(max_length=64)
+    order_id = models.CharField(max_length=36, db_index=True)
+    network_mode = models.CharField(max_length=10)
+    base_token = models.CharField(max_length=255)
+    quote_token = models.CharField(max_length=255)
+    side = models.CharField(max_length=4, choices=LimitOrder.ORDER_SIDE_CHOICES)  # of the person here
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    quantity = models.DecimalField(max_digits=20, decimal_places=8)
+    maker_address = models.CharField(max_length=100)
+    address = models.CharField(max_length=100)
+    half = models.TextField()  # the transaction with the signatures of the person here
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ASKED, db_index=True)
+    txid = models.CharField(max_length=64, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        # Two at once could promise the same coins twice.
+        constraints = [models.UniqueConstraint(
+            fields=['user'], condition=models.Q(status='asked'), name='one_shared_market_trade_at_a_time',
+        )]
+
+    def __str__(self):
+        return f'SharedMarketTrade({self.side} {self.quantity} {self.base_token}, {self.status})'
+
+    @property
+    def total(self):
+        return self.price * self.quantity
+
+    @property
+    def can_withdraw(self):
+        return self.status in self.LOOSE_STATUSES
 
 
 class NFT(models.Model):

@@ -305,6 +305,11 @@ LIGHTNING_MAINNET_LND_PAYOUT_MACAROON = config('LIGHTNING_MAINNET_LND_PAYOUT_MAC
 LIGHTNING_UPKEEP_PERCENT = config('LIGHTNING_UPKEEP_PERCENT', default='1', cast=lambda value: Decimal(value or '1'))
 if not 0 <= LIGHTNING_UPKEEP_PERCENT <= 50:
     raise ImproperlyConfigured('LIGHTNING_UPKEEP_PERCENT must be from 0 to 50.')
+# In memory, as Django does by default, but with room for what strangers send: with the default of
+# 300 entries they could push out what this site has to remember.
+CACHES = {'default': {
+    'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'OPTIONS': {'MAX_ENTRIES': 50_000},
+}}
 # Relays carry offers between copies of DeFi Tome and EvrLight apps: comma-separated wss:// addresses.
 # Empty = the relay EvrLight Desktop uses too. "off" = this site only. Tests never use a public one.
 EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS') or ['wss://nostr4evr.evrmorecoin.org']

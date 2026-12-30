@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from DeFi.models import SwapOffer
-from Listings.models import BalanceLock, LimitOrder, TradingPair
+from Listings.models import BalanceLock, LimitOrder, MarketFillSettlement, SharedMarketTrade, TradingPair
 from User.models import EvrmoreAuthenticationAddress
 from Wallet.addresses import WalletReplaced, store_wallet_address
 from Wallet.asset_creation import _normalized_asset_name
@@ -104,6 +104,25 @@ class ReplaceWalletTests(TestCase):
             replace_wallet(self.user)
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.entropy, OLD_ENTROPY)
+
+    def test_a_trade_with_another_site_blocks_replacement_until_it_is_answered(self):
+        trade = SharedMarketTrade.objects.create(
+            user=self.user, site='ab' * 32, order_id='1', network_mode='testnet', base_token='GOLD', quote_token='EVR',
+            side='buy', price=1, quantity=1, maker_address='other', address=self.old_address, half='aa',
+        )
+        with self.assertRaisesMessage(WalletBusy, 'Wait for your trades in progress to finish.'):
+            replace_wallet(self.user)
+        trade.status = 'unanswered'
+        trade.save()
+        fill = MarketFillSettlement.objects.create(
+            trading_pair=TradingPair.objects.create(base_token='GOLD', quote_token='EVR'),
+            buyer=None, seller=self.user, price=1, quantity=1, status='uncertain',
+        )
+        with self.assertRaisesMessage(WalletBusy, 'Wait for your trades in progress to finish.'):
+            replace_wallet(self.user)
+        fill.status = 'settled'
+        fill.save()
+        replace_wallet(self.user)
 
     def test_a_slow_balance_refresh_cannot_restore_the_old_keys(self):
         stale = UserWallet.objects.get(pk=self.wallet.pk)

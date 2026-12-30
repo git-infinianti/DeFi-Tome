@@ -11,7 +11,7 @@ from hdwallet.entropies import BIP39Entropy
 
 from API.models import MessageChannelPolicy
 from DeFi.models import SwapOffer
-from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
+from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, SharedMarketTrade, StopLossOrder
 from Lightning.models import BitcoinAddress, LightningListing, LightningPurchase, LightningSale, Payout
 from Listings.fills import sync_order_balance_lock
 from Poker.services import wallet_commitments as poker_commitments
@@ -128,7 +128,7 @@ def wallet_commitments(user):
         listing__seller=user, status__in=LightningSale.OPEN_STATUSES,
     ).exists() or LightningPurchase.objects.filter(
         buyer=user, status__in=LightningPurchase.OPEN_STATUSES,
-    ).exists():
+    ).exists() or SharedMarketTrade.objects.filter(user=user, status=SharedMarketTrade.STATUS_ASKED).exists():
         commitments.append('Wait for your trades in progress to finish.')
     if Payout.objects.filter(user=user, status__in=Payout.OPEN_STATUSES).exists():
         commitments.append('Wait until the bitcoin from your sales has been sent to your address.')
