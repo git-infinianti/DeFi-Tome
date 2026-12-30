@@ -39,8 +39,11 @@ def is_serving():
 
 
 def now():
-    """The time for the pets. Outside a web server it only goes as far as the site is known to have run."""
-    if not is_serving():
+    """The time for the pets. It stands still while the game is closed, so nobody loses a quib they can't care for.
+
+    Outside a web server it only goes as far as the site is known to have run.
+    """
+    if not is_serving() or not feature_available('quibloom', site_network()):
         beat = Heartbeat.objects.filter(pk=1).first()
         if beat:
             return min(timezone.now(), beat.beat_at)
