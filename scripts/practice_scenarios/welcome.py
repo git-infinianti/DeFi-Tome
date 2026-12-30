@@ -27,7 +27,10 @@ def run(world):
     from Practice.models import ChainAction
     from Settings.networks import set_site_network
     from Tome.rpc_client import using_network_mode
-    from Welcome import gifts
+    from Wallet.wallet import Wallet
+    from Welcome import gifts, recovery_words
+    from django.contrib.auth.models import User
+    from hdwallet.entropies import BIP39Entropy
 
     node = world.node
     world.operator.user.is_superuser = True
@@ -66,6 +69,23 @@ def run(world):
         call_command('pay_welcome_gifts', network=MODE)
         world.mine()
         check(node.evr(third) == 10, 'someone was paid twice')
+
+        # The gift and EVR from someone else here leave the recovery words locked. A miner's own address opens them.
+        early0 = User.objects.get(username='early0')
+        check(recovery_words.look(early0) == (True, 0), 'the gift opened the recovery words')
+        world.send_evr(world.operator, SimpleNamespace(address=early[0]), Decimal('5'))
+        world.mine()
+        check(recovery_words.look(early0) == (True, 0), 'EVR from someone here opened the recovery words')
+        outside = Wallet(BIP39Entropy.generate(128), network_mode=MODE)
+        stranger = SimpleNamespace(address=outside.get_address(), wif=outside.get_wif())
+        world.send_evr(world.operator, stranger, Decimal('5'))
+        world.mine()
+        world.send_evr(stranger, SimpleNamespace(address=early[0]), Decimal('0.6'))
+        world.mine()
+        check(recovery_words.look(early0) == (True, Decimal('0.6')), f'0.6 from outside: {recovery_words.look(early0)}')
+        world.send_evr(stranger, SimpleNamespace(address=early[0]), Decimal('0.4'))
+        world.mine()
+        check(recovery_words.look(early0)[0] is False, '1 EVR from outside did not open the recovery words')
 
         left, before = node.evr(address), node.evr(world.operator.address)
         world.post(world.operator, 'welcome_pool', {'step': 'take_back'}, expect='on its way')

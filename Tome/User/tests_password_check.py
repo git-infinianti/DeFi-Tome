@@ -22,6 +22,8 @@ SEND = {'currency': 'EVR', 'recipient_address': 'ERecipient', 'amount': '1.5'}
 class PasswordCheckTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user('holder', password=PASSWORD)
+        # An account from before the EVR for new accounts, so its recovery words are not locked.
+        self.user.welcome_gift.delete()
         self.wallet = UserWallet.objects.create(user=self.user, name='Mine', entropy=ENTROPY)
         self.client.force_login(self.user)
         self.phrase_start = f'<span class="word">{Wallet(ENTROPY).get_mnemonic().split()[0]}</span>'

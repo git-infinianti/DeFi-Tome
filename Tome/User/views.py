@@ -26,6 +26,7 @@ from Listings.models import LimitOrder, TradingPair
 from Settings.networks import unfinished
 from Tome.rpc_client import get_current_network_mode
 from Welcome.gifts import needs_filling, pay_soon, pool_here, status_of
+from Welcome.recovery_words import are_locked
 
 
 WALLET_LOGIN_ADDRESS_SESSION_KEY = 'evrmore_wallet_login_address'
@@ -364,6 +365,7 @@ def home(request):
         'network_mode': network_mode,
         'unfinished': unfinished(request.user, network_mode),
         'welcome': status_of(request.user),
+        'words_locked': are_locked(request.user),
         'welcome_needs_filling': request.user.is_staff and needs_filling(),
     })
 

@@ -35,6 +35,18 @@ These also hold after an account is deleted. For that, only keyed hashes of the 
 `DJANGO_SECRET_KEY`: after a change of that key, old mailboxes are not recognized any more. Someone with many real email
 addresses can still get several gifts, so on Mainnet keep only as much in the pool as you are ready to give away.
 
+## Taking it out again
+
+- The smallest amount of EVR that can be sent from any wallet here is 10 (`SMALLEST_WITHDRAWAL` in `Wallet/views.py`). It holds for
+  everyone, on both networks, and also between people here. Other coins and items have no minimum. Because of the network
+  fee, 10 EVR can only leave a wallet that has a little more.
+- An account that got in line can see its recovery words once 1 EVR from outside has arrived, in one payment or several
+  (`Welcome/recovery_words.py`). Outside means that this site has no key for any address that paid. So the gift, and EVR from other
+  accounts, offers or prizes here, don't count. For a Mainnet gift only real EVR counts. Once open, the words stay open.
+  Staff, and accounts that never got in line, are not locked.
+
+Until the words are open, their owner has no copy of the wallet: if this site is lost, so is the wallet. The page says so.
+
 ## Test
 
     cd Tome && python manage.py test Welcome

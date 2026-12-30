@@ -395,7 +395,7 @@
                 <a href="{% url 'backup_wallet' %}" class="management-card-link">
                     <div class="management-card">
                         <h3>Back up wallet</h3>
-                        <p>See the twelve words that restore this wallet</p>
+                        <p>{% if words_locked %}Opens once you put in 1 EVR from outside{% else %}See the twelve words that restore this wallet{% endif %}</p>
                     </div>
                 </a>
                 <a href="{% url 'replace_wallet' %}" class="management-card-link">
@@ -480,7 +480,7 @@
 
         <div class="card">
             <h2>What happens next</h2>
-            <p>You will get an address, which others use to send you things, and twelve recovery words, which restore the wallet. Write the words on paper as soon as the wallet is ready.</p>
+            <p>You will get an address, which others use to send you things, and twelve recovery words, which restore the wallet. {% if words_locked %}You can see the words once you put 1 EVR of your own into the wallet.{% else %}Write the words on paper as soon as the wallet is ready.{% endif %}</p>
             <p class="muted">DeFi Tome is an early version and stores this wallet's keys on its server.{% if user_network_mode == 'mainnet' %} The coins in it are real, so keep only what you need here.{% else %} Use it for practice, not for anything valuable.{% endif %}</p>
         </div>
         {% endif %}

@@ -18,7 +18,7 @@ from User.models import EmailVerification
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
-from . import gifts
+from . import gifts, recovery_words
 from .models import WelcomeGift, WelcomePool
 
 
@@ -289,3 +289,95 @@ class PageTests(WelcomeTestCase):
         gifts.pay()
         self.client.force_login(self.boss)
         self.assertContains(self.client.get(reverse('home')), 'Fill the pool')
+
+
+class RecoveryWordsTests(WelcomeTestCase):
+    """The node is a list of payments: (txid, EVR to the person, the inputs)."""
+
+    def setUp(self):
+        super().setUp()
+        self.anna = self.person('anna')
+        self.address(self.anna, 'annas')
+        self.payments = []
+        self.enterContext(patch('Welcome.recovery_words.call', self.call))
+        self.url = reverse('backup_wallet')
+
+    def address(self, user, name, network='testnet'):
+        WalletAddress.objects.create(
+            wallet=user.user_wallet, network_mode=network, address=name, wif='key', account=0, index=WalletAddress.objects.count(),
+        )
+
+    def call(self, method, *args):
+        if method == 'getaddressdeltas':
+            self.assertEqual(args[0]['addresses'], ['annas'])
+            return [{'txid': txid, 'satoshis': int(evr * 10**8), 'assetName': 'EVR'} for txid, evr, _vin in self.payments] + [
+                {'txid': 'asset', 'satoshis': 10**10, 'assetName': 'APPLES'}]
+        if args[0] == 'before':
+            return {'vout': [{'scriptPubKey': {'addresses': ['stranger']}}, {'scriptPubKey': {'addresses': [self.pool.vault.address]}}]}
+        return {'vin': next(vin for txid, _evr, vin in self.payments if txid == args[0])}
+
+    def is_locked(self, user=None):
+        return recovery_words.look(User.objects.get(pk=(user or self.anna).pk))[0]
+
+    def test_the_gift_and_other_people_here_do_not_open_them(self):
+        self.address(self.person('ben'), 'bens')
+        self.payments = [
+            ('gift', 10, [{'address': self.pool.vault.address}]), ('ben', 50, [{'address': 'bens'}]),
+            ('mixed', 5, [{'address': 'stranger'}, {'address': 'bens'}]), ('hidden', 7, [{'txid': 'before', 'vout': 1}]),
+            ('small', Decimal('0.99999999'), [{'address': 'stranger'}]),
+        ]
+        self.assertEqual(recovery_words.look(self.anna), (True, Decimal('0.99999999')))
+
+    def test_one_evr_from_outside_opens_them_for_good(self):
+        self.payments = [('a', Decimal('0.4'), [{'address': 'stranger'}]), ('b', Decimal('0.6'), [{'txid': 'before', 'vout': 0}])]
+        self.assertFalse(self.is_locked())
+        self.payments = []
+        self.assertFalse(self.is_locked())
+
+    def test_mined_evr_counts(self):
+        self.payments = [('mined', 2, [{'coinbase': '00'}])]
+        self.assertFalse(self.is_locked())
+
+    def test_test_evr_does_not_open_a_wallet_with_real_evr(self):
+        WelcomeGift.objects.filter(user=self.anna).update(network_mode='mainnet')
+        self.payments = [('a', 5, [{'address': 'stranger'}])]
+        with self.assertRaisesMessage(PracticeError, 'Mainnet'):
+            self.is_locked()
+        WalletAddress.objects.filter(address='annas').update(network_mode='mainnet')
+        with using_network_mode('mainnet'):
+            self.assertFalse(self.is_locked())
+
+    def test_older_accounts_and_staff_are_not_locked(self):
+        old = self.person('old')
+        WelcomeGift.objects.filter(user=old).delete()
+        self.assertFalse(self.is_locked(old))
+        self.assertFalse(self.is_locked(self.boss))
+
+    def test_the_page(self):
+        self.client.force_login(self.anna)
+        for send in (lambda: self.client.get(self.url), lambda: self.client.post(self.url, {'confirm_password': 'pw'})):
+            page = send()
+            self.assertContains(page, 'still locked', status_code=403)
+            self.assertNotContains(page, 'abandon', status_code=403)
+        with patch('Welcome.recovery_words.call', side_effect=NodeUnavailable('The node is off.')):
+            self.assertContains(self.client.get(self.url), 'The node is off.', status_code=403)
+        self.payments = [('a', 1, [{'address': 'stranger'}])]
+        self.assertContains(self.client.get(self.url), 'confirm_password')
+        self.assertContains(self.client.post(self.url, {'confirm_password': 'pw'}), 'abandon')
+
+
+class SmallestWithdrawalTests(WelcomeTestCase):
+    def test_nothing_under_ten_evr_is_sent(self):
+        self.client.force_login(self.person('anna'))
+        for name, stand_in in {
+            '_get_user_asset_balances': ({}, None), '_sync_user_evr_balance': Decimal(50 * 10**8), '_get_wallet_profiles': [],
+            '_get_or_create_main_wallet_profile': None, '_get_user_primary_address': 'annas', '_derive_user_wif_for_address': 'key',
+        }.items():
+            self.enterContext(patch(f'Wallet.views.{name}', return_value=stand_in))
+        with patch('Wallet.views.create_and_send_evr_transaction', return_value={'txid': 'x'}) as send:
+            for amount, text in (('9.99999999', 'The smallest amount you can send is 10 EVR.'), ('10', 'Successfully sent')):
+                response = self.client.post(reverse('send_funds'), {
+                    'currency': 'EVR', 'recipient_address': 'there', 'amount': amount, 'confirm_password': 'pw',
+                }, follow=True)
+                self.assertContains(response, text)
+        self.assertEqual([call.kwargs['amount_evr'] for call in send.call_args_list], [10])

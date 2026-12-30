@@ -27,7 +27,7 @@
                 <li title="{{ name|asset_tooltip }}">{{ quantity|amount }} {{ name|market_symbol }}</li>
                 {% endfor %}
             </ul>
-            <p>First <a href="{% url 'backup_wallet' %}">write down your new recovery words</a>. A small network fee is taken from your EVR. If you own a lot, you may need to do this more than once.</p>
+            <p>{% if not words_locked %}First <a href="{% url 'backup_wallet' %}">write down your new recovery words</a>. {% endif %}A small network fee is taken from your EVR. If you own a lot, you may need to do this more than once.</p>
             <form method="post" action="{% url 'replace_wallet' %}">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="move">

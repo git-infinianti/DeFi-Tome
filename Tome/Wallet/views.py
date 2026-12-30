@@ -64,6 +64,7 @@ from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
 from Tome.rpc_client import get_current_network_mode
 from Welcome.gifts import pay_soon
+from Welcome.recovery_words import are_locked, opened_words_required
 from User.password_check import password_required
 from Tome.qr import build_qr_data_uri
 from Media.kubo_api import storage_is_ready
@@ -1219,6 +1220,10 @@ def _get_server_public_ip():
     return None
 
 
+# The least EVR that can be sent from a wallet, wherever it goes. Chosen by the owner of the site.
+SMALLEST_WITHDRAWAL = Decimal(10)
+
+
 # Create your views here.
 @login_required
 def portfolio(request):
@@ -1362,6 +1367,7 @@ def portfolio(request):
         'asset_balance_error': asset_balance_error,
         'recent_asset_issuances': _build_recent_issuance_items(request.user, network_mode),
         'has_bitcoin': bitcoin.is_available(),
+        'words_locked': are_locked(request.user),
         'balance_stamp': _balance_stamp(user_wallet, asset_balances) if user_wallet else '',
     }
     return render(request, 'portfolio/wallet.html', context)
@@ -1881,6 +1887,7 @@ def sync_balance(request):
 
 @login_required
 @never_cache
+@opened_words_required
 @password_required('see your recovery phrase', on_get=True)
 def backup_wallet(request):
     """Allow user to backup their wallet mnemonic"""
@@ -1922,7 +1929,10 @@ def replace_wallet_view(request):
                 replace_wallet(request.user, passphrase=request.POST.get('passphrase', '').strip())
                 messages.success(
                     request,
-                    'You have a new wallet. Write down its recovery words, then move everything over from the old one.',
+                    'You have a new wallet. ' + (
+                        'Now move everything over from the old one.' if are_locked(request.user)
+                        else 'Write down its recovery words, then move everything over from the old one.'
+                    ),
                 )
             except WalletBusy as exc:
                 messages.error(request, f'Your wallet was not replaced. {exc}')
@@ -1948,6 +1958,7 @@ def replace_wallet_view(request):
         'old_contents_error': old_contents_error,
         'network_mode': network_mode,
         'may_be_exposed': wallet_predates_key_protection(user_wallet),
+        'words_locked': are_locked(request.user),
     })
 
 
@@ -2143,6 +2154,9 @@ def send_funds(request):
             return redirect('send_funds')
 
         if currency == 'EVR':
+            if amount_decimal < SMALLEST_WITHDRAWAL:
+                messages.error(request, f'The smallest amount you can send is {SMALLEST_WITHDRAWAL} EVR.')
+                return redirect('send_funds')
             if amount_decimal > evr_balance:
                 messages.error(request, 'Amount exceeds your EVR balance.')
                 return redirect('send_funds')
@@ -2194,6 +2208,7 @@ def send_funds(request):
     return render(request, 'portfolio/send.html', {
         'asset_options': asset_options,
         'evr_balance': evr_balance,
+        'smallest_withdrawal': SMALLEST_WITHDRAWAL,
         'main_profile': main_profile,
         'wallet_profiles': wallet_profiles,
         'wallet_preferences': preferences,

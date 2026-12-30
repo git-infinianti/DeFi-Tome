@@ -190,7 +190,7 @@
         <h2>Get set up in three steps</h2>
         <ol>
             <li><h3>Create your wallet</h3><p>It holds your coins and items. You only need to choose a name.</p><a class="btn btn-primary" href="{% url 'portfolio' %}">Create wallet</a></li>
-            <li><h3>Save your recovery words</h3><p>Twelve words that can restore your wallet. Write them on paper.</p></li>
+            <li><h3>Save your recovery words</h3><p>Twelve words that can restore your wallet. {% if words_locked %}You can see them once you put 1 {{ welcome.coin|default:'EVR' }} of your own into it.{% else %}Write them on paper.{% endif %}</p></li>
             {% if welcome and welcome.state != 'sent' %}<li><h3>Get your {{ welcome.amount|amount }} {{ welcome.coin }}</h3><p>{% if welcome.state == 'email' %}Confirm your email address with the link we sent you. Once you also have a wallet, they arrive by themselves.{% else %}A gift from this site. They arrive by themselves once you have a wallet.{% endif %}</p>{% if welcome.state == 'email' %}<a class="btn" href="{% url 'settings' %}">Send the link again</a>{% endif %}</li>{% elif network_mode == 'mainnet' %}<li><h3>Get some EVR</h3><p>Send EVR to your address. It is real money here, so start small.</p></li>{% else %}<li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>{% endif %}
         </ol>
     </section>

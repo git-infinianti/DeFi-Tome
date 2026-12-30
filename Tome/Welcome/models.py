@@ -46,6 +46,8 @@ class WelcomeGift(models.Model):
     mailbox = models.CharField(max_length=64, blank=True)
     domain = models.CharField(max_length=64, blank=True, db_index=True)
     action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, null=True, related_name='+')
+    # When enough EVR had come in from outside, see recovery_words.py.
+    words_opened_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = NetworkQuerySet.as_manager()
