@@ -41,16 +41,19 @@ class RpcGuardTests(SimpleTestCase):
     def test_broadcast_gates(self, mock_local):
         client = rpc_client.RoutedEvrmoreClient()
         rpc_client.set_active_network_mode('mainnet')
-        for method in ('sendrawtransaction', 'sendtoaddress', 'transferfromaddress', 'issue'):
-            with self.subTest(method=method), self.assertRaises(rpc_client.BroadcastBlockedError):
-                getattr(client, method)('x')
+        with override_settings(MAINNET_BROADCAST_ENABLED=False):
+            for method in ('sendrawtransaction', 'sendtoaddress', 'transferfromaddress', 'issue'):
+                with self.subTest(method=method), self.assertRaises(rpc_client.BroadcastBlockedError):
+                    getattr(client, method)('x')
         client.getblockcount()
         with override_settings(MAINNET_BROADCAST_ENABLED=True):
             client.sendrawtransaction('00')
             with override_settings(CHAIN_BROADCAST_PAUSED=True), self.assertRaises(rpc_client.BroadcastBlockedError):
                 client.sendrawtransaction('00')
-        rpc_client.set_active_network_mode('testnet')
+        # Work that didn't choose a network, such as a background job, never sends real coins.
+        rpc_client.clear_active_network_mode()
         client.sendrawtransaction('00')
+        self.assertEqual([call.args[0] for call in mock_local.call_args_list if call.args[0] == 'testnet'], ['testnet'])
         self.assertEqual(mock_local.return_value.sendrawtransaction.call_count, 2)
 
     @patch('Tome.rpc_client.RoutedEvrmoreClient._get_node_client')

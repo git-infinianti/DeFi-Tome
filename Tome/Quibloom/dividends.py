@@ -22,18 +22,19 @@ from Practice.chain import (
     Party,
     PracticeError,
     call,
-    practice_network,
     spendable_outputs,
     to_amount,
     to_sats,
     user_addresses,
 )
 from Practice.models import ChainAction
+from Settings.networks import site_network
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
 
 from . import coin, proof, upkeep
 from .models import Dividend, DividendShare, Garden
+from .network import on_its_network
 
 
 logger = logging.getLogger(__name__)
@@ -59,13 +60,14 @@ def next_at(garden):
     return garden.next_dividend_at or garden.created_at + every(garden)
 
 
-@practice_network()
 def pay_due(garden=None):
     """Fix the dividends whose date has come, and send what is owed. Safe to run at any time.
 
+    Only for the network that the site is on. The other games go on when it comes back to them.
     Returns how many transactions were sent.
     """
     gardens = Garden.objects.filter(
+        network_mode=site_network(),
         status__in=(Garden.STATUS_OPEN, Garden.STATUS_PAUSED), upkeep_vault__isnull=False,
     ).select_related('upkeep_vault', 'created_by')
     if garden is not None:
@@ -73,14 +75,22 @@ def pay_due(garden=None):
     sent = 0
     for one in gardens:
         try:
-            if _is_uncertain(one):
-                continue
-            if next_at(one) <= timezone.now():
-                _declare(one)
-            while _send(one):
-                sent += 1
+            sent += _pay(one)
         except PracticeError as exc:
             logger.warning('The dividend of Quibloom game %s has to wait: %s', one.pk, exc)
+    return sent
+
+
+@on_its_network
+def _pay(garden):
+    """Returns how many transactions were sent."""
+    if _is_uncertain(garden):
+        return 0
+    if next_at(garden) <= timezone.now():
+        _declare(garden)
+    sent = 0
+    while _send(garden):
+        sent += 1
     return sent
 
 

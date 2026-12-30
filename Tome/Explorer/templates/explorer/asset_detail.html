@@ -76,6 +76,10 @@
             </div>
         </div>
 
+        {% if shown_network %}
+        <p class="alert">This is what {{ shown_network }} records. The site itself is on {{ user_network_display }}.</p>
+        {% endif %}
+
         {% if error_message %}
         <div class="error-message">{{ error_message }}</div>
         {% else %}
@@ -119,9 +123,9 @@
         <div class="card">
             <h2 class="card-title">Buy with Bitcoin</h2>
             {% if lightning_listing %}
-            <p>For sale here from <strong>{{ lightning_listing.price_sats|amount }} sats</strong> each. A sat is a tiny part of a bitcoin. These are test coins, without real value.</p>
+            <p>For sale here from <strong>{{ lightning_listing.price_sats|amount }} sats</strong> each. A sat is a tiny part of a bitcoin. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}These are test coins, without real value.{% endif %}</p>
             {% else %}
-            <p>You have this, and nobody is selling it for Bitcoin yet. These are test coins, without real value.</p>
+            <p>You have this, and nobody is selling it for Bitcoin yet. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}These are test coins, without real value.{% endif %}</p>
             {% endif %}
             <div class="actions">
                 {% if lightning_listing %}<a class="btn btn-primary" href="{% url 'lightning_offer' lightning_listing.token %}">Buy with Bitcoin</a>{% endif %}

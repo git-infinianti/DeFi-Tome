@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import requests
-from e2e_regtest import REAL_POST, check
+from e2e_regtest import MODE, REAL_POST, check
 
 from .pools import PoolCheck
 
@@ -30,12 +30,12 @@ class Play:
     clock = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0) + timedelta(days=1)
 
     def __init__(self, world, garden):
-        from Practice.chain import practice_network
+        from Tome.rpc_client import using_network_mode
         from Quibloom import coin
         from Wallet.rpc import _resolve_burn_address
         self.world, self.node, self.coin, self.garden = world, world.node, coin, garden
         self.name, self.pot = garden.coin, garden.pot.address
-        with practice_network():
+        with using_network_mode(MODE):
             self.burn = _resolve_burn_address('global_burn_address')
 
     def held(self, address):

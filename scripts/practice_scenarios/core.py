@@ -1,14 +1,13 @@
 """The shared part: setup, and atomic transactions with every kind of output."""
 from decimal import Decimal
 
-from e2e_regtest import check
+from e2e_regtest import MODE, check
 
 
 def run(world):
     from Practice.actions import perform
-    from Practice.chain import (
-        AtomicTransaction, PracticeError, balance, practice_network, user_party, vault_party,
-    )
+    from Practice.chain import AtomicTransaction, PracticeError, balance, user_party, vault_party
+    from Tome.rpc_client import using_network_mode
     from Practice.issuer import new_name, new_vault, publish_metadata, treasury_party
 
     node = world.node
@@ -18,7 +17,7 @@ def run(world):
     cid = node.rpc('getassetdata', root)['ipfs_hash']
     check(world.ipfs.json(cid)['symbol'] == root, 'the metadata does not name the asset')
 
-    with practice_network():
+    with using_network_mode(MODE):
         vault = new_vault()
         seller, pot = user_party(world.seller.user), vault_party(vault)
 
@@ -59,7 +58,7 @@ def run(world):
     check(spent == 35 + action.fee_evr + second.fee_evr, f'the seller spent {spent} EVR')
     check(node.asset(issuer.treasury.address, f'{root}!') == 1, 'the owner token was lost')
 
-    with practice_network():
+    with using_network_mode(MODE):
         build = AtomicTransaction(seller)
         build.move(pot, world.seller.address, 'EVR', Decimal('31'))
         try:

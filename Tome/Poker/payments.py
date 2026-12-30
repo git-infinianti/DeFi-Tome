@@ -1,4 +1,4 @@
-"""Entry payments, refunds and prizes for paid poker tables, in test EVR.
+"""Entry payments, refunds and prizes for paid poker tables, in EVR.
 
 Two rules keep anyone from being paid twice. A payment's transaction id is saved
 before it is sent, so an unknown outcome is looked up and never guessed. And a refund
@@ -19,7 +19,6 @@ from Listings.dec_service import (
     _ensure_wallet,
     _next_external_index,
     _primary_address_and_wif,
-    _using_dec_testnet_rpc,
     _wallet_for,
 )
 from Wallet.rpc import (
@@ -40,36 +39,39 @@ from Wallet.rpc import (
     submit_signed_transaction,
 )
 
+from Tome.rpc_client import using_network_mode
+
 from .models import PokerSeat, PokerTable
 
 
 logger = logging.getLogger(__name__)
 
-NETWORK = 'testnet'
 CONFIRMATIONS = 1
 # How long to keep looking for a payment whose outcome is unknown before asking a person.
 GIVE_UP_AFTER = timedelta(hours=1)
 # Long enough for the request that is sending the payment to finish.
 STILL_SENDING = timedelta(minutes=5)
+# How long a sent refund or prize is watched, in case the network loses it.
+WATCH_TIME = timedelta(days=3)
 
 
 class EntryNotSent(Exception):
     """The network certainly does not have this entry payment."""
 
 
-def new_escrow_address():
+def new_escrow_address(network):
     """A fresh address of the site's own wallet that holds one table's entries."""
     wallet = _ensure_wallet(_ensure_system_user())
-    with _using_dec_testnet_rpc():
-        return _ensure_external_address(wallet, NETWORK, _next_external_index(wallet, NETWORK))
+    with using_network_mode(network):
+        return _ensure_external_address(wallet, network, _next_external_index(wallet, network))
 
 
 # ---------- Entries ----------
 
 def prepare_entry(player, table):
     """Build and sign an entry payment without sending it."""
-    with _using_dec_testnet_rpc():
-        address, wif = _primary_address_and_wif(player, NETWORK)
+    with using_network_mode(table.network_mode):
+        address, wif = _primary_address_and_wif(player, table.network_mode)
         payment = create_raw_evr_transaction(
             from_address=address,
             to_address=table.escrow_address.address,
@@ -83,7 +85,7 @@ def send_entry(seat, signed):
     """Send a signed entry once. Raises EntryNotSent only when it definitely was not sent."""
     seats = PokerSeat.objects.filter(pk=seat.pk, entry_status=PokerSeat.ENTRY_SENDING)
     try:
-        with _using_dec_testnet_rpc():
+        with using_network_mode(seat.table.network_mode):
             submit_signed_transaction(signed)
     except BroadcastUncertain:
         logger.warning('Entry payment %s for seat %s has an unknown outcome.', seat.entry_txid, seat.pk)
@@ -161,7 +163,7 @@ def _prepare_payout(seats, address, escrow):
         if needed <= fee:
             break
         fee = needed
-    wif = str(escrow.wif or '').strip() or _wallet_for(escrow.wallet, NETWORK).get_wif_for_address(escrow.address)
+    wif = str(escrow.wif or '').strip() or _wallet_for(escrow.wallet, escrow.network_mode).get_wif_for_address(escrow.address)
     signed = sign_raw_transaction(raw, wif_keys=[wif])
     return {'signed': signed, 'txid': signed_transaction_id(signed), 'amount': amount}
 
@@ -246,6 +248,39 @@ def tables_with_open_payments():
     ).distinct()
 
 
+def _recently_sent():
+    now = timezone.now()
+    return now - WATCH_TIME, now - GIVE_UP_AFTER
+
+
+def tables_to_check():
+    """Tables with open payments, and those whose refund or prize was sent a short while ago."""
+    recently = _recently_sent()
+    watched = PokerTable.objects.filter(entry_evr__gt=0).filter(
+        Q(prize_status=PokerTable.PRIZE_PAID, prize_sent_at__range=recently)
+        | Q(seats__entry_status=PokerSeat.ENTRY_REFUNDED, seats__refund_sent_at__range=recently)
+    )
+    return PokerTable.objects.filter(
+        Q(pk__in=tables_with_open_payments().values('pk')) | Q(pk__in=watched.values('pk')),
+    )
+
+
+def _send_lost_payouts_again(table):
+    """A refund or prize the network lost is due again. It spends the same entries, so it can't be paid twice."""
+    recently = _recently_sent()
+    for seat in table.seats.filter(entry_status=PokerSeat.ENTRY_REFUNDED, refund_sent_at__range=recently):
+        if lookup_transaction(seat.refund_txid) == TRANSACTION_ABSENT:
+            PokerSeat.objects.filter(
+                pk=seat.pk, entry_status=PokerSeat.ENTRY_REFUNDED, refund_txid=seat.refund_txid,
+            ).update(entry_status=PokerSeat.ENTRY_REFUND_DUE, refund_txid='', refund_sent_at=None)
+    if table.prize_status == PokerTable.PRIZE_PAID and recently[0] <= table.prize_sent_at <= recently[1]:
+        if lookup_transaction(table.prize_txid) == TRANSACTION_ABSENT:
+            PokerTable.objects.filter(
+                pk=table.pk, prize_status=PokerTable.PRIZE_PAID, prize_txid=table.prize_txid,
+            ).update(prize_status=PokerTable.PRIZE_DUE, prize_txid='', prize_sent_at=None)
+            table.prize_status = PokerTable.PRIZE_DUE
+
+
 def move_payments_on(table_id):
     """Check, refund and pay whatever this table is waiting for. Safe to run at any time.
 
@@ -255,9 +290,10 @@ def move_payments_on(table_id):
     if table.is_free:
         return ''
     errors = []
-    with _using_dec_testnet_rpc():
+    with using_network_mode(table.network_mode):
         _check_entries(table)
         _check_sent_payouts(table)
+        _send_lost_payouts_again(table)
         owed_back = Q(left_at__isnull=False)
         if table.status == PokerTable.STATUS_CANCELLED:
             owed_back = Q()
@@ -290,7 +326,7 @@ def retry_checked_payouts(table_id):
     """
     table = PokerTable.objects.get(pk=table_id)
     retried = 0
-    with _using_dec_testnet_rpc():
+    with using_network_mode(table.network_mode):
         for seat in table.seats.exclude(refund_txid='').filter(entry_status=PokerSeat.ENTRY_CHECK):
             if lookup_transaction(seat.refund_txid) == TRANSACTION_ABSENT:
                 retried += PokerSeat.objects.filter(
@@ -308,7 +344,7 @@ def release_missing_entry(seat_id):
     seat = PokerSeat.objects.get(pk=seat_id)
     if seat.entry_status != PokerSeat.ENTRY_CHECK or seat.refund_txid:
         raise ValueError('This entry is not waiting to be checked.')
-    with _using_dec_testnet_rpc():
+    with using_network_mode(seat.table.network_mode):
         if lookup_transaction(seat.entry_txid) != TRANSACTION_ABSENT:
             raise ValueError('The network may still have this payment, so it cannot be released.')
     updated = PokerSeat.objects.filter(pk=seat.pk, entry_status=PokerSeat.ENTRY_CHECK, refund_txid='').update(

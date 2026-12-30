@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
-from e2e_regtest import World, configure_django
+from e2e_regtest import MODE, World, configure_django
 
 
 def main():
@@ -36,7 +36,7 @@ def main():
     def look():
         work()
         page = client.get(reverse('available_swap_offers')).content.decode()
-        shown = list(shared_swaps.current('testnet'))
+        shown = list(shared_swaps.current(MODE))
         assert page.count('Offered on another DeFi Tome site') == len(shown)
         return [[swap.item, f'{Decimal(swap.price).normalize():f}', swap.want] for swap in shown]
 

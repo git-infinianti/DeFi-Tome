@@ -24,6 +24,14 @@ SHARED_OFFER_LIFETIME = timedelta(minutes=15)
 OFFER_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 
+def is_available():
+    """Whether pages offer to buy and sell with bitcoin: test bitcoin on testnet, real bitcoin on mainnet.
+
+    Always, because people can buy from sellers elsewhere, or connect their own node, before this site has one.
+    """
+    return True
+
+
 # ---------- For sale ----------
 
 def quantity_range(listing, left):
@@ -56,7 +64,7 @@ def shared_card(shared):
 def current_shared_offers():
     """Offers from other apps that can be bought now, without the ones this site put there itself."""
     now = timezone.now()
-    return SharedOffer.objects.filter(is_open=True, event_at__gte=now - SHARED_OFFER_LIFETIME).exclude(
+    return SharedOffer.objects.here().filter(is_open=True, event_at__gte=now - SHARED_OFFER_LIFETIME).exclude(
         expires_at__lte=now,
     ).exclude(offer_id__in=LightningListing.objects.values('offer_id')).exclude(
         offer_id__in=LightningSale.objects.values('offer_id'),
@@ -74,7 +82,9 @@ def shared_cards(asset=None):
 
 def for_sale(user, asset=None, own=False):
     """Offers to buy with bitcoin, newest first. A person's own are left out unless asked for."""
-    listings = LightningListing.objects.filter(status=LightningListing.STATUS_ACTIVE).select_related('seller').defer(
+    if not is_available():
+        return []
+    listings = LightningListing.objects.here().filter(status=LightningListing.STATUS_ACTIVE).select_related('seller').defer(
         'refund_key', 'nostr_key',
     )
     if asset:
@@ -117,7 +127,7 @@ def coins(user):
 def trade_context(user, asset):
     """How to buy and sell one coin or item for bitcoin, or None when it can't be traded that way."""
     name = normalize_asset_name(asset)
-    if not can_be_sold(name):
+    if not is_available() or not can_be_sold(name):
         return None
     cards = cheapest_first(for_sale(user, name))
     return {'asset': name, 'best': cards[0] if cards else None, 'count': len(cards)}
@@ -134,15 +144,19 @@ def with_swaps(swap_offers, cards, shared=()):
 
 
 def own_listings(user):
-    return LightningListing.objects.filter(seller=user).defer('refund_key', 'nostr_key')[:PAGE_SIZE]
+    if not is_available():
+        return []
+    return LightningListing.objects.here().filter(seller=user).defer('refund_key', 'nostr_key')[:PAGE_SIZE]
 
 
 def own_trades(user):
     """What someone bought and sold for bitcoin, also when it is still under way."""
+    if not is_available():
+        return []
     trades = [{'purchase': record, 'record': record, 'at': record.created_at} for record in (
-        LightningPurchase.objects.filter(buyer=user)[:PAGE_SIZE]
+        LightningPurchase.objects.here().filter(buyer=user)[:PAGE_SIZE]
     )]
     trades += [{'sale': record, 'record': record, 'at': record.created_at} for record in (
-        LightningSale.objects.filter(listing__seller=user)[:PAGE_SIZE]
+        LightningSale.objects.here().filter(listing__seller=user)[:PAGE_SIZE]
     )]
     return trades

@@ -54,14 +54,9 @@ compromised staff account, dishonest operator.
 | 13 | Hostile metadata or uploads | Templates escape output, schema checks, 2 MB preview cap | Uploads are public on IPFS for good; tell users | Low |
 | 14 | Internal details in error messages shown to users | None | Many views show the raw exception; log it instead | Low |
 | 15 | Taken-over Google or Discord account opens a DeFi Tome account | Spending and the recovery phrase still need the DeFi Tome password. Connecting or removing a provider needs it too, and a matching email never joins accounts. Two-step sign-in, when on, asks for its code here too | Without two-step sign-in, the thief can see balances and history. Staff who connect a provider rely on its security for the admin | Medium |
-| 16 | The site holds bitcoin from sales until sellers move it | Each balance is worked out from finished sales minus payouts. A payout goes only to the seller's own wallet address, is signed and saved before it is sent, and only that transaction is ever repeated, so it cannot be paid twice | Whoever controls the server can use the payout key to empty the node's coins outside channels. Sellers rely on the operator to keep enough there | High if used with real value; test bitcoin only |
-
-## Out of scope
-
-The practice area (pools, lending, savings, price reports) moves real test coins but is
-testnet only. The site holds the keys of every vault, and it alone enforces loan limits
-and maturity dates, so a taken-over server could empty them. See
-[PRACTICE_AREA.md](PRACTICE_AREA.md) before considering anything of value.
+| 16 | The site holds bitcoin from sales until sellers move it | Each balance is worked out from finished sales minus payouts. A payout goes only to the seller's own wallet address, is signed and saved before it is sent, and only that transaction is ever repeated, so it cannot be paid twice | Whoever controls the server can use the payout key to empty the node's coins outside channels. Sellers rely on the operator to keep enough there | High, because it is real bitcoin on Mainnet |
+| 17 | Pools, loans, savings and games hold people's coins at addresses whose keys the site has | The keys are encrypted, each part has its own address, and what is there is always read from the network | The site alone enforces loan limits and dates, so a taken-over server could empty them all. See [PRACTICE_AREA.md](PRACTICE_AREA.md) | Critical |
+| 18 | A wrong or hijacked price empties a lending market | Only people given the permission can report prices, and old reports are not used | One reporter is trusted for 24 hours. Lenders bear the loss | High |
 
 ## Review triggers
 

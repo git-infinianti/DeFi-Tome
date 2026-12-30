@@ -15,6 +15,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from Media.asset_metadata import fetch_metadata_json
+from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import TRANSACTION_ABSENT, lookup_transaction
 
 from .actions import perform, undo_for
@@ -100,7 +101,7 @@ def combine(reports):
 def live_reports(coin=None):
     """The newest unexpired report of each active source, by coin."""
     reports = PriceReport.objects.filter(
-        source__is_active=True, expires_at__gt=timezone.now(),
+        source__network_mode=get_current_network_mode(), source__is_active=True, expires_at__gt=timezone.now(),
     ).exclude(action__status=ChainAction.STATUS_FAILED).select_related('source')
     if coin:
         reports = reports.filter(coin=coin)
@@ -120,6 +121,24 @@ def trusted_price(coin):
     return price
 
 
+def price_range(coin):
+    """The lowest and highest combined price of a coin over the last 24 hours, for new loans.
+
+    A loan has to be covered at both. So a wrong or stolen report can't empty a lending pot at once,
+    and there is a day to notice it.
+    """
+    if coin == EVR:
+        return Decimal(1), Decimal(1)
+    now = timezone.now()
+    reports = _reports().filter(coin=coin, expires_at__gt=now).exclude(
+        action__status=ChainAction.STATUS_FAILED,
+    ).select_related('source')
+    known = [change.price for change in combined_history(reports, now) if change.price is not None]
+    # Raises when there is no price now.
+    known.append(trusted_price(coin))
+    return min(known), max(known)
+
+
 def live_pool_price(coin):
     from .pools import pool_price
     return pool_price(coin)
@@ -127,12 +146,16 @@ def live_pool_price(coin):
 
 def _pool_coins():
     """Coins that can be swapped for EVR."""
-    pairs = TokenPool.objects.filter(Q(coin_a=EVR) | Q(coin_b=EVR)).values_list('coin_a', 'coin_b')
+    pairs = TokenPool.objects.here().filter(Q(coin_a=EVR) | Q(coin_b=EVR)).values_list('coin_a', 'coin_b')
     return {coin for pair in pairs for coin in pair if coin != EVR}
 
 
+def _reports():
+    return PriceReport.objects.filter(source__network_mode=get_current_network_mode())
+
+
 def _reported_coins():
-    return set(PriceReport.objects.order_by().values_list('coin', flat=True).distinct())
+    return set(_reports().order_by().values_list('coin', flat=True).distinct())
 
 
 def list_prices():
@@ -146,14 +169,14 @@ def list_prices():
 
 def suggested_coins():
     """Coins of the practice area that a price would be useful for."""
-    coins = _reported_coins() | _pool_coins() | set(LendingMarket.objects.values_list('coin', flat=True))
+    coins = _reported_coins() | _pool_coins() | set(LendingMarket.objects.here().values_list('coin', flat=True))
     return sorted(coins - {EVR})
 
 
 # ---------- Sources ----------
 
 def active_source(user):
-    return PriceSource.objects.filter(reporter=user, is_active=True).select_related('open_action').first()
+    return PriceSource.objects.here().filter(reporter=user, is_active=True).select_related('open_action').first()
 
 
 def _refuse_second_source(user):
@@ -169,7 +192,7 @@ def register_source(user, name, description=''):
         raise PracticeError('Give the price source a name of up to 60 characters.')
     if len(description) > 500:
         raise PracticeError('Use up to 500 characters for the description.')
-    if PriceSource.objects.filter(name__iexact=name).exists():
+    if PriceSource.objects.here().filter(name__iexact=name).exists():
         raise PracticeError('Another price source already has that name. Choose a different one.')
     _refuse_second_source(user)
     issuer = require_issuer()
@@ -307,7 +330,7 @@ def combined_history(reports, now):
 
 def coin_history(coin, limit=100):
     """The newest reports of a coin, and how the combined price changed over that time."""
-    reports = PriceReport.objects.filter(coin=coin).select_related('source', 'action')
+    reports = _reports().filter(coin=coin).select_related('source', 'action')
     shown = list(reports[:limit])
     if not shown:
         return [], []

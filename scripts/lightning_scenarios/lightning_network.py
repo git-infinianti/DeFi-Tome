@@ -72,6 +72,7 @@ class LightningNode:
         self.rest, self.grpc, self.peer = _free_ports(3)
         self.url = f'https://127.0.0.1:{self.rest}'
         self.certificate_path = self.folder / 'tls.cert'
+        self.fee_url = ''
         self.process = None
         self.macaroon_hex = ''
 
@@ -85,6 +86,8 @@ class LightningNode:
             '--bitcoin.node=btcd', f'--btcd.rpchost=127.0.0.1:{network.rpc_port}', '--btcd.rpcuser=test',
             f'--btcd.rpcpass={network.password}', f'--btcd.rpccert={network.folder / "btcd.cert"}',
         ]
+        if self.fee_url:
+            bitcoin.append(f'--fee.url={self.fee_url}')
         self.process = network.run(f'{self.name}.log', [
             network.lnd_dir / 'lnd', f'--lnddir={self.folder}', '--noseedbackup', f'--alias={self.name}',
             f'--rpclisten=127.0.0.1:{self.grpc}', f'--restlisten=127.0.0.1:{self.rest}',

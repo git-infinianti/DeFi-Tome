@@ -10,6 +10,7 @@
     const upkeep = document.getElementById('quib-upkeep');
     const rows = [...buyForm.querySelectorAll('[data-item]')];
     const coin = root.dataset.coin;
+    const evr = root.dataset.evr;
     const wasSettingUp = root.dataset.status === 'setting_up';
     const isOpen = root.dataset.status === 'open';
     const RETRY_MS = 20000;
@@ -57,9 +58,9 @@
             place.textContent = what === 'upkeep' && fromEarnedButton() ? 'From your wallet, you pay the network fee.' : 'You pay the network fee.';
         } else if (canPay(what)) {
             const from = what === 'upkeep' && fromEarnedButton() ? 'Network fee from your wallet' : 'Network fee';
-            place.textContent = `${from}: about ${plain(fees[what])} test EVR, paid by you.`;
+            place.textContent = `${from}: about ${plain(fees[what])} ${evr}, paid by you.`;
         } else {
-            place.textContent = `You need about ${plain(fees[what])} test EVR for the network fee, and you have ${plain(fees.wallet_evr)}. `;
+            place.textContent = `You need about ${plain(fees[what])} ${evr} for the network fee, and you have ${plain(fees.wallet_evr)}. `;
             const link = document.createElement('a');
             link.href = root.dataset.receive;
             link.textContent = 'Receive some first';

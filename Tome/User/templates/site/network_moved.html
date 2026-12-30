@@ -1,0 +1,13 @@
+{% extends "site/base.html" %}
+
+{% block title %}The site changed networks{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="page-head"><div>
+        <h1>Nothing was sent</h1>
+        <p class="lead">This site moved to {{ user_network_display }} after you opened that page. {% if user_network_mode == 'mainnet' %}Coins are real now{% else %}It uses test coins now{% endif %}, so open the page again and check what you are about to do.</p>
+    </div></div>
+    <p class="page-actions"><a class="btn" href="{{ request.get_full_path }}">Open the page again</a><a class="btn btn-secondary" href="{% url 'home' %}">Home</a></p>
+</div>
+{% endblock %}

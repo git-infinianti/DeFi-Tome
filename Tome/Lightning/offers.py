@@ -11,10 +11,11 @@ import unicodedata
 
 import coincurve
 
+from Tome.rpc_client import get_current_network_mode
+
 from . import chain, nostr
 from .errors import LightningError
 
-NETWORK = 'testnet'
 PROTOCOL_VERSION = 3
 SATS_PER_BTC = 100_000_000
 FEE_TYPE = 'absolute'
@@ -41,7 +42,6 @@ NUMBER_FIELDS = (
     'asset_min_amount', 'asset_max_amount', 'fee', 'rate_asset_per_btc', 'evr_bundle_amount', 'rate_evr_per_btc',
 )
 REQUEST_FIELDS = ('offer_id', 'asset_amount', 'hash', 'script_address', 'pubkey', 'timelock')
-SCRIPT_ADDRESS = re.compile(r'2[1-9A-HJ-NP-Za-km-z]{33,34}')
 
 
 def _js_number(value):
@@ -80,7 +80,7 @@ def _is_curve_key(value):
 
 
 def _check_common(data, what):
-    if data.get('network') != NETWORK:
+    if data.get('network') != get_current_network_mode():
         raise LightningError(f'{what} is for another network.')
     version = data.get('buyer_protocol_version')
     if not _is_whole(version) or version != PROTOCOL_VERSION:
@@ -108,7 +108,7 @@ def offer_content(listing):
         'rate_asset_per_btc': _js_number(SATS_PER_BTC / listing.price_sats),
         'evr_bundle_amount': _js_number(bundle),
         'rate_evr_per_btc': _js_number(bundle * SATS_PER_BTC),
-        'network': NETWORK,
+        'network': get_current_network_mode(),
         'buyer_protocol_version': PROTOCOL_VERSION,
     }
 
@@ -190,7 +190,7 @@ def request_message(purchase):
         'script_address': purchase.lock_address,
         'pubkey': purchase.buyer_pubkey,
         'timelock': purchase.timelock,
-        'network': NETWORK,
+        'network': get_current_network_mode(),
         'buyer_protocol_version': PROTOCOL_VERSION,
     }, separators=(',', ':'))
 
@@ -211,7 +211,7 @@ def parse_request(text):
     if not nostr.is_hex(request.get('hash'), 64) or int(request['hash'], 16) == 0:
         raise LightningError('That request has no valid payment hash.')
     address = request.get('script_address')
-    if not isinstance(address, str) or not SCRIPT_ADDRESS.fullmatch(address):
+    if not isinstance(address, str) or not chain.is_lock_address(address):
         raise LightningError('That request has no valid lock address.')
     if not _is_whole(request.get('timelock')) or not 1 <= request['timelock'] <= MAX_TIMELOCK:
         raise LightningError('That request has no valid time limit.')

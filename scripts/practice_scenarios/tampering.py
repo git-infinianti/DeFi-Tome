@@ -10,7 +10,7 @@ There one wallet signs everything. Here the site and a visitor sign one transact
 """
 from decimal import Decimal
 
-from e2e_regtest import check
+from e2e_regtest import BURN_ADDRESS, MODE, check
 
 TRANSFER = '65767274'  # evrt
 ISSUE_UNIQUE_COST = 5 * 10 ** 8
@@ -18,7 +18,8 @@ ISSUE_UNIQUE_COST = 5 * 10 ** 8
 
 def run(world):
     from Practice.actions import perform
-    from Practice.chain import AtomicTransaction, practice_network, to_sats, user_party, vault_party
+    from Practice.chain import AtomicTransaction, to_sats, user_party, vault_party
+    from Tome.rpc_client import using_network_mode
     from Practice.issuer import new_name, new_vault, treasury_party
     from Wallet.rpc import sign_raw_transaction
 
@@ -60,7 +61,7 @@ def run(world):
             return transfers
         return change
 
-    with practice_network():
+    with using_network_mode(MODE):
         person, vault = user_party(seller.user), new_vault()
         pot, treasury = vault_party(vault), treasury_party(issuer)
         fill = AtomicTransaction(person)
@@ -103,7 +104,7 @@ def run(world):
             return change
 
         cost = 'bad-txns-issue-unique-asset-burn-outpoints-not-found'
-        for change in (burned(difference=-10 ** 7), burned('n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP')):
+        for change in (burned(difference=-10 ** 7), burned(BURN_ADDRESS)):
             refuses(ticket(change), cost)
 
         build = Changed(person)

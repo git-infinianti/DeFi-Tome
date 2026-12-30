@@ -9,7 +9,7 @@ their sum, so that a proof can show it.
     [time, 'hatched', seconds]                             the days that come with a new quib
     [time, 'paid', seconds, period, count, amount, txid]   txid is '' for a payment from earned coins
     [time, 'still', seconds, why]                          time stood still: 'pause', 'outage' or 'out'
-    [time, 'held', seconds]                                more time, because the fund owes the player
+    [time, 'held', seconds]                                more time, because the fund owes the player or nobody could pay
 
 The same clock as for the pet counts. Call these with a locked keeper, inside a transaction.
 """
@@ -21,6 +21,7 @@ from django.db import transaction
 from . import game, options, proof, uptime
 from .care import DAY, Pet
 from .models import ProofEntry, Quib, Upkeep
+from .network import evr_name
 
 # How many days each period has.
 PERIODS = {'day': 1, 'week': 7, 'month': 30, 'year': 365}
@@ -54,7 +55,7 @@ def goes_to_fund(garden):
 
 
 def coin_name(garden):
-    return 'test EVR' if coin_of(garden) == 'EVR' else garden.coin_name
+    return evr_name(garden.network_mode) if coin_of(garden) == 'EVR' else garden.coin_name
 
 
 def can_use_earned(garden):
@@ -109,7 +110,7 @@ def stood_still(quib, now, since, why):
 
 
 def hold(quib, now):
-    """Give one more day from now, because the fund cannot pay what the player earned."""
+    """Give one more day from now, because the fund cannot pay what the player earned, or nobody can pay upkeep."""
     more = now + DAY - leaves_at(quib)
     if more > 0:
         add_time(quib, [now, 'held', more])
@@ -171,7 +172,7 @@ def quote(keeper, quib, period, count):
 def pay_from_earned(garden, user, period, count):
     """Pay with coins that were earned and not collected yet. Nothing is sent. Returns the Upkeep."""
     if not can_use_earned(garden):
-        raise game.GameError('Upkeep is paid in test EVR, from your wallet.')
+        raise game.GameError(f'Upkeep is paid in {evr_name(garden.network_mode)}, from your wallet.')
     uptime.ensure()
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)

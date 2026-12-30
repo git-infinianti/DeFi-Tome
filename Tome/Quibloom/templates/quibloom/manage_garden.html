@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}Manage {{ garden.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
@@ -15,14 +15,14 @@
             <a class="btn" href="{% url 'quibloom' garden.pk %}">Play</a>
         </div>
     </div>
-    {% if is_down %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>The game can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
+    {% if is_down %}<div class="warning-box" role="alert"><h3>The network can't be reached</h3><p>The game can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}
 
     <div class="quib-columns">
         <section class="panel">
             <h2>Coin and fund</h2>
             <dl class="quib-facts">
-                <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network=testnet">{{ garden.coin }}</a>{% endif %}</dd></div>
+                <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network={{ garden.network_mode }}">{{ garden.coin }}</a>{% endif %}</dd></div>
                 {% if supply and supply.supply is not None %}
                 <div><dt>There are</dt><dd>{{ supply.supply|amount }} {{ coin }}</dd></div>
                 <div><dt>More of it later</dt><dd>{% if supply.reissuable %}Can be made{% else %}Can never be made{% endif %}</dd></div>
@@ -32,7 +32,7 @@
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
                 {% if garden.rules.burn_percent %}<div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>{% endif %}
                 <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ upkeep_coin }}</dd></div>
-                {% if dividends %}<div><dt>Kept for dividends</dt><dd>{{ stats.upkeep_held|amount }} test EVR</dd></div>{% endif %}
+                {% if dividends %}<div><dt>Kept for dividends</dt><dd>{{ stats.upkeep_held|amount }} {% evr %}</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
                 <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>
@@ -61,8 +61,8 @@
             <p class="muted">Upkeep goes to everyone who holds {{ coin }}, by how much they hold. It is sent by itself when someone visits the game after the date.</p>
             <dl class="quib-facts">
                 <div><dt>Next dividend</dt><dd>{{ dividends.next|date:"F j, Y" }}</dd></div>
-                <div><dt>Paid so far</dt><dd>{{ dividends.paid|amount }} test EVR</dd></div>
-                {% if dividends.waiting %}<div><dt>Too small to send yet</dt><dd>{{ dividends.waiting|amount }} test EVR</dd></div>{% endif %}
+                <div><dt>Paid so far</dt><dd>{{ dividends.paid|amount }} {% evr %}</dd></div>
+                {% if dividends.waiting %}<div><dt>Too small to send yet</dt><dd>{{ dividends.waiting|amount }} {% evr %}</dd></div>{% endif %}
             </dl>
             {% include "quibloom/_dividends.html" %}
         </section>
@@ -71,7 +71,7 @@
         <section class="panel" id="make-more">
             <h2>Make more {{ coin }}</h2>
             {% if supply.can_make_more %}
-            <p class="muted">All of it goes in the reward fund. It costs {{ supply.cost|amount }} test EVR each time, which the network destroys, and a network fee of about {{ supply.fee|amount }}.</p>
+            <p class="muted">All of it goes in the reward fund. It costs {{ supply.cost|amount }} {% evr %} each time, which the network destroys, and a network fee of about {{ supply.fee|amount }}.</p>
             <form method="post">
                 {% csrf_token %}
                 <div class="form-group">

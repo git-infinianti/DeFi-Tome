@@ -22,8 +22,8 @@
             <textarea name="description" id="description" rows="3" maxlength="500"></textarea>
             <small>This is stored with your channel on the network, and can't be changed.</small>
         </div>
-        <p>Evrmore charges 100 EVR to create a channel. It comes from your own test wallet, plus a small network fee. The channel is sent to your wallet. Keep it there, because only its holder can report.</p>
-        <button type="submit" class="btn">Create it for 100 test EVR</button>
+        <p>Evrmore charges 100 EVR to create a channel. It comes from your own wallet, plus a small network fee. The channel is sent to your wallet. Keep it there, because only its holder can report.</p>
+        <button type="submit" class="btn">Create it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
     </form>
 </section>
 {% endif %}

@@ -79,7 +79,7 @@
             <tbody>
             {% for loan in ended_loans %}
                 <tr>
-                    <td><a href="{% url 'transaction_detail' loan.close_action.txid %}?network=testnet">{{ loan.ticket_asset }}</a></td>
+                    <td><a href="{% url 'transaction_detail' loan.close_action.txid %}">{{ loan.ticket_asset }}</a></td>
                     <td>{{ loan.collateral_amount|amount }} {{ loan.collateral_coin|market_symbol }}</td>
                     <td>{% if loan.status == 'liquidated' %}Unsafe, paid off by someone else{% else %}Paid back{% endif %}</td>
                 </tr>

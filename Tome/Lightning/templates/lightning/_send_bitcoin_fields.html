@@ -1,6 +1,6 @@
-{{ form.form_id }}
+{% load site_tags %}{{ form.form_id }}{{ form.fee_rate }}
 {% if form.address %}{% include "lightning/_field.html" with field=form.address %}{% endif %}
 {% include "lightning/_field.html" with field=form.sats %}
 <div class="form-group"><label>{{ form.everything }} {{ form.everything.label }}</label></div>
-<p class="muted">A small network fee is added, usually a few hundred sats.</p>
+{% if fee_rate %}<p class="muted">The Bitcoin network fee is {{ fee_rate|amount }} sats per byte right now: about {{ usual_fee|amount }} sats for most payments, and more if your bitcoin came in many small parts. It is paid on top.</p>{% else %}<p class="alert alert-warning">{{ fee_problem }}</p>{% endif %}
 {% include "site/password_field.html" %}

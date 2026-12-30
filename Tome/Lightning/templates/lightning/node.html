@@ -11,7 +11,7 @@
     <dl class="lightning-facts">
         {% if info %}
         <div><dt>Name</dt><dd>{{ info.name|default:"No name" }}</dd></div>
-        <div><dt>Bitcoin network</dt><dd>{{ info.network }}, a test network</dd></div>
+        <div><dt>Bitcoin network</dt><dd>{{ info.network }}{% if user_network_mode == 'mainnet' %}, with real bitcoin{% else %}, a test network{% endif %}</dd></div>
         {% elif node.name %}
         <div><dt>Name</dt><dd>{{ node.name }}</dd></div>
         {% endif %}
@@ -59,7 +59,7 @@
             <li>It can't send your bitcoin anywhere.</li>
             <li>Never paste the admin macaroon, because that one can spend.</li>
         </ul>
-        <p class="muted">The node has to run on a Bitcoin test network. We check that, and that it answers, before anything is saved. The key is stored encrypted.</p>
+        <p class="muted">The node has to run on {% if user_network_mode == 'mainnet' %}the main Bitcoin network{% else %}a Bitcoin test network{% endif %}. We check that, and that it answers, before anything is saved. The key is stored encrypted.</p>
     </section>
 </div>
 {% endif %}

@@ -8,19 +8,19 @@
     </div>
     <div class="swap-visual">
         <div class="token-box">
-            {% if trade.purchase %}<div class="token-amount">{{ record.sats|amount }}</div><div class="token-symbol">sats of test bitcoin</div>
+            {% if trade.purchase %}<div class="token-amount">{{ record.sats|amount }}</div><div class="token-symbol">sats of {% if record.network_mode != 'mainnet' %}test {% endif %}bitcoin</div>
             {% else %}<div class="token-amount">{{ record.quantity|amount }}</div><div class="token-symbol" title="{{ record.asset_name|asset_tooltip }}">{{ record.asset_name|market_symbol }}</div>{% endif %}
             <div class="role-label">{% if record.status == 'completed' %}You gave{% else %}You give{% endif %}</div>
         </div>
         <div class="token-box">
             {% if trade.purchase %}<div class="token-amount">{{ record.quantity|amount }}</div><div class="token-symbol" title="{{ record.asset_name|asset_tooltip }}">{{ record.asset_name|market_symbol }}</div>
-            {% else %}<div class="token-amount">{{ record.sats|amount }}</div><div class="token-symbol">sats of test bitcoin</div>{% endif %}
+            {% else %}<div class="token-amount">{{ record.sats|amount }}</div><div class="token-symbol">sats of {% if record.network_mode != 'mainnet' %}test {% endif %}bitcoin</div>{% endif %}
             <div class="role-label">{% if record.status == 'completed' %}You got{% else %}You get{% endif %}</div>
         </div>
     </div>
     {% if trade.sale and record.upkeep_sats %}<p class="muted">{{ record.upkeep_sats|amount }} sats of this pay for running the site's Lightning node.</p>{% endif %}
     {% if record.error %}<p class="alert alert-warning">{{ record.error }}</p>{% endif %}
     {% if trade.purchase %}<a class="btn" href="{% url 'lightning_purchase' record.token %}">{% if record.is_open %}Continue{% else %}Details{% endif %}</a>
-    {% elif record.funding_txid %}<a class="btn" href="{% url 'transaction_detail' record.funding_txid %}?network=testnet">View on the network</a>{% endif %}
+    {% elif record.funding_txid %}<a class="btn" href="{% url 'transaction_detail' record.funding_txid %}?network={{ record.network_mode }}">View on the network</a>{% endif %}
 </div>
 {% endwith %}

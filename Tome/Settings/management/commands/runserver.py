@@ -28,6 +28,8 @@ class Command(RunserverCommand):
         # The pets have to know that players can visit, even before anybody does.
         from Quibloom import uptime
         uptime.start()
+        from Settings.jobs import start_in_background as start_jobs
+        start_jobs()
         super().inner_run(*args, **options)
 
     def update_database(self):

@@ -16,8 +16,9 @@ from lightning_scenarios.trades import ASSET, until
 def run(world):
     from django.conf import settings
     from django.core.cache import cache
+    from Lightning import lnd
     node = world.lightning.seller
-    names = ('LIGHTNING_LND_WALLET_MACAROON', 'LIGHTNING_LND_PAYOUT_MACAROON')
+    names = tuple(lnd.setting_name(name) for name in ('WALLET_MACAROON', 'PAYOUT_MACAROON'))
     kept = {name: getattr(settings, name) for name in names}
     for name, calls in zip(names, (WALLET_CALLS, PAYOUT_CALLS)):
         setattr(settings, name, node.bake(*(f'uri:{call}' for call in calls)))
@@ -70,7 +71,7 @@ def _not_collected(world, listing):
         until(purchase.sale, 'locked')
         world.mine(112)
         until(purchase.sale, 'refunding')
-        world.mine(2)
+        world.mine(3)
         until(purchase.sale, 'refunded')
     check(payment.result()['status'] == 'FAILED', 'the payment did not go back')
     check(world.node.asset(world.seller.address, ASSET) == before, 'the asset did not come back')
@@ -98,8 +99,8 @@ def _sold_and_paid_out(world, listing, node):
     page, move = reverse('my_swap_history'), reverse('lightning_payout')
     check('<strong>6,931</strong> sats' in client.get(page).content.decode(), 'the page shows another balance')
     # Nobody else can move it. The site has no coins outside its channel yet, so nor can the seller.
-    world.client(world.buyer).post(move, {'fee': '1000'})
-    client.post(move, {'fee': '1000'})
+    world.client(world.buyer).post(move, {'fee': '100000'})
+    client.post(move, {'fee': '100000'})
     check(not Payout.objects.exists() and earnings.balance(person) == 6931, 'the balance changed')
 
     address = node.cli('newaddress', 'p2wkh')['address']

@@ -14,7 +14,7 @@
     </ol>
     <details>
         <summary>Which app can I pay with?</summary>
-        <p>For now, a Lightning wallet that is set to the Bitcoin test network. This way of paying is made for any Lightning wallet, and also for Cash App, but Cash App only works with real bitcoin. It can't be used here while this site runs on test coins.</p>
+        <p>{% if user_network_mode == 'mainnet' %}Any wallet that can pay a Lightning invoice. The payment can wait for a while before it goes through, so choose an app that stays reachable, and don't pay twice.{% else %}For now, a Lightning wallet that is set to the Bitcoin test network. This way of paying is made for any Lightning wallet, and also for Cash App, but Cash App only works with real bitcoin. It can't be used here while this site runs on test coins.{% endif %}</p>
     </details>
 </section>
 

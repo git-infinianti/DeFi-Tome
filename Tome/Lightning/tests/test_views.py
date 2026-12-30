@@ -20,7 +20,7 @@ from Lightning.models import LightningListing, LightningNode, LightningPurchase,
 from Listings.models import TradingPair
 from Practice.chain import NodeUnavailable
 from Quibloom.test_game import open_garden
-from Settings.models import UserProfile
+from Settings.networks import set_site_network
 from Tome.rpc_client import get_active_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import TrackedAsset, TrackedAssetHolding, UserWallet
@@ -184,13 +184,38 @@ class OfferTests(PageTestCase):
         self.client.post(self.offer_url(), {'quantity': 2})
         self.buy.assert_called_once()
 
-    def test_always_uses_the_test_network(self):
-        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+    def test_buying_happens_on_the_network_of_the_site(self):
+        real = self.make_listing(network_mode='mainnet')
+        self.sign_in(self.ben)
+        for network, here, elsewhere in (('testnet', self.listing, real), ('mainnet', real, self.listing)):
+            set_site_network(network)
+            purchase, networks = self.make_purchase(network_mode=network), []
+            self.buy.side_effect = lambda *args: networks.append(get_active_network_mode()) or purchase
+            self.client.post(self.offer_url(here), {'quantity': 1})
+            self.assertEqual(networks, [network])
+            for ask in (self.client.get, self.client.post):
+                self.assertEqual(ask(self.offer_url(elsewhere), {'quantity': 1}).status_code, 404)
+
+    def test_a_purchase_can_be_seen_through_after_the_site_switched(self):
         self.sign_in(self.ben)
         purchase, networks = self.make_purchase(), []
-        self.buy.side_effect = lambda *args: networks.append(get_active_network_mode()) or purchase
-        self.client.post(self.offer_url(), {'quantity': 1})
+        set_site_network('mainnet')
+        self.step.side_effect = lambda record: networks.append(get_active_network_mode())
+        self.assertContains(
+            self.client.get(reverse('lightning_purchase', args=[purchase.token])), 'Only test coins are used here',
+        )
+        self.client.post(reverse('lightning_purchase_status', args=[purchase.token]))
         self.assertEqual(networks, ['testnet'])
+
+    def test_pages_say_when_the_bitcoin_is_real(self):
+        set_site_network('mainnet')
+        self.listing = self.make_listing(network_mode='mainnet')
+        self.sign_in(self.ben)
+        for url in (self.offer_url(), reverse('lightning_sell'), reverse('lightning_node')):
+            page = self.client.get(url)
+            self.assertContains(page, 'This is real bitcoin and real EVR')
+            self.assertNotContains(page, 'test EVR')
+            self.assertNotContains(page, 'test network')
 
     def test_quantity_has_to_fit(self):
         self.sign_in(self.ben)
@@ -394,7 +419,7 @@ class SellTests(PageTestCase):
     def test_asset_in_the_link(self):
         page = self.client.get(reverse('lightning_sell') + '?asset=gold')
         self.assertContains(page, '<option value="GOLD" selected>')
-        self.assertContains(self.client.get(reverse('lightning_sell') + '?asset=TIN'), 'have TIN on the test network')
+        self.assertContains(self.client.get(reverse('lightning_sell') + '?asset=TIN'), 'have TIN on this network')
         self.assertContains(self.client.get(reverse('lightning_sell') + '?asset=GOLD!'), 'be sold here')
 
     def test_works_while_the_network_is_silent(self):
@@ -549,10 +574,10 @@ class ElsewhereTests(PageTestCase):
         self.assertContains(self.asset_page('TIN'), reverse('lightning_sell') + '?asset=TIN')
 
     def test_asset_page_only_on_the_test_network(self):
-        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+        set_site_network('mainnet')
         self.sign_in(self.ben)
         self.assertNotContains(self.asset_page(), self.offer_url())
-        self.assertContains(self.asset_page(network='testnet'), self.offer_url())
+        self.assertNotContains(self.asset_page(network='testnet'), self.offer_url())
 
     def test_wallet_and_menu(self):
         self.hold(self.ben, 'GOLD', 'GOLD!')
@@ -625,13 +650,13 @@ class ElsewhereTests(PageTestCase):
         page = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
         self.assertContains(page, 'Yours')
         self.assertContains(page, reverse('lightning_sell') + '?asset=GOLD')
-        # On the main network this is another coin.
-        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+        # On mainnet this is another coin, with offers of its own.
+        set_site_network('mainnet')
         pair = self.make_market('mainnet')
         self.sign_in(self.ben)
         page = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
         self.assertNotContains(page, self.offer_url())
-        self.assertNotContains(page, reverse('lightning_sell'))
+        self.assertContains(page, reverse('lightning_sell'))
 
     def test_casino_coins(self):
         for coin in ('GOLD', 'GOLD', 'EVR'):
@@ -656,7 +681,7 @@ class ElsewhereTests(PageTestCase):
         LightningNode.objects.create(user=self.anna, url='https://node.example.com', macaroon=MACAROON)
         purchase, sale = self.make_purchase(preimage='secret-preimage'), self.make_sale(preimage='secret-preimage')
         self.client.force_login(boss)
-        for record in (self.listing, purchase, sale, self.anna.lightning_node, self.make_shared()):
+        for record in (self.listing, purchase, sale, self.anna.lightning_nodes.get(), self.make_shared()):
             page = self.client.get(reverse(f'admin:Lightning_{record._meta.model_name}_change', args=[record.pk]))
             self.assertEqual(page.status_code, 200)
             self.assert_no_keys(page)

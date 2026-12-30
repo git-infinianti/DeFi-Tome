@@ -58,7 +58,7 @@ class RoundTests(TradeTestCase):
         purchase = self.late_purchase()
         worker.run_once()
         self.assert_status(purchase, 'locked')
-        self.chain.mine()
+        self.chain.mine(3)
         worker.run_once()
         self.assert_status(purchase, 'collecting')
         self.chain.mine()

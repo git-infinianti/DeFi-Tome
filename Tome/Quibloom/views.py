@@ -40,6 +40,7 @@ from . import art, coin, dividends, draw, game, proof as proofs, quibs, rules, u
 from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
+from .network import evr_name
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ EXAMPLES = ('f', 'b', 'f', 'c', 'j')
 
 
 def _games():
-    return Garden.objects.select_related('pot', 'open_action', 'created_by')
+    return Garden.objects.here().select_related('pot', 'open_action', 'created_by')
 
 
 def _game(garden_id):
@@ -69,7 +70,7 @@ def _game(garden_id):
 
 
 def _open_actions(user):
-    return ChainAction.objects.filter(user=user, status__in=ChainAction.OPEN_STATUSES)
+    return ChainAction.objects.here().filter(user=user, status__in=ChainAction.OPEN_STATUSES)
 
 
 def _settle(garden):
@@ -165,6 +166,8 @@ def wallet(request, garden_id):
             _tidy(garden)
     except PracticeError as exc:
         answer['problem'] = str(exc)
+        # Nobody can pay for a quib now, so those that are due get more time.
+        _now_and_then(garden, 'unpaid', lambda: quibs.leave_unpaid_quibs(garden, limit=VISITED_AT_ONCE))
     keeper = game.keeper_for(garden, request.user)
     context = {'garden': garden, **_card(keeper, movable, fees), 'upkeep': _upkeep(keeper)}
     return JsonResponse({
@@ -343,7 +346,7 @@ def _as_of_now(keeper):
     """The keeper as if they were seen just now, only to look at. A real visit is for the game, which tells what happened."""
     seen = copy.copy(keeper)
     if keeper.garden.status == Garden.STATUS_OPEN:
-        seen.pet = {**keeper.pet, 'last_time': max(uptime.now().timestamp(), keeper.pet['last_time'])}
+        seen.pet = {**keeper.pet, 'last_time': max(uptime.now(keeper.garden.network_mode).timestamp(), keeper.pet['last_time'])}
     return seen
 
 
@@ -396,7 +399,7 @@ def _has_agreed(request):
 
 def _new_quib(request):
     garden = _game(request.resolver_match.kwargs['garden_id'])
-    return f'A new quib in {garden.title}: {shown_amount(QUIB_COST)} test EVR, {quibs.BURN_RESERVE} test EVR set aside, and a small network fee.'
+    return f'A new quib in {garden.title}: {shown_amount(QUIB_COST)} {evr_name()}, {quibs.BURN_RESERVE} {evr_name()} set aside, and a small network fee.'
 
 
 @login_required
@@ -625,10 +628,10 @@ def gallery(request, garden_id):
 def _places(garden):
     """Where the coin can be used outside the game. Only places that exist."""
     return {
-        'pool': TokenPool.objects.filter(
+        'pool': TokenPool.objects.here().filter(
             Q(coin_a=garden.coin) | Q(coin_b=garden.coin), open_action__status=ChainAction.STATUS_CONFIRMED,
         ).first(),
-        'market': LendingMarket.objects.filter(
+        'market': LendingMarket.objects.here().filter(
             coin=garden.coin, is_open=True, open_action__status=ChainAction.STATUS_CONFIRMED,
         ).first(),
     }
@@ -762,7 +765,7 @@ def _sending(request):
         return ''
     name, amount = _game(request.resolver_match.kwargs['garden_id']).coin_name, request.POST.get('amount', '').strip()
     end = f'After that, no more {name} can ever be made.' if _is_final(request) else ''
-    return f'Make {amount or "0"} more {name}, for {shown_amount(REISSUE_COST)} test EVR and a small network fee. {end}'.strip()
+    return f'Make {amount or "0"} more {name}, for {shown_amount(REISSUE_COST)} {evr_name()} and a small network fee. {end}'.strip()
 
 
 def _more_quote(request, garden):
@@ -777,7 +780,7 @@ def _more_quote(request, garden):
         raise PracticeError(f'There can be at most {coin.MAX_SUPPLY:,} of a coin. There are {shown_amount(supply["supply"])} now.')
     held, needed = coin.fee_estimates(garden, request.user)['wallet_evr'], supply['cost'] + supply['fee']
     if held < needed:
-        raise PracticeError(f'You need about {shown_amount(needed)} test EVR for this, and you have {shown_amount(held)}.')
+        raise PracticeError(f'You need about {shown_amount(needed)} {evr_name()} for this, and you have {shown_amount(held)}.')
     return {'amount': amount, 'typed': proofs.plain(amount), 'total': total, 'is_final': is_final, 'supply': supply}
 
 
@@ -893,7 +896,7 @@ def _quote(form):
     most = most_per_day(form.values)
     return {
         'title': form.cleaned_data['title'],
-        'cost': '100 test EVR, plus a small network fee' if is_new else f'{fund}, plus a small network fee in EVR',
+        'cost': f'100 {evr_name()}, plus a small network fee' if is_new else f'{fund}, plus a small network fee in EVR',
         'coin': f'{form.coin}, a new coin' if is_new else form.coin,
         'fund': fund,
         'most': f'{shown_amount(most)} {name}',
@@ -902,5 +905,5 @@ def _quote(form):
         'more': _more_text(form, is_new),
         'coin_name': name,
         'details': read_asset_metadata(form.coin_details()) if is_new else None,
-        'button': 'Open the game for 100 test EVR' if is_new else f'Open the game with {fund}',
+        'button': f'Open the game for 100 {evr_name()}' if is_new else f'Open the game with {fund}',
     }

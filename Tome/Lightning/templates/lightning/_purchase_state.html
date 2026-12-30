@@ -20,7 +20,7 @@
     {% if purchase.status == 'completed' %}
     <div class="button-row">
         <a class="btn btn-primary" href="{% url 'portfolio' %}">Open my wallet</a>
-        <a class="btn btn-secondary" href="{% url 'explorer_asset_detail' purchase.asset_name %}?network=testnet">About this item</a>
+        <a class="btn btn-secondary" href="{% url 'explorer_asset_detail' purchase.asset_name %}?network={{ purchase.network_mode }}">About this item</a>
     </div>
     {% elif not purchase.is_open %}
     <a class="btn" href="{% url 'lightning_home' %}">See what is for sale</a>
@@ -28,8 +28,8 @@
 
     {% if purchase.funding_txid or purchase.spend_txid %}
     <p class="lightning-links">
-        {% if purchase.funding_txid %}<a href="{% url 'transaction_detail' purchase.funding_txid %}?network=testnet">See where it was locked for you</a>{% endif %}
-        {% if purchase.spend_txid %}<a href="{% url 'transaction_detail' purchase.spend_txid %}?network=testnet">See the delivery on the network</a>{% endif %}
+        {% if purchase.funding_txid %}<a href="{% url 'transaction_detail' purchase.funding_txid %}?network={{ purchase.network_mode }}">See where it was locked for you</a>{% endif %}
+        {% if purchase.spend_txid %}<a href="{% url 'transaction_detail' purchase.spend_txid %}?network={{ purchase.network_mode }}">See the delivery on the network</a>{% endif %}
     </p>
     {% endif %}
 </div>

@@ -23,6 +23,7 @@ from DeFi import shared_swaps
 from DeFi.models import SwapOffer
 from Lightning import market as bitcoin_market
 from Listings.models import LimitOrder, TradingPair
+from Settings.networks import unfinished
 from Tome.rpc_client import get_current_network_mode
 
 
@@ -362,6 +363,7 @@ def home(request):
         'open_order_count': open_order_count,
         'open_offer_count': open_offer_count,
         'network_mode': network_mode,
+        'unfinished': unfinished(request.user, network_mode),
     })
 
 

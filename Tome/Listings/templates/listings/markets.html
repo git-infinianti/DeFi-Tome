@@ -180,7 +180,7 @@
             <div class="section-heading">
                 <div>
                     <h2 id="bitcoin-title">Paid in Bitcoin</h2>
-                    <p>Prices are in sats, a tiny part of a bitcoin. These trades always use test coins, on the Evrmore and Bitcoin test networks.</p>
+                    <p>Prices are in sats, a tiny part of a bitcoin.{% if user_network_mode == 'mainnet' %} These trades use real bitcoin.{% else %} These trades use test coins, on the Evrmore and Bitcoin test networks.{% endif %}</p>
                 </div>
                 <a class="btn" href="{% url 'lightning_sell' %}">Sell a coin for Bitcoin</a>
             </div>

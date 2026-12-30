@@ -468,7 +468,7 @@ def _check_left_unpaid(document):
     # The time of leaving is kept to the microsecond.
     _need(until + days * DAY <= left_at + 0.001, 'It was paid for longer than that, so its asset must not be burned.')
     paid, held = (sum(1 for line in log if line[1] == kind) for kind in ('paid', 'held'))
-    waited = f' It got more time {_count(held, "time")}, while the fund could not pay its player.' if held else ''
+    waited = f' It got more time {_count(held, "time")}, while the fund could not pay its player or upkeep could not be paid.' if held else ''
     return (
         f'With {_count(paid, "payment")} its upkeep was paid until {_moment(until)}. '
         f'It left on {_moment(left_at)}, when nothing more had come for at least {_count(days, "day")}.{waited}'

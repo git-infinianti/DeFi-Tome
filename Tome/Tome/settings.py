@@ -102,7 +102,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'User.sign_in_limit.KnownBrowserMiddleware',
-    'Settings.middleware.UserNetworkModeMiddleware',
+    'Settings.middleware.SiteNetworkMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -228,11 +228,11 @@ EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@defitome.com')
 
-# Evrmore RPC routing defaults
-DEFAULT_EVRMORE_NETWORK = config('DEFAULT_EVRMORE_NETWORK', default=config('NETWORK', default='testnet'))
+# Which network the site is on is not a setting here: an admin chooses it on the Settings page.
 # Operator gates applied to every transaction-submitting RPC call.
 CHAIN_BROADCAST_PAUSED = config('CHAIN_BROADCAST_PAUSED', default=False, cast=bool)
-MAINNET_BROADCAST_ENABLED = config('MAINNET_BROADCAST_ENABLED', default=False, cast=bool)
+# False = never send real coins, even while the site is on Mainnet.
+MAINNET_BROADCAST_ENABLED = config('MAINNET_BROADCAST_ENABLED', default=True, cast=bool)
 RPC_DATADIR = config('RPC_DATADIR', default='/tmp/evrmore')
 RPC_MAINNET_DATADIR = config('RPC_MAINNET_DATADIR', default=RPC_DATADIR)
 RPC_TESTNET_DATADIR = config('RPC_TESTNET_DATADIR', default=RPC_DATADIR)
@@ -287,12 +287,19 @@ LIGHTNING_LND_URL = config('LIGHTNING_LND_URL', default='')
 # A file, or the value in hex. Only invoices:read invoices:write info:read is needed.
 LIGHTNING_LND_MACAROON = config('LIGHTNING_LND_MACAROON', default='')
 LIGHTNING_LND_CERT = config('LIGHTNING_LND_CERT', default='')
-# The key for the test bitcoin on the Wallet page. It can watch addresses and pass on transactions,
+# The key for the bitcoin on the Wallet page. It can watch addresses and pass on transactions,
 # but not spend the node's own coins. Empty = no bitcoin in wallets.
 LIGHTNING_LND_WALLET_MACAROON = config('LIGHTNING_LND_WALLET_MACAROON', default='')
 # Pays sellers what the node received for them. This key can spend the node's coins, so keep it private.
 # Empty = only staff sell through the node, and others have to connect their own.
 LIGHTNING_LND_PAYOUT_MACAROON = config('LIGHTNING_LND_PAYOUT_MACAROON', default='')
+# The same five for a second node with real bitcoin, used while the site is on mainnet.
+# scripts/setup_lightning.py --network mainnet installs one and fills these in.
+LIGHTNING_MAINNET_LND_URL = config('LIGHTNING_MAINNET_LND_URL', default='')
+LIGHTNING_MAINNET_LND_MACAROON = config('LIGHTNING_MAINNET_LND_MACAROON', default='')
+LIGHTNING_MAINNET_LND_CERT = config('LIGHTNING_MAINNET_LND_CERT', default='')
+LIGHTNING_MAINNET_LND_WALLET_MACAROON = config('LIGHTNING_MAINNET_LND_WALLET_MACAROON', default='')
+LIGHTNING_MAINNET_LND_PAYOUT_MACAROON = config('LIGHTNING_MAINNET_LND_PAYOUT_MACAROON', default='')
 # What sellers without a node of their own leave to the site from each sale, in percent. It pays for the
 # node's channels. A listing keeps the rate it was made with.
 LIGHTNING_UPKEEP_PERCENT = config('LIGHTNING_UPKEEP_PERCENT', default='1', cast=lambda value: Decimal(value or '1'))

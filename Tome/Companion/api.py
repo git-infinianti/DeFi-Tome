@@ -53,6 +53,8 @@ def network_required(view_func):
         network = request.GET.get('network', '')
         if network not in NETWORKS:
             return _error(400, 'bad_network', 'network must be testnet or mainnet.')
+        if network != request.site_network:
+            return _error(409, 'other_network', f'DeFi Tome is on {request.site_network.title()} now.')
         return view_func(request, *args, network=network, **kwargs)
     return wrapper
 

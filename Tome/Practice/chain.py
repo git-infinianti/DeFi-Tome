@@ -6,15 +6,17 @@ one such transaction: coins go one way, and a pool share, a loan ticket or anoth
 comes back in the same step.
 
 Works with Evrmore 1.1 and with the 2.0 testnet build, whose assets can carry a toll.
+
+Everything happens on the network that is active (Tome.rpc_client). Requests use the one the
+site is on, and records remember theirs in network_mode.
 """
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 
 from Tome.rpc_client import (
     RPC,
     BroadcastBlockedError,
-    using_network_mode,
+    get_current_network_mode,
 )
 from Wallet.asset_names import normalize_asset_name
 from Wallet.models import WalletAddress, WalletProfile
@@ -29,7 +31,6 @@ from Wallet.rpc import (
 
 from .models import ChainAction
 
-NETWORK = 'testnet'
 EVR = 'EVR'
 SATOSHIS = 100_000_000
 DUST = 546
@@ -57,13 +58,6 @@ class PracticeError(Exception):
 
 class NodeUnavailable(PracticeError):
     """The Evrmore node did not answer."""
-
-
-@contextmanager
-def practice_network():
-    """The practice area always uses the test network, whatever the visitor has selected."""
-    with using_network_mode(NETWORK):
-        yield
 
 
 # ---------- Amounts ----------
@@ -110,7 +104,7 @@ def call(method, *args):
         raise
     except Exception as exc:
         raise NodeUnavailable(
-            f'The Evrmore test network did not answer ({method}). Check that your testnet node is running, then try again.'
+            f'The Evrmore network did not answer ({method}). Check that your {get_current_network_mode()} node is running, then try again.'
         ) from exc
 
 
@@ -120,7 +114,7 @@ def coin_data(coin):
         return {'name': EVR, 'units': 8, 'amount': Decimal(21_000_000_000)}
     data = call('getassetdata', coin)
     if not isinstance(data, dict) or not data.get('name'):
-        raise PracticeError(f'{coin} does not exist on the test network yet.')
+        raise PracticeError(f'{coin} does not exist on this network yet.')
     return data
 
 
@@ -233,17 +227,18 @@ class Party:
 
 
 def user_party(user):
-    """All test network addresses of a person's wallet. Change goes to the main one."""
+    """All addresses of a person's wallet on the active network. Change goes to the main one."""
     wallet = getattr(user, 'user_wallet', None)
     if wallet is None:
         raise PracticeError('Create a wallet first.')
+    network = get_current_network_mode()
     from Listings.dec_service import _primary_address_and_wif
-    primary, wif = _primary_address_and_wif(user, NETWORK)
+    primary, wif = _primary_address_and_wif(user, network)
     main = WalletProfile.objects.filter(
-        wallet=wallet, network_mode=NETWORK, is_main=True,
+        wallet=wallet, network_mode=network, is_main=True,
     ).values_list('address__address', flat=True).first()
     keys = {primary: wif}
-    for record in WalletAddress.objects.filter(wallet=wallet, network_mode=NETWORK):
+    for record in WalletAddress.objects.filter(wallet=wallet, network_mode=network):
         if record.wif:
             keys[record.address] = record.wif
     return Party(keys=keys, change=main if main in keys else primary)
@@ -255,11 +250,14 @@ def user_addresses(user):
     if wallet is None:
         return []
     return list(WalletAddress.objects.filter(
-        wallet=wallet, network_mode=NETWORK,
+        wallet=wallet, network_mode=get_current_network_mode(),
     ).values_list('address', flat=True))
 
 
 def vault_party(record):
+    if record.network_mode != get_current_network_mode():
+        # Real and test coins never meet in one transaction.
+        raise PracticeError(f'This belongs to {record.network_mode}, and the site is on another network now.')
     return Party(keys={record.address: record.wif}, change=record.address, spend_all=True)
 
 
@@ -272,8 +270,8 @@ def new_vault():
         _next_external_index,
     )
     wallet = _ensure_wallet(_ensure_system_user())
-    with practice_network():
-        return _ensure_external_address(wallet, NETWORK, _next_external_index(wallet, NETWORK))
+    network = get_current_network_mode()
+    return _ensure_external_address(wallet, network, _next_external_index(wallet, network))
 
 
 def toll_for(sent, toll_per_coin):

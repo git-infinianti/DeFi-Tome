@@ -30,10 +30,9 @@ Do not expose `manage.py runserver`. Use a WSGI server behind an HTTPS proxy.
 | `DJANGO_ALLOWED_HOSTS` | Exact host names, never `*` |
 | `WALLET_ENCRYPTION_KEYS` | Comma-separated Fernet keys, newest first |
 | `EVRMORE_AUTH_JWT_SECRET` | Random, different from `DJANGO_SECRET_KEY` |
-| `DEFAULT_EVRMORE_NETWORK` | `testnet` |
-| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node |
+| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node. `RPC_MAINNET_...` for Mainnet |
 | `CHAIN_BROADCAST_PAUSED` | `False` in normal running |
-| `MAINNET_BROADCAST_ENABLED` | `False` until a mainnet pilot is approved |
+| `MAINNET_BROADCAST_ENABLED` | `False` keeps real coins from being sent, whatever the site is on |
 
 Generate a Django or JWT secret, then a wallet encryption key:
 
@@ -115,17 +114,22 @@ Rehearse this on a separate machine at least once a quarter.
 
 | Job | How often |
 | --- | --- |
-| `run_poker_tables --network testnet` | 2 minutes |
-| `finish_dealer_hands --network testnet` | 2 minutes |
-| `reconcile_swap_settlements --network testnet` | 5 minutes |
-| `reconcile_market_fills --network testnet` | 5 minutes |
+| `run_poker_tables` | 2 minutes |
+| `finish_dealer_hands` | 2 minutes |
+| `reconcile_swap_settlements` | 5 minutes |
+| `reconcile_market_fills` | 5 minutes |
 | `refresh_practice` | 5 minutes |
 | `refresh_quibloom` | 5 minutes |
-| `reconcile_unique_mint_requests --network testnet` | 5 minutes |
-| `purge_expired_swap_offers --network testnet` | Hourly |
-| `reconcile_channel --channel <key> --network testnet` | 15 minutes |
-| `reconcile_dec_channel --network testnet` | 15 minutes |
+| `reconcile_unique_mint_requests` | 5 minutes |
+| `purge_expired_swap_offers` | Hourly |
+| `reconcile_channel --channel <key>` | 15 minutes |
+| `reconcile_dec_channel` | 15 minutes |
 | Backups | Daily |
+
+`deploy/jobs.py` runs all of these, each for both networks, as soon as that network's node has caught up.
+Docker runs it as a program of its own, and `runserver` and `public_site.py` run it beside the site. If you
+start the site in another way, run `python deploy/jobs.py` yourself. Without it, games, refunds and payments
+wait until somebody opens their page. By hand, each job but `refresh_quibloom` takes `--network`.
 
 ## Daily checks
 
@@ -152,8 +156,27 @@ job. Reading, browsing and login keep working; nothing new is sent to the chain.
 Transactions sent before the pause can still confirm. Set it back to `False` and
 restart to resume, after reconciling.
 
-Mainnet has its own switch: `MAINNET_BROADCAST_ENABLED` must be `True` before
-anything is sent there.
+Real coins have their own emergency switch: with `MAINNET_BROADCAST_ENABLED=False`
+nothing is sent on Mainnet, and Testnet goes on. Open games and trades then can't pay
+out until you remove it.
+
+## Switching between Testnet and Mainnet
+
+An admin does this for the whole site in **Settings**. Everything goes live together:
+swaps, markets, creating coins, pools, lending, savings, prices, the dealer game,
+Hold'em, Quibloom and, with a Bitcoin node for Mainnet, bitcoin. The page that
+confirms it lists this and what people still have open.
+
+- Every record stays on the network it was made on. Nothing turns from test coins into
+  real ones. Admins set up pools, markets, games and channels again on Mainnet.
+- After a switch, jobs still finish games, payments and refunds on the other network, so
+  keep both nodes running until nothing is open there.
+- What people have in pools, loans, savings and Quibloom on Mainnet is out of their reach
+  while the site is on Testnet. Don't switch back for longer than you need to.
+- Going to Mainnet asks for the password and needs a Mainnet node that answers. Going back always works.
+- Swaps are recorded in a message channel, and each network needs its own. After the first switch to Mainnet, make one
+  under Wallet, message channels. Until then nobody can offer or accept a swap here.
+- Back up the database and `.env` first.
 
 ## Stuck swaps
 
@@ -250,7 +273,7 @@ the hidden cards.
 
 People play Texas Hold'em against each other in the arcade (`/arcade/`). Each paid table has its
 own address, which holds every entry until the game ends. The winner gets all of
-them, minus the network fee. Paid tables work on testnet only.
+them, minus the network fee. The entries are real coins on Mainnet.
 
 `run_poker_tables` plays expired turns, checks entry payments, sends refunds and
 prizes, and closes tables that nobody started. Open pages do the same work, so

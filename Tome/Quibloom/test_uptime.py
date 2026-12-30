@@ -4,6 +4,8 @@ from unittest.mock import patch
 from django.db import transaction
 from django.test import TestCase, TransactionTestCase
 
+from Settings.networks import set_site_network
+
 from . import game, proof, uptime
 from .care import GONE
 from .models import Garden, Heartbeat, Outage, Quib
@@ -48,6 +50,16 @@ class OutageTests(UptimeMixin, TestCase):
         self.assertIsNone(self.beat())
         self.run_for(minutes=60)
         self.assertAlmostEqual(self.state()['pet']['food'], 72)
+
+    def test_no_pet_is_neglected_while_the_game_is_closed(self):
+        self.hatch()
+        set_site_network('mainnet')
+        self.run_for(minutes=60 * 24)
+        with patch.object(uptime, 'is_serving', return_value=True):
+            self.assertEqual(uptime.now('testnet'), Heartbeat.objects.get(network_mode='testnet').beat_at)
+        set_site_network('testnet')
+        self.assertIsNotNone(self.beat())
+        self.assertAlmostEqual(self.state()['pet']['food'], 100)
 
     def test_the_care_is_proved_with_a_gap(self):
         self.hatch()
@@ -127,12 +139,12 @@ class CommandTests(UptimeMixin, TestCase):
         self.assertFalse(Heartbeat.objects.exists())
 
 
-class EnsureTests(PlayerMixin, TransactionTestCase):
-    """In a web server, every visit notices an outage by itself."""
+class ServingMixin(PlayerMixin):
+    """This process is a web server that just started."""
 
     def setUp(self):
         super().setUp()
-        for name, value in (('_thread_of', None), ('_beaten_at', None), ('is_serving', lambda: True)):
+        for name, value in (('_thread_of', None), ('_beaten_at', {}), ('is_serving', lambda: True)):
             change = patch.object(uptime, name, value)
             change.start()
             self.addCleanup(change.stop)
@@ -142,6 +154,10 @@ class EnsureTests(PlayerMixin, TransactionTestCase):
         real = patch.object(uptime.time, 'time', lambda: self.moment.timestamp())
         real.start()
         self.addCleanup(real.stop)
+
+
+class EnsureTests(ServingMixin, TransactionTestCase):
+    """In a web server, every visit notices an outage by itself."""
 
     def test_a_visit_after_the_computer_slept(self):
         self.hatch()

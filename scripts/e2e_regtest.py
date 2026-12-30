@@ -11,7 +11,13 @@ is touched, and everything is removed on exit.
     python scripts/e2e_regtest.py --evrmored /path/to/evrmored --only transfer,expired
 
 Evrmore regtest uses the same address and key prefixes as testnet, so the
-application runs in its normal testnet mode.
+application runs in its normal testnet mode. With --mainnet it runs as it does
+with real coins. That needs a node built with evrmore-mainnet-style-regtest.patch,
+a private chain that uses mainnet's addresses:
+
+    python scripts/e2e_regtest.py --mainnet --evrmored /path/to/patched/evrmored
+
+The test network then has no node at all, so anything that mixes the two fails.
 """
 
 import argparse
@@ -43,6 +49,12 @@ ROOT = 'TOMEE2E'
 COIN = 'TOMECOIN'
 CHANNEL = f'{ROOT}~SWAPS'
 REAL_POST = requests.post
+# An environment variable, so that the second site of the "other-sites" scenario gets it too.
+MODE = 'mainnet' if '--mainnet' in sys.argv or os.environ.get('E2E_NETWORK') == 'mainnet' else 'testnet'
+os.environ['E2E_NETWORK'] = MODE
+BURN_ADDRESS = {'testnet': 'n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP', 'mainnet': 'EXBurnXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN'}[MODE]
+
+
 class CheckFailed(Exception):
     """A scenario's expected outcome was not met."""
 
@@ -93,6 +105,10 @@ class Node:
             except Exception:
                 time.sleep(0.3)
         raise RuntimeError(f'evrmored did not answer within {timeout}s: {self.log_tail()}')
+
+    def check_network(self):
+        if not self.rpc('validateaddress', BURN_ADDRESS)['isvalid']:
+            raise SystemExit(f'This node does not use the addresses of {MODE}. See the top of e2e_regtest.py.')
 
     def stop(self):
         if self.process is None or self.process.poll() is not None:
@@ -169,10 +185,13 @@ def configure_django(node, workdir):
         'DJANGO_SETTINGS_MODULE': 'Tome.settings',
         'DJANGO_SECRET_KEY': secrets.token_hex(32),
         'DJANGO_DEBUG': 'True',
-        'DEFAULT_EVRMORE_NETWORK': 'testnet',
-        'RPC_TESTNET_URL': node.url,
-        'RPC_TESTNET_USER': node.user,
-        'RPC_TESTNET_PASSWORD': node.password,
+        'DEFAULT_EVRMORE_NETWORK': MODE,
+        # The other network has no node, so nothing can go there by mistake.
+        **{f'RPC_{name}_{key}': value for name in ('TESTNET', 'MAINNET') for key, value in (
+            ('URL', node.url if name == MODE.upper() else 'http://127.0.0.1:1/'),
+            ('USER', node.user), ('PASSWORD', node.password),
+        )},
+        'MAINNET_BROADCAST_ENABLED': str(MODE == 'mainnet'),
         'RPC_TIMEOUT_SECONDS': '60',
         # Never a public relay in a test.
         'EVRLIGHT_RELAYS': 'off',
@@ -191,6 +210,14 @@ def configure_django(node, workdir):
     from django.core.management import call_command
     call_command('migrate', verbosity=0)
 
+    # The site is on one network. Scenarios also call the application between requests, like a job for that network.
+    from Settings import middleware
+    from Settings.networks import set_site_network
+    from Tome.rpc_client import set_active_network_mode
+    set_site_network(MODE)
+    middleware.clear_active_network_mode = lambda: set_active_network_mode(MODE)
+    set_active_network_mode(MODE)
+
 
 class World:
     """Users, assets and helpers shared by the scenarios."""
@@ -207,21 +234,17 @@ class World:
     def make_user(self, name, staff=False):
         from django.contrib.auth.models import User
         from hdwallet.entropies import BIP39Entropy
-        from Settings.models import UserProfile
         from Wallet.models import UserWallet, WalletAddress
         from Wallet.wallet import Wallet
 
         user = User.objects.create_user(name, password='e2e-only', is_staff=staff)
-        UserProfile.objects.update_or_create(
-            user=user, defaults={'network_mode': 'testnet'},
-        )
         stored = UserWallet.objects.create(
             user=user, name=name, entropy=BIP39Entropy.generate(128), passphrase='',
         )
-        keys = Wallet(stored.entropy, stored.passphrase, network_mode='testnet')
+        keys = Wallet(stored.entropy, stored.passphrase, network_mode=MODE)
         address, wif = keys.get_address(0), keys.get_wif(0)
         WalletAddress.objects.create(
-            wallet=stored, network_mode='testnet', address=address, wif=wif,
+            wallet=stored, network_mode=MODE, address=address, wif=wif,
             account=0, index=0, is_change=False,
         )
         return SimpleNamespace(user=user, address=address, wif=wif)
@@ -268,7 +291,7 @@ class World:
         from DeFi.models import SwapOffer
         return SwapOffer.objects.create(
             initiator=self.seller.user, offer_token=asset, offer_amount=Decimal('1'),
-            request_token=token, request_amount=Decimal(amount), network_mode='testnet',
+            request_token=token, request_amount=Decimal(amount), network_mode=MODE,
             expires_at=timezone.now() + expires_in,
         )
 
@@ -300,7 +323,7 @@ class World:
         from django.core.management import call_command
         with open(os.devnull, 'w') as devnull:
             call_command(
-                'reconcile_swap_settlements', '--network', 'testnet',
+                'reconcile_swap_settlements', '--network', MODE,
                 '--min-age-minutes', '0', '--rebroadcast', stdout=devnull,
             )
 
@@ -354,7 +377,7 @@ def setup_chain(world):
     check(world.node.asset(world.operator.address, CHANNEL) == 1, 'channel asset is not held by the operator')
     # Chain metadata verification reads IPFS, so the verified state is set here.
     MessageChannelPolicy.objects.create(
-        channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY, channel_name=CHANNEL, network_mode='testnet',
+        channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY, channel_name=CHANNEL, network_mode=MODE,
         version=UNIFIED_WORKFLOW_POLICY_VERSION, status='active',
         owner_account=world.operator.user, manager_account=world.operator.user,
         allowed_stages=list(DEFAULT_ALLOWED_STAGES),
@@ -502,7 +525,7 @@ def scenario_dealer_fees(world):
     from Listings.models import DecPokerGameInstance, DecPokerHand
 
     instance = dec_service.create_dec_poker_instance(world.operator.user, {
-        'network_mode': 'testnet', 'title': 'Fees', 'reward_asset_name': 'E2EPRIZE',
+        'network_mode': MODE, 'title': 'Fees', 'reward_asset_name': 'E2EPRIZE',
     })
     for _ in range(6):
         world.mine()
@@ -554,7 +577,7 @@ def scenario_dealer_fees(world):
     # The player empties their wallet after betting. The prize waits, then arrives.
     hand = deal()
     world.mine()
-    world.send_evr(player, world.other, world.node.evr(player.address) - Decimal('0.006'))
+    world.send_evr(player, world.other, world.node.evr(player.address) - Decimal('0.008'))
     world.mine()
     hand = dec_hands.choose_dec_poker_hand(hand, 'stand')
     check(hand.settlement_status == 'settling' and hand.settlement_error == dec_hands.PRIZE_NEEDS_EVR,
@@ -576,7 +599,7 @@ def scenario_announce(world):
     from Wallet.models import TrackedAsset, TrackedAssetHolding
 
     node, operator, token = world.node, world.operator, f'{ROOT}!'
-    tracked, _created = TrackedAsset.objects.get_or_create(symbol=token, network_mode='testnet')
+    tracked, _created = TrackedAsset.objects.get_or_create(symbol=token, network_mode=MODE)
     TrackedAssetHolding.objects.update_or_create(asset=tracked, user=operator.user, defaults={'quantity': 1})
     evr_before = node.evr(operator.address)
     client = world.client(operator)
@@ -614,10 +637,10 @@ def scenario_replace_wallet(world):
 
     node, account, url = world.node, world.make_user('mover'), reverse('replace_wallet')
     stored = UserWallet.objects.get(user=account.user)
-    second = Wallet(stored.entropy, '', network_mode='testnet')
+    second = Wallet(stored.entropy, '', network_mode=MODE)
     second_address = second.get_address(1)
     WalletAddress.objects.create(
-        wallet=stored, network_mode='testnet', address=second_address, wif=second.get_wif(1),
+        wallet=stored, network_mode=MODE, address=second_address, wif=second.get_wif(1),
         account=0, index=1, is_change=False,
     )
     item = f'{ROOT}#moved'
@@ -839,7 +862,7 @@ def scenario_new_account(world):
     client.post(reverse('portfolio'), {'action': 'create_wallet', 'wallet_name': 'First'})
     client.get(reverse('portfolio'))
     address = WalletAddress.objects.get(
-        wallet__user=user, network_mode='testnet', account=0, index=0, is_change=False,
+        wallet__user=user, network_mode=MODE, account=0, index=0, is_change=False,
     ).address
     without_coins = create('broadcast')
     check('EVR' in without_coins and not world.node.rpc('getrawmempool'), f'without coins: {without_coins}')
@@ -1128,6 +1151,7 @@ def run(world, names):
     failures = 0
     for name in names:
         scenario = SCENARIOS[name]
+        world.metadata.clear()  # a file that an earlier scenario attached
         try:
             detail = scenario(world)
             outcome = 'PASS'
@@ -1148,6 +1172,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--evrmored', default=shutil.which('evrmored'), help='Path to the evrmored binary.')
     parser.add_argument('--only', help=f'Comma-separated scenarios from: {", ".join(SCENARIOS)}')
+    parser.add_argument('--mainnet', action='store_true', help='Run as with real coins. Needs the patched node.')
     options = parser.parse_args()
     if not options.evrmored or not os.access(options.evrmored, os.X_OK):
         parser.error('evrmored was not found; pass --evrmored /path/to/evrmored')
@@ -1160,6 +1185,7 @@ def main():
     node = Node(options.evrmored, workdir)
     try:
         node.start()
+        node.check_network()
         configure_django(node, workdir)
         world = None
         with (

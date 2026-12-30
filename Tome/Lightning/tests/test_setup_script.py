@@ -158,17 +158,66 @@ class DownloadTests(SetupScriptTestCase):
 
 
 class NodeTests(SetupScriptTestCase):
-    def test_real_bitcoin_cannot_be_chosen(self):
-        with self.assertRaises(self.script.SetupError):
-            self.script.Node('mainnet')
-        with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
-            self.script.main(['--network', 'mainnet'])
-        node = self.script.Node('signet')
-        with (
-            mock.patch.object(node, 'get', return_value={'chains': [{'network': 'mainnet'}]}),
-            self.assertRaises(self.script.SetupError),
+    def test_a_node_on_another_network_is_not_used(self):
+        for wanted, found in (('signet', 'mainnet'), ('mainnet', 'signet')):
+            node = self.script.Node(wanted)
+            with (
+                mock.patch.object(node, 'get', return_value={'chains': [{'network': found}]}),
+                self.assertRaises(self.script.SetupError),
+            ):
+                node.info()
+
+    def test_real_bitcoin_has_its_own_node_and_has_to_be_named_each_time(self):
+        test, real = self.script.Node('signet'), self.script.Node('mainnet')
+        test.configure()
+        real.configure()
+        self.assertNotEqual(test.folder, real.folder)
+        self.assertNotEqual(test.url, real.url)
+        text = real.config.read_text()
+        self.assertIn('bitcoin.mainnet=true', text)
+        self.assertIn('fee.url=https://', text)
+        self.assertFalse(set(self.script.own_settings(test)) & set(self.script.own_settings(real)))
+        (self.folder / 'home' / 'network').write_text('mainnet')
+        self.assertEqual(self.script.chosen_network(None), 'signet')
+
+    def test_start_and_stop_handle_both_nodes(self):
+        test, real = self.script.Node('signet'), self.script.Node('mainnet')
+        for node in (test, real):
+            node.configure()
+        for arguments, networks in (
+            (['start'], ['signet', 'mainnet']), (['stop'], ['signet', 'mainnet']), (['status'], ['signet']),
+            (['start', '--network', 'mainnet'], ['mainnet']),
         ):
-            node.info()
+            seen = []
+            with mock.patch.dict(self.script.COMMANDS, {arguments[0]: lambda node, args: seen.append(node.network)}):
+                self.script.main(arguments)
+            self.assertEqual(seen, networks)
+
+    def test_setting_up_real_bitcoin_asks_first(self):
+        with (
+            mock.patch.object(self.script, 'install_packages'),
+            mock.patch.object(self.script, 'install_lnd') as install,
+            mock.patch('builtins.input', return_value=''),
+            self.assertRaises(SystemExit),
+        ):
+            self.script.main(['--network', 'mainnet'])
+        install.assert_not_called()
+
+    def test_opening_a_channel_costs_what_the_network_asks(self):
+        real = self.script.Node('mainnet')
+        for per_thousand, rate in ((250, 2), (2500, 10), (2501, 11)):
+            with mock.patch.object(real, 'call', return_value={'sat_per_kw': str(per_thousand)}):
+                self.assertEqual(self.script.opening_rate(real), rate)
+        with (
+            mock.patch.object(real, 'call', return_value={'sat_per_kw': '60000'}),
+            self.assertRaisesMessage(self.script.SetupError, 'unusually high'),
+        ):
+            self.script.opening_rate(real)
+        with (
+            mock.patch.object(real, 'call', return_value={'sat_per_kw': '253', 'min_relay_fee_sat_per_kw': '0'}),
+            self.assertRaisesMessage(self.script.SetupError, 'cannot reach its source of network fees'),
+        ):
+            self.script.opening_rate(real)
 
     def test_the_node_listens_on_this_computer_only(self):
         node = self.script.Node('signet')

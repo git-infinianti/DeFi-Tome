@@ -10,7 +10,8 @@ def wallet_balance(request):
     if request.user.is_authenticated:
         user_wallet = getattr(request.user, 'user_wallet', None)
         if user_wallet:
-            network_mode = get_current_network_mode()
+            # The network of the site, also on a page about something on the other one.
+            network_mode = getattr(request, 'site_network', None) or get_current_network_mode()
             address = WalletAddress.objects.filter(
                 wallet=user_wallet,
                 network_mode=network_mode,

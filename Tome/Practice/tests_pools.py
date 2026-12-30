@@ -8,12 +8,13 @@ from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
 from . import pools
 from .actions import fail_action
-from .chain import AtomicTransaction, NodeUnavailable, Party, PracticeError
+from .chain import AtomicTransaction, NodeUnavailable, Party, PracticeError, vault_party
 from .models import ChainAction, PoolEntry, PracticeIssuer, TokenPool
 from .pools import PoolState, quote_deposit, quote_remove, quote_swap
 
@@ -74,6 +75,11 @@ class DepositMathTests(SimpleTestCase):
         self.assertEqual((quote.amount_a, quote.amount_b, quote.shares, quote.min_shares), (3, 7, 100, 100))
         with self.assertRaisesMessage(PracticeError, 'both coins'):
             quote_deposit(make_state(0, 0, 0), D(3))
+
+    def test_nobody_pays_for_more_than_their_shares(self):
+        """Someone can leave one tiny share and make it worth a lot, so that rounding costs the next person."""
+        quote = quote_deposit(make_state(100, 500, '0.00000001'), D(150))
+        self.assertEqual((quote.amount_a, quote.amount_b, quote.shares), (100, 500, D('0.00000001')))
 
     def test_one_amount_is_enough(self):
         for amounts in ((D(10), None), (None, D(50))):
@@ -204,6 +210,25 @@ class PoolTestCase(TestCase):
 
     def entry(self, user):
         return PoolEntry.objects.filter(pool=self.pool, user=user).values_list('share_value', flat=True).first()
+
+
+class PoolNetworkTests(PoolTestCase):
+    def test_real_and_test_pools_never_meet(self):
+        self.assertEqual(pools.get_pool(self.pool.pk), self.pool)
+        with using_network_mode('mainnet'):
+            with self.assertRaises(PracticeError):
+                pools.get_pool(self.pool.pk)
+            self.assertEqual(pools.list_pools(), [])
+            self.assertIsNone(pools.pool_price('APPLES'))
+            with self.assertRaisesMessage(PracticeError, 'another network'):
+                vault_party(self.vault)
+            # The same pair can have a pool on each network.
+            real = TokenPool.objects.create(
+                coin_a='EVR', coin_b='APPLES', share_asset='ROOT/POOL_2', vault=self.vault, opened_by=self.anna,
+                open_action=self.pool.open_action,
+            )
+        self.assertEqual(real.network_mode, 'mainnet')
+        self.assertEqual(TokenPool.objects.here().get(), self.pool)
 
 
 class PoolServiceTests(PoolTestCase):

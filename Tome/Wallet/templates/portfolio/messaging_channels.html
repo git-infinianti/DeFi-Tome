@@ -84,9 +84,6 @@
             <section class="card">
                 <h2>Create channel console asset</h2>
                 <p class="muted">Active network: {{ active_network_mode }}</p>
-                {% if not is_testnet %}
-                <div class="alert error">Policy loading and proposal workflows are restricted to testnet. Mainnet creation stays explicit and conservative.</div>
-                {% endif %}
                 <form method="post" action="{% url 'messaging_channel_management' %}">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="create_channel">
@@ -126,10 +123,6 @@
 
                     <div class="row">
                         <div class="field">
-                            <label for="network_mode">Network mode</label>
-                            <input id="network_mode" name="network_mode" value="{{ active_network_mode }}" required>
-                        </div>
-                        <div class="field">
                             <label for="to_address">To address (optional)</label>
                             <input id="to_address" name="to_address" placeholder="destination address">
                         </div>
@@ -164,10 +157,10 @@
                 {% endif %}
             </section>
 
-            {% if is_testnet and proposed_policies %}
+            {% if proposed_policies %}
             <section class="card">
                 <h2>Proposed Policies</h2>
-                <p class="muted">These proposals are available only on testnet for evaluation. They are intentionally read-only and do not autofill the creation form.</p>
+                <p class="muted">These proposals are intentionally read-only and do not autofill the creation form.</p>
                 <div class="table-scroll"><table>
                     <thead>
                         <tr>
@@ -205,7 +198,7 @@
             </section>
             {% endif %}
 
-            {% if is_testnet and selected_policy %}
+            {% if selected_policy %}
             <section class="card">
                 <h2>Policy diff preview</h2>
                 <p class="muted">Current loaded policy versus the default next-version proposal loaded into the form.</p>
@@ -289,9 +282,7 @@
                             </td>
                             <td>
                                 <div class="actions">
-                                    {% if is_testnet %}
-                                    <a class="btn" href="{% url 'messaging_channel_management' %}?policy_id={{ policy.id }}">Load</a>
-                                    {% endif %}
+                                    {% if policy.network_mode == active_network_mode %}<a class="btn" href="{% url 'messaging_channel_management' %}?policy_id={{ policy.id }}">Load</a>{% endif %}
                                     {% if policy.status == 'active' %}
                                     <form method="post" action="{% url 'messaging_channel_management' %}">
                                         {% csrf_token %}

@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags lightning_tags %}
+{% load static site_tags lightning_tags quibloom_tags %}
 {% block title %}{{ garden.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
@@ -24,7 +24,7 @@
     <div class="warning-box"><h3>Being set up</h3><p>This game opens after the next block, in about a minute.</p></div>
     {% endif %}
 
-    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}"{% if garden.coin == 'EVR' %} data-is-evr{% endif %}>
+    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-evr="{% evr %}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}"{% if garden.coin == 'EVR' %} data-is-evr{% endif %}>
         <div class="quib-game">
             <iframe id="quib-frame" src="{% url 'quibloom_frame' garden.pk %}" title="Quibloom, the game" allow="autoplay"></iframe>
         </div>
@@ -105,7 +105,7 @@
         </section>
     </div>
 
-    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. Feeding your quib and playing rounds need no payment. Collecting, buying, moving a quib, and paying upkeep from your wallet have a network fee, which you pay in test EVR. If you run out of it, your {{ coin }} waits for you{% if upkeep_in_evr %}, but upkeep is paid in test EVR too, so your quib can leave{% endif %}.</p>
+    <p class="quib-note">{% if garden.network_mode == 'mainnet' %}Everything here is on the Evrmore main network. Coins are real, and what you pay does not come back. A quib that leaves is destroyed for good.{% else %}Everything here is on the Evrmore test network and has no money value.{% endif %} Feeding your quib and playing rounds need no payment. Collecting, buying, moving a quib, and paying upkeep from your wallet have a network fee, which you pay in {% evr %}. If you run out of it, your {{ coin }} waits for you{% if upkeep_in_evr %}, but upkeep is paid in {% evr %} too, so your quib can leave{% endif %}.</p>
 </div>
 {% endwith %}
 <script src="{% static 'js/quibloom-page.js' %}"></script>

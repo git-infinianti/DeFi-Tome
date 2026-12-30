@@ -84,7 +84,7 @@ collection of disconnected protocol demos. The near-term priorities are:
   both sides are exchanged, or both go back.
 - Sales on this site, and optionally in other EvrLight apps through a public relay.
 - Everyone can sell. The site's Lightning node receives the bitcoin and pays it out to the seller's wallet. Sellers can connect their own node instead.
-- Test networks only. See [how it works](.github/docs/LIGHTNING.md).
+- Test bitcoin on Testnet, real bitcoin on Mainnet. See [how it works](.github/docs/LIGHTNING.md).
 
 ### Explorer, Media, API, and Interface
 
@@ -103,8 +103,8 @@ collection of disconnected protocol demos. The near-term priorities are:
 ## Experimental Surfaces
 
 The practice area has token pools, lending, savings and price reports. All of it runs
-on the Evrmore test network with ordinary Evrmore assets and transactions; see
-[how it works](.github/docs/PRACTICE_AREA.md). It never uses mainnet, it is not
+on the Evrmore network the site is on, with ordinary Evrmore assets and transactions; see
+[how it works](.github/docs/PRACTICE_AREA.md). It is not
 audited, and the site holds the keys of the shared pots. Contract records are still
 research.
 
@@ -200,11 +200,8 @@ DJANGO_DEBUG=True
 # Encrypts stored wallet secrets. Back it up: without it, wallets are lost.
 WALLET_ENCRYPTION_KEYS=replace-with-a-fernet-key
 
-# Emergency stop, and the separate switch for sending on mainnet
+# Emergency stop. The site starts on Testnet; an admin switches it to Mainnet in Settings
 CHAIN_BROADCAST_PAUSED=False
-MAINNET_BROADCAST_ENABLED=False
-
-DEFAULT_EVRMORE_NETWORK=testnet
 
 # Your own testnet node; RPC_MAINNET_... does the same for mainnet
 RPC_TESTNET_HOST=127.0.0.1
@@ -253,6 +250,9 @@ your machine):
 
 To build Evrmore 1.1.0 on Ubuntu 24.04, first apply
 `scripts/evrmore-1.1.0-ubuntu-24.04.patch` to its source.
+
+To run the end-to-end scripts as with real coins, add `--mainnet` and use a node built with
+`scripts/evrmore-mainnet-style-regtest.patch`. Its first lines say how.
 
 Local-node transaction probes live in `scripts/`. They can sign or broadcast
 transactions; inspect each script and its configured network before running it.

@@ -138,7 +138,7 @@
             <div>Error: {{ audit_authority.last_verification_error }}</div>
             {% endif %}
             {% else %}
-            <div>No restricted audit authority is configured for public testnet.</div>
+            <div>No restricted audit authority is configured for {{ user_network_display }}.</div>
             {% endif %}
 
             {% if can_configure_audit_authority %}

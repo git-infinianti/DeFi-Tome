@@ -16,10 +16,10 @@
         <div class="form-group">
             <label for="root_name">Name</label>
             <input type="text" name="root_name" id="root_name" minlength="3" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]{2,15}" placeholder="DEFITOME" required>
-            <small>3 to 16 letters or numbers. It must be unused on the test network, and can't be changed later.</small>
+            <small>3 to 16 letters or numbers. It must be unused on the network, and can't be changed later.</small>
         </div>
-        <p>Evrmore charges 500 EVR to create a main asset. It comes from your own test wallet, plus a small network fee.</p>
-        <button type="submit" class="btn">Create it for 500 test EVR</button>
+        <p>Evrmore charges 500 EVR to create a main asset. It comes from your own wallet, plus a small network fee.</p>
+        <button type="submit" class="btn">Create it for 500 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
     </form>
 </section>
 {% endif %}

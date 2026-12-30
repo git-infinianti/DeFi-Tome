@@ -5,19 +5,18 @@ from django.contrib import messages
 from django.shortcuts import render
 
 from .actions import refresh_actions
-from .chain import NodeUnavailable, PracticeError, explain, practice_network
+from .chain import NodeUnavailable, PracticeError, explain
 from .issuer import get_issuer
 from .models import ChainAction
 
 
 def practice_view(view):
-    """Run a view on the test network, after checking on the visitor's unfinished actions."""
+    """Run a view after checking on the visitor's unfinished actions."""
     @wraps(view)
     def wrapped(request, *args, **kwargs):
-        with practice_network():
-            if request.method == 'GET' and request.user.is_authenticated:
-                refresh_actions(request.user)
-            return view(request, *args, **kwargs)
+        if request.method == 'GET' and request.user.is_authenticated:
+            refresh_actions(request.user)
+        return view(request, *args, **kwargs)
     return wrapped
 
 
@@ -34,7 +33,7 @@ def practice_page(request, template, load):
             issuer.action is None or issuer.action.status == ChainAction.STATUS_CONFIRMED
         )),
         'open_actions': (
-            ChainAction.objects.filter(user=request.user, status__in=ChainAction.OPEN_STATUSES)
+            ChainAction.objects.here().filter(user=request.user, status__in=ChainAction.OPEN_STATUSES)
             if request.user.is_authenticated else ()
         ),
     }

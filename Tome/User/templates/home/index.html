@@ -150,13 +150,21 @@
         <a class="btn" href="{% url 'learn' %}">How this works</a>
     </div>
 
+    {% if unfinished %}
+    <section class="card" aria-labelledby="unfinished-title">
+        <h2 id="unfinished-title">Still open for you on {% if network_mode == 'mainnet' %}Testnet{% else %}Mainnet{% endif %}</h2>
+        <p>The site moved to {{ user_network_display }}. You can still finish these with {% if network_mode == 'mainnet' %}test{% else %}real{% endif %} coins.</p>
+        <ul>{% for name, page, argument in unfinished %}<li><a href="{% url page argument %}">{{ name }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
     {% if not has_wallet %}
     <section class="card start">
         <h2>Get set up in three steps</h2>
         <ol>
             <li><h3>Create your wallet</h3><p>It holds your coins and items. You only need to choose a name.</p><a class="btn btn-primary" href="{% url 'portfolio' %}">Create wallet</a></li>
             <li><h3>Save your recovery words</h3><p>Twelve words that can restore your wallet. Write them on paper.</p></li>
-            <li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>
+            {% if network_mode == 'mainnet' %}<li><h3>Get some EVR</h3><p>Send EVR to your address. It is real money here, so start small.</p></li>{% else %}<li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>{% endif %}
         </ol>
     </section>
     {% else %}
@@ -183,7 +191,7 @@
             <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">What other people want to trade, for coins or Bitcoin</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
             <div class="card list-panel">
                 {% for item in available_swaps %}{% if item.bitcoin %}<a class="swap-row" href="{{ item.bitcoin.url }}">
-                    <span><small>You give</small>{{ item.bitcoin.sats|amount }} sats of test bitcoin</span>
+                    <span><small>You give</small>{{ item.bitcoin.sats|amount }} sats of {% if network_mode == 'mainnet' %}bitcoin{% else %}test bitcoin{% endif %}</span>
                     <span><small>You get</small>{% if item.bitcoin.smallest > 1 %}{{ item.bitcoin.smallest|amount }} {% endif %}{{ item.bitcoin.asset|market_symbol }}</span>
                 </a>{% elif item.shared %}<a class="swap-row" href="{% url 'accept_shared_swap' item.shared.pk %}">
                     <span><small>You give</small>{{ item.shared.price|amount }} {{ item.shared.want|market_symbol }}</span>

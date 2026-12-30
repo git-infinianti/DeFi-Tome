@@ -1,4 +1,4 @@
 {% load site_tags %}
-<p class="lightning-price is-large"><strong>{{ overview.ready_sats|amount }}</strong> test sats</p>
+<p class="lightning-price is-large"><strong>{{ overview.ready_sats|amount }}</strong> {% if user_network_mode == 'mainnet' %}sats{% else %}test sats{% endif %}</p>
 {% if overview.coming_sats %}<p class="muted">{{ overview.coming_sats|amount }} more on the way. They count after the next block, about ten minutes on most days.</p>{% endif %}
-{% if not overview.is_synced %}<p class="alert">The site is still catching up with the Bitcoin test network, so this may be out of date.</p>{% endif %}
+{% if not overview.is_synced %}<p class="alert">The site is still catching up with the Bitcoin network, so this may be out of date.</p>{% endif %}

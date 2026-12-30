@@ -8,7 +8,7 @@ import time
 from decimal import Decimal
 from unittest.mock import patch
 
-from e2e_regtest import check
+from e2e_regtest import MODE, check
 
 ASSET = 'APPLES'
 
@@ -16,12 +16,12 @@ ASSET = 'APPLES'
 def run(world):
     for scenario in (
         bought_through_the_pages, never_paid, cancelled, seller_ran_out, never_collected, site_was_off,
-        lost_answer, bought_over_a_relay, wrong_orders,
+        lost_answer, site_changed_network, bought_over_a_relay, wrong_orders,
     ):
         started = time.monotonic()
         scenario(world)
         print(f'      {scenario.__name__} ({time.monotonic() - started:.0f}s)', flush=True)
-    return 'nine whole trades'
+    return 'ten whole trades'
 
 
 # ---------- Helpers ----------
@@ -100,6 +100,10 @@ def bought_through_the_pages(world):
     check(client.post(status).json()['is_open'], 'the purchase ended too early')
     purchase.refresh_from_db()
     check(purchase.status == 'locked' and not payment.is_done, 'the secret was shown before the asset was in a block')
+    world.mine(2)
+    check(client.post(status).json()['is_open'], 'the purchase ended too early')
+    purchase.refresh_from_db()
+    check(purchase.status == 'locked' and not payment.is_done, 'the secret was shown after two blocks')
     world.mine()
     client.post(status)
     world.mine()
@@ -192,6 +196,9 @@ def never_collected(world):
         until(sale, 'refunding')
         check(not payment.is_done, 'the payment went back before the asset did')
         world.mine(2)
+        work()
+        check(not payment.is_done, 'the payment went back after two blocks')
+        world.mine()
         until(sale, 'refunded')
     check(payment.result()['status'] == 'FAILED', 'the payment did not go back')
     check(amounts(world) == before, 'the asset did not come back')
@@ -240,7 +247,7 @@ def lost_answer(world):
     payment = world.lightning.pay(purchase.invoice)
     held(world, purchase.sale)
     work()
-    world.mine()
+    world.mine(3)
     with patch.object(lnd.LndClient, '_call', side_effect=lnd.LndUnavailable('away')):
         work()
         world.mine()
@@ -251,6 +258,31 @@ def lost_answer(world):
               f'purchase {purchase.status}, sale {purchase.sale.status}')
     until(purchase.sale, 'completed')
     check(payment.result()['status'] == 'SUCCEEDED', 'the payment was not kept')
+
+
+def site_changed_network(world):
+    """The site goes to the other network during a sale. The sale is still finished on its own."""
+    from Lightning import market
+    from Lightning.models import LightningListing
+    from Settings.networks import set_site_network
+    from Tome.rpc_client import using_network_mode
+    before = amounts(world)
+    purchase = buy(world, listing_for(world), 2)
+    payment = world.lightning.pay(purchase.invoice)
+    held(world, purchase.sale)
+    other = {'testnet': 'mainnet', 'mainnet': 'testnet'}[MODE]
+    set_site_network(other)
+    try:
+        with using_network_mode(other):
+            check(not LightningListing.objects.here().exists(), 'an offer went to the other network')
+            check(not market.for_sale(world.buyer.user), 'the market shows offers of the other network')
+            until(purchase, 'completed', world)
+            until(purchase.sale, 'completed')
+    finally:
+        set_site_network(MODE)
+    check(payment.result()['status'] == 'SUCCEEDED', 'the payment was not kept')
+    after = amounts(world)
+    check((before[0] - after[0], after[1] - before[1]) == (2, 2), 'another amount moved')
 
 
 def bought_over_a_relay(world):

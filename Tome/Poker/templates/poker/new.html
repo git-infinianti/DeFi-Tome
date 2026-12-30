@@ -22,7 +22,7 @@
         </label>
         <label>Entry for each player
             <select name="entry_evr">
-                {% for entry in entry_choices %}<option value="{{ entry }}"{% if entry == chosen.entry_evr %} selected{% endif %}>{% if entry %}{{ entry|amount }} test EVR{% else %}Free{% endif %}</option>{% endfor %}
+                {% for entry in entry_choices %}<option value="{{ entry }}"{% if entry == chosen.entry_evr %} selected{% endif %}>{% if entry %}{{ entry|amount }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR{% else %}Free{% endif %}</option>{% endfor %}
             </select>
             <small>The winner gets every entry, less the network fee. The site takes nothing. Free tables have no prize.</small>
         </label>

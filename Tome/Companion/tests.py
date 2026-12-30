@@ -11,6 +11,7 @@ from django.utils import timezone
 from DeFi.models import SwapOffer
 from Lightning.models import LightningListing
 from Listings.models import LimitOrder, TradingPair
+from Settings.networks import set_site_network
 from Wallet.models import TrackedAsset, TrackedAssetHolding, UserWallet, WalletAddress
 
 from .models import DiscordLink, DiscordLinkCode
@@ -167,6 +168,9 @@ class SummaryTests(CompanionTestCase):
         self.assertEqual((data['open_offers'], data['open_orders']), (1, 1))
         self.assertNotIn('secret', response.content.decode())
 
+        self.assertEqual(self.account(network='mainnet').json()['code'], 'other_network')
+        set_site_network('mainnet')
+        self.assertEqual(self.account().status_code, 409)
         mainnet = self.account(network='mainnet').json()
         self.assertEqual(mainnet['wallet']['evr_balance'], '99')
         self.assertIsNone(mainnet['wallet']['address'])
@@ -223,8 +227,12 @@ class SummaryTests(CompanionTestCase):
         })
         self.assertNotIn('secret', response.content.decode())
 
+        # An offer for real bitcoin shows once the site is on the main network, without those for test bitcoin.
+        self.listing('REAL', network_mode='mainnet')
+        self.assertEqual(self.api_get('companion_api_bitcoin_offers').json()['total'], 2)
+        set_site_network('mainnet')
         mainnet = self.api_get('companion_api_bitcoin_offers', network='mainnet').json()
-        self.assertEqual((mainnet['total'], mainnet['offers']), (0, []))
+        self.assertEqual([offer['asset'] for offer in mainnet['offers']], ['REAL'])
         self.assertEqual(self.api_get('companion_api_bitcoin_offers', key='nope').status_code, 401)
 
     def test_bitcoin_offers_are_limited(self):

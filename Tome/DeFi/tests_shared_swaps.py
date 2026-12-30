@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from Lightning import nostr
-from Settings.models import UserProfile
+from Settings.networks import set_site_network
 from User.testing import confirm_password_recently
 
 from . import shared_swaps
@@ -191,7 +191,9 @@ class SellerTests(SharedSwapCase):
         self.submit = self.enterContext(patch('DeFi.shared_swaps.submit_signed_transaction', return_value=TXID))
 
     def half(self, spends, outputs):
-        self.node.swap = {'vin': [{'txid': name, 'vout': 0} for name in spends], 'vout': outputs}
+        self.node.swap = {
+            'vin': [{'txid': name, 'vout': 0, 'sequence': 0xffffffff} for name in spends], 'vout': outputs, 'locktime': 0,
+        }
 
     def settle(self):
         return shared_swaps.settle(str(self.swap.reconciliation_id), 'aa')
@@ -224,6 +226,12 @@ class SellerTests(SharedSwapCase):
                 self.half(spends, outputs)
                 with self.assertRaises(shared_swaps.SharedSwapError):
                     self.settle()
+        for name, change in (('waits', {'locktime': 500}), ('can be replaced', {'vin': [{'txid': 'item', 'sequence': 1}]})):
+            with self.subTest(name):
+                self.half(['item', 'buyer'], fair)
+                self.node.swap.update(change)
+                with self.assertRaisesMessage(shared_swaps.SharedSwapError, 'not final'):
+                    self.settle()
         self.assertNotIn('signrawtransaction', self.node.asked)
         self.swap.refresh_from_db()
         self.assertEqual(self.swap.status, 'pending')
@@ -237,6 +245,20 @@ class SellerTests(SharedSwapCase):
                 with self.assertRaises(shared_swaps.SharedSwapError):
                     self.settle()
         self.assertEqual(self.node.asked, [])
+
+    def test_real_coins_only_while_the_site_is_on_the_main_network(self):
+        self.swap = self.offer(network_mode='mainnet')
+        with self.assertRaises(shared_swaps.SharedSwapError):
+            self.settle()
+        set_site_network('mainnet')
+        with self.settings(MAINNET_BROADCAST_ENABLED=False), self.assertRaises(shared_swaps.SharedSwapError):
+            self.settle()
+        self.assertEqual(self.node.asked, [])
+        self.assertEqual(self.settle(), TXID)
+        # And no test coins then.
+        self.swap = self.offer()
+        with self.assertRaises(shared_swaps.SharedSwapError):
+            self.settle()
 
     def test_a_half_without_the_buyers_signature(self):
         self.node.is_signed = False
@@ -255,8 +277,6 @@ class SellerTests(SharedSwapCase):
 class PageTests(SharedSwapCase):
     def setUp(self):
         super().setUp()
-        for user in (self.ann, self.ben):
-            UserProfile.objects.update_or_create(user=user, defaults={'network_mode': 'testnet'})
         self.client.force_login(self.ben)
         confirm_password_recently(self.client)
         self.shared = SharedSwap.objects.create(
@@ -277,10 +297,16 @@ class PageTests(SharedSwapCase):
         SharedSwap.objects.update(is_open=False)
         self.assertContains(self.client.get(self.url), 'This offer has ended')
         SharedSwap.objects.update(is_open=True, network_mode='mainnet')
-        UserProfile.objects.filter(user=self.ben).update(network_mode='mainnet')
+        set_site_network('mainnet')
         page = self.client.get(self.url)
+        self.assertContains(page, 'This is a swap with real coins')
+        self.assertContains(page, 'Agree and swap')
+        with self.settings(MAINNET_BROADCAST_ENABLED=False):
+            page = self.client.get(self.url)
         self.assertContains(page, 'You can only look at this one here')
         self.assertNotContains(page, 'Agree and swap')
+        set_site_network('testnet')
+        self.assertEqual(self.client.get(self.url).status_code, 404)
 
     def test_trades_on_both_sides_are_in_my_swaps(self):
         SharedSwapTrade.objects.create(
@@ -309,3 +335,19 @@ class PageTests(SharedSwapCase):
             self.assertTrue(shared_swaps._read_answer(self.site, {'take': '1', 'txid': TXID}))
         trade.refresh_from_db()
         self.assertEqual((trade.status, trade.txid), ('completed', TXID))
+
+    def test_a_refused_swap_that_went_through_after_all(self):
+        trade = SharedSwapTrade.objects.create(
+            user=self.ben, site=self.site, offer_id='1', network_mode='testnet', item='ART#One', want='EVR',
+            price=Decimal('12.5'), seller_address=ADDRESS, address=BUYER,
+        )
+        shared_swaps._read_answer(self.site, {'take': '1', 'error': 'No.'})
+        with patch.object(shared_swaps, '_holds', return_value=False) as holds:
+            shared_swaps._follow_trades(timezone.now())
+            trade.refresh_from_db()
+            self.assertEqual(trade.status, 'failed')
+            holds.return_value = True
+            cache.clear()
+            shared_swaps._follow_trades(timezone.now())
+        trade.refresh_from_db()
+        self.assertEqual((trade.status, trade.error), ('completed', ''))

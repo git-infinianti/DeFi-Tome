@@ -4,7 +4,8 @@ from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
 from API.models import MessageChannelPolicy
-from Tome.rpc_client import RPC
+from Settings.networks import site_network
+from Tome.rpc_client import RPC, using_network_mode
 
 
 def node_report():
@@ -41,8 +42,12 @@ class Command(BaseCommand):
             help='Only check that the node has caught up; fail if it has not.',
         )
 
+        parser.add_argument('--network', choices=['mainnet', 'testnet'], help='Whose node to check: the network of the site.')
+
     def handle(self, *args, **options):
-        synced, node = node_report()
+        network = options['network'] or site_network()
+        with using_network_mode(network):
+            synced, node = node_report()
         if options['synced']:
             if not synced:
                 raise CommandError(node)
@@ -52,13 +57,14 @@ class Command(BaseCommand):
         ipfs_ok, ipfs = ipfs_report()
         channel = MessageChannelPolicy.objects.filter(
             status='active',
-            network_mode='testnet',
+            network_mode=network,
             chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
         ).exists()
         google = settings.GOOGLE_OAUTH_CLIENT_ID and settings.GOOGLE_OAUTH_CLIENT_SECRET
         discord = settings.DISCORD_OAUTH_CLIENT_ID and settings.DISCORD_OAUTH_CLIENT_SECRET
         rows = [
-            ('Testnet node', synced, node),
+            ('Network', True, f'the site is on {site_network().title()}'),
+            (f'{network.title()} node', synced, node),
             ('IPFS', ipfs_ok, ipfs),
             ('Sending', not settings.CHAIN_BROADCAST_PAUSED, 'paused' if settings.CHAIN_BROADCAST_PAUSED else 'on'),
             ('Admin account', User.objects.filter(is_superuser=True).exists(), ''),

@@ -51,7 +51,7 @@
         </div>
         <details class="explain">
             <summary>New to swaps?</summary>
-            <div><p>Each card shows two sides: what you would give and what you would get. When you accept, both change hands in one step, called an atomic swap, so nobody has to send first and hope. With Bitcoin it works the same way: your payment only goes through when you get the item, and otherwise returns to you. You pay from a Lightning wallet, an app that sends bitcoin in seconds. Bitcoin swaps use test coins only, so the app has to be set to the Bitcoin test network. An item with a # in its name is unique: only one exists.</p></div>
+            <div><p>Each card shows two sides: what you would give and what you would get. When you accept, both change hands in one step, called an atomic swap, so nobody has to send first and hope. With Bitcoin it works the same way: your payment only goes through when you get the item, and otherwise returns to you. You pay from a Lightning wallet, an app that sends bitcoin in seconds.{% if user_network_mode != 'mainnet' %} This site uses test coins now, so the app has to be set to the Bitcoin test network.{% endif %} An item with a # in its name is unique: only one exists.</p></div>
         </details>
         <nav class="filters" aria-label="What you pay with">
             <span>Pay with</span>

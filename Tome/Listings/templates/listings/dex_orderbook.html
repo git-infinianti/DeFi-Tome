@@ -433,7 +433,7 @@
             <!-- Bitcoin Tab -->
             <div id="bitcoin" class="tab-content">
                 {% bitcoin_trade selected_pair.base_token %}
-                <p class="muted">The payment and the coins change hands together, or not at all. You pay from a Lightning wallet app set to the Bitcoin test network.</p>
+                <p class="muted">The payment and the coins change hands together, or not at all. You pay from a Lightning wallet app{% if user_network_mode == 'mainnet' %}, with real bitcoin{% else %} set to the Bitcoin test network{% endif %}.</p>
             </div>
             {% endif %}
 

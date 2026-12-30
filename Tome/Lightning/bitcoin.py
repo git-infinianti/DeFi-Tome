@@ -1,7 +1,7 @@
-"""Test bitcoin in a person's own wallet.
+"""Bitcoin in a person's own wallet: test bitcoin on testnet, and real bitcoin on mainnet.
 
 The address comes from the same recovery words as the Evrmore wallet, on the standard path for
-Bitcoin test networks (BIP84). The site's Lightning node watches it. Transactions are made and
+Bitcoin or its test networks (BIP84). The site's Lightning node watches it. Transactions are made and
 signed here, so the node never has the key, and it only passes them on.
 """
 import hashlib
@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 
 from base58 import b58decode_check
 from coincurve import PrivateKey
-from django.conf import settings
 from django.core.cache import cache
 from hdwallet import HDWallet
 from hdwallet.crypto import hash160
@@ -21,6 +20,7 @@ from hdwallet.hds import BIP84HD
 from hdwallet.libs.bech32 import CHARSET, bech32_hrp_expand, bech32_polymod, convertbits
 from hdwallet.mnemonics import BIP39Mnemonic
 
+from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _compact_size
 from Wallet.wallet import Wallet
 
@@ -30,13 +30,19 @@ from .models import BitcoinAddress
 
 logger = logging.getLogger(__name__)
 
-# Every Bitcoin test network uses coin type 1.
-COIN_TYPE = 1
-P2PKH_VERSION, P2SH_VERSION = 111, 196
+# Every Bitcoin test network uses coin type 1 and the same first bytes in old addresses.
+COIN_TYPE, TEST_COIN_TYPE = 0, 1
+VERSIONS, TEST_VERSIONS = (0, 5), (111, 196)
 BECH32, BECH32M = 1, 0x2bc830a3
 SIGHASH_ALL = 1
-# Sats per virtual byte. Test networks are rarely busy.
-FEE_RATE = 2
+# Sats per virtual byte. Test networks are rarely busy, and a node without a source guesses far too much there.
+TEST_FEE_RATE = 2
+# On mainnet the node says what it takes to be in a block within about an hour. Never less than the lowest
+# that is passed on for certain, and above the highest we rather wait than let someone pay it unawares.
+FEE_BLOCKS = 6
+LOWEST_FEE_RATE, HIGHEST_FEE_RATE = 2, 200
+# Virtual bytes of the usual payment: one coin in, the payment and the change out.
+USUAL_SIZE = 141
 # The network does not pass on outputs smaller than this. The limit differs a little per kind of address.
 DUST = 546
 MAX_INPUTS = 200
@@ -49,7 +55,7 @@ FAUCETS = {
     'testnet4': ('https://mempool.space/testnet4/faucet', 'https://coinfaucet.eu/en/btc-testnet4/'),
     'testnet': ('https://coinfaucet.eu/en/btc-testnet/',),
 }
-EXPLORERS = {name: f'https://mempool.space/{name}/tx/' for name in FAUCETS}
+EXPLORERS = {'mainnet': 'https://mempool.space/tx/', **{name: f'https://mempool.space/{name}/tx/' for name in FAUCETS}}
 
 
 class PaymentUncertain(LightningError):
@@ -59,31 +65,35 @@ class PaymentUncertain(LightningError):
 # ---------- Address and key ----------
 
 def _hrp(network):
-    return 'bcrt' if network == 'regtest' else 'tb'
+    return {'mainnet': 'bc', 'regtest': 'bcrt'}.get(network, 'tb')
 
 
 def derive(user, network):
-    """The address on a test network and its secret key, from the words of the person's wallet."""
-    if network not in lnd.TEST_NETWORKS:
-        raise LightningError('Only Bitcoin test networks can be used.')
+    """The address on a Bitcoin network and its secret key, from the words of the person's wallet."""
+    is_real = network in lnd.REAL_NETWORKS
+    if not is_real and network not in lnd.TEST_NETWORKS:
+        raise LightningError('This Bitcoin network is not known.')
     stored = getattr(user, 'user_wallet', None)
     if stored is None:
         raise LightningError('Create a wallet first.')
-    # The real network is never named here, so no address for real bitcoin can come out.
     account = HDWallet(
-        Bitcoin, hd=BIP84HD, network='regtest' if network == 'regtest' else 'testnet', passphrase=stored.passphrase,
+        Bitcoin, hd=BIP84HD, network=network if is_real or network == 'regtest' else 'testnet',
+        passphrase=stored.passphrase,
     ).from_mnemonic(BIP39Mnemonic(Wallet(stored.entropy).get_mnemonic())).from_derivation(
-        BIP84Derivation(coin_type=COIN_TYPE, account=0, change=CHANGES.EXTERNAL_CHAIN, address=0),
+        BIP84Derivation(coin_type=COIN_TYPE if is_real else TEST_COIN_TYPE, account=0, change=CHANGES.EXTERNAL_CHAIN, address=0),
     )
+    if not account.address().startswith(_hrp(network) + '1'):
+        raise LightningError('The address could not be made.')
     return account.address(), PrivateKey(bytes.fromhex(account.private_key()))
 
 
 def output_script(address, network):
-    """The output script of an address. Refuses anything that is not on this kind of test network."""
-    script = _segwit_script(address, _hrp(network)) or _old_script(address)
+    """The output script of an address. Refuses anything that is not on this kind of network."""
+    is_real = network in lnd.REAL_NETWORKS
+    script = _segwit_script(address, _hrp(network)) or _old_script(address, VERSIONS if is_real else TEST_VERSIONS)
     if not script:
-        raise LightningError('That is not a Bitcoin test address. On this network they usually start with '
-                             f'{_hrp(network)}1.')
+        raise LightningError(f'That is not a Bitcoin {"" if is_real else "test "}address. On this network they '
+                             f'usually start with {_hrp(network)}1.')
     return script
 
 
@@ -103,16 +113,16 @@ def _segwit_script(address, hrp):
     return bytes([0x50 + version if version else 0, len(program)]) + bytes(program)
 
 
-def _old_script(address):
+def _old_script(address, versions):
     try:
         decoded = b58decode_check(address)
     except ValueError:
         return None
     if len(decoded) != 21:
         return None
-    if decoded[0] == P2PKH_VERSION:
+    if decoded[0] == versions[0]:
         return b'\x76\xa9\x14' + decoded[1:] + b'\x88\xac'
-    if decoded[0] == P2SH_VERSION:
+    if decoded[0] == versions[1]:
         return b'\xa9\x14' + decoded[1:] + b'\x87'
     return None
 
@@ -120,7 +130,8 @@ def _old_script(address):
 # ---------- What is there ----------
 
 def is_available():
-    return bool(settings.LIGHTNING_LND_URL and settings.LIGHTNING_LND_WALLET_MACAROON)
+    """Whether the site has a Lightning node for the bitcoin of the network in use."""
+    return bool(lnd.site_setting('URL') and lnd.site_setting('WALLET_MACAROON'))
 
 
 def _node():
@@ -128,19 +139,19 @@ def _node():
     if node is None:
         raise LightningError('Bitcoin is not switched on for this site yet.')
     info = node.info()
-    if info.network not in lnd.TEST_NETWORKS:
-        raise LightningError("The site's Lightning node uses real bitcoin, so it is not used here.")
+    lnd.check_network(info)
     return node, info
 
 
 def _watched(user, node, network):
     """The person's address and key. The node follows the address before anyone gets to see it."""
     address, key = derive(user, network)
+    network_mode = get_current_network_mode()
     seen = f'bitcoin-watched-{node.host}-{node.port}-{address}'
     if not cache.get(seen):
         # Asked again now and then, because a node restored from its words forgets it.
         node.watch(key.public_key.format())
-        BitcoinAddress.objects.update_or_create(user=user, defaults={'address': address})
+        BitcoinAddress.objects.update_or_create(user=user, network_mode=network_mode, defaults={'address': address})
         cache.set(seen, True, WATCH_AGAIN_SECONDS)
     return address, key
 
@@ -193,9 +204,27 @@ def history(user):
 
 # ---------- Sending ----------
 
-def _fee(inputs, *scripts):
+def fee_rate(node, network):
+    """What a payment costs right now, in sats per virtual byte."""
+    if network not in lnd.REAL_NETWORKS:
+        return TEST_FEE_RATE
+    rate = max(node.fee_rate(FEE_BLOCKS), LOWEST_FEE_RATE)
+    if rate > HIGHEST_FEE_RATE:
+        raise LightningError(
+            f'Bitcoin network fees are unusually high right now ({rate} sats per byte), so nothing is sent. '
+            'Try again later.'
+        )
+    return rate
+
+
+def current_fee_rate():
+    node, info = _node()
+    return fee_rate(node, info.network)
+
+
+def _fee(rate, inputs, *scripts):
     # A signed input counts for 68 virtual bytes, and the rest of the transaction for 11.
-    return FEE_RATE * (11 + 68 * inputs + sum(9 + len(script) for script in scripts))
+    return rate * (11 + 68 * inputs + sum(9 + len(script) for script in scripts))
 
 
 def node_funds(user):
@@ -203,24 +232,24 @@ def node_funds(user):
     return _node()[0].funds() if user.is_staff else None
 
 
-def _choose(coins, sats, target, home):
+def _choose(coins, sats, target, home, rate):
     """Coins that pay for sats and the fee, and the change. All coins when sats is None."""
     coins = sorted(coins, key=lambda coin: -coin.sats)[:MAX_INPUTS]
     total = 0
     if sats is None:
-        total, fee = sum(coin.sats for coin in coins), _fee(len(coins), target)
+        total, fee = sum(coin.sats for coin in coins), _fee(rate, len(coins), target)
         if total - fee < DUST:
             raise LightningError('There is not enough bitcoin here to pay the network fee.')
         return coins, total - fee, 0
     for count, coin in enumerate(coins, 1):
         total += coin.sats
-        change = total - sats - _fee(count, target, home)
+        change = total - sats - _fee(rate, count, target, home)
         if change >= DUST:
             return coins[:count], sats, change
-        if total >= sats + _fee(count, target):
+        if total >= sats + _fee(rate, count, target):
             # Too little for an output of its own, so it goes to the fee.
             return coins[:count], sats, 0
-    available = max(0, total - _fee(len(coins), target)) if coins else 0
+    available = max(0, total - _fee(rate, len(coins), target)) if coins else 0
     raise LightningError(f'With the network fee, you can send up to {available:,} sats right now.')
 
 
@@ -284,31 +313,39 @@ def read_transaction(raw):
     return _sha256d(raw[:4] + raw[6:place] + raw[-4:])[::-1].hex(), outputs
 
 
-def send(user, address, sats):
-    """Send test bitcoin, or everything when sats is None. Returns the transaction id and the sats that arrive."""
+def send(user, address, sats, agreed_rate=None):
+    """Send bitcoin, or everything when sats is None. Returns the transaction id and the sats that arrive.
+
+    agreed_rate: the fee rate they were shown. Nothing is sent when it has gone up since.
+    """
     node, info = _node()
-    return _send(user, node, info, address, sats)
+    return _send(user, node, info, address, sats, agreed_rate)
 
 
-def send_to_node(user, sats):
-    """Move test bitcoin to the site's Lightning node, which needs it to open channels."""
+def send_to_node(user, sats, agreed_rate=None):
+    """Move bitcoin to the site's Lightning node, which needs it to open channels."""
     if not user.is_staff:
         raise LightningError('Only staff accounts use the Lightning node of this site.')
     node, info = _node()
-    return _send(user, node, info, node.deposit_address(), sats)
+    return _send(user, node, info, node.deposit_address(), sats, agreed_rate)
 
 
-def _send(user, node, info, address, sats):
+def _send(user, node, info, address, sats, agreed_rate):
+    lnd.check_sending()
     if not info.synced:
         raise LightningError('The node is still catching up with the Bitcoin network. Try again when it is done.')
     target = output_script(address, info.network)
     if sats is not None and sats < DUST:
         raise LightningError(f'Send at least {DUST} sats.')
+    rate = fee_rate(node, info.network)
+    if agreed_rate is not None and rate > agreed_rate:
+        raise LightningError(f'The network fee has gone up to {rate} sats per byte. Look at it and try again.')
     own, key = _watched(user, node, info.network)
     if address.lower() == own.lower():
         raise LightningError('That is your own address.')
     home = output_script(own, info.network)
-    coins, arrives, change = _choose([coin for coin in node.coins(own) if coin.confirmations], sats, target, home)
+    ready = [coin for coin in node.coins(own) if coin.confirmations]
+    coins, arrives, change = _choose(ready, sats, target, home, rate)
     raw, txid = _signed(coins, [(arrives, target), *([(change, home)] if change else [])], key)
     try:
         node.publish(raw)

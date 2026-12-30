@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}Make more {{ garden.coin_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
@@ -16,10 +16,10 @@
             <div><dt>You make</dt><dd>{{ quote.amount|amount }} {{ coin }}, all for the reward fund</dd></div>
             <div class="quib-sum"><dt>There will be</dt><dd>{{ quote.total|amount }} {{ coin }}</dd></div>
             {% endif %}
-            <div><dt>You pay</dt><dd>{{ supply.cost|amount }} test EVR and a network fee of about {{ supply.fee|amount }}</dd></div>
+            <div><dt>You pay</dt><dd>{{ supply.cost|amount }} {% evr %} and a network fee of about {{ supply.fee|amount }}</dd></div>
             <div><dt>More of it later</dt><dd>{% if quote.is_final %}Never again{% else %}Still possible{% endif %}</dd></div>
         </dl>
-        <p>The network destroys the {{ supply.cost|amount }} test EVR.{% if garden.is_new_coin %} What people read about the coin gets the new numbers.{% endif %} Players see on the page of the coin what you did.</p>
+        <p>The network destroys the {{ supply.cost|amount }} {% evr %}.{% if garden.is_new_coin %} What people read about the coin gets the new numbers.{% endif %} Players see on the page of the coin what you did.</p>
     </section>
     {% if quote.is_final %}<div class="warning-box" role="alert"><h3>After this, nobody can ever make more {{ coin }}</h3><p>Not you, and not this site. When the reward fund is empty, only coins that come back can be paid out again.</p></div>{% endif %}
     <form method="post" action="{% url 'quibloom_manage_garden' garden.pk %}">

@@ -9,6 +9,7 @@ from Wallet.asset_details import AssetDetailsForm
 
 from . import coin as money, options, rules, upkeep
 from .models import Garden
+from .network import evr_name
 
 NEW, EXISTING = 'new', 'existing'
 NEW_COIN_COST = 100
@@ -16,8 +17,8 @@ GROUP_TEXTS = {
     options.REWARDS: 'What players earn, and the limits. Everything is paid from the reward fund.',
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
-    options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 test EVR for one, which the network destroys. Here you choose how rare the special looks are.',
-    options.UPKEEP: 'What players pay in test EVR to keep their quib, for as long as they choose. It goes to an EVR address of the game, apart from the reward fund, and is paid out as dividends to the holders of the game\'s coin. Set 0 for a time that you don\'t want to offer.',
+    options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 {evr} for one, which the network destroys. Here you choose how rare the special looks are.',
+    options.UPKEEP: 'What players pay in {evr} to keep their quib, for as long as they choose. It goes to an EVR address of the game, apart from the reward fund, and is paid out as dividends to the holders of the game\'s coin. Set 0 for a time that you don\'t want to offer.',
 }
 
 CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
@@ -101,7 +102,7 @@ class GameForm(forms.Form):
     def __init__(self, *args, user, held, **kwargs):
         super().__init__(*args, **kwargs)
         self.user, self.held = user, dict(held)
-        if Garden.objects.filter(title__iexact=self.fields['title'].initial).exists():
+        if Garden.objects.here().filter(title__iexact=self.fields['title'].initial).exists():
             self.fields['title'].initial = ''
         for option in options.OPTIONS:
             self.fields[option.key] = _option_field(option)
@@ -181,7 +182,7 @@ class GameForm(forms.Form):
 
     def _clean_new_coin(self, data):
         if self.held.get(EVR, 0) < NEW_COIN_COST:
-            self.add_error('coin_choice', f'A new coin costs {NEW_COIN_COST} test EVR, and you have '
+            self.add_error('coin_choice', f'A new coin costs {NEW_COIN_COST} {evr_name()}, and you have '
                                           f'{shown_amount(self.held.get(EVR, 0))} in your wallet.')
         try:
             data['new_supply'] = money._whole(data.get('new_supply'), 'This', 1, money.MAX_SUPPLY)
@@ -224,7 +225,7 @@ class GameForm(forms.Form):
     def groups(self):
         return [
             {
-                'name': name, 'text': text,
+                'name': name, 'text': text.format(evr=evr_name()),
                 'fields': [(option, self[option.key]) for option in options.OPTIONS if option.group == name],
             }
             for name, text in GROUP_TEXTS.items()
@@ -270,7 +271,7 @@ def described(values, coin_name):
         if option.key in UPKEEP_PRICES and not value:
             return 'Not offered'
         if option.key in UPKEEP_PRICES:
-            return f'{shown_amount(value)} {"test EVR" if upkeep.is_in_evr(values) else coin_name}'
+            return f'{shown_amount(value)} {evr_name() if upkeep.is_in_evr(values) else coin_name}'
         return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
             f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
     def is_shown(option):

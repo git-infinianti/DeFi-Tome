@@ -10,6 +10,8 @@ from functools import cached_property
 from django.conf import settings
 from django.db import models
 
+from Practice.models import NetworkQuerySet, network_field
+
 from . import options
 
 
@@ -27,7 +29,8 @@ class Garden(models.Model):
         (STATUS_FAILED, 'Could not be set up'),
     )
 
-    title = models.CharField(max_length=60, unique=True)
+    network_mode = network_field()
+    title = models.CharField(max_length=60)
     coin = models.CharField(max_length=32)
     # What players read: 'Spark' for PRACTICE/SPARK.
     coin_name = models.CharField(max_length=32)
@@ -48,8 +51,11 @@ class Garden(models.Model):
     open_action = models.ForeignKey('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = NetworkQuerySet.as_manager()
+
     class Meta:
         ordering = ('id',)
+        constraints = [models.UniqueConstraint(fields=('network_mode', 'title'), name='quibloom_one_title_per_network')]
 
     def __str__(self):
         return self.title
@@ -229,14 +235,19 @@ class QuibMove(models.Model):
 
 
 class Heartbeat(models.Model):
-    """The last moment the site is known to have been running. One row, with id 1."""
+    """The last moment that players of a network are known to have had the site. One row for each network."""
 
+    network_mode = models.CharField(max_length=10, unique=True)
     beat_at = models.DateTimeField()
 
 
 class Outage(models.Model):
-    """A time in which the site was not running. Time stands still for every pet, so nobody loses a quib to it."""
+    """A time in which the site was not running, or was on the other network.
 
+    Time stands still for every pet of this network, so nobody loses a quib to it.
+    """
+
+    network_mode = network_field()
     start = models.DateTimeField()
     end = models.DateTimeField()
 

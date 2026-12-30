@@ -9,7 +9,7 @@
             <h1>Proof of game</h1>
             <p class="lead">This is what a player of {{ garden.title }} did to earn {{ payout.amount|amount }} {{ garden.coin_name }}. We played all of it again to check the amount.</p>
         </div>
-        <div class="page-actions"><a class="btn" href="{% url 'quibloom_coin' garden.pk %}">How {{ garden.coin_name }} works</a></div>
+        <div class="page-actions">{% if garden.network_mode == user_network_mode %}<a class="btn" href="{% url 'quibloom_coin' garden.pk %}">How {{ garden.coin_name }} works</a>{% endif %}</div>
     </div>
 
     {% if payout.action.status == 'failed' %}
@@ -37,7 +37,7 @@
         <h2>Check it without us</h2>
         <p>The payment itself carries the fingerprint of the proof, so the proof can't be swapped for another one later. Look up the payment, then get the file with that fingerprint from IPFS, a public file network.</p>
         <dl class="quib-facts">
-            <div><dt>Payment</dt><dd><a class="hash-value" href="{% url 'transaction_detail' payout.action.txid %}?network=testnet">{{ payout.action.txid }}</a></dd></div>
+            <div><dt>Payment</dt><dd><a class="hash-value" href="{% url 'transaction_detail' payout.action.txid %}?network={{ payout.action.network_mode }}">{{ payout.action.txid }}</a></dd></div>
             <div><dt>Fingerprint (IPFS)</dt><dd class="hash-value">{{ payout.proof_cid }}</dd></div>
             <div><dt>Rules of the game</dt><dd class="hash-value">{{ garden.rules_hash }}</dd></div>
         </dl>

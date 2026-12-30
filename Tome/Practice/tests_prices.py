@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 
 from . import prices
@@ -204,6 +205,23 @@ class TrustedPriceTests(PriceTestCase):
         self.assertEqual(summary.confidence, '2 sources agree closely. They are 2.0% apart.')
         self.report(self.ben, '200')
         self.assertIn('2 sources differ. They are 66.7% apart', prices.list_prices()[0].confidence)
+
+    def test_new_loans_count_with_the_extremes_of_the_last_day(self):
+        def report(price, hours_ago):
+            made = self.report(self.anna, price)
+            at = timezone.now() - timedelta(hours=hours_ago)
+            PriceReport.objects.filter(pk=made.pk).update(created_at=at, expires_at=at + timedelta(hours=24))
+        report('9', 30)
+        report('2', 20)
+        report('3', 10)
+        report('2.5', 1)
+        self.assertEqual(prices.trusted_price('GOLD'), Decimal('2.5'))
+        self.assertEqual(prices.price_range('GOLD'), (Decimal(2), Decimal(3)))
+        self.assertEqual(prices.price_range('EVR'), (1, 1))
+        with self.assertRaises(PracticeError):
+            prices.price_range('SILVER')
+        with using_network_mode('mainnet'), self.assertRaises(PracticeError):
+            prices.price_range('GOLD')
 
     def test_history_follows_reports_and_their_end(self):
         start = timezone.now() - timedelta(hours=60)

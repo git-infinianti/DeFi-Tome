@@ -7,7 +7,7 @@ from django.db.models import CharField, Value
 from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
-from Tome.rpc_client import assert_broadcast_allowed
+from Tome.rpc_client import assert_broadcast_allowed, get_current_network_mode
 from Wallet.rpc import (
     TRANSACTION_ABSENT,
     BroadcastUncertain,
@@ -16,7 +16,7 @@ from Wallet.rpc import (
     submit_signed_transaction,
 )
 
-from .chain import NETWORK, PracticeError, confirmations, explain, practice_network
+from .chain import PracticeError, confirmations, explain
 from .models import ChainAction
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ def perform(user, kind, summary, build, *, details=None, record=None):
     may or may not have reached the network. refresh_actions() finds out later.
     """
     try:
-        assert_broadcast_allowed('sendrawtransaction', NETWORK)
+        assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
         built = build.build()
     except PracticeError:
         raise
@@ -105,26 +105,25 @@ def refresh_actions(user=None, limit=REFRESH_LIMIT):
     A transaction the node has lost is sent again. The same signed bytes can never
     happen twice, and a definite refusal proves that it will not happen at all.
     """
-    waiting = ChainAction.objects.filter(status__in=ChainAction.OPEN_STATUSES).order_by('id')
+    waiting = ChainAction.objects.here().filter(status__in=ChainAction.OPEN_STATUSES).order_by('id')
     if user is not None:
         waiting = waiting.filter(user=user)
-    with practice_network():
-        for action in waiting[:limit]:
-            count = confirmations(action.txid)
-            if count is not None:
-                status = ChainAction.STATUS_CONFIRMED if count > 0 else ChainAction.STATUS_SENT
-                ChainAction.objects.filter(pk=action.pk, status__in=ChainAction.OPEN_STATUSES).update(
-                    status=status, updated_at=timezone.now(),
-                )
-                continue
-            if action.created_at > timezone.now() - STILL_SENDING:
-                continue
-            if lookup_transaction(action.txid) != TRANSACTION_ABSENT:
-                # The node did not answer. Later ones would only wait as long again.
-                break
-            try:
-                submit_signed_transaction(action.signed_tx)
-            except TransactionRejected as exc:
-                fail_action(action, str(exc))
-            except Exception as exc:
-                logger.info('Practice action %s could not be sent again: %s', action.txid, exc)
+    for action in waiting[:limit]:
+        count = confirmations(action.txid)
+        if count is not None:
+            status = ChainAction.STATUS_CONFIRMED if count > 0 else ChainAction.STATUS_SENT
+            ChainAction.objects.filter(pk=action.pk, status__in=ChainAction.OPEN_STATUSES).update(
+                status=status, updated_at=timezone.now(),
+            )
+            continue
+        if action.created_at > timezone.now() - STILL_SENDING:
+            continue
+        if lookup_transaction(action.txid) != TRANSACTION_ABSENT:
+            # The node did not answer. Later ones would only wait as long again.
+            break
+        try:
+            submit_signed_transaction(action.signed_tx)
+        except TransactionRejected as exc:
+            fail_action(action, str(exc))
+        except Exception as exc:
+            logger.info('Practice action %s could not be sent again: %s', action.txid, exc)

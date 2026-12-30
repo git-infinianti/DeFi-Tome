@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import httpx
 from django.core.management import call_command
+from django.test import override_settings
 
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import StorageUnavailable
@@ -579,6 +580,9 @@ class UpkeepTests(QuibTestCase):
         with patch('Quibloom.quibs.balance', side_effect=NodeUnavailable('no answer')):
             with self.assertLogs('Quibloom.quibs', 'WARNING'):
                 self.assertEqual(quibs.leave_unpaid_quibs(), 0)
+        # Nobody could pay, so it got another day.
+        self.assertEqual((self.quib_again().upkeep_log[-1][1:], quibs.leave_unpaid_quibs()), (['held', DAY], 0))
+        self.cared_for(1)
         coin.set_paused(self.garden, True)
         self.assertEqual(quibs.leave_unpaid_quibs(), 0)
         coin.set_paused(self.garden, False)
@@ -587,6 +591,16 @@ class UpkeepTests(QuibTestCase):
         self.assertEqual((quibs.leave_unpaid_quibs(), self.held('burn', self.quib.asset)), (0, 1))
         ok, findings = proof.check_leaving(json.loads(json.dumps(self.quib.burn_proof)))
         self.assertTrue(ok, findings)
+
+    def quib_again(self):
+        return Quib.objects.get(pk=self.quib.pk)
+
+    @override_settings(CHAIN_BROADCAST_PAUSED=True)
+    def test_none_leaves_while_nothing_can_be_sent(self):
+        self.cared_for(6)
+        with self.assertLogs('Quibloom.quibs', 'WARNING'):
+            self.assertEqual((quibs.leave_unpaid_quibs(), self.quib_again().status), (0, 'playing'))
+        self.assertEqual(self.quib_again().upkeep_log[-1][1:], ['held', DAY])
 
     def test_paying_late_and_a_payment_on_its_way(self):
         self.cared_for(6)

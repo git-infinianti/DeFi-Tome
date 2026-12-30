@@ -1,40 +1,69 @@
-"""Test bitcoin in a person's wallet, and payouts to sellers.
+"""Bitcoin in a person's wallet, and payouts to sellers.
 
 The site's node is a light one, like the one that setup_lightning.py installs.
 """
+import json
+import threading
 import time
 from decimal import Decimal
 from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
-from e2e_regtest import check
+from e2e_regtest import MODE, check
 from setup_lightning import PAYOUT_CALLS, PERMISSIONS, WALLET_CALLS
 
 from lightning_scenarios.lightning_network import LightningNode
 
 
+class FeeSource(HTTPServer):
+    """What setup_lightning.py lets a mainnet node ask for network fees, on this computer. rate is in sats per byte."""
+    rate = 9
+
+    def __init__(self):
+        super().__init__(('127.0.0.1', 0), _Fees)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class _Fees(BaseHTTPRequestHandler):
+    def do_GET(self):
+        answer = json.dumps({'fee_by_block_target': {str(blocks): self.server.rate * 1000 for blocks in (2, 6, 144)}})
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(answer.encode())
+
+    def log_message(self, *_args):
+        pass
+
+
 def run(world):
     from django.conf import settings
     from django.core.cache import cache
-    network = world.lightning
-    names = ('LIGHTNING_LND_URL', 'LIGHTNING_LND_CERT', 'LIGHTNING_LND_WALLET_MACAROON',
-             'LIGHTNING_LND_MACAROON', 'LIGHTNING_LND_PAYOUT_MACAROON')
+    from Lightning import lnd
+    network, fees = world.lightning, FeeSource()
+    names = [lnd.setting_name(name) for name in ('URL', 'CERT', 'MACAROON', 'WALLET_MACAROON', 'PAYOUT_MACAROON')]
     kept = {name: getattr(settings, name) for name in names}
     node = LightningNode(network, 'light', is_light=True)
+    node.fee_url = f'http://127.0.0.1:{fees.server_port}/'
     node.start()
     try:
-        settings.LIGHTNING_LND_URL, settings.LIGHTNING_LND_CERT = node.url, str(node.certificate_path)
-        settings.LIGHTNING_LND_WALLET_MACAROON = node.bake(*(f'uri:{call}' for call in WALLET_CALLS))
-        settings.LIGHTNING_LND_MACAROON = node.bake(*(':'.join(permission) for permission in PERMISSIONS))
-        settings.LIGHTNING_LND_PAYOUT_MACAROON = node.bake(*(f'uri:{call}' for call in PAYOUT_CALLS))
+        for name, value in zip(names, (
+            node.url, str(node.certificate_path), node.bake(*(':'.join(permission) for permission in PERMISSIONS)),
+            node.bake(*(f'uri:{call}' for call in WALLET_CALLS)), node.bake(*(f'uri:{call}' for call in PAYOUT_CALLS)),
+        )):
+            setattr(settings, name, value)
         cache.clear()
         _payments(world, node)
         _payouts(world, node)
+        if MODE == 'mainnet':
+            _too_expensive(world, fees)
     finally:
         for name, value in kept.items():
             setattr(settings, name, value)
         node.process.terminate()
         node.process.wait(timeout=20)
+        fees.shutdown()
+        fees.server_close()
     return 'received, sent, moved to the node and used for a channel; sellers paid out'
 
 
@@ -77,7 +106,12 @@ def _payments(world, node):
     # Out: needs both coins, and the change comes home.
     outside = network.buyer.cli('newaddress', 'p2tr')['address']
     client, page = world.client(world.buyer), reverse('lightning_bitcoin')
-    form = {'address': outside, 'sats': '70000', 'form_id': 'one', 'confirm_password': 'e2e-only'}
+    rate = bitcoin.current_fee_rate()
+    check(rate == (FeeSource.rate if MODE == 'mainnet' else bitcoin.TEST_FEE_RATE), f'the fee rate is {rate}')
+    shown = client.get(page).content.decode()
+    check(f'name="fee_rate" value="{rate}"' in shown, 'the page does not show the network fee')
+    form = {'address': outside, 'sats': '70000', 'form_id': 'one', 'confirm_password': 'e2e-only', 'fee_rate': rate}
+    refused(bitcoin.send, person, outside, 70_000, rate - 1)
     for _twice in range(2):
         response = client.post(page, form)
         check(response.status_code == 302, f'the page answered {response.status_code}')
@@ -90,12 +124,14 @@ def _payments(world, node):
     _until(arrived, [70_000], 'sent')
     _until(lambda: sats(person)[1], 0, 'change')
     left = sats(person)[0]
-    check(29_000 < left < 30_000, f'{left} sats are left')
+    size = (30_000 - left) / rate
+    check(200 < size < 260, f'{left} sats are left at {rate} per byte')
     rows = bitcoin.history(person)
     check([row['sats'] for row in rows] == [left - 100_000, 40_000, 60_000], f'the history says {rows}')
     refused(bitcoin.send, person, outside, left)
     refused(bitcoin.send, person, outside, 100)
     refused(bitcoin.send, person, 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu', 1000)
+    refused(bitcoin.send, person, 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx', 1000)
     refused(bitcoin.send, person, addresses[0], 1000)
     refused(bitcoin.send_to_node, person, 1000)
     check(sats(staff) == (90_000, 0), 'someone else paid')
@@ -104,12 +140,12 @@ def _payments(world, node):
     _txid, arrives = bitcoin.send(person, old, None)
     network.mine()
     _until(lambda: sats(person), (0, 0), 'everything sent')
-    check(left - 400 < arrives < left, f'{arrives} of {left} arrived')
+    check(left - 200 * rate < arrives < left, f'{arrives} of {left} arrived')
 
     # The site's key cannot spend what is on the node.
     bitcoin.send_to_node(staff, None)
     network.mine()
-    _until(lambda: bitcoin.node_funds(staff)[0] > 89_000, True, 'moved to the node')
+    _until(lambda: bitcoin.node_funds(staff)[0] > 87_000, True, 'moved to the node')
     try:
         lnd.wallet_node()._call('POST', '/v1/transactions', {'addr': outside, 'amount': '1000'})
         raise AssertionError("the site's key spent the node's coins")
@@ -165,7 +201,7 @@ def _payouts(world, node):
     check(earnings.owed() == earnings.balance(person) == 5000, 'the balance is wrong')
     try:
         # About 29,000 sats are outside the channel, and 10,000 have to stay there.
-        earnings._choose(lnd.wallet_node(), 25_000)
+        earnings._choose(lnd.wallet_node(), 25_000, bitcoin.current_fee_rate())
         raise AssertionError('paid out coins that the node has to keep')
     except lnd.LightningError as exc:
         check(str(exc) == earnings.SHORT_OF_COINS, str(exc))
@@ -176,7 +212,8 @@ def _payouts(world, node):
     _until(lambda: len(lnd.wallet_node().own_coins()) >= 3, True, 'coins for payouts')
 
     before = all_coins()
-    payout = earnings.pay_out(person, 400)
+    most = 200 * bitcoin.current_fee_rate()
+    payout = earnings.pay_out(person, most)
     check(payout.status == Payout.SENT, payout.error)
     network.mine()
     _until(seller_has, payout.arrives, 'the payout')
@@ -192,7 +229,7 @@ def _payouts(world, node):
         raise lnd.LndUnavailable('No answer.')
 
     with patch.object(lnd.LndClient, 'publish', lose_answer):
-        second = earnings.pay_out(person, 400)
+        second = earnings.pay_out(person, most)
     check(second.status == Payout.SENDING, 'a lost answer counts as sent')
     # Sending the same transaction again changes nothing.
     try:
@@ -210,3 +247,20 @@ def _payouts(world, node):
         raise AssertionError('the key for payouts can do more than pay')
     except lnd.LightningError as exc:
         check('macaroon' in str(exc), str(exc))
+
+
+def _too_expensive(world, fees):
+    """Fees far above the usual stop a payment, and never surprise anyone."""
+    from Lightning import bitcoin
+    from Lightning.errors import LightningError
+    outside = world.lightning.buyer.cli('newaddress', 'p2wkh')['address']
+    before, fees.rate = bitcoin.overview(world.other.user).ready_sats, 500
+    for agreed in (None, 10_000):
+        try:
+            bitcoin.send(world.other.user, outside, 1000, agreed)
+            raise AssertionError('sent at 500 sats per byte')
+        except LightningError as exc:
+            check('unusually high' in str(exc), str(exc))
+    page = world.client(world.other).get('/lightning/wallet/')
+    check(page.status_code == 200 and 'unusually high' in page.content.decode(), 'the page does not say why')
+    check(bitcoin.overview(world.other.user).ready_sats == before, 'something was sent')

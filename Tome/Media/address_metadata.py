@@ -27,7 +27,7 @@ from Wallet.rip10 import (
 )
 from Wallet.rpc import RPC, create_and_send_issue_unique_transaction
 from Wallet.wallet import Wallet
-from Tome.rpc_client import get_current_network_mode
+from Tome.rpc_client import get_current_network_mode, using_network_mode
 
 
 class AddressMetadataTagError(Exception):
@@ -89,6 +89,7 @@ def issue_address_metadata_tag(
 
     existing_attempt = AddressMetadataTag.objects.filter(
         user=user,
+        network_mode=get_current_network_mode(),
         asset_name=asset.asset_name,
         status__in=(
             AddressMetadataTag.Status.PENDING,
@@ -118,6 +119,7 @@ def issue_address_metadata_tag(
 
     tag_record = AddressMetadataTag.objects.create(
         user=user,
+        network_mode=get_current_network_mode(),
         target_address=target_address,
         main_asset=asset.main_asset,
         tag_type=asset.tag_type,
@@ -278,12 +280,13 @@ def verify_stored_address_metadata_tag(
     uploader: KuboAPIUploader | None = None,
 ) -> AddressMetadataVerification:
     """Verify a locally recorded tag and persist the latest verification result."""
-    verification = verify_address_metadata_tag(
-        asset_name=tag_record.asset_name,
-        target_address=tag_record.target_address,
-        ipfs_cid=tag_record.ipfs_cid,
-        uploader=uploader,
-    )
+    with using_network_mode(tag_record.network_mode):
+        verification = verify_address_metadata_tag(
+            asset_name=tag_record.asset_name,
+            target_address=tag_record.target_address,
+            ipfs_cid=tag_record.ipfs_cid,
+            uploader=uploader,
+        )
     tag_record.signature_verified = verification.signature_valid
     tag_record.last_verified_at = timezone.now()
     tag_record.verification_error = verification.error or "; ".join(

@@ -1,11 +1,11 @@
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {# The open pet games, for the arcade lobby. Needs css/quibloom.css. #}
 {% if games or can_manage %}
 <section class="panel quib-invite" id="quibloom-games">
     <img src="{% static 'images/quibloom.webp' %}" alt="Four small pets on a hill at night" width="1024" height="500" loading="lazy">
     <div>
         <h2>Quibloom</h2>
-        <p>Hatch a quib, a small pet that looks like no other. Look after it and earn coins to spend or trade. There is no betting here. A quib costs a little over 5 test EVR, and one that is neglected or not paid for leaves for good.</p>
+        <p>Hatch a quib, a small pet that looks like no other. Look after it and earn coins to spend or trade. There is no betting here. A quib costs a little over 5 {% evr %}, and one that is neglected or not paid for leaves for good.</p>
         {% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'quibloom_create' %}">Open a new game</a><a class="btn" href="{% url 'quibloom_manage' %}">Manage games</a></div>{% endif %}
     </div>
     {% if games %}

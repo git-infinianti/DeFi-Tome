@@ -111,6 +111,17 @@
         color: var(--app-danger);
     }
 
+    @media (max-width: 760px) {
+        .settings-network {
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .settings-network > div {
+            flex: 1 0 100%;
+        }
+    }
+
     .network-toggle-form {
         display: flex;
         align-items: center;
@@ -177,7 +188,7 @@
             <div class="page-head">
                 <div>
                     <h1>Settings</h1>
-                    <p class="lead">Your account, how the app looks, and which network you use.</p>
+                    <p class="lead">Your account, how the app looks, and which network the site is on.</p>
                 </div>
             </div>
 
@@ -245,25 +256,30 @@
                     </div>
                     <span class="not-ready">Not available yet</span>
                 </div>
-                <div class="settings-item">
+                <div class="settings-item settings-network">
                     <div>
                         <label>Network</label>
-                        <div class="description">Testnet is for practice and its coins have no value. Mainnet uses real coins, and this test version is not ready for them.</div>
+                        <div class="description">{% if user_network_mode == 'mainnet' %}This site is on Mainnet, where coins are real.{% else %}This site is on Testnet, where coins are for practice and have no value.{% endif %} It is the same for everyone{% if not user.is_superuser %}, and an admin of the site chooses it{% endif %}.{% if user.is_superuser and user_network_mode == 'mainnet' %} While it is on Testnet, people can't reach what they have in pools, loans, savings and Quibloom on Mainnet.{% endif %}</div>
                     </div>
+                    {% if not user.is_superuser %}
+                    <span class="network-label">{{ user_network_display }}</span>
+                    {% else %}
                     <form method="post" action="{% url 'change_network_mode' %}" class="network-toggle-form">
                         {% csrf_token %}
                         <span class="network-label">Testnet</span>
-                        <label class="switch" aria-label="Toggle Evrmore network">
+                        <label class="switch" aria-label="Real coins for the whole site">
                             <input
                                 type="checkbox"
-                                {% if user_profile.network_mode == 'mainnet' %}checked{% endif %}
+                                autocomplete="off"
+                                {% if user_network_mode == 'mainnet' %}checked{% endif %}
                                 onchange="document.getElementById('network_mode_value').value = this.checked ? 'mainnet' : 'testnet'; this.form.submit();"
                             >
                             <span class="slider"></span>
                         </label>
                         <span class="network-label">Mainnet</span>
-                        <input type="hidden" id="network_mode_value" name="network_mode" value="{{ user_profile.network_mode|default:'testnet' }}">
+                        <input type="hidden" id="network_mode_value" name="network_mode" value="{{ user_network_mode }}">
                     </form>
+                    {% endif %}
                 </div>
                 <div class="settings-item">
                     <div>

@@ -1321,7 +1321,7 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
                                           locktime=0, replaceable=False,
                                           asset_change_address=None, message=None,
                                           expire_time=0, chain_unconfirmed=False,
-                                          fee_address=None):
+                                          fee_address=None, spend_from=()):
     """
     Create a raw asset transfer transaction without signing or broadcasting it.
 
@@ -1330,6 +1330,9 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
 
     fee_address pays the network fee and gets the EVR change. It defaults to
     from_address. When it is another address, its key has to sign as well.
+
+    spend_from names transactions whose EVR change at fee_address is always spent, so that
+    this one can only happen together with them.
     """
     fee_address = fee_address or from_address
     try:
@@ -1375,6 +1378,9 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
     if pays_own_fee or not chain_unconfirmed:
         evr_candidates.sort(key=lambda item: int(item.get('satoshis', 0)), reverse=True)
 
+    bound = [item for item in evr_candidates if item.get('txid') in spend_from]
+    evr_candidates = [*bound, *(item for item in evr_candidates if item.get('txid') not in spend_from)]
+
     evr_inputs = []
     evr_total_satoshis = 0
 
@@ -1388,7 +1394,7 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
                 continue
             evr_inputs.append(_build_input_entry(utxo_item, sequence if include_sequence else None))
             evr_total_satoshis += satoshis
-            if evr_total_satoshis >= required_fee_sats:
+            if evr_total_satoshis >= required_fee_sats and len(evr_inputs) >= len(bound):
                 break
 
         if evr_total_satoshis < required_fee_sats:

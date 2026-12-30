@@ -1,8 +1,9 @@
 # Practice area
 
 Token pools, lending, savings and price reports, made only from Evrmore assets and the
-node's own commands. It always uses the **test network**, whatever network a visitor has
-selected. Checked with Evrmore 1.1.0 and the 2.0.0 testnet build.
+node's own commands. It runs on the network that the site is on. Each network has its own main asset,
+pools, pots, desks, prices and history, and real and test coins never meet. After a switch, what was made
+on the other network waits there: it is shown again when the site is back. Checked with Evrmore 1.1.0 and the 2.0.0 testnet build.
 
 ## The idea
 
@@ -29,10 +30,10 @@ metadata on IPFS, under `practice`, next to the fields of the
 
 ## Setting it up
 
-You need a testnet node that this site can reach (`RPC_TESTNET_` settings), IPFS
-running, and test EVR in a staff account. The network burns the cost of new assets.
+This is done once for each network. You need a node of that network that this site can reach, IPFS
+running, and EVR in a staff account: real EVR on the main network. The network burns the cost of new assets.
 
-| Step | Page | Test EVR |
+| Step | Page | EVR |
 |---|---|---|
 | 1. Main asset | `/defi/testnet/setup/` | 500 |
 | 2. A pool | `/defi/testnet/pools/open/` | 100 each |
@@ -40,7 +41,7 @@ running, and test EVR in a staff account. The network burns the cost of new asse
 | 4. A lending market | `/defi/lending/open/` | 100 each |
 | 5. A savings desk and its interest | `/defi/rates/open/` | What you put in |
 
-A loan ticket or savings certificate costs the person who gets it 5 test EVR. Wait for a
+A loan ticket or savings certificate costs the person who gets it 5 EVR. Wait for a
 block (about a minute) after each step. Borrowing needs a price from the last 24 hours for
 both coins; EVR itself is always 1.
 
@@ -51,10 +52,15 @@ and `Practice.change_pricesource`. The older `DeFi` price permissions no longer 
 
 - **The site holds the keys** of the pools, pots and locked coins. The network makes sure
   that a transaction happens as a whole, but loan limits, prices and end dates are only
-  checked by the site before it signs. That is why this is testnet only.
+  checked by the site before it signs. Whoever controls the server controls the coins.
 - If locked coins fall below what a loan owes before anyone pays it off, the people who
   lent the coins bear the loss.
 - A price is as honest as the people who report it. With several sources the middle one counts.
+  A new loan has to be covered at the lowest and highest price of the last 24 hours, so a wrong report cannot
+  empty a pot at once. Paying off an unsafe loan uses the price of now, so a wrong report can still cost
+  borrowers their locked coins. Use at least three sources for coins that matter.
+- An action counts as final after one block. If the network later drops that block and the transaction does not
+  come back, the records of a loan or certificate have to be corrected by hand.
 - Only the first person to use a pool's or pot's current amounts gets through. Others are
   asked to look at the new numbers. Many changes within one block (over about 20) have to
   wait for the next one.

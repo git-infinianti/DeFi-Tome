@@ -13,6 +13,7 @@ from Media.asset_metadata import SPEC_FIELDS
 from Media.kubo_api import KuboUploadResult
 from Media.models import IPFSUpload
 from Media.test_asset_metadata import SPEC_EXAMPLE
+from Settings.networks import set_site_network
 from User.testing import confirm_password_recently
 from Wallet.asset_details import AssetDetailsForm
 from Wallet.models import AssetCreationRequest, TrackedAsset, UserWallet
@@ -156,8 +157,10 @@ class AssetWizardDetailsTests(TestCase):
         self.assertNotContains(page, 'You need a wallet first')
         with patch('Wallet.views.RPC.getaddressbalance', side_effect=requests.ConnectionError('http://node')):
             self.assertContains(self.client.get(self.url), 'node is not answering')
-        with patch('Wallet.views._active_network_mode', return_value='mainnet'):
-            self.assertContains(self.client.get(self.url), 'Switch to Testnet')
+        set_site_network('mainnet')
+        page = self.client.get(self.url)
+        self.assertContains(page, 'id="asset-form"')
+        self.assertNotContains(page, 'test EVR')
 
     def test_failures_are_explained_without_server_details(self):
         node_error = "Failed to create raw transaction: {'code': -8, 'message': %r}"

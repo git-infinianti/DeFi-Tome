@@ -1,4 +1,4 @@
-{% load site_tags %}
+{% load site_tags quibloom_tags %}
 {# How far the player's quib is paid, and paying for more. Needs upkeep and garden. See _upkeep in views.py. #}
 {% if upkeep %}
 <div class="quib-upkeep{% if upkeep.overdue %} is-overdue{% elif upkeep.is_soon %} is-soon{% endif %}" data-until="{{ upkeep.paid_until|floatformat:"0u" }}" data-owed="{{ upkeep.days_owed }}" data-coin="{{ upkeep.coin }}"{% if upkeep.is_evr %} data-is-evr{% endif %}>

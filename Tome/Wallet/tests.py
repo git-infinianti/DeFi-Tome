@@ -1482,7 +1482,7 @@ class MessagingChannelManagementViewTests(TestCase):
     @patch('Wallet.views._active_network_mode', return_value='mainnet')
     @patch('Wallet.views._get_stored_admin_assets', return_value=['ROOT!'])
     @patch('Wallet.views.scan_channel_console_assets', return_value={'valid_channels': [], 'invalid_channels': []})
-    def test_mainnet_hides_proposed_policies_and_load_workflow(self, _mock_scan, _mock_admin_assets, _mock_network):
+    def test_proposed_policies_and_load_workflow_are_on_mainnet_too(self, _mock_scan, _mock_admin_assets, _mock_network):
         policy = MessageChannelPolicy.objects.create(
             channel_key='root_ops_console',
             channel_name='ROOT~OPS',
@@ -1503,9 +1503,9 @@ class MessagingChannelManagementViewTests(TestCase):
         response = self.client.get(reverse('messaging_channel_management') + f'?policy_id={policy.id}')
 
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'Proposed Policies')
-        self.assertNotContains(response, f'?policy_id={policy.id}')
-        self.assertContains(response, 'restricted to testnet')
+        self.assertContains(response, 'Proposed Policies')
+        self.assertContains(response, f'?policy_id={policy.id}')
+        self.assertNotContains(response, 'restricted to testnet')
 
     @patch('Wallet.views._get_stored_admin_assets', return_value=['ROOT!'])
     @patch('Wallet.views.scan_channel_console_assets', return_value={'valid_channels': [], 'invalid_channels': []})

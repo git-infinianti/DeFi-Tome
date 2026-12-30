@@ -21,12 +21,19 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from Lightning import chain, nostr, relays
 from Lightning.errors import LightningError
-from Tome.rpc_client import RPC, BroadcastBlockedError, assert_broadcast_allowed, using_network_mode
+from Settings.networks import site_network
+from Tome.rpc_client import (
+    RPC,
+    BroadcastBlockedError,
+    assert_broadcast_allowed,
+    get_active_network_mode,
+    using_network_mode,
+)
 from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type
 from Wallet.asset_units import normalize_amount_for_asset
@@ -51,10 +58,7 @@ VERSION = 1
 # Nostr's kind for the data of an app (NIP-78). A newer note with the same "d" tag replaces the old one.
 KIND_SWAP = 30078
 TOPIC = 'defi-tome-swap'
-NETWORKS = ('testnet', 'mainnet')
-# Offers of other copies are shown on both networks. Taking them, which makes this site sign for its
-# users without them being there, only works with test coins.
-TAKE_NETWORKS = ('testnet',)
+NETWORKS = ('testnet', 'mainnet')  # never mixed: an offer is shown, checked and taken on its own network only
 
 PUBLISH_AGAIN = timedelta(minutes=5)
 READ_SECONDS = 45
@@ -70,6 +74,7 @@ MAX_NEW_CHECKS = 60  # each one costs a few questions to the node
 MAX_FROM_ONE_SITE = 200
 MAX_CONTENT_CHARS = 2048
 MAX_TX_CHARS = 40_000
+FINAL_SEQUENCE = 0xfffffffe  # below this, a transaction may be replaced
 MAX_AMOUNT = Decimal(21_000_000_000)
 MAX_LIFETIME = timedelta(days=366)
 OFFER_FIELDS = {'v', 'id', 'network', 'item', 'want', 'price', 'address', 'expires', 'proof'}
@@ -93,8 +98,15 @@ def _site():
     return nostr.public_key(site_key())
 
 
-def can_take(network_mode):
-    return network_mode in TAKE_NETWORKS
+def can_send(network_mode):
+    """Whether swaps can be made here now: the site is on this network, and sending isn't switched off."""
+    if site_network() != network_mode:
+        return False
+    try:
+        assert_broadcast_allowed('sendrawtransaction', network_mode)
+    except BroadcastBlockedError:
+        return False
+    return True
 
 
 # ---------- The offer as other copies see it ----------
@@ -270,6 +282,8 @@ def _own_events(now):
     events, offers = [], {}
     waiting = SwapOffer.objects.filter(
         Q(shared_at=None) | Q(shared_at__lt=now - PUBLISH_AGAIN), status='pending', counterparty=None, expires_at__gt=now,
+        # An offer that this site could not carry out would only disappoint people elsewhere.
+        network_mode=site_network() if can_send(site_network()) else None,
     ).select_related('initiator__user_wallet')
     for offer in waiting[:MAX_OWN_OFFERS]:
         if _is_resting(offer.network_mode):
@@ -310,6 +324,8 @@ def remember(events):
             is_true = False
         if is_true:
             network = offer['network']
+            if network != site_network():
+                continue
             if _is_resting(network) or checks >= MAX_NEW_CHECKS:
                 continue  # it comes by again
             checks += 1
@@ -358,8 +374,8 @@ def _sign(raw, wif):
 def take(user, shared):
     """Sign the buyer's half of a swap and pass it to the copy that has the seller."""
     from .views import _derive_user_wif_for_address, _get_user_primary_address
-    if not can_take(shared.network_mode):
-        raise SharedSwapError('Swaps from other copies of DeFi Tome can only be taken with test coins for now.')
+    if shared.network_mode != get_active_network_mode():
+        raise SharedSwapError('This offer is on the other network.')
     with using_network_mode(shared.network_mode):
         if not current(shared.network_mode).filter(pk=shared.pk).exists():
             raise SharedSwapError('This offer has ended, or the site it is on has gone offline.')
@@ -452,10 +468,15 @@ def _follow_trades(now):
         status=SharedSwapTrade.STATUS_UNANSWERED, updated_at=now,
         error='The other site did not confirm the swap. It can still go through if that site sends it later.',
     )
-    # An answer can get lost after the swap was made. Then the item is simply there.
+    # An answer can get lost after the swap was made, and a site that refused still has the signed
+    # half. Then the item is simply there.
     silent = SharedSwapTrade.objects.filter(
-        status=SharedSwapTrade.STATUS_UNANSWERED, created_at__gte=now - WATCH_UNANSWERED,
-    )
+        status__in=(SharedSwapTrade.STATUS_UNANSWERED, SharedSwapTrade.STATUS_FAILED),
+        created_at__gte=now - WATCH_UNANSWERED,
+    ).exclude(Exists(SharedSwapTrade.objects.filter(  # it came with another try
+        user=OuterRef('user'), item=OuterRef('item'), network_mode=OuterRef('network_mode'),
+        status=SharedSwapTrade.STATUS_COMPLETED, created_at__gt=OuterRef('created_at'),
+    )))
     for trade in silent[:50]:
         if _is_resting(trade.network_mode) or not cache.add(f'shared-swap-look-{trade.pk}', 1, 60):
             continue
@@ -524,7 +545,9 @@ def _read_answer(site, message):
                     is_read = False
         elif isinstance(message.get('error'), str):
             reason = ''.join(char for char in message['error'] if char.isprintable())[:200]
-            trade.status, trade.error = SharedSwapTrade.STATUS_FAILED, f'The other site said: {reason}'
+            trade.status, trade.error = SharedSwapTrade.STATUS_FAILED, (
+                f'The other site said: {reason} If it was sent after all, that shows here.'
+            )
             trade.save()
     return is_read
 
@@ -542,6 +565,9 @@ def check_half(raw, offer, seller_address):
         swap = RPC.decoderawtransaction(raw)
     except Exception as exc:
         raise SharedSwapError('That swap could not be read.') from exc
+    if swap.get('locktime') or any(spent.get('sequence', 0) < FINAL_SEQUENCE for spent in swap.get('vin') or []):
+        # It could wait, or the buyer could swap it for another one after the offer is closed.
+        raise SharedSwapError('That swap is not final.')
     taken, carried = [], Decimal(0)
     for spent in swap.get('vin') or []:
         output = _ask('gettxout', spent.get('txid'), spent.get('vout'), True) if spent.get('txid') else None
@@ -570,8 +596,8 @@ def settle(offer_id, raw):
         offer = SwapOffer.objects.select_related('initiator').get(reconciliation_id=uuid.UUID(offer_id))
     except (SwapOffer.DoesNotExist, ValueError) as exc:
         raise gone from exc
-    if not can_take(offer.network_mode):
-        raise SharedSwapError('This site only swaps test coins with other sites.')
+    if not can_send(offer.network_mode):
+        raise SharedSwapError('This site can\'t send anything right now.')
 
     def is_open(record):
         return record.status == 'pending' and record.counterparty_id is None and record.expires_at > timezone.now()
@@ -579,7 +605,6 @@ def settle(offer_id, raw):
     if not is_open(offer):
         raise gone
     with using_network_mode(offer.network_mode):
-        assert_broadcast_allowed('sendrawtransaction', offer.network_mode)
         address = _get_user_primary_address(offer.initiator)
         try:
             check_half(raw, offer, address)

@@ -8,16 +8,15 @@ import secrets
 
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
+from Tome.rpc_client import get_current_network_mode
 
 from .actions import perform, undo_for
 from .chain import (
-    NETWORK,
     AtomicTransaction,
     PracticeError,
     balance,
     call,
     new_vault,
-    practice_network,
     user_party,
     vault_party,
 )
@@ -29,7 +28,7 @@ METADATA_VERSION = 1
 
 
 def get_issuer():
-    return PracticeIssuer.objects.select_related('treasury', 'action').first()
+    return PracticeIssuer.objects.here().select_related('treasury', 'action').first()
 
 
 def require_issuer():
@@ -54,20 +53,19 @@ def set_up(user, root_name):
         raise PracticeError('Use 3 to 16 letters, numbers and single underscores, starting with a letter.')
     if get_issuer():
         raise PracticeError('The practice area is already set up.')
-    with practice_network():
-        if call('getassetdata', name):
-            raise PracticeError(f'{name} is already taken on the test network. Choose another name.')
-        treasury = new_vault()
-        cid = publish_metadata(name, name='DeFi Tome practice area', type='Tokens', description=(
-            'Main asset of the DeFi Tome practice area. Pool shares, lending receipts, loan tickets, '
-            'savings certificates and price channels are issued under it.'
-        ))
-        build = AtomicTransaction(user_party(user))
-        build.issue_asset('main', name, treasury.address, quantity=1, metadata_cid=cid)
+    if call('getassetdata', name):
+        raise PracticeError(f'{name} is already taken on this network. Choose another name.')
+    treasury = new_vault()
+    cid = publish_metadata(name, name='DeFi Tome practice area', type='Tokens', description=(
+        'Main asset of the DeFi Tome practice area. Pool shares, lending receipts, loan tickets, '
+        'savings certificates and price channels are issued under it.'
+    ))
+    build = AtomicTransaction(user_party(user))
+    build.issue_asset('main', name, treasury.address, quantity=1, metadata_cid=cid)
 
-        def record(action):
-            PracticeIssuer.objects.create(root_name=name, treasury=treasury, action=action)
-        perform(user, 'setup', f'Set up the practice area as {name}', build, record=record)
+    def record(action):
+        PracticeIssuer.objects.create(root_name=name, treasury=treasury, action=action)
+    perform(user, 'setup', f'Set up the practice area as {name}', build, record=record)
     return get_issuer()
 
 
@@ -92,7 +90,7 @@ def publish_metadata(asset_name, *, name, description, type, terms=None):
     """
     metadata = build_asset_metadata(asset_name, {'name': name, 'description': description, 'type': type})
     if terms:
-        metadata['practice'] = {'version': METADATA_VERSION, 'network': NETWORK, **terms}
+        metadata['practice'] = {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}
     try:
         return store_asset_metadata(metadata)
     except StorageUnavailable as exc:

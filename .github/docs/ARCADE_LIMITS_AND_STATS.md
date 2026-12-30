@@ -10,6 +10,7 @@ the database or saved links depend on. Everything here is in that app. Pages: `/
 makes to play, outside any database transaction. It raises `SpendingLimitReached`, whose
 message is written for the player. An amount of 0 always passes, so free games can call it.
 
+- **Networks:** real and test coins are counted apart. The limits and rules are the same on both.
 - **Daily limit:** covers any 24 hours and both games together. Lowering works at once;
   raising or removing it starts after 24 hours.
 - **Break:** 1 day, 7 days or 30 days. It stops every payment and can only be made longer.
