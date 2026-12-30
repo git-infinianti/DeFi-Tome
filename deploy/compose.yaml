@@ -1,4 +1,4 @@
-# DeFi Tome test site: the site, its scheduled jobs, a testnet node and IPFS.
+# DeFi Tome test site: the site, its scheduled jobs, testnet and mainnet nodes, and IPFS.
 # Optional parts, switched on with COMPOSE_PROFILES in deploy/.env:
 #   domain     your own domain through Cloudflare
 #   public     a free public https address through Tailscale
@@ -32,6 +32,10 @@ x-site: &site
     RPC_TESTNET_PORT: "18819"
     RPC_TESTNET_USER: defitome
     RPC_TESTNET_PASSWORD: ${RPC_PASSWORD:?missing from deploy/.env}
+    RPC_MAINNET_HOST: node-mainnet
+    RPC_MAINNET_PORT: "8819"
+    RPC_MAINNET_USER: defitome
+    RPC_MAINNET_PASSWORD: ${RPC_PASSWORD:?missing from deploy/.env}
     IPFS_STORAGE_API_URL: http://ipfs:5001/api/v0/
     IPFS_GATEWAY_API_URL: http://ipfs:8080/ipfs/
     COMPANION_BOT_KEY: ${COMPANION_BOT_KEY:-}
@@ -75,13 +79,31 @@ services:
 
   node:
     <<: *common
-    build: ./node
-    image: defitome-node
+    build:
+      context: ./node
+      args:
+        EVRMORE_NETWORK: testnet
+    image: defitome-node-testnet
     environment:
+      EVRMORE_NETWORK: testnet
       RPC_USER: defitome
       RPC_PASSWORD: ${RPC_PASSWORD}
     volumes: [node-data:/data]
     # The node writes its index to disk when it stops; cutting that short can corrupt it.
+    stop_grace_period: 5m
+
+  node-mainnet:
+    <<: *common
+    build:
+      context: ./node
+      args:
+        EVRMORE_NETWORK: mainnet
+    image: defitome-node-mainnet
+    environment:
+      EVRMORE_NETWORK: mainnet
+      RPC_USER: defitome
+      RPC_PASSWORD: ${RPC_PASSWORD}
+    volumes: [node-mainnet-data:/data]
     stop_grace_period: 5m
 
   ipfs:
@@ -175,6 +197,7 @@ services:
 volumes:
   site-data:
   node-data:
+  node-mainnet-data:
   ipfs-data:
   tailscale-data:
   bot-data:
