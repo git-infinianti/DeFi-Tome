@@ -12,7 +12,7 @@
     <section class="card" aria-labelledby="receive-title">
         <h2 id="receive-title">Your balance and address</h2>
         {% include "lightning/_bitcoin_balance.html" %}
-        {% if from_sales > 0 %}<p>Your sales brought in {{ from_sales|amount }} more sats. <a href="{% url 'lightning_mine' %}">Move them here</a>.</p>{% endif %}
+        {% if from_sales > 0 %}<p>Your sales brought in {{ from_sales|amount }} more sats. <a href="{% url 'my_swap_history' %}">Move them here</a>.</p>{% endif %}
         <div class="lightning-share">
             <img class="qr-image" src="{{ address_qr }}" alt="QR code of your bitcoin test address" width="220" height="220">
             <p class="lightning-address"><code>{{ overview.address }}</code></p>

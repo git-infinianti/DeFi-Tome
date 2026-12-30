@@ -1,6 +1,7 @@
 # Selling for bitcoin over Lightning
 
-People can sell Evrmore assets for bitcoin at `/lightning/`. It follows
+People can buy and sell Evrmore assets for bitcoin wherever the site trades them: under Swaps, in Markets,
+in the arcade for the coins of its games, in the coin pools and on the page of each asset. It follows
 [EvrLight](https://github.com/EvrmoreOrg/EvrLight), a way to trade an Evrmore asset against a
 Lightning payment so that either both change hands or neither does. The
 [Lightning Network](https://lightning.network/) sends small bitcoin payments in seconds.
@@ -44,7 +45,7 @@ a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the w
 ## Paying sellers
 
 Anyone can sell without setting anything up. The site's own node receives the bitcoin, and the site
-owes it to the seller. Under **My sales and purchases** they see the amount and move all of it, from
+owes it to the seller. Under **Swaps → My swaps** they see the amount and move all of it, from
 1,000 sats, to the bitcoin address in their wallet.
 
 - **The seller pays the network fee**, usually about 300 sats. It is taken from the amount, and shown before they agree.

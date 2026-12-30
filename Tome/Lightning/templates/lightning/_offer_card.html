@@ -1,0 +1,25 @@
+{% load market_tags site_tags %}
+{# One offer for bitcoin among the swaps: the same two sides as a swap for coins. #}
+<div class="offer-card">
+    <div class="offer-header">
+        <div class="initiator">{% if card.seller %}Offered by {{ card.seller }}{% else %}Offered in another app{% endif %}</div>
+        <span class="badge">Test bitcoin</span>
+    </div>
+    <div class="swap-visual">
+        <div class="token-box">
+            <div class="token-amount">{{ card.sats|amount }}</div>
+            <div class="token-symbol" title="A tiny part of a bitcoin">sats of bitcoin</div>
+            <div class="detail-label">You give</div>
+        </div>
+        <div class="token-box">
+            <div class="token-amount">{{ card.smallest|amount }}</div>
+            <div class="token-symbol" title="{{ card.asset|asset_tooltip }}">{{ card.asset|market_symbol }}</div>
+            <div class="detail-label">You get</div>
+        </div>
+    </div>
+    <div class="offer-details">
+        <div class="detail-row"><span class="detail-label">You can buy:</span><span class="detail-value">{{ card.smallest|amount }}{% if card.smallest != card.largest %} to {{ card.largest|amount }}{% endif %} at a time</span></div>
+        <div class="detail-row"><span class="detail-label">Pay with:</span><span class="detail-value">A Lightning wallet app</span></div>
+    </div>
+    <div class="offer-actions"><a href="{{ card.url }}" class="btn btn-accent">Look at this swap</a></div>
+</div>

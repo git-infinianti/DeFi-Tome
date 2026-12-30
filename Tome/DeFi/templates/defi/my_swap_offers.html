@@ -1,7 +1,7 @@
 {% extends "site/base.html" %}
 {% load static market_tags site_tags %}
 
-{% block title %}My atomic swaps{% endblock %}
+{% block title %}My offers{% endblock %}
 
 {% block styles %}
 <style>
@@ -16,6 +16,10 @@
     }
 
     .offer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
         margin-bottom: 1rem;
         padding-bottom: 1rem;
         border-bottom: 1px solid var(--app-line);
@@ -27,6 +31,7 @@
 
     .offer-actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.5rem;
         margin-top: 1rem;
     }
@@ -38,13 +43,46 @@
         <div class="page-head">
             <div>
                 <h1>My offers</h1>
-                <p class="lead">Items you have offered to other people, and what happened to each offer.</p>
+                <p class="lead">Coins and items you have offered to other people, for coins or for Bitcoin, and what happened to each offer.</p>
             </div>
-            <div class="page-actions"><a class="btn btn-primary" href="{% url 'create_listing' %}">Offer an item</a><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a><a class="btn" href="{% url 'my_swap_history' %}">Past swaps</a></div>
+            <div class="page-actions"><a class="btn btn-primary" href="{% url 'create_listing' %}">Make an offer</a><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a><a class="btn" href="{% url 'my_swap_history' %}">My swaps</a></div>
         </div>
 
-        {% if offers %}
+        {% if offers or bitcoin_listings %}
             <div class="offers-grid">
+                {% for item in bitcoin_listings %}{% with listing=item.listing %}
+                    <div class="offer-card">
+                        <div class="offer-header">
+                            <span class="status-badge{% if listing.is_active %} status-pending{% endif %}">{{ listing.get_status_display }}</span>
+                            <span class="badge">Test bitcoin</span>
+                        </div>
+                        <div class="swap-visual">
+                            <div class="token-box">
+                                <div class="token-amount">1</div>
+                                <div class="token-symbol" title="{{ listing.asset_name|asset_tooltip }}">{{ listing.asset_name|market_symbol }}</div>
+                                <div class="detail-label">You offer</div>
+                            </div>
+                            <div class="token-box">
+                                <div class="token-amount">{{ listing.price_sats|amount }}</div>
+                                <div class="token-symbol">sats of bitcoin</div>
+                                <div class="detail-label">You want</div>
+                            </div>
+                        </div>
+                        <div class="offer-details">
+                            <div class="detail-row"><span class="detail-label">People can buy</span><span class="detail-value">{{ listing.min_quantity|amount }}{% if listing.min_quantity != listing.max_quantity %} to {{ listing.max_quantity|amount }}{% endif %} at a time</span></div>
+                            <div class="detail-row"><span class="detail-label">Offered to</span><span class="detail-value">Anyone{% if listing.is_shared %}, also in other EvrLight apps{% endif %}</span></div>
+                            <div class="detail-row"><span class="detail-label">Created:</span><span class="detail-value">{{ listing.created_at|date:"M d, Y H:i" }}</span></div>
+                        </div>
+                        {% if listing.ended_reason %}<p class="alert alert-warning">{{ listing.ended_reason }}</p>{% endif %}
+                        {% if listing.is_active %}
+                        <div class="offer-actions">
+                            <a class="btn" href="{% url 'lightning_offer' listing.token %}">Open</a>
+                            <button type="button" class="btn" data-copy="{{ item.url }}">Copy link</button>
+                            <form method="post" action="{% url 'lightning_end' listing.token %}">{% csrf_token %}<button type="submit" class="btn btn-cancel">Take down</button></form>
+                        </div>
+                        {% endif %}
+                    </div>
+                {% endwith %}{% endfor %}
                 {% for offer in offers %}
                     <div class="offer-card">
                         <div class="offer-header">
@@ -99,8 +137,8 @@
             </div>
         {% else %}
             <div class="empty-state">
-                <h2>No atomic swaps yet</h2>
-                <p>Create your first atomic swap to get started!</p>
+                <h2>You have not offered anything yet</h2>
+                <p>Offer a coin or item you own, and name what you want for it.</p>
             </div>
         {% endif %}
     </div>

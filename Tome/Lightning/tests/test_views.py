@@ -12,11 +12,14 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from DeFi.models import SwapOffer
 from Lightning import chain, nostr
 from Lightning.errors import LightningError
 from Lightning.holdings import held_assets
 from Lightning.models import LightningListing, LightningNode, LightningPurchase, LightningSale, SharedOffer
+from Listings.models import TradingPair
 from Practice.chain import NodeUnavailable
+from Quibloom.test_game import open_garden
 from Settings.models import UserProfile
 from Tome.rpc_client import get_active_network_mode
 from User.testing import confirm_password_recently
@@ -409,13 +412,15 @@ class SellTests(PageTestCase):
 
     def test_my_page_and_ending_a_listing(self):
         self.make_sale(status=LightningSale.ATTENTION, error='The payment was too late.')
-        page = self.client.get(reverse('lightning_mine'))
-        self.assertContains(page, '10 left to sell')
+        self.assertRedirects(self.client.get(reverse('lightning_mine')), reverse('my_swap_history'))
+        page = self.client.get(reverse('my_swap_offers'))
+        self.assertContains(page, '1 to 5 at a time')
         self.assertContains(page, f'data-copy="http://testserver{self.offer_url()}"')
+        page = self.client.get(reverse('my_swap_history'))
         self.assertContains(page, 'The payment was too late.')
         self.assertContains(page, 'Needs attention')
         url = reverse('lightning_end', args=[self.listing.token])
-        self.client.post(url)
+        self.assertRedirects(self.client.post(url), reverse('my_swap_offers'))
         self.end.assert_called_once_with(self.listing)
         self.sign_in(self.ben)
         self.assertEqual(self.client.post(url).status_code, 404)
@@ -554,8 +559,96 @@ class ElsewhereTests(PageTestCase):
         page = self.client.get(reverse('portfolio'))
         self.assertContains(page, reverse('lightning_sell') + '?asset=GOLD"', count=1)
         self.assertContains(page, 'Sell for Bitcoin', count=1)
-        self.assertContains(page, f'href="{reverse("lightning_home")}"')
-        self.assertContains(self.client.get(reverse('available_swap_offers')), reverse('lightning_home'))
+
+    def make_market(self, network='testnet'):
+        return TradingPair.objects.create(base_token='GOLD', quote_token='EVR', network_mode=network, is_active=True)
+
+    def test_swaps_show_both_ways_to_pay(self):
+        SwapOffer.objects.create(
+            initiator=self.anna, offer_token='ART#ONE', offer_amount=1, request_token='EVR', request_amount=7,
+            network_mode='testnet', expires_at=timezone.now() + timedelta(days=1),
+        )
+        self.has_relays.return_value = True
+        self.make_shared()
+        self.make_listing(asset_name='OVER', status=LightningListing.STATUS_ENDED)
+        self.sign_in(self.ben)
+        self.assertRedirects(
+            self.client.get(reverse('lightning_home')), reverse('available_swap_offers') + '?pay=bitcoin',
+        )
+        url, shown = reverse('available_swap_offers'), ('ART#ONE', '>GOLD<', '>SILVER<')
+        for query, expected in (
+            ({}, shown), ({'pay': 'bitcoin'}, shown[1:]), ({'pay': 'coins'}, shown[:1]),
+            ({'coin': 'gold'}, shown[1:2]), ({'pay': 'nonsense'}, shown),
+        ):
+            page = self.client.get(url, query)
+            for name in shown:
+                self.assertEqual(name in page.content.decode(), name in expected, (query, name))
+        self.assertNotContains(page, 'OVER')
+        self.assertContains(self.client.get(reverse('home')), self.offer_url())
+        # Nothing here may wait for a node.
+        self.sellable.assert_not_called()
+
+    def test_your_own_offers_are_not_offered_to_you(self):
+        self.sign_in(self.anna)
+        for name in ('available_swap_offers', 'home', 'markets'):
+            self.assertNotContains(self.client.get(reverse(name)), self.offer_url())
+        self.assertContains(self.client.get(reverse('my_swap_offers')), self.offer_url())
+
+    def test_what_is_known_to_be_sold_out_is_left_out(self):
+        self.sign_in(self.ben)
+        with patch('Lightning.market.seller.known_left', return_value=0):
+            self.assertNotContains(self.client.get(reverse('available_swap_offers')), self.offer_url())
+
+    def test_purchases_are_among_my_swaps(self):
+        purchase = self.make_purchase()
+        self.sign_in(self.ben)
+        page = self.client.get(reverse('my_swap_history'))
+        self.assertContains(page, reverse('lightning_purchase', args=[purchase.token]))
+        self.assertContains(page, 'Waiting for your payment')
+        self.assert_no_keys(page)
+
+    def test_markets_show_the_best_price_of_each_coin(self):
+        cheapest = self.make_listing(price_sats=10)
+        self.make_listing(asset_name='ART#ONE', max_quantity=1)
+        self.make_market()
+        self.sign_in(self.ben)
+        page = self.client.get(reverse('markets'))
+        self.assertContains(page, 'GOLD/BTC', count=1)
+        self.assertContains(page, self.offer_url(cheapest))
+        self.assertNotContains(page, self.offer_url())
+        self.assertNotContains(page, 'ONE/BTC')
+
+    def test_one_market(self):
+        pair = self.make_market()
+        self.sign_in(self.anna)
+        page = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
+        self.assertContains(page, 'Yours')
+        self.assertContains(page, reverse('lightning_sell') + '?asset=GOLD')
+        # On the main network this is another coin.
+        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+        pair = self.make_market('mainnet')
+        self.sign_in(self.ben)
+        page = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))
+        self.assertNotContains(page, self.offer_url())
+        self.assertNotContains(page, reverse('lightning_sell'))
+
+    def test_casino_coins(self):
+        for coin in ('GOLD', 'GOLD', 'EVR'):
+            open_garden(coin=coin)
+        self.sign_in(self.ben)
+        page = self.client.get(reverse('dec_poker_lobby'))
+        self.assertContains(page, 'Game coins for Bitcoin')
+        self.assertContains(page, self.offer_url(), count=1)
+        self.assertNotContains(page, reverse('lightning_sell') + '?asset=EVR')
+
+    def test_the_chosen_item_goes_along_between_the_forms(self):
+        self.sign_in(self.anna)
+        balances = {'ART#ONE': Decimal(1)}
+        with patch('Listings.views._get_user_asset_balances', return_value=(balances, None)):
+            page = self.client.get(reverse('create_listing') + '?asset=ART%23ONE')
+        self.assertRegex(page.content.decode(), 'value="ART#ONE" title="[^"]*" selected')
+        self.assertContains(page, reverse('lightning_sell'))
+        self.assertContains(self.client.get(reverse('lightning_sell')), reverse('create_listing'))
 
     def test_admin_never_shows_keys(self):
         boss = User.objects.create_superuser('boss', password='pw')

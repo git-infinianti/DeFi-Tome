@@ -23,14 +23,15 @@
     <div class="container">
         <div class="page-head">
             <div>
-                <h1>Offer an item for swap</h1>
+                <h1>Make an offer</h1>
                 <p class="lead">Choose a one-of-a-kind item you own and say what you want for it. When someone accepts, both sides trade in one step.</p>
             </div>
             <div class="page-actions"><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a></div>
         </div>
+        {% include "lightning/_kind.html" with here="coins" %}
         <details class="explain">
             <summary>What can I offer?</summary>
-            <div><p>Only unique items work here. They have a # in their name, such as GALLERY#SUNSET, and only one of each exists. An item without a description or picture works too. You can ask for EVR or for another coin in return. If you have ordinary coins to trade, use Markets instead.</p></div>
+            <div><p>Only unique items work here. They have a # in their name, such as GALLERY#SUNSET, and only one of each exists. An item without a description or picture works too. You can ask for EVR or for another coin in return. To trade ordinary coins, use <a href="{% url 'markets' %}">Markets</a>, or <a href="{% url 'lightning_sell' %}">offer them for Bitcoin</a>.</p></div>
         </details>
 
         <div class="form-container">

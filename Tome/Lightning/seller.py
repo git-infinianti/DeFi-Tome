@@ -86,11 +86,20 @@ def _check_evr(user):
         raise LightningError(f'The seller needs {needed} EVR to send this and has {held.normalize():f} EVR.')
 
 
+def _left_key(listing):
+    return f'lightning-left-{listing.seller_id}-{listing.asset_name.encode().hex()}'
+
+
+def known_left(listing):
+    """What sellable() last said, or None. Never asks the network."""
+    return cache.get(_left_key(listing))
+
+
 def sellable(listing):
     """How many are left to sell, for showing on a page. Orders are checked against the network itself."""
     if not listing.is_active:
         return 0
-    key = f'lightning-left-{listing.seller_id}-{listing.asset_name.encode().hex()}'
+    key = _left_key(listing)
     left = cache.get(key)
     if left is None:
         left = _holding(listing.seller, listing.asset_name)

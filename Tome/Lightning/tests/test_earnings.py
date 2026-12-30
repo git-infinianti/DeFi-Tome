@@ -283,11 +283,11 @@ class PageTests(EarningsCase):
         self.assertContains(page, '1% of the price')
         self.assertContains(page, 'This site receives it and holds it for you')
         self.assertContains(self.client.get(reverse('lightning_node')), "You don't need this to sell")
-        self.assertNotContains(self.client.get(reverse('lightning_mine')), 'My Lightning node')
+        self.assertNotContains(self.client.get(reverse('my_swap_history')), 'My Lightning node')
 
     def test_moving_the_bitcoin(self):
         sale = self.sell()
-        page = self.client.get(reverse('lightning_mine'))
+        page = self.client.get(reverse('my_swap_history'))
         self.assertContains(page, 'Move all to my wallet')
         self.assertContains(page, f'{sale.sats - 286:,} sats')
         self.assertContains(self.client.get(reverse('lightning_bitcoin')), 'Move them here')

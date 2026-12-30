@@ -5,6 +5,10 @@
 
 {% block styles %}
 <style>
+    .bitcoin-market {
+        margin-top: 2.75rem;
+    }
+
     .filters {
         display: flex;
         gap: 10px;
@@ -78,6 +82,7 @@
             <span>Show</span>
             <a href="?filter=ALL" class="filter-btn {% if filter_token == 'ALL' %}active{% endif %}">All</a>
             <a href="?filter=FAVORITES" class="filter-btn {% if filter_token == 'FAVORITES' %}active{% endif %}">Favorites</a>
+            {% if bitcoin_coins %}<a href="#bitcoin" class="filter-btn">Paid in Bitcoin</a>{% endif %}
             {% for token in quote_tokens %}
             <a href="?filter={{ token|urlencode }}" class="filter-btn {% if filter_token == token %}active{% endif %}" title="{{ token|asset_tooltip }}">{{ token|market_symbol }}</a>
             {% endfor %}
@@ -170,5 +175,37 @@
             {% endif %}
         </div>
         {% endif %}
+
+        <section id="bitcoin" class="bitcoin-market" aria-labelledby="bitcoin-title">
+            <div class="section-heading">
+                <div>
+                    <h2 id="bitcoin-title">Paid in Bitcoin</h2>
+                    <p>Prices are in sats, a tiny part of a bitcoin. These trades always use test coins, on the Evrmore and Bitcoin test networks.</p>
+                </div>
+                <a class="btn" href="{% url 'lightning_sell' %}">Sell a coin for Bitcoin</a>
+            </div>
+            {% if bitcoin_coins %}
+            <div class="markets-table"><table>
+                <thead><tr><th>Coin</th><th>Best price</th><th>Offers</th><th>At a time</th><th>Trade</th></tr></thead>
+                <tbody>
+                    {% for coin in bitcoin_coins %}
+                    <tr>
+                        <td><span class="market-pair" title="{{ coin.asset|asset_tooltip }}">{{ coin.asset|market_symbol }}/BTC</span></td>
+                        <td>{{ coin.best.each|floatformat:"-2g" }} sats</td>
+                        <td>{{ coin.count }}</td>
+                        <td>{{ coin.best.smallest|amount }}{% if coin.best.smallest != coin.best.largest %} to {{ coin.best.largest|amount }}{% endif %}</td>
+                        <td><div class="actions">
+                            <a class="btn btn-primary btn-small" href="{{ coin.best.url }}">Buy</a>
+                            <a class="btn btn-small" href="{% url 'lightning_sell' %}?asset={{ coin.asset|urlencode:"" }}">Sell</a>
+                            {% if coin.count > 1 %}<a class="btn btn-small" href="{% url 'available_swap_offers' %}?pay=bitcoin&amp;coin={{ coin.asset|urlencode:"" }}">All offers</a>{% endif %}
+                        </div></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table></div>
+            {% else %}
+            <div class="empty-state"><p>Nobody is selling a coin for Bitcoin right now.</p></div>
+            {% endif %}
+        </section>
     </div>
 {% endblock %}

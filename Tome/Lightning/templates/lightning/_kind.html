@@ -1,0 +1,11 @@
+{# Which payment an offer asks for. here is "coins" or "bitcoin". The chosen item goes along to the other form. #}
+<nav class="filters" aria-label="What you want to be paid in">
+    <a class="filter-btn{% if here == 'coins' %} active{% endif %}"{% if here == 'coins' %} aria-current="page"{% endif %} href="{% url 'create_listing' %}" data-keeps-asset>For EVR or a coin</a>
+    <a class="filter-btn{% if here == 'bitcoin' %} active{% endif %}"{% if here == 'bitcoin' %} aria-current="page"{% endif %} href="{% url 'lightning_sell' %}" data-keeps-asset>For Bitcoin</a>
+</nav>
+<script>
+    document.querySelectorAll('[data-keeps-asset]').forEach((link) => link.addEventListener('click', () => {
+        const chosen = document.querySelector('[name="token_offered"], select[name="asset"]')?.value;
+        if (chosen) link.search = `?asset=${encodeURIComponent(chosen)}`;
+    }));
+</script>

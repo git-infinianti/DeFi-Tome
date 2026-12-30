@@ -1,7 +1,7 @@
 {% extends "site/base.html" %}
 {% load static market_tags site_tags %}
 
-{% block title %}Available atomic swaps{% endblock %}
+{% block title %}Swaps{% endblock %}
 
 {% block styles %}
 <style>
@@ -16,6 +16,10 @@
     }
 
     .offer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
         margin-bottom: 1rem;
         padding-bottom: 1rem;
         border-bottom: 1px solid var(--app-line);
@@ -41,19 +45,25 @@
         <div class="page-head">
             <div>
                 <h1>Swaps</h1>
-                <p class="lead">One-of-a-kind items other people want to trade. Pick one to see the details before you decide.</p>
+                <p class="lead">Coins and one-of-a-kind items other people want to trade, for EVR, other coins or Bitcoin. Pick one to see the details before you decide.</p>
             </div>
-            <div class="page-actions"><a class="btn btn-primary" href="{% url 'create_listing' %}">Offer an item</a><a class="btn" href="{% url 'my_swap_offers' %}">My offers</a><a class="btn" href="{% url 'my_swap_history' %}">Past swaps</a></div>
+            <div class="page-actions"><a class="btn btn-primary" href="{% url 'create_listing' %}">Make an offer</a><a class="btn" href="{% url 'my_swap_offers' %}">My offers</a><a class="btn" href="{% url 'my_swap_history' %}">My swaps</a></div>
         </div>
         <details class="explain">
             <summary>New to swaps?</summary>
-            <div><p>Each card shows two sides: what you would give and what you would get. When you accept, both change hands in one step, called an atomic swap, so nobody has to send first and hope. An item with a # in its name is unique: only one exists.</p></div>
+            <div><p>Each card shows two sides: what you would give and what you would get. When you accept, both change hands in one step, called an atomic swap, so nobody has to send first and hope. With Bitcoin it works the same way: your payment only goes through when you get the item, and otherwise returns to you. You pay from a Lightning wallet, an app that sends bitcoin in seconds. Bitcoin swaps use test coins only, so the app has to be set to the Bitcoin test network. An item with a # in its name is unique: only one exists.</p></div>
         </details>
-        <p class="muted">Would you rather pay with Bitcoin? <a href="{% url 'lightning_home' %}">Buy with Bitcoin</a> has items with a fixed price.</p>
+        <nav class="filters" aria-label="What you pay with">
+            <span>Pay with</span>
+            <a class="filter-btn{% if not pay %} active{% endif %}" href="{% url 'available_swap_offers' %}{% if coin %}?coin={{ coin|urlencode:"" }}{% endif %}">Anything</a>
+            <a class="filter-btn{% if pay == 'coins' %} active{% endif %}" href="?pay=coins{% if coin %}&amp;coin={{ coin|urlencode:"" }}{% endif %}">EVR or a coin</a>
+            <a class="filter-btn{% if pay == 'bitcoin' %} active{% endif %}" href="?pay=bitcoin{% if coin %}&amp;coin={{ coin|urlencode:"" }}{% endif %}">Bitcoin</a>
+            {% if coin %}<a class="filter-btn active" href="{% if pay %}?pay={{ pay }}{% else %}{% url 'available_swap_offers' %}{% endif %}" aria-label="Showing only {{ coin }}. Show everything">Only {{ coin|market_symbol }} ×</a>{% endif %}
+        </nav>
 
-        {% if offers %}
+        {% if items %}
             <div class="offers-grid">
-                {% for offer in offers %}
+                {% for item in items %}{% if item.bitcoin %}{% include "lightning/_offer_card.html" with card=item.bitcoin %}{% else %}{% with offer=item.swap %}
                     <div class="offer-card">
                         <div class="offer-header">
                             <div class="initiator">Offered by {{ offer.initiator.username }}</div>
@@ -87,12 +97,13 @@
                             <a href="{% url 'accept_swap_offer' offer.id %}" class="btn btn-accept">Look at this swap</a>
                         </div>
                     </div>
-                {% endfor %}
+                {% endwith %}{% endif %}{% endfor %}
             </div>
         {% else %}
             <div class="empty-state">
-                <h2>No available atomic swaps</h2>
-                <p>Check back later for new swap opportunities!</p>
+                <h2>Nothing is offered{% if coin or pay %} like that{% endif %} right now</h2>
+                <p>Do you have a coin or item someone else might like?</p>
+                <a class="btn" href="{% if pay == 'bitcoin' %}{% url 'lightning_sell' %}{% else %}{% url 'create_listing' %}{% endif %}">Make an offer</a>
             </div>
         {% endif %}
     </div>

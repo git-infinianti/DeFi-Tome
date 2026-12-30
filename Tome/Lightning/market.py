@@ -1,0 +1,142 @@
+"""What is for sale for bitcoin, for every page of the site that shows it.
+
+These pages have other things to show too, so nothing here asks a node: a silent one would hold
+them up. How many are really left is checked when someone opens an offer.
+"""
+import re
+from datetime import timedelta
+
+from django.urls import reverse
+from django.utils import timezone
+
+from Wallet.asset_names import normalize_asset_name
+
+from . import offers, relays, seller
+from .errors import LightningError
+from .forms import MAX_SATS
+from .holdings import can_be_sold
+from .models import LightningListing, LightningPurchase, LightningSale, SharedOffer
+
+PAGE_SIZE = 60
+# Other apps repeat their offers. One that has gone quiet can't be bought any more.
+SHARED_OFFER_LIFETIME = timedelta(minutes=15)
+OFFER_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
+
+
+# ---------- For sale ----------
+
+def quantity_range(listing, left):
+    """The smallest and largest number someone can buy now, or None when it can't be bought."""
+    largest = min(listing.max_quantity, MAX_SATS // max(listing.price_sats, 1))
+    if left is not None:
+        largest = min(largest, left)
+    return (listing.min_quantity, largest) if listing.is_active and largest >= listing.min_quantity else None
+
+
+def shared_card(shared):
+    """What the pages need from an offer made in another app, or None when it makes no sense."""
+    try:
+        content = shared.content
+        smallest, largest = int(content['asset_min_amount']), int(content['asset_max_amount'])
+        return {
+            'offer': shared,
+            'smallest': smallest,
+            'largest': largest,
+            'evr': content['evr_bundle_amount'],
+            'sats': offers.price_sats(content, smallest),
+        }
+    except (LightningError, ArithmeticError, KeyError, TypeError, ValueError):
+        return None
+
+
+def current_shared_offers():
+    """Offers from other apps that can be bought now, without the ones this site put there itself."""
+    return SharedOffer.objects.filter(
+        is_open=True, event_at__gte=timezone.now() - SHARED_OFFER_LIFETIME,
+    ).exclude(offer_id__in=LightningListing.objects.values('offer_id')).exclude(
+        offer_id__in=LightningSale.objects.values('offer_id'),
+    )
+
+
+def shared_cards(asset=None):
+    if not relays.is_configured():
+        return []
+    found = current_shared_offers()
+    if asset:
+        found = found.filter(asset_name=asset)
+    return [card for card in map(shared_card, found[:PAGE_SIZE]) if card and OFFER_ID.fullmatch(card['offer'].offer_id)]
+
+
+def for_sale(user, asset=None, own=False):
+    """Offers to buy with bitcoin, newest first. A person's own are left out unless asked for."""
+    listings = LightningListing.objects.filter(status=LightningListing.STATUS_ACTIVE).select_related('seller').defer(
+        'refund_key', 'nostr_key',
+    )
+    if asset:
+        listings = listings.filter(asset_name=asset)
+    if not own and user.is_authenticated:
+        listings = listings.exclude(seller=user)
+    cards = []
+    for listing in listings[:PAGE_SIZE]:
+        limits = quantity_range(listing, seller.known_left(listing))
+        if limits:
+            cards.append({
+                'asset': listing.asset_name, 'smallest': limits[0], 'largest': limits[1],
+                'sats': listing.price_sats * limits[0], 'each': listing.price_sats, 'seller': listing.seller.username,
+                'is_own': listing.seller_id == user.pk, 'at': listing.created_at,
+                'url': reverse('lightning_offer', args=[listing.token]),
+            })
+    for card in shared_cards(asset):
+        shared = card['offer']
+        cards.append({
+            'asset': shared.asset_name, 'smallest': card['smallest'], 'largest': card['largest'],
+            'sats': card['sats'], 'each': card['sats'] / card['smallest'], 'seller': '', 'is_own': False,
+            'at': shared.event_at, 'url': reverse('lightning_shared_offer', args=[shared.offer_id]),
+        })
+    return sorted(cards, key=lambda card: card['at'], reverse=True)
+
+
+def cheapest_first(cards):
+    return sorted(cards, key=lambda card: card['each'])
+
+
+def coins(user):
+    """Coins, not one-of-a-kind items, that can be bought with bitcoin: each with its best offer."""
+    found = {}
+    for card in cheapest_first(for_sale(user)):
+        if '#' not in card['asset']:
+            found.setdefault(card['asset'], {'best': card, 'count': 0})['count'] += 1
+    return [{'asset': name, **found[name]} for name in sorted(found)]
+
+
+def trade_context(user, asset):
+    """How to buy and sell one coin or item for bitcoin, or None when it can't be traded that way."""
+    name = normalize_asset_name(asset)
+    if not can_be_sold(name):
+        return None
+    cards = cheapest_first(for_sale(user, name))
+    return {'asset': name, 'best': cards[0] if cards else None, 'count': len(cards)}
+
+
+# ---------- Together with swaps for coins ----------
+
+def with_swaps(swap_offers, cards):
+    """Swaps for coins and offers for bitcoin in one list, newest first."""
+    items = [{'swap': offer, 'at': offer.created_at} for offer in swap_offers]
+    items += [{'bitcoin': card, 'at': card['at']} for card in cards]
+    return sorted(items, key=lambda item: item['at'], reverse=True)
+
+
+def own_listings(user):
+    return LightningListing.objects.filter(seller=user).defer('refund_key', 'nostr_key')[:PAGE_SIZE]
+
+
+def own_trades(user):
+    """What someone bought and sold for bitcoin, also when it is still under way."""
+    trades = [{'purchase': record, 'record': record, 'at': record.created_at} for record in (
+        LightningPurchase.objects.filter(buyer=user)[:PAGE_SIZE]
+    )]
+    trades += [{'sale': record, 'record': record, 'at': record.created_at} for record in (
+        LightningSale.objects.filter(listing__seller=user)[:PAGE_SIZE]
+    )]
+    return trades

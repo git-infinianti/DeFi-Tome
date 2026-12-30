@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from . import bitcoin, lnd
 from .errors import LightningError
-from .models import BitcoinAddress, LightningSale, Payout
+from .models import BitcoinAddress, LightningNode, LightningSale, Payout
 from .steps import advance, save
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,25 @@ def payout_fee(sats):
     """The network fee for moving this much right now."""
     lnd.payout_node()  # refuses when payouts are off
     return _choose(lnd.wallet_node(), sats)[1]
+
+
+def page_context(user):
+    """What the site holds for someone and what moving it to their wallet costs, for showing on a page."""
+    sats, fee, problem = balance(user), None, ''
+    if sats >= MIN_PAYOUT:
+        try:
+            fee = payout_fee(sats)
+        except LightningError as exc:
+            problem = str(exc)
+    return {
+        'balance': sats,
+        'payout_fee': fee,
+        'payout_arrives': sats - (fee or 0),
+        'payout_problem': problem,
+        'payouts': user.bitcoin_payouts.all()[:60],
+        'min_payout': MIN_PAYOUT,
+        'has_own_node': LightningNode.objects.filter(user=user).exists(),
+    }
 
 
 def pay_out(user, agreed_fee):

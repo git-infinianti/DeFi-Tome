@@ -1,9 +1,10 @@
 {% extends "lightning/base.html" %}
 {% load site_tags %}
-{% block title %}Sell for Bitcoin{% endblock %}
-{% block heading %}Sell for Bitcoin{% endblock %}
+{% block title %}Offer something for Bitcoin{% endblock %}
+{% block heading %}Offer something for Bitcoin{% endblock %}
 {% block lead %}Set a price once and share the link. Each sale then runs by itself{% if is_held %}, and you can move the bitcoin to your wallet here{% elif has_node %}, and the bitcoin arrives in the Lightning node{% endif %}.{% endblock %}
 {% block lightning %}
+{% include "lightning/_kind.html" with here="bitcoin" %}
 {% if not has_node %}
 <section class="card">
     <h2>Selling is not switched on yet</h2>
@@ -72,7 +73,7 @@
         <p class="muted">The 1 test EVR pays the buyer's network fee for collecting the item, and they keep the rest. If they don't collect it, the EVR comes back to you with the item, less the fee for returning both. Keep some test EVR in your wallet.</p>
         {% if is_held %}
         <h3>Where your bitcoin goes</h3>
-        <p>This site receives it and holds it for you. Until you move it, you rely on whoever runs the site. From {{ min_payout|amount }} sats, one click under <a href="{% url 'lightning_mine' %}">My sales and purchases</a> sends it all to the bitcoin address in your wallet. You see the exact network fee first.</p>{% if upkeep_percent %}
+        <p>This site receives it and holds it for you. Until you move it, you rely on whoever runs the site. From {{ min_payout|amount }} sats, one click under <a href="{% url 'my_swap_history' %}">My swaps</a> sends it all to the bitcoin address in your wallet. You see the exact network fee first.</p>{% if upkeep_percent %}
         <p>The site keeps {{ upkeep_percent|amount }}% of each sale, rounded up to a whole sat. Its node can only be paid through payment channels, which cost bitcoin to open, and this helps pay for them.</p>{% endif %}
         <details class="explain">
             <summary>I would rather use my own Lightning node</summary>

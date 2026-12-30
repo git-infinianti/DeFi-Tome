@@ -3,9 +3,11 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.urls import reverse
 from django.utils import timezone
 from decimal import Decimal, InvalidOperation
 from .models import P2PSwapTransaction, SwapFundingLock, SwapOffer
+from Lightning import earnings, market as bitcoin_market
 from User.password_check import password_required
 from Wallet.addresses import store_wallet_address
 from Wallet.asset_names import normalize_asset_name
@@ -511,6 +513,10 @@ def my_swap_offers(request):
     
     context = {
         'offers': offers,
+        'bitcoin_listings': [
+            {'listing': listing, 'url': request.build_absolute_uri(reverse('lightning_offer', args=[listing.token]))}
+            for listing in bitcoin_market.own_listings(request.user)
+        ],
     }
     return render(request, 'defi/my_swap_offers.html', context)
 
@@ -534,8 +540,19 @@ def available_swap_offers(request):
         initiator=request.user
     ).order_by('-created_at')
     
+    pay = request.GET.get('pay')
+    pay = pay if pay in ('coins', 'bitcoin') else ''
+    coin = normalize_asset_name(request.GET.get('coin'))
+    if coin:
+        offers = offers.filter(offer_token=coin)
+    # Bitcoin swaps always use test coins, whichever network is selected, and say so.
+    cards = [] if pay == 'coins' else bitcoin_market.for_sale(request.user, coin)
+
     context = {
         'offers': offers,
+        'items': bitcoin_market.with_swaps([] if pay == 'bitcoin' else offers, cards),
+        'pay': pay,
+        'coin': coin,
     }
     return render(request, 'defi/available_swap_offers.html', context)
 
@@ -547,7 +564,10 @@ def my_swap_history(request):
         swap_offer__network_mode=get_current_network_mode(),
     ).order_by('-completed_at')
     
+    trades = [{'swap': swap, 'at': swap.completed_at} for swap in swaps] + bitcoin_market.own_trades(request.user)
     context = {
         'swaps': swaps,
+        'trades': sorted(trades, key=lambda trade: trade['at'], reverse=True),
+        **earnings.page_context(request.user),
     }
     return render(request, 'defi/my_swap_history.html', context)

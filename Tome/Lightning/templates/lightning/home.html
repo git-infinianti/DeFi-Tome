@@ -3,7 +3,7 @@
 {% block title %}Buy with Bitcoin{% endblock %}
 {% block heading %}Buy with Bitcoin{% endblock %}
 {% block lead %}Digital items you pay for with a quick scan. The payment only goes through when the item is yours.{% endblock %}
-{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a>{% if user.is_authenticated %}<a class="btn" href="{% url 'lightning_mine' %}">My sales and purchases</a>{% endif %}{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{% url 'lightning_sell' %}">Sell for Bitcoin</a>{% endblock %}
 {% block lightning %}
 <section class="lightning-how" aria-labelledby="how-title">
     <h2 id="how-title">How it works</h2>

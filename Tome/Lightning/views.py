@@ -1,6 +1,4 @@
 """Pages for buying and selling with bitcoin over Lightning. Always on the test network."""
-import re
-from datetime import timedelta
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -28,15 +26,12 @@ from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance, Transac
 
 from . import buyer, earnings, lnd, offers, relays, seller
 from .errors import LightningError
-from .forms import MAX_SATS, NodeForm, QuantityForm, SellForm
+from .forms import NodeForm, QuantityForm, SellForm
 from .holdings import NETWORK, can_be_sold, held_assets
+from .market import PAGE_SIZE, current_shared_offers, quantity_range, shared_card, shared_cards
 from .models import LightningListing, LightningNode, LightningPurchase, LightningSale, SharedOffer
 
-PAGE_SIZE = 60
 MAX_UNPAID_PURCHASES = 3
-# Other apps repeat their offers. One that has gone quiet can't be bought any more.
-SHARED_OFFER_LIFETIME = timedelta(minutes=15)
-OFFER_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 REFUSALS = (
     LightningError, PracticeError, BroadcastBlockedError, BroadcastUncertain, InsufficientSpendableBalance,
     TransactionRejected,
@@ -77,41 +72,11 @@ def units_left(listing):
         return None
 
 
-def quantity_range(listing, left):
-    """The smallest and largest number someone can buy now, or None when it can't be bought."""
-    largest = min(listing.max_quantity, MAX_SATS // max(listing.price_sats, 1))
-    if left is not None:
-        largest = min(largest, left)
-    return (listing.min_quantity, largest) if listing.is_active and largest >= listing.min_quantity else None
-
-
-def shared_card(shared):
-    """What the pages need from an offer made in another app, or None when it makes no sense."""
-    try:
-        content = shared.content
-        smallest, largest = int(content['asset_min_amount']), int(content['asset_max_amount'])
-        return {
-            'offer': shared,
-            'smallest': smallest,
-            'largest': largest,
-            'evr': content['evr_bundle_amount'],
-            'sats': offers.price_sats(content, smallest),
-        }
-    except (LightningError, ArithmeticError, KeyError, TypeError, ValueError):
-        return None
-
-
-def current_shared_offers():
-    """Offers from other apps that can be bought now, without the ones this site put there itself."""
-    return SharedOffer.objects.filter(
-        is_open=True, event_at__gte=timezone.now() - SHARED_OFFER_LIFETIME,
-    ).exclude(offer_id__in=LightningListing.objects.values('offer_id')).exclude(
-        offer_id__in=LightningSale.objects.values('offer_id'),
-    )
-
-
 @lightning_view
 def home(request):
+    """The shop window for people who are not signed in. Everyone else finds these offers under Swaps."""
+    if request.user.is_authenticated:
+        return redirect(f"{reverse('available_swap_offers')}?pay=bitcoin")
     listings, left = [], 0
     for listing in LightningListing.objects.filter(
         status=LightningListing.STATUS_ACTIVE,
@@ -121,15 +86,8 @@ def home(request):
         limits = quantity_range(listing, left)
         if limits:
             listings.append({'listing': listing, 'smallest': limits[0], 'largest': limits[1]})
-    has_relays = relays.is_configured()
-    shared = []
-    if has_relays:
-        shared = [
-            card for card in map(shared_card, current_shared_offers()[:PAGE_SIZE])
-            if card and OFFER_ID.fullmatch(card['offer'].offer_id)
-        ]
     return render(request, 'lightning/home.html', {
-        'listings': listings, 'has_relays': has_relays, 'shared_offers': shared,
+        'listings': listings, 'has_relays': relays.is_configured(), 'shared_offers': shared_cards(),
     })
 
 
@@ -190,14 +148,14 @@ def _buy(request, limits, total, buy, **context):
     # Pressing Buy twice must not get around the limit.
     lock = f'lightning-buy-{request.user.pk}'
     if not cache.add(lock, 1, 60):
-        messages.warning(request, 'Your last purchase is still being prepared. Look under My sales and purchases.')
-        return redirect('lightning_mine')
+        messages.warning(request, 'Your last purchase is still being prepared. Look under My swaps.')
+        return redirect('my_swap_history')
     try:
         if _unpaid_purchases(request.user) >= MAX_UNPAID_PURCHASES:
             messages.error(
                 request, f'You have {MAX_UNPAID_PURCHASES} purchases waiting for payment. Pay or cancel one first.',
             )
-            return redirect('lightning_mine')
+            return redirect('my_swap_history')
         worked, started = attempt(request, buy, form.cleaned_data['quantity'])
     finally:
         cache.delete(lock)
@@ -451,39 +409,13 @@ def end_listing(request, token):
     listing = get_object_or_404(LightningListing, token=token, seller=request.user)
     if listing.is_active and attempt(request, seller.end_listing, listing)[0]:
         messages.success(request, f'{listing.asset_name} is no longer for sale. A purchase in progress still finishes.')
-    return redirect('lightning_mine')
+    return redirect('my_swap_offers')
 
 
 @login_required
-@lightning_view
 def mine(request):
-    listings, left = [], 0
-    for listing in LightningListing.objects.filter(seller=request.user)[:PAGE_SIZE]:
-        if listing.is_active:
-            left = units_left(listing) if left is not None else None
-        listings.append({
-            'listing': listing,
-            'left': left if listing.is_active else 0,
-            'url': request.build_absolute_uri(reverse('lightning_offer', args=[listing.token])),
-        })
-    balance, payout_fee, payout_problem = earnings.balance(request.user), None, ''
-    if balance >= earnings.MIN_PAYOUT:
-        try:
-            payout_fee = earnings.payout_fee(balance)
-        except LightningError as exc:
-            payout_problem = str(exc)
-    return render(request, 'lightning/mine.html', {
-        'listings': listings,
-        'sales': LightningSale.objects.filter(listing__seller=request.user)[:PAGE_SIZE],
-        'purchases': LightningPurchase.objects.filter(buyer=request.user)[:PAGE_SIZE],
-        'balance': balance,
-        'payout_fee': payout_fee,
-        'payout_arrives': balance - (payout_fee or 0),
-        'payout_problem': payout_problem,
-        'payouts': request.user.bitcoin_payouts.all()[:PAGE_SIZE],
-        'min_payout': earnings.MIN_PAYOUT,
-        'has_own_node': LightningNode.objects.filter(user=request.user).exists(),
-    })
+    """Old links. Sales and purchases are listed together with the other swaps."""
+    return redirect('my_swap_history')
 
 
 @login_required
@@ -502,7 +434,7 @@ def payout(request):
         messages.success(
             request, f'{sent.arrives:,} sats are on their way to your wallet. They arrive with the next Bitcoin block.',
         )
-    return redirect('lightning_mine')
+    return redirect('my_swap_history')
 
 
 # ---------- A person's own Lightning node ----------
