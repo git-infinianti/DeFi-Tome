@@ -19,6 +19,9 @@ urlpatterns = [
     path('dex/my-orders/', RedirectView.as_view(pattern_name='my_orders', permanent=True)),
     # Markets and orders on other copies of DeFi Tome.
     path('shared/<slug:slug>/', views.shared_market, name='shared_market'),
+    path('shared/<slug:slug>/balances/', views.shared_market_balances, name='shared_market_balances'),
+    path('shared/<slug:slug>/limit-order/', views.shared_market_limit_order, name='shared_market_limit_order'),
+    path('shared/<slug:slug>/best-offer/', views.shared_market_best_offer, name='shared_market_best_offer'),
     path('shared/order/<int:order_id>/', views.take_shared_order, name='take_shared_order'),
     path('shared/trade/<int:trade_id>/withdraw/', views.withdraw_shared_trade, name='withdraw_shared_trade'),
     # The card games moved to the arcade.

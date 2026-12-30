@@ -271,6 +271,8 @@ def exchange():
 
     market_events, tell_markets = shared_markets.own_events()
     events += market_events
+    trade_events, tell_trades = shared_markets.own_trade_events()
+    events += trade_events
     casino_events, tell_casinos = elsewhere.own_events()
     events += casino_events
     game_events, tell_games = shared_games.own_events()
@@ -290,21 +292,35 @@ def exchange():
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_markets.TOPIC], 'limit': 200, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [elsewhere.TOPIC], 'limit': 100, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_games.TOPIC], 'limit': 100, **period})
+        # These are long, so each one is fetched once. Without an answer, the next round asks for the same time again.
+        trades_until = period['until'] - 600
+        since = cache.get('shared-trades-until', 0) - 60
+        filters.append({
+            'kinds': [KIND_SWAP], '#t': [shared_markets.TRADES_TOPIC], 'limit': 100,
+            **period, 'since': max(period['since'], since),
+        })
+    else:
+        trades_until = None
     if events or filters:
         result = relays.exchange(events, filters)
         SwapOffer.objects.filter(pk__in=[published[key] for key in result.accepted if key in published]).update(shared_at=now)
         SwapOffer.objects.filter(pk__in=[ended[key] for key in result.accepted if key in ended]).update(shared_at=None)
         tell_markets(result.accepted)
+        tell_trades(result.accepted)
         tell_casinos(result.accepted)
         tell_games(result.accepted)
         shared = [event for event in result.events if event['kind'] == KIND_SWAP]
         is_market = {event['id'] for event in shared if ['t', shared_markets.TOPIC] in event['tags']}
         is_casino = {event['id'] for event in shared if ['t', elsewhere.TOPIC] in event['tags']}
         is_game = {event['id'] for event in shared if ['t', shared_games.TOPIC] in event['tags']}
-        remember([event for event in shared if event['id'] not in is_market | is_casino | is_game])
+        is_trades = {event['id'] for event in shared if ['t', shared_markets.TRADES_TOPIC] in event['tags']}
+        remember([event for event in shared if event['id'] not in is_market | is_casino | is_game | is_trades])
         shared_games.remember([event for event in shared if event['id'] in is_game])
         elsewhere.remember([event for event in shared if event['id'] in is_casino])
         shared_markets.remember([event for event in shared if event['id'] in is_market])
+        shared_markets.remember_trades([event for event in shared if event['id'] in is_trades])
+        if trades_until and result.answered:
+            cache.set('shared-trades-until', trades_until, OFFER_LIFETIME.total_seconds())
         answers, until = [], time.monotonic() + MESSAGE_SECONDS
         # Oldest first: whoever asked first is served first.
         for event in reversed(result.events):

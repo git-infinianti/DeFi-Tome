@@ -63,6 +63,8 @@ logger = logging.getLogger(__name__)
 
 VERSION = 1
 TOPIC = 'defi-tome-market'
+TRADES_TOPIC = 'defi-tome-trades'
+MAX_TRADES = 500  # of one market, for the chart: the newest ones
 MAX_OWN_MARKETS = 100
 MAX_ORDERS = 40  # of one side of one market: the best ones
 MAX_CONTENT_CHARS = 48_000
@@ -222,6 +224,39 @@ def own_events():
                 cache.set(told_key, told, shared_swaps.PUBLISH_AGAIN.total_seconds())
                 cache.set(shown_key, shown, shared_swaps.OFFER_LIFETIME.total_seconds())
 
+    return events, arrived
+
+
+def own_trade_events():
+    """Notes with the past prices of each market, for its chart elsewhere, and what to call with the ids that arrived."""
+    network, events, state = site_network(), [], {}
+    if not shared_swaps.can_send(network):
+        return events, lambda accepted: None
+    for pair in TradingPair.objects.filter(network_mode=network, is_active=True).order_by('pk')[:MAX_OWN_MARKETS]:
+        trades = OrderExecution.objects.filter(trading_pair=pair).order_by('-created_at', '-pk')
+        last, told_key = trades.values_list('pk', flat=True).first(), f'shared-trades-told-{pair.pk}'
+        shown_key = f'shared-trades-shown-{pair.pk}'
+        if last is None or cache.get(told_key) == last or not _can_share(pair):
+            continue
+        content = {'v': VERSION, 'network': network, 'base': pair.base_token, 'quote': pair.quote_token, 'trades': [
+            [int(at.timestamp()), shared_swaps._plain(price)]
+            for at, price in reversed(trades.values_list('created_at', 'price')[:MAX_TRADES])
+        ]}
+        event = nostr.make_event(
+            shared_swaps.site_key(), shared_swaps.KIND_SWAP, json.dumps(content, separators=(',', ':')),
+            [['d', _tag(network, pair.base_token, pair.quote_token) + '/trades'], ['t', TRADES_TOPIC], ['client', 'defi-tome']],
+            # Of two notes from the same second, relays and other sites may keep the older one.
+            created_at=max(time.time(), (cache.get(shown_key) or 0) + 2),
+        )
+        events.append(event)
+        state[event['id']] = (told_key, last, shown_key, event['created_at'])
+
+    def arrived(accepted):
+        for event_id in accepted:
+            if event_id in state:
+                told_key, told, shown_key, shown = state[event_id]
+                cache.set(told_key, told, shared_swaps.PUBLISH_AGAIN.total_seconds())
+                cache.set(shown_key, shown, shared_swaps.OFFER_LIFETIME.total_seconds())
     return events, arrived
 
 
@@ -393,6 +428,55 @@ def remember(events):
     old = timezone.now() - timedelta(days=1)
     SharedMarket.objects.filter(seen_at__lt=old).delete()
     SharedOrder.objects.filter(seen_at__lt=old).delete()
+
+
+def _parse_trades(text):
+    """The content of a note with past prices, or None when its form is wrong."""
+    try:
+        note = json.loads(text) if len(text) <= MAX_CONTENT_CHARS else None
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(note, dict) or set(note) != {'v', 'network', 'base', 'quote', 'trades'} or note['v'] != VERSION:
+        return None
+    trades = note['trades']
+    if not all(isinstance(note[name], str) for name in ('network', 'base', 'quote')) or not isinstance(trades, list):
+        return None
+    latest = time.time() + 600
+    if len(trades) > MAX_TRADES or not all(
+        isinstance(trade, list) and len(trade) == 2 and type(trade[0]) is int and 0 < trade[0] <= latest and _is_amount(trade[1])
+        for trade in trades
+    ):
+        return None
+    return note
+
+
+def remember_trades(events):
+    """Keep the past prices of markets that are known already. Nobody can check them, so they are only for the chart."""
+    now = time.time()
+    for event in events:  # newest first
+        note = _parse_trades(event['content']) if event['created_at'] <= now + 600 else None
+        if note is None or note['network'] != site_network():
+            continue
+        at = datetime.fromtimestamp(event['created_at'], tz=UTC)
+        SharedMarket.objects.filter(
+            Q(trades_at=None) | Q(trades_at__lt=at), site=event['pubkey'], network_mode=note['network'],
+            base_token=note['base'], quote_token=note['quote'],
+        ).update(trades=sorted(note['trades'], key=lambda trade: trade[0]), trades_at=at)
+
+
+def past_prices(network_mode, base, quote):
+    """[second, price] of trades on other copies, oldest first. From one that says little, at least the latest one."""
+    if not relays.is_configured():
+        return []
+    found = []
+    for market in SharedMarket.objects.filter(
+        network_mode=network_mode, base_token=base, quote_token=quote, is_open=True,
+        seen_at__gte=timezone.now() - shared_swaps.OFFER_LIFETIME,
+    ):
+        found += market.trades
+        if not market.trades and market.last_trade_at:
+            found.append([int(market.last_trade_at.timestamp()), str(market.last_price)])
+    return sorted(found, key=lambda trade: trade[0])
 
 
 @transaction.atomic

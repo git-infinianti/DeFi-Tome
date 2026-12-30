@@ -1517,6 +1517,7 @@ def scenario_other_markets(world):
         fill(two, coin_sell, '4.5')
         fill(one, coin_buy, '1')
         see(for_coin, [['buy', '0.25', '3']], '0.25')
+        check(one.ask('chart', gold, COIN) == ['0.5', '0.5', '0.25'], f'the chart elsewhere has {one.ask("chart", gold, COIN)}')
         fill(two, coin_buy, '3')
         see(for_coin, [], '0.25')
 
@@ -1815,6 +1816,22 @@ def scenario_other_markets(world):
         check(one.ask('market_state')['status'] == 'completed', f'whoever filled it sees {one.ask("market_state")}')
         check(node.asset(exact.address, gold) == 2, 'the owner got another amount')
         check(node.evr(exact.address) == Decimal('0.00000546'), f'the owner has {node.evr(exact.address)} EVR left')
+
+        # On the trading page of a market that is only elsewhere, an amount leads to the best order.
+        LimitOrder.objects.filter(status='pending').update(status='cancelled')
+        BalanceLock.objects.filter(limit_order__status='cancelled').update(status='released')
+        near, far = place(seller, for_coin, 'sell', '0.5', '2'), place(seller, for_coin, 'sell', '0.6', '2')
+        one.ask('look_markets')
+        check(one.ask('go_to_best_offer', gold, COIN, 'buy', '1.5') == ['0.5', '1.5'], 'not the best order')
+        check(one.ask('go_to_best_offer', gold, COIN, 'buy', '9') == ['0.5', '2'], 'more than the order has')
+        # An own price opens the market there, and this site sees the order.
+        said = one.ask('name_price', gold, COIN, 'buy', '0.2', '5')
+        world.mine()
+        one.ask('look_markets')
+        work()
+        found = [(order.side, order.price, order.quantity) for order in shared_markets.current_orders(MODE, gold, COIN)]
+        check(found == [('buy', Decimal('0.2'), Decimal(5))], f'this site sees {found}, and the other one said {said}')
+        LimitOrder.objects.filter(pk__in=[near.pk, far.pk]).update(status='cancelled')
 
         # Everything at once, also what was added to the coin later and never moved.
         built = wallet_rpc.create_raw_asset_operation_transaction(
