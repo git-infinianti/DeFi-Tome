@@ -1,15 +1,16 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags %}
+{% load static site_tags %}
 
 {% block title %}Hand {{ record.number }}, {{ table.name }}{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
 <link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
 {% endblock %}
 
 {% block content %}
-<div class="wrap">
+<div class="{% if table.house_id %}container lucky{% else %}wrap{% endif %}">
     <div class="page-head">
         <div>
             <h1>Hand {{ record.number }}</h1>
@@ -26,14 +27,14 @@
         <h2>Cards</h2>
         {% if board %}
         <p>Shared cards</p>
-        <div class="card-row">{% for card in board %}{% playing_card card %}{% endfor %}</div>
+        <div class="card-row">{% for card in board %}{% include 'poker/_card.html' %}{% endfor %}</div>
         {% else %}<p>The hand ended before any shared cards were turned over.</p>{% endif %}
         <ul class="record-players">
             {% for player in players %}
             <li>
-                <div class="card-row">{% for card in player.cards %}{% playing_card card %}{% endfor %}</div>
+                <div class="card-row">{% for card in player.cards %}{% include 'poker/_card.html' %}{% endfor %}</div>
                 <div><strong>{{ player.name }}</strong><br>{% if player.folded %}Folded{% else %}{{ player.hand|capfirst }}{% endif %}<br>
-                    <span class="{% if player.change > 0 %}ok{% endif %}">{% if player.change > 0 %}+{% endif %}{{ player.change }} chips</span>, now {{ player.end }}</div>
+                    <span class="{% if player.change > 0 %}ok{% endif %}">{% if player.change > 0 %}+{% endif %}{{ player.change }} {{ unit }}</span>, now {{ player.end }}</div>
             </li>
             {% endfor %}
         </ul>
@@ -54,7 +55,7 @@
             <li>The players' lucky texts and the last hand's moves were used <strong class="{{ checks.lucky_text|yesno:'ok,bad' }}">{{ checks.lucky_text|yesno:"Matches,Does not match" }}</strong></li>
             <li>Everyone's cards come from that shuffle <strong class="{{ checks.cards|yesno:'ok,bad' }}">{{ checks.cards|yesno:"Matches,Does not match" }}</strong></li>
             <li>The shared cards come from that shuffle <strong class="{{ checks.board|yesno:'ok,bad' }}">{{ checks.board|yesno:"Matches,Does not match" }}</strong></li>
-            <li>The chips went to the right players <strong class="{{ checks.chips|yesno:'ok,bad' }}">{{ checks.chips|yesno:"Matches,Does not match" }}</strong></li>
+            <li>The {{ unit }} went to the right players <strong class="{{ checks.chips|yesno:'ok,bad' }}">{{ checks.chips|yesno:"Matches,Does not match" }}</strong></li>
         </ul>
     </section>
 

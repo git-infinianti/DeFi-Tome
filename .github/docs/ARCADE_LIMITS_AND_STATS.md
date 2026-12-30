@@ -11,11 +11,14 @@ makes to play, outside any database transaction. It raises `SpendingLimitReached
 message is written for the player. An amount of 0 always passes, so free games can call it.
 
 - **Networks:** real and test coins are counted apart. The limits and rules are the same on both.
-- **Daily limit:** covers any 24 hours and both games together. Lowering works at once;
+- **Daily limit:** covers any 24 hours and everything that costs EVR in the arcade together. Lowering works at once;
   raising or removing it starts after 24 hours.
 - **Break:** 1 day, 7 days or 30 days. It stops every payment and can only be made longer.
-- **What counts:** dealer bets unless their settlement failed, and Hold'em entries in
+- **What counts:** EVR paid for casino chips, not each bet with them, because chips are bet again
+  and again. Also old dealer bets unless their settlement failed, and Hold'em entries in EVR in
   `PokerSeat.SPENT_STATUSES`. Refunded entries stop counting.
+- **Games with chips** call `check_player(user)`: it asks that the player confirmed being 18 or
+  older and is not on a break. A Hold'em buy-in in chips does this too. Free tables never ask.
 - **Simultaneous bets:** the check takes the database write lock and reserves the amount for
   60 seconds. A bet recorded later than that is not seen in between. If a bet is refused after
   the check, its amount counts until the reservation runs out.
@@ -23,9 +26,34 @@ message is written for the player. An amount of 0 always passes, so free games c
 
 ## Leaderboard
 
-Ranks players by hands won against the dealer and by Hold'em games won. Weeks start on Monday
-at 00:00 UTC. Practice hands never count. Free Hold'em wins do count, so someone could collect
-them with several accounts; paid wins are shown separately and break ties. Players can hide
-themselves, which also removes them from Discord.
+Weeks start on Monday at 00:00 UTC. Players can hide themselves, which also removes them from
+Discord. Guests who play from another copy of the site have no name here. There are three lists:
 
-Each player sees only their own amounts, on Your stats. The leaderboard never shows amounts.
+- **Casino:** the biggest win of one round as a multiple of its bet, without jackpots. Then fewer
+  rounds. Every casino has its own coin, so amounts can't be compared, and counting won rounds
+  would only reward betting more. The list also shows rounds won (paid more than the bet) and played.
+- **Hold'em:** games won. Free wins count, so someone could collect them with several accounts.
+  Wins with a stake (chips or EVR) are shown separately and break ties.
+- **The dealer game:** it has ended. Its old results stay under All time.
+
+The leaderboard never shows amounts. Each player sees their own on Your stats: for each coin what
+they bet, what they got back and the difference, losses as plainly as wins. Different coins are
+never added up.
+
+## Hold'em
+
+- **Free tables** are in the arcade lobby. Nothing is at stake and nobody is asked their age.
+- **Tables with chips** belong to a casino (`PokerTable.house`) and are on its floor. The buy-in
+  moves from the seat to the table and the winner gets all of it. The casino keeps nothing, and no
+  transaction is sent. `Lucky/holdem.py` moves the chips, and `bank.on_tables` counts them as chips
+  of players. They come back if a game never starts. If everyone leaves a running game, the pot is
+  shared by the points that each player had. A paused casino opens no tables, and running games finish.
+- **Entries in EVR** are no longer offered. Tables that were open still finish, refund and pay.
+
+## The dealer game has ended
+
+Nobody can open a table or play a new hand. Open hands finish and pay as before
+(`finish_dealer_hands` still has to run), and past hands can be read and checked at
+`/arcade/dealer/hands/`. What is left in the vault of a table goes back to the admin who made it:
+**Arcade admin > Closed dealer tables > Send it back**. The admin who presses the button pays the
+network fee. Prizes of open, held and just paid hands stay in the vault.

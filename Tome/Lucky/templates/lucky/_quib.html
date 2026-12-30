@@ -1,0 +1,24 @@
+{# The player's quib on the floor of a casino. See chips_today in quib_link.py. #}
+{% load static site_tags quibloom_tags %}{% if shown.quib or shown.chips %}
+<link rel="stylesheet" href="{% static 'css/lucky-quibs.css' %}">
+<section class="lucky-card is-bloom lucky-quib">
+    {% if shown.quib %}
+    <a href="{{ shown.quib.url }}" class="lucky-quib-picture" tabindex="-1" aria-hidden="true"><img src="{{ shown.quib.picture }}" alt="" width="96" height="96"></a>
+    <div>
+        <h2>{{ shown.quib.name }} is with you</h2>
+        <p>{{ shown.quib.mood_text }}{% if shown.note %} {{ shown.note }}{% elif not shown.can_collect %} It keeps you company, and never changes your odds.{% endif %}</p>
+        <div class="lucky-actions">
+            {% if shown.can_collect %}<form method="post" action="{% url 'lucky_quib_chips' house.pk %}">{% csrf_token %}<button type="submit">Collect {{ shown.chips|amount }} {{ house.coin_name }}</button></form>{% endif %}
+            <a class="btn" href="{{ shown.quib.url }}">Look after it</a>
+        </div>
+        {% if shown.can_collect %}<p class="lucky-note">Your quib is well looked after, so it brings you a few chips once a day. They come from the bank, and it never changes your odds.</p>{% endif %}
+    </div>
+    {% else %}
+    <img src="{% static 'lucky/sprites/egg.png' %}" alt="" width="96" height="96">
+    <div>
+        <h2>Bring a quib</h2>
+        <p>A quib is a small pet with a look that nobody else has. In {{ shown.garden.title }} you can look after one. It keeps you company here, and brings you {{ shown.chips|amount }} {{ house.coin_name }} on each day that it's well kept. A quib costs money to keep, so get one because you like it, not for the chips.</p>
+        <div class="lucky-actions"><a class="btn" href="{% url 'quibloom' shown.garden.pk %}">See {{ shown.garden.title }}</a></div>
+    </div>
+    {% endif %}
+</section>{% endif %}

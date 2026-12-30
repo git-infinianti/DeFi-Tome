@@ -33,7 +33,7 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
 | `GET markets/` | Active markets and last prices |
 | `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Test bitcoin on `testnet`, real bitcoin on `mainnet` |
-| `GET leaderboard/` | Card game rankings: top 10 names and win counts per game; `period` is `week` (default), `last_week` or `all` |
+| `GET leaderboard/` | Arcade rankings (`casino`, `holdem` and the ended `dealer` game): top 10 names and counts per list, for `casino` also the biggest win as a multiple of its bet; `period` is `week` (default), `last_week` or `all` |
 | `GET announcements/` | News about what `discord_user_id` owns or follows |
 | `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |
 | `POST announcements/delivered/` | Mark one as sent: `discord_user_id`, `announcement_id` |

@@ -123,6 +123,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `reconcile_market_fills` | 5 minutes |
 | `refresh_practice` | 5 minutes |
 | `refresh_quibloom` | 5 minutes |
+| `refresh_lucky` | 5 minutes |
 | `reconcile_unique_mint_requests` | 5 minutes |
 | `purge_expired_swap_offers` | Hourly |
 | `reconcile_channel --channel <key>` | 15 minutes |
@@ -132,7 +133,8 @@ Rehearse this on a separate machine at least once a quarter.
 `deploy/jobs.py` runs all of these, each for both networks, as soon as that network's node has caught up.
 Docker runs it as a program of its own, and `runserver` and `public_site.py` run it beside the site. If you
 start the site in another way, run `python deploy/jobs.py` yourself. Without it, games, refunds and payments
-wait until somebody opens their page. By hand, each job but `refresh_quibloom` takes `--network`.
+wait until somebody opens their page, and slot machines don't refill. By hand, each job but `refresh_quibloom`
+and `refresh_lucky` takes `--network`.
 
 ## Daily checks
 
@@ -166,7 +168,7 @@ out until you remove it.
 ## Switching between Testnet and Mainnet
 
 An admin does this for the whole site in **Settings**. Everything goes live together:
-swaps, markets, creating coins, pools, lending, savings, prices, the dealer game,
+swaps, markets, creating coins, pools, lending, savings, prices,
 Hold'em, Quibloom and, with a Bitcoin node for Mainnet, bitcoin. The page that
 confirms it lists this and what people still have open.
 
@@ -248,10 +250,12 @@ person without enough EVR is told so before a swap or a hand starts. If a winner
 spends their EVR before the prize is sent, the hand stays `settling` until their
 wallet has a little EVR again. Nothing is needed from you.
 
-## Poker hands
+## Hands of the ended dealer game
 
-A dealer hand has two steps: the bet is paid when the cards are dealt, then the
-player stands, swaps a card or doubles.
+No new hands are dealt. A hand that was open when the game ended is still played out:
+its bet was paid when the cards were dealt, then the player stands, swaps a card or
+doubles. Once no hand is open, send what is left in each vault back to the admin who
+made the table: Arcade admin, Closed dealer tables.
 
 | Status | Meaning | What to do |
 |---|---|---|
@@ -282,8 +286,9 @@ the hidden cards.
 
 ## Player-against-player tables
 
-People play Texas Hold'em against each other in the arcade (`/arcade/`). Each paid table has its
-own address, which holds every entry until the game ends. The winner gets all of
+People play Texas Hold'em against each other in the arcade (`/arcade/`). Free tables and tables with
+casino chips send nothing over the network. New tables with an entry in EVR are not offered any
+more. Each one that was still open has its own address, which holds every entry until the game ends. The winner gets all of
 them, minus the network fee. The entries are real coins on Mainnet.
 
 `run_poker_tables` plays expired turns, checks entry payments, sends refunds and

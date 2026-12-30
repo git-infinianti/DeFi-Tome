@@ -1,0 +1,26 @@
+{% load static site_tags quibloom_tags %}
+{# The open casinos, for the arcade lobby. Needs css/lucky.css and css/lucky-manage.css. #}
+{% if casinos or can_manage %}
+<section class="panel lucky lucky-lobby" id="lucky-games" aria-label="Casino">
+    {% include "lucky/_manage_empty.html" %}
+    {% for one in casinos %}
+    <article>
+        <p class="lucky-staff" aria-hidden="true"><img class="lucky-sprite" src="{% static 'lucky/sprites/knight.png' %}" alt="" width="64" height="64"><img class="lucky-sprite" src="{% static 'lucky/sprites/king.png' %}" alt="" width="96" height="96"><img class="lucky-sprite" src="{% static 'lucky/sprites/queen.png' %}" alt="" width="64" height="64"></p>
+        <div>
+            <h2>{{ one.house.title }}</h2>
+            <p>One balance of {{ one.house.coin_name }} for every game: {% if one.slots %}{{ one.slots|length }} slot machine{{ one.slots|pluralize }}{% if one.others %}, {% endif %}{% endif %}{{ one.others|join:", " }}. You bet chips and can lose them, and every game keeps a little of all bets in the long run.</p>
+            {% if one.house.sells_chips %}<p class="lucky-jackpot">{% if one.jackpot %}<span>Jackpot now</span> <strong>{{ one.jackpot|floatformat:"-2g" }} {% evr %}</strong>{% else %}<span>The jackpot can be won once it holds {{ one.least|amount }} {% evr %}.</span>{% endif %}</p>{% endif %}
+            <div class="lucky-actions">
+                <a class="btn btn-primary" href="{% url 'lucky' one.house.pk %}" aria-label="Go in: {{ one.house.title }}">Go in</a>
+                <a class="btn" href="{% url 'lucky_odds' one.house.pk %}" aria-label="Odds of {{ one.house.title }}">See the odds</a>
+                {% if can_manage %}<a class="btn" href="{% url 'lucky_manage_house' one.house.pk %}" aria-label="Manage {{ one.house.title }}">Manage</a>{% endif %}
+            </div>
+        </div>
+    </article>
+    {% empty %}
+    <h2>Casino</h2>
+    <p>No casino is open yet. Only admins see this.</p>
+    {% endfor %}
+    {% if can_manage %}<div class="lucky-actions"><a class="btn" href="{% url 'lucky_create' %}">Open a casino</a><a class="btn" href="{% url 'lucky_manage' %}">Manage casinos</a></div>{% endif %}
+</section>
+{% endif %}

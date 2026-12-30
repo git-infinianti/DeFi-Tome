@@ -242,6 +242,14 @@ def _now(keeper):
 
 # What the site calls
 
+def look(keeper):
+    """The pet as it is now, only to look at. Nothing is kept, and in a closed game it is as it was."""
+    pet = Pet.from_dict(keeper.pet, **proof.pet_rules(keeper.garden.rules))
+    if keeper.garden.status == Garden.STATUS_OPEN:
+        pet.advance_to(_now(keeper))
+    return pet
+
+
 def visit(garden, user):
     """Bring the pet up to now. Returns (what happened, the state for the game)."""
     uptime.ensure()

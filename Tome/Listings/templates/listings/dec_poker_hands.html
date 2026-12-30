@@ -1,0 +1,30 @@
+{% extends "site/base.html" %}
+{% load static %}
+
+{% block title %}Past dealer hands{% endblock %}
+
+{% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">{% endblock %}
+
+{% block content %}
+<div class="wrap">
+    <div class="page-head">
+        <div>
+            <h1>Past dealer hands</h1>
+            <p class="lead">The dealer game has ended. Its hands stay here, and anyone can still check that a deal was fair.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Arcade</a>{% if is_mine %}<a class="btn" href="{% url 'dec_poker_hands' %}">Hands of everyone</a>{% else %}<a class="btn" href="{% url 'dec_poker_hands' %}?whose=mine">Only my hands</a>{% endif %}</div>
+    </div>
+
+    <section class="panel">
+        <h2>{% if is_mine %}My last {{ shown }} hands{% else %}The last {{ shown }} hands{% endif %}</h2>
+        {% include "listings/_poker_hands.html" with rows=hands show_table=True empty_text="No hands were played on this network." %}
+    </section>
+
+    {% if tables %}
+    <section class="panel">
+        <h2>Closed tables</h2>
+        <ul>{% for table in tables %}<li><a href="{% url 'dec_poker_instance' table.id %}">{{ table.title }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

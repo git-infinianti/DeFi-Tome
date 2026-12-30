@@ -29,7 +29,7 @@ class GoingLiveTests(TestCase):
         self.client.force_login(self.admin)
         page = self.client.post(reverse('change_network_mode'), {'network_mode': 'mainnet'})
         for part in ('Swaps and markets', 'Creating coins and items', 'Token pools, lending, savings and price reports',
-                     'The dealer game and Hold', 'Quibloom', 'real bitcoin', 'Switch to real coins'):
+                     'The casino', 'Quibloom', 'real bitcoin', 'Switch to real coins'):
             self.assertContains(page, part)
         self.assertContains(page, 'type="password"')
         self.assertContains(page, "1 Hold&#x27;em table")

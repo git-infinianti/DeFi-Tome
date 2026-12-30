@@ -1,0 +1,16 @@
+{% load site_tags %}
+{% with guest=user.casino_guest %}{% if guest %}<p class="lucky-note">You play here as a guest from <a href="{{ guest.home }}/arcade/" rel="noopener">{{ guest.home }}</a>. This site runs the games and holds what you have here until you move it to your wallet.</p>{% endif %}{% endwith %}
+<div class="lucky-bar">
+    {% if user.is_authenticated %}
+    <p class="lucky-balance"><img class="lucky-sprite" src="{% load static %}{% static 'lucky/sprites/chip.png' %}" alt="" width="32" height="32"><span><strong data-balance>{{ balance|amount }}</strong> <span data-coin>{{ coin }}</span></span></p>
+    {% endif %}
+    <nav aria-label="Casino">
+        {% if here != 'lucky' %}<a href="{% url 'lucky' house.pk %}">All games</a>{% endif %}
+        {% if user.is_authenticated %}<a href="{% url 'lucky_cashier' house.pk %}">Cashier</a>{% endif %}
+        <a href="{% url 'lucky_odds' house.pk %}">Odds</a>
+        {% if user.is_authenticated %}<a href="{% url 'lucky_rounds' house.pk %}"{% if here == 'rounds' %} aria-current="page"{% endif %}>My rounds</a>{% endif %}
+        <a href="{% url 'lucky_trophies' house.pk %}">Trophies</a>
+        <a href="{% url 'lucky_coin' house.pk %}">How chips work</a>
+        {% if house.garden %}<a href="{% url 'quibloom' house.garden.pk %}">My quib</a>{% endif %}
+    </nav>
+</div>

@@ -1,0 +1,130 @@
+# The casino
+
+Slot machines, mini games and card games in the arcade, all played with one coin, the chips of the casino. The app is
+`Tome/Lucky`. It runs on the network that the site is on. On the test network nothing in it has money value. **On the main
+network everything is paid in real EVR and coins**, and works the same.
+
+Players have to be signed in and confirm once that they are 18 or older. The site remembers that on the account and refuses bets
+without it. The daily limit and the breaks of the arcade count here too. There is no free play.
+
+## Opening a casino
+
+Go to Arcade admin, Casinos, Open a casino (`/arcade/lucky/manage/new/`). You need a node for the network that this site can
+reach, IPFS, and EVR in an admin's wallet. The chips come from one of three places:
+
+| Chips | What happens |
+|---|---|
+| A new coin | Costs 100 EVR. The whole supply goes in the bank, and nobody can take the bank out |
+| A coin in your wallet | You choose how much goes in the bank. Only here can an admin take it out again, while the casino is paused |
+| The coin of a Quibloom game | Up to a quarter of its reward fund starts the bank. Quibs and casino then share one coin |
+
+EVR can't be the coin of a casino. The options are in `options.py` and are fixed when it opens.
+
+## Where the money is
+
+- **The pot** is one address with the chips and all other coins of the casino: the bank, what players have here, the pools of the
+  machines and of the daily wheel.
+- **The till** is an address with EVR: the jackpot, and jackpots that were won and not moved to a wallet yet.
+
+A bet is no transaction. The site keeps the books, and only moves between a wallet and the casino go over the network. Players pay
+the network fee of those. **The site holds the keys of both addresses**, so players trust it until they move their coins out. The
+page of a casino in the arcade admin compares the books with both addresses.
+
+**Chips are bought** from the bank for EVR. In the same transaction 20% goes to the wallets of the site's admins, in equal parts, and
+80% goes to the till as the jackpot. The casino never buys chips back and promises no value. Players can sell them to others on the
+market or in swaps.
+
+## Slot machines
+
+A casino opens with one machine of each kind, filled from the bank. Admins can open more, pause them, close them and change their
+settings, which counts for new spins only and stays visible on the odds page. Each machine has its own pool. A machine can pay
+chips or any other coin that was made on Evrmore, never EVR or bitcoin.
+
+- **Refilling a machine that pays chips:** it keeps the bets. Above 150% of its target the rest goes to the bank. Below 50% the bank
+  helps, up to a limit a day.
+- **Refilling a machine that pays another coin:** the chips that were bet are traded for that coin in the pool of both coins on
+  this site. The admin who opened the machine pays that network fee. Trades are small and few, and wait while the price is much worse than in the
+  last 7 days, because someone could bend the price of a small pool.
+- **When there is no such pool:** half of the machine's coins are offered at the counter in the cashier, for chips, at 5% more than what the
+  machine takes them to be worth. The machine buys the coin there too, at 5% less.
+- **Running out:** a machine that can't pay the biggest win of its smallest bet closes by itself. It opens again once it is filled.
+  Admins see that in the arcade and on the admin pages.
+
+**The jackpot** belongs to all machines. Each chip that is bet on one is 1 chance in 1,000,000 (an option) to win all of it, in EVR.
+It can be won from 1 EVR on.
+
+## The daily wheel
+
+Everyone can spin it once a day (UTC) at no cost, for real prizes. An admin opens it from the page of the casino. It gives chips from
+the bank, up to a limit a day, coins and collectibles that an admin put in, and quibs.
+
+A **quib prize** is a level, from common to ultra rare. The first wheel starts at uncommon, because a common one is worth less than an
+ordinary egg. The winner has 30 days to have it made, and pays for that as for any new quib. It is drawn with a chance of 100% for its level, which its
+record says, so the draw can be checked like any other. Without an open Quibloom game there are no quibs on the wheel.
+
+One person with many accounts is the main risk. An account needs a confirmed email address and has to be 7 days old. By default
+all players together have 200 spins and 3 quibs a day.
+
+## Quibs
+
+- The quib of a player sits at the table with them. It never changes the odds, and nothing that happens in the casino can harm it.
+- A well-kept quib in the linked Quibloom game brings a few chips a day, never worth more than half of its upkeep.
+- A win of 20 times the bet or more brings it a treat, once a day.
+- Very rare results can be kept as **trophies**: one-of-a-kind assets with their own picture, which the player pays for and can sell.
+
+## Texas Hold'em
+
+Tables in a casino are played for chips. Everyone buys in with the same amount and the last player left takes it all. The casino keeps nothing.
+Tables with friends without a stake are still in the arcade. New tables with an entry in EVR can't be opened, and the ones that exist finish as before.
+
+The dealer game is closed. Open hands finish and pay. An admin can send what is left in a table back to whoever made it, in Arcade admin.
+
+## Players of other DeFi Tome copies
+
+Each copy tells the others about its open casinos over the relays that also carry [swaps and markets](SHARED_SWAPS.md). They are in the
+arcade under **Casinos on other sites**. The site that opened a casino runs its games and holds the money. The others only show it.
+
+To be seen, a site needs an `https://` address. `scripts/public_site.py` sets it. Otherwise it is the first one in
+`DJANGO_CSRF_TRUSTED_ORIGINS`, or `PUBLIC_SITE_URL`. Players don't need that: their own copy can run on their own computer.
+
+1. A player looks at the casino on their own site, which says whose site holds their chips, and goes there. Their browser carries a
+   **pass**, signed with the key of their address and good for 10 minutes and one use. They become a guest there: an account without
+   a password or a wallet, for that address only. They confirm their age there too, and can open nothing but the arcade.
+2. When they buy or bring chips, the casino writes a **bill** and sends them back to their own site. That site checks that the pot of the
+   casino signed it, shows what it asks for, and pays from their wallet after they entered their password. The payment carries a fingerprint of the bill,
+   so nobody can claim the payment of somebody else. The casino finds it on its own node and counts it once it is in a block.
+3. What they move out goes to their address, with the usual proof.
+
+The casino can't use a guest's wallet, so guests pay network fees in advance: their first payment has 0.1 EVR more in it. It lies at the
+address of the jackpot, counts as theirs, pays the fee of each payment out, and can be moved out. If too little is left, the cashier
+offers to add some.
+
+One bill sells at most 1% of the bank to a guest, and each has at most 5 unpaid ones. An old bill brings what the EVR buys at the
+price of that day. Guests don't get the daily wheel, since addresses cost nothing. Their quibs stay on their own site.
+
+If a payment doesn't show up, the page of the casino on the player's own site has **Tell the casino again**. It never counts twice.
+Nothing can force the owner of another site to pay out, and the pages say so. Code: `Lucky/letters.py`, `guests.py` and `elsewhere.py`.
+
+## Fairness and proofs
+
+Before a player bets, the site shows the fingerprint of a secret. The player adds a word. Secret, word and the number of the round
+decide the result (`games/fair.py`), and the secret is shown after a row of rounds. Every payment to a wallet carries the IPFS address of
+a proof with all rounds behind it. `/arcade/lucky/proof/<id>/` plays them again (`proof.py`).
+
+## Keeping it running
+
+`python manage.py refresh_lucky` counts payments, opens what is confirmed, finishes rounds that were left, refills machines and sends back
+what is left of closed ones. `deploy/jobs.py` runs it every 5 minutes. A page that someone opens does part of it too.
+
+## Tests
+
+`python manage.py test Lucky` needs no node. With real transactions on a private network:
+
+```
+python scripts/e2e_practice.py --evrmored <path> --only casino,elsewhere
+```
+
+`elsewhere` starts a second copy of the site, whose player buys chips here, plays and moves them out.
+
+Add `--mainnet` with a node that was built with `scripts/evrmore-mainnet-style-regtest.patch`. Not tried: the public networks, Evrmore 2.0,
+Safari and real phones. The daily wheel and Hold'em with chips are tested without a node only.

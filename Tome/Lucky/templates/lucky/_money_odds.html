@@ -1,0 +1,29 @@
+{% load site_tags %}
+{# The odds of one game or machine. row: from cashier.odds. #}
+<article class="lucky-card money-odds" id="{{ row.anchor }}">
+    <h3>{{ row.name }}</h3>
+    {% if row.machine and row.name != row.game.name %}<p class="lucky-note">Plays {{ row.game.name }}{% if not row.machine.pays_chips %} and pays {{ row.machine.coin_name }}{% endif %}.</p>{% endif %}
+    <p class="money-back">{{ row.back }}</p>
+    <dl class="lucky-facts">
+        <div><dt>Highest bet now</dt><dd>{% if row.highest %}{{ row.highest|amount }}{% else %}None{% endif %}</dd></div>
+        <div><dt>Smallest bet</dt><dd>{{ row.least|amount }}</dd></div>
+        {% if row.machine %}<div><dt>In its pool</dt><dd>{{ row.pool|amount }} {{ row.machine.coin_name }}</dd></div>
+        <div><dt>Biggest win of the smallest bet</dt><dd>{{ row.biggest|amount }} {{ row.machine.coin_name }}</dd></div>{% endif %}
+    </dl>
+    <p class="lucky-note">{{ row.why }}</p>
+    {% if row.machine %}
+    <p class="lucky-note">Settings since {{ row.since|date:"M j, Y" }}: bets from {{ row.least|amount }} to {{ row.most|amount }} {{ coin }}{% if not row.machine.pays_chips %}, and where a win would be 1 {{ coin }}, it pays {{ row.rate|amount }} {{ row.machine.coin_name }}{% if row.machine.follows_price %}. That amount follows the price of {{ row.machine.coin_name }}, a small step a day{% endif %}{% endif %}.</p>
+    {% endif %}
+    <details><summary>What pays, and how often</summary>{% include "lucky/_game_odds.html" with tables=row.tables %}</details>
+    {% if row.past %}
+    <details><summary>Settings it had before</summary>
+        <div class="lucky-table" role="region" aria-label="Earlier settings of {{ row.name }}" tabindex="0"><table>
+            <thead><tr><th scope="col">In use, UTC</th><th scope="col" class="is-number">Bets</th>{% if not row.machine.pays_chips %}<th scope="col" class="is-number">Pays for 1</th>{% endif %}</tr></thead>
+            <tbody>{% for old in row.past %}<tr>
+                <td class="money-when">{{ old.since|date:"M j, Y, H:i" }}<br>to {{ old.until|date:"M j, Y, H:i" }}</td><td class="is-number">{{ old.min_bet|amount }} to {{ old.max_bet|amount }}</td>
+                {% if not row.machine.pays_chips %}<td class="is-number">{{ old.rate|amount }}</td>{% endif %}
+            </tr>{% endfor %}</tbody>
+        </table></div>
+    </details>
+    {% endif %}
+</article>

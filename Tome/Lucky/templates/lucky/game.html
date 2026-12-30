@@ -1,0 +1,71 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}{{ name }} at {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% include "lucky/_game_scripts.html" %}{% endblock %}
+{% block content %}
+<div class="container lucky lucky-game is-{{ game.kind }}" data-csrf="{{ csrf_token }}">
+    <div class="lucky-top">
+        <div>
+            <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+            <h1>{{ name }}</h1>
+        </div>
+        <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/chip.png' %}" alt="" width="32" height="32"><span><strong data-balance>{{ balance|amount }}</strong> <span>{{ coin }}</span></span></p>
+    </div>
+
+    <div class="lucky-table-top">
+        <section class="lucky-play" aria-label="{{ name }}">
+            <div class="lucky-stage" data-stage><p class="lucky-loading">Setting the table...</p></div>
+            <div class="lucky-quib" data-quib hidden></div>
+            <div class="lucky-result">
+                <p data-result aria-live="polite"></p>
+                <div data-details></div>
+            </div>
+            <div class="lucky-notice" data-notice role="alert" hidden></div>
+            <div class="lucky-controls" data-controls>
+                <noscript><p class="lucky-note is-warning">The games need JavaScript. Turn it on in your browser and reload the page.</p></noscript>
+            </div>
+        </section>
+
+        <div class="lucky-side">
+            {% if machine %}
+            <section class="lucky-card">
+                <h2>The prizes in this machine</h2>
+                <dl class="lucky-facts">
+                    {% if jackpot %}<div><dt>Jackpot</dt><dd><span data-jackpot>{{ jackpot|amount }}</span> {% evr %}</dd></div>{% endif %}
+                    <div><dt>It pays</dt><dd>{{ machine.coin_name }}</dd></div>
+                    <div><dt>In its pool now</dt><dd><span data-pool>{{ pool|amount }}</span></dd></div>
+                </dl>
+                <p class="lucky-note">Every prize comes out of this pool. {% if machine.pays_chips %}Bets go into it.{% else %}You bet {{ coin }}, and wins are paid in {{ machine.coin_name }}. You can move those to your wallet at the cashier.{% endif %} When the pool can't pay the biggest win any more, the machine closes by itself.</p>
+                {% if jackpot %}<p class="lucky-note">The jackpot belongs to all slot machines together. Each chip you bet is 1 chance in {{ jackpot_odds|amount }} to win all of it, on top of what the round pays.</p>{% endif %}
+                {% if machine.past_terms %}<p class="lucky-note">The settings of this machine were changed before. <a href="{{ odds_url }}#machine-{{ machine.pk }}">See what changed</a></p>{% endif %}
+            </section>
+            {% endif %}
+            <section class="lucky-card">
+                <h2>How it's played</h2>
+                {% for text in game.how %}<p>{{ text }}</p>{% endfor %}
+                <p class="lucky-back"><strong>{{ returned }}.</strong> In any single evening you can lose all you bet.{% if odds_url %} <a href="{{ odds_url }}">The odds of every game</a>{% endif %}</p>
+            </section>
+            <details class="lucky-card lucky-fold"><summary>What pays, and how often</summary><div>{% include "lucky/_game_odds.html" %}</div></details>
+            <details class="lucky-card lucky-fold" data-fair>
+                <summary>How you can tell it's fair</summary>
+                <div>
+                    <p>Before you bet, the site picks a secret for this row of rounds and shows you its fingerprint, so it can't change the secret later. Your own word is mixed in, and the two together decide every result.</p>
+                    <dl class="lucky-fair">
+                        <div><dt>Fingerprint of this row</dt><dd><code data-commitment>...</code></dd></div>
+                        <div><dt>Rounds played in this row</dt><dd data-row-count>0</dd></div>
+                    </dl>
+                    <label for="lucky-word">Your word</label>
+                    <input id="lucky-word" type="text" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="lucky-word-note">
+                    <p class="lucky-note" id="lucky-word-note" data-word-note>Change it to anything you like. It's fixed from your first bet on.</p>
+                    <div class="lucky-actions"><button type="button" data-reveal>Show the secret and start a new row</button></div>
+                    <div data-revealed aria-live="polite"></div>
+                </div>
+            </details>
+            <details class="lucky-card lucky-fold">
+                <summary>Other games</summary>
+                <ul class="lucky-others">{% for name, url in others %}<li><a href="{{ url }}">{{ name }}</a></li>{% endfor %}</ul>
+            </details>
+        </div>
+    </div>
+</div>
+{% endblock %}

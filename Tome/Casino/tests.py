@@ -15,10 +15,11 @@ from Listings.models import DecPokerGameInstance, DecPokerHand
 from Poker.models import PokerSeat, PokerTable
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
 
-from .leaderboard import dealer_board, holdem_board, week_start
+from .leaderboard import casino_board, dealer_board, holdem_board, week_start
 from .limits import (
     SpendingLimitReached,
     check_spend,
+    confirm_adult,
     release_spend,
     limits_for,
     parse_cap,
@@ -27,7 +28,7 @@ from .limits import (
     take_break,
 )
 from .models import PlayerSettings, SpendReservation
-from .stats import dealer_stats, holdem_stats, recent_history
+from .stats import casino_stats, dealer_stats, holdem_stats, recent_history
 
 
 class CasinoTestCase(TestCase):
@@ -46,6 +47,7 @@ class CasinoTestCase(TestCase):
                 wallet=wallet, address=address, network_mode='testnet', name='Vault',
             ),
         )
+        confirm_adult(self.user)
         self.client.force_login(self.user)
 
     def hand(self, player=None, won=False, wager='1', status='settled', ago=timedelta(0), prize='10', asset='CHIP'):
@@ -173,6 +175,7 @@ class SpendingLimitTests(CasinoTestCase):
 class SimultaneousBetTests(TransactionTestCase):
     def test_only_one_of_two_simultaneous_bets_fits(self):
         user = get_user_model().objects.create_user('alice')
+        confirm_adult(user)
         set_daily_cap(user, Decimal('10'))
         start, results = threading.Barrier(2), []
 
@@ -236,7 +239,7 @@ class StatsTests(CasinoTestCase):
     def test_page_shows_only_the_players_own_numbers(self):
         self.hand(player=self.other, won=True, asset='SECRETCHIP')
         response = self.client.get(reverse('casino_stats'))
-        self.assertContains(response, "You haven't finished a hand yet.")
+        self.assertContains(response, "You haven't finished a round yet.")
         self.assertNotContains(response, 'SECRETCHIP')
         self.hand(won=True)
         self.assertContains(self.client.get(reverse('casino_stats')), '10 CHIP')
@@ -356,12 +359,17 @@ class OldAddressTests(CasinoTestCase):
             ('/listings/dec/', reverse('dec_poker_lobby')),
             ('/listings/dec/admin/', reverse('dec_poker_admin')),
             ('/listings/dec/practice/', reverse('dec_poker_practice')),
+            ('/listings/dec/hands/', reverse('dec_poker_hands')),
             ('/listings/dec/5/', reverse('dec_poker_instance', args=[5])),
             ('/listings/dec/verify/9/', reverse('dec_poker_hand_verify', args=[9])),
         ):
             with self.subTest(old=old):
                 response = self.client.get(old)
                 self.assertEqual((response.status_code, response['Location']), (308, new))
+
+    def test_the_practice_table_leads_to_the_arcade(self):
+        for ask in (self.client.get, self.client.post):
+            self.assertRedirects(ask(reverse('dec_poker_practice')), reverse('dec_poker_lobby'))
 
     def test_old_links_stay_on_this_site(self):
         response = self.client.get('/casino///example.com/')
@@ -371,7 +379,6 @@ class OldAddressTests(CasinoTestCase):
         page = self.client.get(reverse('dec_poker_lobby'))
         self.assertContains(page, '<h1>Arcade</h1>')
         self.assertContains(page, 'in-arcade')
-        self.assertNotContains(page, '>Casino')
         self.assertNotContains(self.client.get(reverse('learn')), 'in-arcade')
 
 
@@ -391,7 +398,7 @@ class CompanionLeaderboardTests(CasinoTestCase):
         self.assertEqual(body['holdem'], [{'place': 1, 'name': 'alice', 'won': 1, 'paid_won': 1, 'played': 1}])
         self.assertEqual(body['path'], '/arcade/leaderboard/')
         self.assertEqual(set(body), {
-            'success', 'network', 'period', 'starts_at', 'ends_at', 'dealer', 'holdem', 'path',
+            'success', 'network', 'period', 'starts_at', 'ends_at', 'dealer', 'holdem', 'casino', 'path',
         })
 
     def test_last_week_names_its_dates(self):

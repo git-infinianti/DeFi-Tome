@@ -1,0 +1,33 @@
+{% load site_tags %}
+{# What one machine sells and buys. row: from cashier._counter. #}
+{% with machine=row.machine %}
+<div class="money-trade">
+    <h3>{{ machine.coin_name }} <small>from {{ machine.title }}</small></h3>
+    {% if row.for_sale %}
+    <form method="post" action="{% url 'lucky_counter_buy' house.pk machine.pk %}" data-money data-price="{{ row.exact_selling }}" data-round="up" data-max="{{ row.for_sale|amount|cut:',' }}" data-wallet="{{ holdings.0.held|amount|cut:',' }}" data-unit="{{ coin }}" data-short="There are {{ row.for_sale|amount }} for sale right now." data-poor="You don't have enough chips here for that.">
+        {% csrf_token %}<input type="hidden" name="total">
+        <p><strong>Buy</strong> for {{ row.selling|amount }} {{ coin }} each. {{ row.for_sale|amount }} for sale.</p>
+        <div class="money-line">
+            <div><label for="counter-buy-{{ machine.pk }}">How many {{ machine.coin_name }}</label><input type="number" inputmode="decimal" id="counter-buy-{{ machine.pk }}" name="amount" min="{{ row.step }}" max="{{ row.for_sale|amount|cut:',' }}" step="{{ row.step }}" required></div>
+            <button type="submit"{% if limits.break_until %} disabled{% endif %}>Buy</button>
+        </div>
+        <p class="money-total" data-costs="You pay" aria-live="polite"></p>
+        <p class="money-short" data-note role="status"></p>
+    </form>
+    {% endif %}
+    {% if row.buys %}
+    <form method="post" action="{% url 'lucky_counter_sell' house.pk machine.pk %}" data-money data-price="{{ row.exact_buying }}" data-round="down" data-max="{{ row.can_sell|amount|cut:',' }}" data-unit="{{ coin }}" data-short="You can sell at most {{ row.can_sell|amount }} right now.">
+        {% csrf_token %}<input type="hidden" name="total">
+        <p><strong>Sell</strong> for {{ row.buying|amount }} {{ coin }} each. The machine buys up to {{ row.buys|amount }}, and you have {{ row.have|amount }} here.</p>
+        {% if row.can_sell %}
+        <div class="money-line">
+            <div><label for="counter-sell-{{ machine.pk }}">How many {{ machine.coin_name }}</label><input type="number" inputmode="decimal" id="counter-sell-{{ machine.pk }}" name="amount" value="{{ row.can_sell|amount|cut:',' }}" min="{{ row.step }}" max="{{ row.can_sell|amount|cut:',' }}" step="{{ row.step }}" required></div>
+            <button type="submit"{% if limits.break_until %} disabled{% endif %}>Sell</button>
+        </div>
+        <p class="money-total" data-costs="You get" aria-live="polite"></p>
+        <p class="money-short" data-note role="status"></p>
+        {% endif %}
+    </form>
+    {% endif %}
+</div>
+{% endwith %}

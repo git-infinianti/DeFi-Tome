@@ -187,7 +187,7 @@ def _fix_draw(quib, issuer, word):
         quib.refresh_from_db()
         if quib.asset:
             return quib
-        chances = draw.chances(garden.rules)
+        chances = draw.chances_of(quib)
         for turn in range(MAX_TURNS):
             rarity, traits = draw.draw(quib.secret, word, asset, chances, turn)
             try:
@@ -254,7 +254,7 @@ def _publish(quib):
 
 def _record_of(quib):
     """All that is needed to repeat the draw. See draw.check_draw."""
-    chances = draw.chances(quib.home.rules)
+    chances = draw.chances_of(quib)
     drawn = quib.rarity, quib.traits
     turn = next(
         (turn for turn in range(MAX_TURNS) if draw.draw(quib.secret, quib.word, quib.asset, chances, turn) == drawn), None,

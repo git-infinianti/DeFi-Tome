@@ -1,4 +1,4 @@
-/* Hold'em pages. The felt and the cards themselves come from dec-poker.css. */
+/* Hold'em pages. The felt comes from dec-poker.css and the cards from lucky.css. */
 
 .visually-hidden {
     position: absolute;
@@ -146,16 +146,16 @@
 
 .felt .holdem-board {
     gap: 0.4rem;
-    min-height: calc(clamp(52px, 8vw, 78px) * 89 / 64);
+    min-height: calc(clamp(52px, 8vw, 78px) * 7 / 5);
 }
 
-.felt .holdem-board .playing-card {
-    --card-w: clamp(52px, 8vw, 78px);
+.felt .holdem-board .pcard {
+    --card: clamp(52px, 8vw, 78px);
 }
 
 .board-slot {
     width: clamp(52px, 8vw, 78px);
-    aspect-ratio: 64 / 89;
+    aspect-ratio: 5 / 7;
     border: 1px dashed var(--felt-line);
     border-radius: 6px;
 }
@@ -190,15 +190,15 @@
 
 .felt .holdem-seat .card-row {
     gap: 0.25rem;
-    min-height: calc(clamp(42px, 6vw, 58px) * 89 / 64);
+    min-height: calc(clamp(42px, 6vw, 58px) * 7 / 5);
 }
 
-.felt .holdem-seat .playing-card {
-    --card-w: clamp(42px, 6vw, 58px);
+.felt .holdem-seat .pcard {
+    --card: clamp(42px, 6vw, 58px);
 }
 
-.felt .holdem-seat.is-you .playing-card {
-    --card-w: clamp(50px, 8vw, 78px);
+.felt .holdem-seat.is-you .pcard {
+    --card: clamp(50px, 8vw, 78px);
 }
 
 .holdem-seat.is-folded .card-row {
@@ -258,7 +258,37 @@
     background: var(--felt-win);
 }
 
+.seat-quib {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 2px solid var(--felt-line, var(--app-line));
+    border-radius: 10px;
+    image-rendering: pixelated;
+}
+
+.seat-quib.is-letter {
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.22);
+    color: var(--felt-muted);
+    font-weight: 600;
+}
+
+.holdem-seat.is-turn .seat-quib {
+    border-color: var(--felt-win);
+}
+
+.waiting-seats .seat-quib {
+    margin-right: 0.5rem;
+    vertical-align: middle;
+}
+
 /* ---------- Controls ---------- */
+
+.card-row.is-small .pcard {
+    --card: 38px;
+}
 
 /* Keep the player's cards and buttons on screen, whatever the size of the table. */
 .holdem-layout .holdem-controls {
@@ -424,6 +454,34 @@
     padding: 1rem 0;
     border-top: 1px solid var(--app-line);
     overflow-wrap: anywhere;
+}
+
+/* ---------- The floor of a casino ---------- */
+
+.lucky .people-tables {
+    margin-bottom: 1.25rem;
+}
+
+.lucky .people-tables .btn {
+    min-height: 44px;
+}
+
+.holdem-open {
+    margin-bottom: 1rem;
+}
+
+.holdem-open > summary {
+    display: inline-flex;
+    min-height: 48px;
+    list-style: none;
+}
+
+.holdem-open > summary::-webkit-details-marker {
+    display: none;
+}
+
+.holdem-open[open] > summary {
+    margin-bottom: 1rem;
 }
 
 @media (max-width: 960px) {

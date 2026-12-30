@@ -1,0 +1,36 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}{{ casino.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'dec_poker_lobby' %}">← Arcade</a>
+        <h1>{{ casino.title }}</h1>
+        <p class="lead">A casino on another copy of DeFi Tome.</p>
+    </div></div>
+    {% if problem %}<p class="lucky-note is-warning">{{ problem }}</p>{% endif %}
+    {% if not is_here %}<p class="lucky-note is-warning">This casino has been quiet for a while. Its site may be off right now.</p>{% endif %}
+    <section class="lucky-card is-gold">
+        <h2>Before you go</h2>
+        <dl class="lucky-facts">
+            <div><dt>Whose site it is</dt><dd>{{ casino.url }}</dd></div>
+            <div><dt>Its chips</dt><dd>{{ casino.coin_name }}{% if casino.chip_price %}, {{ casino.chip_price|amount }} {% evr %} each{% endif %}</dd></div>
+            <div><dt>Games</dt><dd>{{ casino.games }}</dd></div>
+            {% if casino.jackpot %}<div><dt>Jackpot, as that site says</dt><dd>{{ casino.jackpot|amount }} {% evr %}</dd></div>{% endif %}
+        </dl>
+        <p><strong>That site holds your chips and what you win until you move them to your wallet.</strong> This site doesn't run it and can't get anything back for you. Only play there if you trust whoever runs it, and only with what you can lose.</p>
+        <p>You play with your address from here, without a new account. You pay on this site, with your password, and what you move out comes to your wallet here. Each payout has a proof with which every round can be checked.</p>
+        {% if pass %}<form method="post" action="{{ casino.url }}/arcade/lucky/{{ casino.number }}/guest/"><input type="hidden" name="pass" value="{{ pass }}"><button type="submit" class="btn-primary">Go to {{ casino.title }}</button></form>
+        <p class="lucky-note">This button works for 10 minutes. After that, reload the page.</p>{% endif %}
+    </section>
+    {% if payments %}
+    <section class="lucky-card">
+        <h2>What you paid there</h2>
+        <ul class="money-list">{% for one in payments %}<li><div><strong>{{ one.action.summary }}</strong><small>{{ one.action.created_at|date:"M j, H:i" }} UTC, {{ one.action.get_status_display|lower }}</small></div>
+            <span class="money-links">{% if one.action.status != 'failed' %}<a href="{{ one.back }}">Tell the casino again</a>{% endif %}<a href="{% url 'transaction_detail' one.action.txid %}?network={{ one.action.network_mode }}">On the network</a></span></li>{% endfor %}</ul>
+        <p class="lucky-note">If a payment doesn't show up at the casino, tell it again. It never counts twice.</p>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

@@ -3,6 +3,8 @@
 Anyone can run DeFi Tome from this repository. Open swaps, markets and market orders on one copy show up
 on all the others.
 
+Open casinos are told about in the same way. See [the casino](CASINO.md#players-of-other-defi-tome-copies).
+
 ## What you need
 
 - An Evrmore node of your own for the network, as for the rest of the site. Offers from other copies

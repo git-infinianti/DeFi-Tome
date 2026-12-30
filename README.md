@@ -113,6 +113,9 @@ research.
 [Quibloom](.github/docs/QUIBLOOM.md) is a pet game in the arcade. Admins can open their own games with a coin and rules of
 their choice, and every payout carries a proof of game that anyone can replay.
 
+[The casino](.github/docs/CASINO.md) is in the arcade too: slot machines, mini games and card games with a coin of its own.
+Bets can be lost. Players confirm once that they are 18 or older.
+
 ## Architecture
 
 ```text

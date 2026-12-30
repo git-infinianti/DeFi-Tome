@@ -12,7 +12,7 @@ from Announcements.services import (
     pending_deliveries,
     visible_announcements,
 )
-from Casino.leaderboard import dealer_board, holdem_board, period_bounds
+from Casino.leaderboard import casino_board, dealer_board, holdem_board, period_bounds
 from DeFi.models import SwapOffer
 from Lightning.models import LightningListing
 from Listings.models import LimitOrder, TradingPair
@@ -186,7 +186,7 @@ def announcement_deliveries(network):
 
 
 def leaderboard(network, period):
-    """Public card game rankings. Players who hid themselves are already left out."""
+    """Public rankings of the arcade. Players who hid themselves are already left out."""
     starts_at, ends_at = period_bounds(period)
     return {
         'network': network,
@@ -200,6 +200,11 @@ def leaderboard(network, period):
         'holdem': [
             {key: row[key] for key in ('place', 'name', 'won', 'paid_won', 'played')}
             for row in holdem_board(period, network, LIST_LIMIT)
+        ],
+        # best: the biggest win of one round, as a multiple of its bet.
+        'casino': [
+            {key: row[key] for key in ('place', 'name', 'best', 'won', 'played')}
+            for row in casino_board(period, network, LIST_LIMIT)
         ],
         'path': reverse('casino_leaderboard'),
     }

@@ -1,0 +1,38 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Casinos{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky lucky-manage">
+    <div class="page-head">
+        <div>
+            <h1>Casinos</h1>
+            <p class="lead">Each has its own bank, rules and slot machines. One balance of chips is good for every game in it.</p>
+        </div>
+        <div class="page-actions"><a class="btn btn-primary" href="{% url 'lucky_create' %}">Open a casino</a><a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a></div>
+    </div>
+    {% include "lucky/_manage_empty.html" %}
+    {% include "lucky/_manage_waiting.html" %}
+    {% if houses %}
+    <ul class="lucky-houses">{% for one in houses %}
+        <li class="lucky-card is-gold">
+            <h2><a href="{% url 'lucky_manage_house' one.house.pk %}">{{ one.house.title }}</a> <span class="lucky-state{% if one.house.status == 'open' %} is-open{% endif %}">{{ one.house.get_status_display }}</span></h2>
+            <dl class="quib-facts">
+                <div><dt>In the bank</dt><dd>{{ one.bank|amount }} {{ one.house.coin_name }}</dd></div>
+                {% if one.house.sells_chips %}<div><dt>Jackpot</dt><dd>{{ one.jackpot|amount }} {% evr %}</dd></div>{% endif %}
+                <div><dt>Slot machines open</dt><dd>{{ one.open_machines }}</dd></div>
+            </dl>
+            <div class="lucky-actions"><a class="btn" href="{% url 'lucky_manage_house' one.house.pk %}" aria-label="Manage {{ one.house.title }}">Manage</a><a class="btn" href="{% url 'lucky' one.house.pk %}" aria-label="Look at {{ one.house.title }} as a player">See it as a player</a></div>
+        </li>
+    {% endfor %}</ul>
+    {% else %}
+    <section class="lucky-card is-gold">
+        <h2>No casino yet</h2>
+        <p>Open the first one. You choose what the chips are and what they cost. Everything else is filled in already.</p>
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky_create' %}">Open a casino</a></div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

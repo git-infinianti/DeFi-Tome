@@ -1,0 +1,23 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}{{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div><h1>{{ house.title }}</h1></div></div>
+    {% if problem %}
+    <section class="lucky-card"><h2>That didn't work</h2><p>{{ problem }}</p></section>
+    {% else %}
+    <section class="lucky-card is-gold">
+        <h2>Play here as a guest?</h2>
+        <dl class="lucky-facts">
+            <div><dt>You come from</dt><dd>{{ home }}</dd></div>
+            <div><dt>Your address</dt><dd><code>{{ address }}</code></dd></div>
+        </dl>
+        <p>What you win or move out goes to this address. If it isn't yours, or you didn't come from that site, close this page.</p>
+        <p class="lucky-note">If you also have an account on this site and are signed in to it, going in signs you out of it.</p>
+        <form method="post" action="{% url 'lucky_guest_in' house.pk %}">{% csrf_token %}<input type="hidden" name="pass" value="{{ pass }}"><button type="submit" class="btn-primary">Go in</button></form>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

@@ -11,7 +11,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached, set_daily_cap
+from Casino.limits import SpendingLimitReached, confirm_adult, set_daily_cap
 from Poker import engine, payments, services
 from Poker.models import PokerHandRecord, PokerSeat, PokerTable
 from Poker.services import PokerError
@@ -258,13 +258,14 @@ class PaidTableTests(TestCase):
 
     def setUp(self):
         self.users = make_users(2)
+        for user in self.users:
+            confirm_adult(user)
         self.chain = {}
         self.spent = {}
         self.sent = []
         self.refuse = None
         self.confirmed = True
         fakes = {
-            'new_escrow_address': self.escrow,
             '_primary_address_and_wif': lambda user, network: (f'address-{user.pk}', f'wif-{user.pk}'),
             'create_raw_evr_transaction': lambda from_address, to_address, amount_evr: {
                 'raw_tx': json.dumps({'nonce': len(self.sent), 'in': [], 'from': from_address,
@@ -332,7 +333,10 @@ class PaidTableTests(TestCase):
         return [data['out'][address] for data in self.sent if address in data['out']]
 
     def open(self, seats=2):
-        return services.open_table(self.users[0], 'Paid', seats, Decimal('5'))
+        """A table from before tables for EVR were given up."""
+        return services._new_table(
+            self.users[0], 'Paid', seats, entry_evr=Decimal('5'), escrow_address=self.escrow(services.get_current_network_mode()),
+        )
 
     def statuses(self, table):
         return list(PokerSeat.objects.filter(table=table).order_by('pk').values_list('entry_status', flat=True))

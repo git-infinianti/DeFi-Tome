@@ -1,0 +1,7 @@
+{# Needs groups: pairs of a name and its (label, value) rows. #}
+<div class="quib-options">{% for name, rows in groups %}
+    <div>
+        <h3>{{ name }}</h3>
+        <dl class="quib-facts">{% for label, value in rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+    </div>
+{% endfor %}</div>

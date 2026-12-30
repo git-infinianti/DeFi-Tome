@@ -1,0 +1,8 @@
+<ul class="trophy-gallery">{% for one in cards %}
+    <li><a href="{% url 'lucky_trophy' one.trophy.pk %}">
+        <img src="{% url 'lucky_trophy_picture' one.trophy.pk %}" alt="" width="256" height="256" loading="lazy">
+        <strong>{{ one.trophy.title }}</strong>
+        <span>{{ one.level }} frame</span>
+        {% if one.trophy.status == 'won' %}<span class="trophy-tag">Not made yet</span>{% elif one.trophy.status == 'making' %}<span class="trophy-tag">Being made</span>{% endif %}
+    </a></li>
+{% endfor %}</ul>

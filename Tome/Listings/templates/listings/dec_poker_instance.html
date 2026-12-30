@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags casino_tags lightning_tags %}
+{% load static site_tags poker_tags casino_tags lucky_tags lightning_tags %}
 
 {% block title %}{{ instance.title }}{% endblock %}
 
@@ -10,83 +10,56 @@
     <div class="page-head">
         <div>
             <h1>{{ instance.title }}</h1>
-            <p class="lead">Get two cards, make one choice, and beat the dealer to win {{ instance.reward_asset_name }}. If you don't, you lose your bet.</p>
+            <p class="lead">{% if open_hand %}This table is closed, but your open hand is still played as always.{% else %}This table is closed. The dealer game has ended, and past hands stay here to look at and check.{% endif %}</p>
         </div>
-        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">All tables</a></div>
+        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Arcade</a><a class="btn" href="{% url 'dec_poker_hands' %}">Past hands</a></div>
     </div>
 
     <div class="poker-layout">
         {% include "listings/_dealer_felt.html" %}
 
         <div class="poker-side">
+        {% if open_hand %}
         <section class="panel bet-panel" aria-label="Your bet">
-            <h2>{% if open_hand %}This hand{% elif last_hand %}Play again{% else %}Play a hand{% endif %}</h2>
-            {% if open_hand %}
+            <h2>This hand</h2>
             <dl class="bet-facts">
                 <div><dt>Your bet</dt><dd>{{ open_hand.opening_wager_evr|amount }} EVR</dd></div>
                 <div><dt>Prize for a win</dt><dd><span data-prize-multiple="1"></span></dd></div>
                 <div><dt>If you double and win</dt><dd><span data-prize-multiple="2"></span></dd></div>
             </dl>
             <p>Your bet is paid. Choose what to do with your cards on the table.</p>
-            {% else %}
-            <dl class="bet-facts">
-                <div><dt>Prize for a win</dt><dd><span data-prize-multiple="1">{{ instance.reward_per_win|amount }} {{ instance.reward_asset_name }}</span></dd></div>
-                <div><dt>Bets</dt><dd>{{ instance.entry_fee_evr|amount }} to {{ maximum_wager|amount }} EVR</dd></div>
-                <div><dt>Network fees</dt><dd>Usually under 0.05 EVR a hand, paid by you</dd></div>
-                <div><dt>Chance to win</dt><dd>{{ win_percent }}% with the best choices</dd></div>
-            </dl>
-            {% endif %}
-            {% if open_hand %}{% elif table_open %}
             {% casino_notice %}
-            <form method="post" class="bet-form" id="bet-form">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="play_hand">
-                <input type="hidden" name="idempotency_key" value="{{ hand_idempotency_key }}">
-                <label>Your bet in EVR
-                    <input type="text" inputmode="decimal" name="wager_evr" id="bet-amount" value="{{ instance.entry_fee_evr|amount }}" autocomplete="off">
-                    <small>Bet twice as much and the prize is twice as big.</small>
-                </label>
-                <details class="bet-options">
-                    <summary>Add your own luck to the shuffle</summary>
-                    <div>
-                        <label>Lucky text
-                            <input type="text" name="client_seed" value="{{ request.user.username }}-seed" maxlength="128" autocomplete="off">
-                            <small>Any words. They change how the cards are shuffled, and anyone can see them afterwards.</small>
-                        </label>
-                    </div>
-                </details>
-                <button type="submit" id="deal-button" data-wait="{{ hand_cooldown_remaining_seconds }}"{% if hand_cooldown_remaining_seconds %} disabled{% endif %}>Deal</button>
-                <p class="bet-wait" id="bet-wait"{% if not hand_cooldown_remaining_seconds %} hidden{% endif %}>Next hand in <span id="bet-wait-seconds">{{ hand_cooldown_remaining_seconds }}</span> seconds. The table is shared, and it pauses while the last hand is recorded.</p>
-            </form>
-            {% else %}
-            <p>This table isn't taking bets at the moment. <a href="{% url 'dec_poker_lobby' %}">See the open tables</a>.</p>
-            {% endif %}
         </section>
+        {% else %}
+        <section class="panel" aria-label="This table is closed">
+            <h2>No new hands</h2>
+            <p>Nobody can bet here any more. Every hand that was paid for is finished, and prizes that are still due get sent.</p>
+            {% open_casinos as casinos %}
+            <p class="page-actions">{% if casinos %}<a class="btn" href="{% url 'lucky' casinos.0.pk %}">Go to the casino</a>{% endif %}<a class="btn" href="{% url 'dec_poker_lobby' %}">See the arcade</a></p>
+        </section>
+        {% endif %}
 
         {% bitcoin_trade instance.reward_asset_name title="Trade your prizes" %}
 
-        {% include "listings/_dealer_rules.html" %}
+        {% if open_hand %}{% include "listings/_dealer_rules.html" %}{% endif %}
         </div>
     </div>
 
-    {% include "listings/_dealer_bonuses.html" %}
+    {% if open_hand %}{% include "listings/_dealer_bonuses.html" %}{% endif %}
 
     <details class="explain">
-        <summary>How do I know the deal is fair?</summary>
+        <summary>How do I know the deal was fair?</summary>
         <div>
-            <p>Before each hand, the table picks a secret number and publishes its fingerprint. The secret number and your lucky text decide the shuffle. The whole deck is fixed when you press Deal, so your choice can't change which cards come next. After the hand, the secret is revealed, so anyone can confirm it was not changed. Press Check next to any past hand to do that.</p>
-            <dl class="detail-list">
-                <div><dt>Fingerprint for the next hand</dt><dd><code class="mono-value">{{ instance.active_server_seed_hash }}</code></dd></div>
-            </dl>
+            <p>Before each hand, the table picked a secret number and published its fingerprint. The secret number and the player's lucky text decided the shuffle. The whole deck was fixed before the first card, so a choice couldn't change which cards came next. After the hand, the secret was revealed, so anyone can confirm it was not changed. Press Check next to any past hand to do that.</p>
         </div>
     </details>
 
     <details class="explain">
-        <summary>Odds, prizes and where your bet goes</summary>
+        <summary>Odds, prizes and where the bets went</summary>
         <div>
-            <p>You pay the network fees for your own hand: for your bet, for sending you a prize, and for the public record of the hand. Each is usually about 0.01 EVR and goes to the network, not to the site. Keep a little EVR in your wallet, or a prize has to wait.</p>
-            <h3>Payout Policy</h3>
-            <p>These odds are exact. They count every possible deal, for a player who always makes the best choice.</p>
+            <p>Players pay the network fees for their own hands, also for being sent a prize. Each is usually about 0.01 EVR and goes to the network, not to the site. If you wait for a prize, keep a little EVR in your wallet.</p>
+            <h3>Payout policy</h3>
+            <p>These odds are exact. They count every possible deal, for a player who always made the best choice.</p>
             <div class="table-wrap">
                 <table>
                     <thead><tr><th>Outcome</th><th>Exact odds</th><th>Chance</th><th>Prize</th></tr></thead>
@@ -107,8 +80,7 @@
                 <div><dt>House rule</dt><dd>{{ house_rule_label }}</dd></div>
                 <div><dt>Average prize for each smallest bet paid</dt><dd>{{ payout_expected_return.amount_per_wager|amount }} {{ payout_expected_return.currency }}</dd></div>
                 <div><dt>Share of bets returned to players (RTP)</dt><dd>{% if payout_rtp.percent %}{{ payout_rtp.percent }}%{% else %}Valuation required{% endif %}</dd></div>
-                <div><dt>Where each bet goes</dt><dd>{{ treasury_split_percent }}% to the site, {{ vault_split_percent }}% to this table's vault</dd></div>
-                <div><dt>Wait between hands</dt><dd>{{ instance.hand_cooldown_seconds }} seconds</dd></div>
+                <div><dt>Where each bet went</dt><dd>{{ treasury_split_percent }}% to the site, {{ vault_split_percent }}% to this table's vault</dd></div>
                 <div><dt>Vault address</dt><dd><code class="mono-value">{{ instance.vault_profile.address.address }}</code></dd></div>
                 <div><dt>Rules version {{ payout_policy.version }} ({{ payout_policy.game_rule_version }}), fingerprint</dt><dd><code class="mono-value">{{ payout_policy.policy_hash }}</code></dd></div>
             </dl>
@@ -116,8 +88,8 @@
     </details>
 
     <section class="panel">
-        <h2>Recent Hands</h2>
-        {% include "listings/_poker_hands.html" with rows=hands empty_text="No hands played at this table yet." %}
+        <h2>Past hands at this table</h2>
+        {% include "listings/_poker_hands.html" with rows=hands empty_text="No hands were played at this table." %}
     </section>
 </div>
 

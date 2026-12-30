@@ -1,0 +1,15 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Your payment{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div><h1>{% if transfer %}Your payment arrived{% elif problem %}That didn't work{% else %}Looking for your payment{% endif %}</h1></div></div>
+    <section class="lucky-card">
+        {% if transfer %}<p>{{ house.title }} knows about it, and it counts once it is in a block. To play on, go to the casino again from the arcade of your own site.</p>
+        {% elif problem %}<p>{{ problem }}</p><div class="lucky-actions"><a class="btn btn-primary" href="{{ request.get_full_path }}">Try again</a></div>
+        {% else %}<p>The Evrmore node of this site doesn't know your payment yet. That can take a moment. Nothing is lost: you can open this page again at any time from your own site.</p><div class="lucky-actions"><a class="btn btn-primary" href="{{ request.get_full_path }}">Look again</a></div>{% endif %}
+    </section>
+</div>
+{% if not transfer and not problem %}<script>setTimeout(() => location.reload(), 5000);</script>{% endif %}
+{% endblock %}

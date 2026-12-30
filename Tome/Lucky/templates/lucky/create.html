@@ -1,0 +1,150 @@
+{% extends "site/base.html" %}
+{% load static quibloom_tags %}
+{% block title %}Open a casino{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/create-asset.css' %}">
+<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky lucky-manage lucky-create">
+{% if quote %}
+    <div class="page-head"><div>
+        <h1>Check your casino</h1>
+        <p class="lead">Nothing has been sent yet. Once the casino is open, these rules can't be changed.</p>
+    </div></div>
+    <section class="lucky-card is-gold">
+        <h2>{{ quote.title }}</h2>
+        <dl class="quib-facts">
+            <div><dt>You pay</dt><dd>{{ quote.cost }}</dd></div>
+            <div><dt>The chips are</dt><dd>{{ quote.coin }}</dd></div>
+            <div><dt>It starts with</dt><dd>{{ quote.fund }}</dd></div>
+            <div><dt>Which come from</dt><dd>{{ quote.from }}</dd></div>
+            {% if quote.machines %}<div><dt>In {{ quote.machines }} slot machines</dt><dd>{{ quote.pool }} each</dd></div>{% endif %}
+            <div><dt>Left in the bank</dt><dd>{{ quote.bank }}</dd></div>
+            <div><dt>Can you take the bank out later?</dt><dd>{% if quote.can_withdraw %}Yes, while the casino is paused{% else %}No, it only pays players{% endif %}</dd></div>
+        </dl>
+        {% if quote.too_low %}<p class="lucky-note is-warning">The bank is too small for: {{ quote.too_low|join:", " }}. These games take no bets until you add more. Lower the smallest bet, or start with more.</p>{% endif %}
+        {% if quote.sells %}<p class="lucky-note">Players pay for chips in {% evr %}. 20% of it goes to all admins of this site, 80% into a jackpot that players win in {% evr %}. The casino never buys chips back.</p>{% endif %}
+    </section>
+    {% if quote.details %}
+    <section class="lucky-card">
+        <h2>What people read about {{ quote.coin_name }}</h2>
+        <p class="lucky-note">Stored publicly with the coin when you confirm, together with the rules below.</p>
+        <dl class="quib-facts">
+            {% if quote.details.icon_data_uri %}<div><dt>Icon</dt><dd><img src="{{ quote.details.icon_data_uri }}" width="32" height="32" alt="The icon"></dd></div>{% endif %}
+            {% for row in quote.details.rows %}{% if row.key != 'description_mime' %}<div><dt>{{ row.label }}</dt><dd>{{ row.value|linebreaksbr }}</dd></div>{% endif %}
+            {% empty %}<div><dt>Nothing</dt><dd>You left every field empty.</dd></div>{% endfor %}
+        </dl>
+    </section>
+    {% endif %}
+    <section class="lucky-card">{% include "lucky/_manage_rules.html" with groups=quote.groups %}</section>
+    <form method="post" action="{% url 'lucky_create' %}">
+        {% csrf_token %}
+        {% for name, value in form.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <div class="lucky-actions">
+            <button type="submit" name="step" value="confirm">{{ quote.button }}</button>
+            <button type="submit" name="step" value="edit" class="btn-secondary">Change something</button>
+        </div>
+    </form>
+{% else %}
+    <a href="{% url 'lucky_manage' %}" class="back-link">← All casinos</a>
+    <div class="page-head"><div>
+        <h1>Open a casino</h1>
+        <p class="lead">Slot machines, small games and cards, all with one kind of chip. Everything is filled in, so you only change what you want to.</p>
+    </div></div>
+    {% if problem %}<div class="lucky-note is-warning" role="alert"><strong>The network can't be reached</strong><p>{{ problem }} What you type here is kept when you press the button again.</p></div>
+    {% elif form.is_bound and form.errors or form.details_errors %}<div class="lucky-note is-problem" role="alert">Something needs another look. It's marked below, and nothing was sent.</div>{% endif %}
+    {% include "lucky/_manage_waiting.html" %}
+    <form method="post" action="{% url 'lucky_create' %}" id="lucky-create" data-root="{{ issuer.root_name }}" data-upload-url="{% url 'media_upload_image' %}" data-description="{{ followed }}" novalidate>
+        {% csrf_token %}
+        {% with coin_name=form.coin_label chosen=form.coin_choice.value %}
+        <section class="lucky-card is-gold">
+            {% include "quibloom/_field.html" with field=form.title %}
+        </section>
+
+        <section class="lucky-card">
+            <h2>What are the chips?</h2>
+            <p class="lucky-note">Chips are a coin made on Evrmore, so players can keep them in their wallet. They can't be EVR.</p>
+            {% if form.coin_choice.errors %}<p class="quib-error" id="id_coin_choice_error">{{ form.coin_choice.errors.0 }}</p>{% endif %}
+            <div class="picks" role="radiogroup" aria-label="What are the chips?">
+                {% if gardens %}<label class="pick"><input type="radio" name="coin_choice" value="shared" id="coin_shared"{% if chosen == 'shared' %} checked{% endif %}><span class="pick-text"><strong>The coin of {% if gardens|length == 1 %}{{ gardens.0.garden.title }}{% else %}a Quibloom game{% endif %}</strong>The easy choice. Players use {% if gardens|length == 1 %}{{ gardens.0.garden.coin_name }}{% else %}one coin{% endif %} in both games, and their quibs come along.</span></label>{% endif %}
+                <label class="pick"><input type="radio" name="coin_choice" value="new" id="coin_new"{% if chosen == 'new' or not chosen %} checked{% endif %}><span class="pick-text"><strong>A new coin</strong>Made for this casino. Costs 100 {% evr %}.</span></label>
+                <label class="pick"><input type="radio" name="coin_choice" value="existing" id="coin_existing"{% if chosen == 'existing' %} checked{% endif %}><span class="pick-text"><strong>A coin you have</strong>Any coin in your wallet but EVR.</span></label>
+            </div>
+            {% if gardens %}
+            <div class="lucky-if-shared">
+                <div{% if gardens|length == 1 %} hidden{% endif %}>{% include "quibloom/_field.html" with field=form.garden unit="" %}</div>
+                <fieldset class="lucky-choice">
+                    <legend>Where do the first chips come from?</legend>
+                    <div class="picks">
+                        <label class="pick"><input type="radio" name="start_from" value="fund"{% if form.start_from.value != 'wallet' %} checked{% endif %}><span class="pick-text"><strong>The reward fund of the game</strong><span id="lucky-fund">Up to a quarter of it, so that pets are still paid.</span></span></label>
+                        <label class="pick"><input type="radio" name="start_from" value="wallet"{% if form.start_from.value == 'wallet' %} checked{% endif %}><span class="pick-text"><strong>Your wallet</strong><span id="lucky-held">The reward fund stays as it is.</span></span></label>
+                    </div>
+                </fieldset>
+                {% include "quibloom/_field.html" with field=form.start unit="coin" %}
+            </div>
+            {% endif %}
+            <div class="lucky-if-new">
+                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                <div class="quib-grid">
+                    {% include "quibloom/_field.html" with field=form.new_name unit="" %}
+                    {% include "quibloom/_field.html" with field=form.new_supply unit="" %}
+                    {% include "quibloom/_field.html" with field=form.new_units unit="" %}
+                </div>
+            </div>
+            <div class="lucky-if-existing">
+                {% if can_use_existing %}
+                {% include "quibloom/_field.html" with field=form.coin unit="" %}
+                {% include "quibloom/_field.html" with field=form.deposit unit="coin" %}
+                {% elif problem %}
+                <p class="lucky-note">Your coins can't be shown right now.</p>
+                <input type="hidden" name="coin" value="{{ form.coin.value|default_if_none:'' }}">
+                <input type="hidden" name="deposit" value="{{ form.deposit.value|default_if_none:'' }}">
+                {% else %}
+                <p class="quib-error">Your wallet has no coins but EVR on this network yet. <a href="{% url 'recieve_funds' %}">Receive some first</a>, or choose another option.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="lucky-card lucky-if-new" id="coin-details">
+            <details class="lucky-more"{% if form.details_errors or not is_stored %} open{% endif %}><summary>What people read about the coin</summary>
+            <p class="lucky-note">Stored publicly with the coin. Everything here is optional and filled in already. This site can't change it later.</p>
+            {% if not is_stored %}
+            <div class="lucky-note is-warning" role="alert">
+                <strong>You can't make a new coin right now, because file storage (IPFS) is not running.</strong>
+                <p>On the computer that runs this site, open <a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">IPFS Desktop</a>, then reload this page. No settings need to change.</p>
+            </div>
+            {% endif %}
+            <div{% if not is_stored %} hidden{% endif %}>{% include "portfolio/asset_details_fields.html" with details_form=form.details %}</div>
+            </details>
+        </section>
+
+        {% for group in form.groups %}
+        <section class="lucky-card{% if group.name == 'Quibs' %} lucky-if-shared{% endif %}">
+            {% if forloop.first %}<h2>{{ group.name }}</h2>{% else %}<details class="lucky-more"{% if group.is_open %} open{% endif %}><summary>{{ group.name }}</summary>{% endif %}
+            <p class="lucky-note">{{ group.text }}</p>
+            <div class="quib-grid">
+                {% for option, field in group.fields %}
+                {% if option.kind == 'yes_no' %}
+                <div class="quib-field quib-check"><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>
+                {% elif option.kind == 'coin' %}{% include "quibloom/_field.html" with unit="coin" %}
+                {% elif option.kind == 'evr' %}{% evr as evr_unit %}{% include "quibloom/_field.html" with unit=evr_unit %}
+                {% elif option.kind == 'percent' %}{% include "quibloom/_field.html" with unit="%" %}
+                {% else %}{% include "quibloom/_field.html" with unit="" %}{% endif %}
+                {% endfor %}
+            </div>
+            {% if not forloop.first %}</details>{% endif %}
+        </section>
+        {% endfor %}
+        {% endwith %}
+        <div class="lucky-actions">
+            <button type="submit" name="step" value="check">Check the casino</button>
+            <span class="lucky-note">Nothing is sent yet.</span>
+        </div>
+    </form>
+    <script src="{% static 'js/lucky-create.js' %}"></script>
+    <script src="{% static 'js/asset-picture.js' %}"></script>
+{% endif %}
+</div>
+{% endblock %}

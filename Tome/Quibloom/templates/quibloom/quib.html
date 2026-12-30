@@ -28,7 +28,9 @@
                 <div><dt>{{ label }}</dt><dd>{{ thing }} <small class="quib-level level-{{ its_level }}">{{ its_rarity }}</small></dd></div>
             {% endfor %}</dl>
             {% endif %}
-            {% if quib.status == 'out' %}<p class="muted">Whoever holds its asset can bring it into any Quibloom game on this site.</p>{% endif %}
+            {% if quib.status == 'out' %}<p class="muted">Whoever holds its asset can bring it into any Quibloom game on this site.</p>
+            {% if user.is_authenticated and garden.network_mode == user_network_mode %}<p>Is it in your wallet? You can sell it or swap it for something else, such as a casino trophy.</p>
+            <a class="btn" href="{% url 'create_listing' %}?asset={{ quib.asset|urlencode }}">Sell or swap it</a>{% endif %}{% endif %}
         </section>
     </div>
 

@@ -154,6 +154,8 @@ class Quib(models.Model):
     commitment = models.CharField(max_length=64)
     # Set once, by the first attempt to pay, so that trying again never gives another draw.
     word = models.CharField(max_length=64, blank=True)
+    # Its level where that was won on a daily wheel of a casino (Lucky.QuibClaim). Then only the look is drawn.
+    won_level = models.PositiveSmallIntegerField(null=True, blank=True)
     # The rest is empty until the draw.
     rarity = models.PositiveSmallIntegerField(null=True, blank=True)
     traits = models.JSONField(default=dict)

@@ -1,0 +1,24 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Trade at the counter{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+{# Shown when a trade comes to something else than what the player saw. Nothing was traded yet. #}
+<div class="container lucky money">
+    <div class="page-head"><div>
+        <h1>{% if has_moved %}The price has changed{% else %}Is this right?{% endif %}</h1>
+        <p class="lead">Nothing was traded yet.</p>
+    </div></div>
+    <section class="lucky-card is-bloom">
+        <dl class="lucky-facts">
+            <div><dt>You {{ is_buying|yesno:"buy,sell" }}</dt><dd>{{ amount|amount }} {{ machine.coin_name }}</dd></div>
+            <div><dt>You {{ is_buying|yesno:"pay,get" }}</dt><dd>{{ chips|amount }} {{ house.coin_name }}</dd></div>
+        </dl>
+        <form method="post" class="lucky-actions">
+            {% csrf_token %}<input type="hidden" name="amount" value="{{ typed }}"><input type="hidden" name="total" value="{{ total }}">
+            <button type="submit" class="btn-primary">{{ is_buying|yesno:"Buy,Sell" }}</button>
+            <a class="btn" href="{% url 'lucky_cashier' house.pk %}#counter">Go back</a>
+        </form>
+    </section>
+</div>
+{% endblock %}

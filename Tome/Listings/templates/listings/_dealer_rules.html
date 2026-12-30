@@ -1,16 +1,9 @@
 <section class="panel">
-    <h2>How to play</h2>
+    <h2>How this hand works</h2>
     <ol class="how-to">
-        <li>Choose your bet and press Deal. You get two cards, and only you can see them.</li>
-        <li>Stand to keep them, swap one for the next card in the deck, or double your bet for twice the prize.</li>
+        <li>Stand to keep your cards, swap one for the next card in the deck, or double your bet for twice the prize.</li>
         <li>The dealer then turns over three cards and keeps the best two.</li>
         <li>Any pair beats two different cards. Otherwise the highest card wins, then the second card. Aces are highest.</li>
         <li>If you tie, the dealer wins.</li>
     </ol>
-    {% if best_play_tip %}
-    <details class="bet-options">
-        <summary>Show me the best way to play</summary>
-        <div><p>{{ best_play_tip }}</p></div>
-    </details>
-    {% endif %}
 </section>

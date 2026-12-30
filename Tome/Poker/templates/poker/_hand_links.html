@@ -1,0 +1,2 @@
+{% if records %}<p>Every hand, folded cards included:</p>
+<p class="hand-links">{% for record in records %}<a href="{% url 'poker_hand' table.id record.number %}" aria-label="Hand {{ record.number }}">{{ record.number }}</a>{% endfor %}</p>{% endif %}

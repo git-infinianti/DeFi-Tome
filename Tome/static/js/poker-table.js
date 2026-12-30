@@ -25,6 +25,7 @@
 
     const firstView = byId("first-view");
     let view = firstView ? JSON.parse(firstView.textContent) : null;
+    const quibs = firstView ? JSON.parse(byId("quibs").textContent) : {};
     let version = Number(page.dataset.version);
     let clockEnds = 0;
     let sending = false;
@@ -39,20 +40,43 @@
         return element;
     }
 
+    function picture(source, size) {
+        const image = make("img");
+        image.src = source;
+        image.alt = "";
+        image.width = image.height = size;
+        return image;
+    }
+
+    // The cards of the casino: a king, a queen and a knight are quibs in costume. Styles are in lucky.css.
     function cardElement(card, isNew) {
-        const outer = make("span", "playing-card" + (card ? "" : " is-facedown") + (isNew ? " is-new-card" : ""));
-        if (card) {
-            outer.setAttribute("role", "img");
-            outer.setAttribute("aria-label", card.name);
-            outer.style.setProperty("--column", card.column);
-            outer.style.setProperty("--row", card.row);
-        } else {
-            outer.setAttribute("aria-hidden", "true");
+        const fresh = isNew ? " is-new-card" : "";
+        if (!card) {
+            const back = make("span", "pcard is-back" + fresh);
+            back.setAttribute("aria-hidden", "true");
+            back.append(picture(page.dataset.sprites + "card_back.png", 64));
+            return back;
         }
-        const inner = make("span", "playing-card-inner");
-        inner.append(make("span", "playing-card-face"), make("span", "playing-card-back"));
-        outer.append(inner);
-        return outer;
+        const element = make("span", `pcard is-${card.suit}${card.face ? " is-face" : ""}${card.rank === "A" ? " is-ace" : ""}${fresh}`);
+        element.setAttribute("role", "img");
+        element.setAttribute("aria-label", card.name);
+        element.append(make("b", "", card.rank), make("i"));
+        element.append(card.face ? picture(`${page.dataset.sprites}${card.face}.png`, 64) : make("em"));
+        return element;
+    }
+
+    // The quib of a player, or the first letter of their name.
+    function avatar(seat) {
+        const quib = quibs[seat.player];
+        if (!quib) {
+            const letter = make("span", "seat-quib is-letter", seat.name.charAt(0).toUpperCase());
+            letter.setAttribute("aria-hidden", "true");
+            return letter;
+        }
+        const image = picture(quib.picture, 44);
+        image.className = "seat-quib";
+        image.alt = quib.name;
+        return image;
     }
 
     // Redraw a part only when what it shows has changed, so cards don't flicker.
@@ -88,7 +112,7 @@
                 element.dataset.spot = SPOTS[count][(index - start + count) % count];
                 const clock = make("span", "turn-clock");
                 clock.append(make("span"));
-                element.append(make("span", "seat-player"), make("span", "seat-chips"), make("div", "card-row"),
+                element.append(avatar(seat), make("span", "seat-player"), make("span", "seat-chips"), make("div", "card-row"),
                     make("span", "seat-note"), clock);
                 element.setAttribute("role", "group");
                 element.setAttribute("aria-label", seat.name);
@@ -99,14 +123,14 @@
             element.classList.toggle("is-turn", seat.is_turn);
             element.classList.toggle("is-folded", seat.folded);
             element.classList.toggle("is-out", Boolean(seat.place) && !seat.in_hand);
-            const [name, stack, cards, note, clock] = element.children;
+            const [, name, stack, cards, note, clock] = element.children;
             name.textContent = seat.is_you ? "You" : seat.name;
             if (seat.is_button) {
                 const button = make("span", "dealer-button", "D");
                 button.title = "Dealer button";
                 name.append(button);
             }
-            stack.textContent = chips(seat.chips) + " chips";
+            stack.textContent = `${chips(seat.chips)} ${view.unit}`;
             const shown = seat.in_hand ? seat.cards || [null, null] : [];
             if (changed(key + "cards", [view.hand_number, shown])) {
                 cards.replaceChildren(...shown.map((card) => cardElement(card, true)));

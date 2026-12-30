@@ -4,6 +4,9 @@ Every change starts by raising the table's version. That takes the database's wr
 lock before anything is read, so two requests can never act on the same position, and
 a move names the turn it was made for, so a stale page or a double click is refused.
 Payments are never sent while that lock is held.
+
+New tables are free, or stand in a casino and are played for its chips (Lucky.holdem).
+Tables with entries in EVR are not opened any more. Those that exist finish and pay.
 """
 
 import hashlib
@@ -11,15 +14,14 @@ import json
 import logging
 import secrets
 from datetime import timedelta
-from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Count, F, Max, Q
 from django.utils import timezone
 
-from Casino.limits import check_spend, release_spend
+from Casino.limits import check_player, check_spend, release_spend
 from Listings.dec_display import card_name
-from Listings.templatetags.poker_tags import SPRITE_RANKS, SPRITE_SUITS
+from Lucky import holdem
 from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import InsufficientSpendableBalance
 
@@ -30,7 +32,6 @@ from .models import PokerHandRecord, PokerSeat, PokerTable
 logger = logging.getLogger(__name__)
 
 MAX_SEATS = 6
-ENTRY_CHOICES = (Decimal('0'), Decimal('1'), Decimal('5'), Decimal('10'), Decimal('25'), Decimal('100'))
 TURN_CHOICES = (20, 30, 60)
 STARTING_CHIPS = 1000
 MAX_OPEN_SEATS = 3
@@ -42,6 +43,7 @@ AWAY_SECONDS = 1
 PAUSE_AFTER_FOLD = 4
 PAUSE_AFTER_SHOWDOWN = 9
 PAYMENT_CHECK_SECONDS = 15
+FACES = {'J': 'knight', 'Q': 'queen', 'K': 'king'}
 # Bounds the work of one call. A game where everyone has left finishes well within it.
 MAX_STEPS = 5000
 
@@ -58,7 +60,7 @@ def _lock(table_id):
     """Take the write lock and return the table as it is now. Call inside a transaction."""
     if not PokerTable.objects.filter(pk=table_id).update(version=F('version') + 1):
         raise PokerError("That table doesn't exist.")
-    return PokerTable.objects.select_related('escrow_address').get(pk=table_id)
+    return PokerTable.objects.select_related('escrow_address', 'house').get(pk=table_id)
 
 
 def _seated(table):
@@ -84,13 +86,19 @@ def _refuse_too_many_games(user):
         raise PokerError(f'You can be in {MAX_OPEN_SEATS} games at once. Finish or leave one first.')
 
 
-def open_table(host, name, seat_count, entry_evr=Decimal('0'), turn_seconds=30, lucky_text=''):
-    """Open a table and take its first seat, paying the entry if there is one."""
+def open_table(host, name, seat_count, turn_seconds=30, lucky_text='', *, house=None, buy_in=None):
+    """Open a table and take its first seat. It is free, or in a casino, where each player buys in with so many chips."""
+    stake = {}
+    if house is not None:
+        holdem.require_open(house)
+        stake = {'house': house, 'buy_in_sats': holdem.read_buy_in(house, buy_in)}
+    return _new_table(host, name, seat_count, turn_seconds, lucky_text, **stake)
+
+
+def _new_table(host, name, seat_count, turn_seconds=30, lucky_text='', **stake):
     name = ' '.join(str(name or '').split())[:60] or f"{host.username}'s table"[:60]
     if seat_count not in range(2, MAX_SEATS + 1):
         raise PokerError(f'Choose 2 to {MAX_SEATS} seats.')
-    if entry_evr not in ENTRY_CHOICES:
-        raise PokerError('Choose one of the listed entries.')
     if turn_seconds not in TURN_CHOICES:
         raise PokerError('Choose one of the listed turn times.')
     _refuse_too_many_games(host)
@@ -99,9 +107,8 @@ def open_table(host, name, seat_count, entry_evr=Decimal('0'), turn_seconds=30, 
     # Published before anyone's lucky text is known, so the site cannot pick a deal to suit it.
     _new_commitment(state)
     table = PokerTable.objects.create(
-        name=name, host=host, network_mode=get_current_network_mode(), entry_evr=entry_evr, seat_count=seat_count,
-        starting_chips=STARTING_CHIPS, turn_seconds=turn_seconds, state=state,
-        escrow_address=payments.new_escrow_address(get_current_network_mode()) if entry_evr else None,
+        name=name, host=host, network_mode=get_current_network_mode(), seat_count=seat_count,
+        starting_chips=STARTING_CHIPS, turn_seconds=turn_seconds, state=state, **stake,
     )
     try:
         join_table(host, table.pk, lucky_text)
@@ -131,10 +138,12 @@ def _check_can_join(table, user):
 def join_table(user, table_id, lucky_text=''):
     """Take a free seat. A paid entry is signed first, recorded with the seat, then sent once."""
     lucky_text = ' '.join(str(lucky_text or '').split())[:64] or user.username[:64]
-    table = PokerTable.objects.select_related('escrow_address').filter(pk=table_id).first()
+    table = PokerTable.objects.select_related('escrow_address', 'house').filter(pk=table_id).first()
     if table is None:
         raise PokerError("That table doesn't exist.")
     _check_can_join(table, user)
+    if table.house_id:
+        check_player(user)
     # Outside any transaction, so that others see the reserved amount.
     reservation = check_spend(user, table.entry_evr)
     try:
@@ -163,7 +172,7 @@ def join_table(user, table_id, lucky_text=''):
 def _take_seat(user, table, lucky_text):
     """Record the seat, with its signed but unsent entry payment."""
     entry = None
-    if not table.is_free:
+    if table.entry_evr:
         try:
             entry = payments.prepare_entry(user, table)
         except InsufficientSpendableBalance as exc:
@@ -174,9 +183,13 @@ def _take_seat(user, table, lucky_text):
     with transaction.atomic():
         table = _lock(table.pk)
         position = _check_can_join(table, user)
+        if table.house_id:
+            holdem.buy_in(table, user)
         seat = PokerSeat.objects.create(
             table=table, player=user, position=position, chips=table.starting_chips, lucky_text=lucky_text,
-            entry_status=PokerSeat.ENTRY_SENDING if entry else PokerSeat.ENTRY_FREE,
+            entry_status=(
+                PokerSeat.ENTRY_SENDING if entry else PokerSeat.ENTRY_CHIPS if table.house_id else PokerSeat.ENTRY_FREE
+            ),
             entry_txid=entry['txid'] if entry else '',
             entry_address=entry['address'] if entry else '',
         )
@@ -184,7 +197,7 @@ def _take_seat(user, table, lucky_text):
 
 
 def leave_table(user, table_id):
-    """Give up a seat before the game starts. A paid entry is sent back, less the network fee."""
+    """Give up a seat before the game starts. Chips are back at once, and a paid entry is sent back, less the network fee."""
     with transaction.atomic():
         table = _lock(table_id)
         seat = _seat_of(table, user)
@@ -194,7 +207,9 @@ def leave_table(user, table_id):
             raise PokerError("The game has started, so your seat can't be given up.")
         if seat.entry_status == PokerSeat.ENTRY_SENDING:
             raise PokerError('Your entry is still being paid. Try again in a moment.')
-        if seat.entry_status == PokerSeat.ENTRY_FREE:
+        if table.house_id:
+            holdem.give_back(table, user)
+        if seat.entry_status in (PokerSeat.ENTRY_FREE, PokerSeat.ENTRY_CHIPS):
             seat.delete()
         else:
             seat.left_at = timezone.now()
@@ -220,6 +235,10 @@ def cancel_table(user, table_id):
 
 
 def _cancel(table):
+    """Close a table whose game never started."""
+    if table.house_id:
+        for seat in _seated(table):
+            holdem.give_back(table, seat.player)
     table.status = PokerTable.STATUS_CANCELLED
     table.finished_at = timezone.now()
     table.turn_deadline = None
@@ -235,13 +254,15 @@ def start_table(user, table_id):
             raise PokerError('This game has already started or closed.')
         if len(_seated(table)) < 2:
             raise PokerError('Wait for at least one more player.')
+        if table.house_id:
+            holdem.require_open(table.house)
         if table.seats.filter(entry_status=PokerSeat.ENTRY_SENDING).exists():
             raise PokerError('Someone is paying their entry right now. Try again in a moment.')
         _start(table)
 
 
 def _start(table):
-    if table.is_free:
+    if not table.entry_evr:
         _begin_play(table)
         return
     table.status = PokerTable.STATUS_CONFIRMING
@@ -371,7 +392,9 @@ def _close_hand(table):
     table.status = PokerTable.STATUS_FINISHED
     table.finished_at = timezone.now()
     table.turn_deadline = None
-    if not table.is_free:
+    if table.house_id:
+        holdem.pay_winner(table, list(seats.values()))
+    elif table.entry_evr:
         table.prize_evr = table.entry_evr * len(seats)
         table.prize_status = PokerTable.PRIZE_DUE
 
@@ -415,7 +438,8 @@ def tick(table_id, finish_abandoned=False):
     """Move a table on when a turn or a pause has run out.
 
     A missed turn is a check when that costs nothing and a fold otherwise. With
-    finish_abandoned, a game in which everyone is away is played out at once.
+    finish_abandoned, a game in which everyone is away is played out at once. A game
+    for chips is never decided that way: its pot is shared out instead.
     """
     table = PokerTable.objects.filter(pk=table_id, status=PokerTable.STATUS_PLAYING).first()
     if table is None:
@@ -429,6 +453,10 @@ def tick(table_id, finish_abandoned=False):
         for _step in range(MAX_STEPS):
             if table.status != PokerTable.STATUS_PLAYING:
                 break
+            if table.house_id and _everyone_away(table):
+                _share_out(table)
+                moved = True
+                break
             if table.turn_deadline > timezone.now() and not (finish_abandoned and _everyone_away(table)):
                 break
             _time_out(table)
@@ -440,6 +468,15 @@ def tick(table_id, finish_abandoned=False):
 
 def _everyone_away(table):
     return all(_is_away(table.state, seat.player_id) for seat in _seated(table) if seat.chips > 0)
+
+
+def _share_out(table):
+    """End a game for chips that everyone left. The hand they left doesn't count."""
+    seats = _seated(table)
+    holdem.share_out(table, seats)
+    table.status = PokerTable.STATUS_CANCELLED
+    table.finished_at = timezone.now()
+    table.turn_deadline = None
 
 
 def _time_out(table):
@@ -514,13 +551,16 @@ def cancel_stale_tables(now=None):
 # ---------- What people may see ----------
 
 def card_view(card):
-    """A card as the pages draw it, from the engine's two letters."""
+    """A card as the pages draw it, from the engine's two letters. face: the dressed quib on a picture card."""
     rank, suit = '10' if card[0] == 'T' else card[0], card[1]
     return {
-        'name': card_name({'rank': rank, 'suit': suit}),
-        'column': SPRITE_RANKS.index(rank),
-        'row': SPRITE_SUITS.index(suit),
+        'name': card_name({'rank': rank, 'suit': suit}), 'rank': rank, 'suit': suit.lower(), 'face': FACES.get(rank, ''),
     }
+
+
+def unit_of(table):
+    """What the game is counted in. In a casino, chips are something else."""
+    return 'points' if table.house_id else 'chips'
 
 
 def table_view(table, viewer):
@@ -541,6 +581,7 @@ def table_view(table, viewer):
     view = {
         'id': table.pk,
         'version': table.version,
+        'unit': unit_of(table),
         'status': table.status,
         'turn': state.get('turn', 0),
         'hand_number': table.hand_number,
@@ -556,7 +597,7 @@ def table_view(table, viewer):
         'pot': engine.pot_size(hand) if hand else 0,
         'blinds': [hand['small_blind'], hand['big_blind']] if hand else list(engine.blinds_for_hand(1)),
         'hand_over': bool(hand and hand['complete']),
-        'results': _results(hand, names),
+        'results': _results(hand, names, unit_of(table)),
         'log': _log_lines(hand, names),
         'choices': None,
         'your_hand': '',
@@ -612,7 +653,7 @@ def _join_names(names):
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _results(hand, names):
+def _results(hand, names, unit='chips'):
     """One sentence for each pot of a finished hand."""
     if not hand or not hand['complete']:
         return []
@@ -621,7 +662,7 @@ def _results(hand, names):
     for index, pot in enumerate(hand['pots']):
         winners = [winner['player'] for winner in pot['winners']]
         who = _join_names([names.get(winner, 'Someone') for winner in winners])
-        what = f"{pot['amount']:,} chips" if index == 0 else f"a side pot of {pot['amount']:,}"
+        what = f"{pot['amount']:,} {unit}" if index == 0 else f"a side pot of {pot['amount']:,}"
         verb = 'wins' if len(winners) == 1 else 'split'
         if hand['showdown']:
             score = engine.best_hand(players[winners[0]]['cards'] + hand['board'])[0]
@@ -693,8 +734,8 @@ def verify_record(record, previous=None):
 
 
 def lobby_context(user):
-    """Tables to show in the arcade: the user's own games and those with a free seat."""
-    tables = PokerTable.objects.filter(network_mode=get_current_network_mode()).select_related('host').annotate(
+    """Tables to show in the arcade: the user's own games and those with a free seat. Tables for chips are in their casino."""
+    tables = PokerTable.objects.filter(network_mode=get_current_network_mode(), house=None).select_related('host').annotate(
         taken=Count('seats', filter=Q(seats__left_at__isnull=True)),
     )
     mine = tables.filter(

@@ -1,0 +1,55 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Proof of play{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky money">
+    <div class="page-head"><div>
+        {% if house.network_mode == user_network_mode %}<a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>{% endif %}
+        <h1>Proof of play</h1>
+        <p class="lead">A player of {{ house.title }} moved {{ transfer.amount|amount }} {{ name }} to their wallet on {{ transfer.created_at|date:"F j, Y" }}. This is what they played since their last payout. The site just checked all of it again.</p>
+    </div></div>
+
+    {% if transfer.action.status == 'failed' %}<p class="lucky-note is-warning">The network did not take this payment, so nothing was paid. The player still has it at the casino.</p>
+    {% elif transfer.action.status != 'confirmed' %}<p class="lucky-note is-warning">This payment is still on its way.</p>{% endif %}
+
+    <section class="lucky-card money-verdict{% if not is_right %} is-wrong{% endif %}">
+        <h2>{% if is_right %}Everything adds up{% else %}Something is not right{% endif %}</h2>
+        <ul class="money-findings">{% for label, detail, ok in findings %}
+            <li><strong>{{ label }}</strong><span>{{ detail }}</span><span class="{{ ok|yesno:'is-right,is-wrong' }}">{{ ok|yesno:"Right,Wrong" }}</span></li>
+        {% endfor %}</ul>
+    </section>
+
+    {% if played %}
+    <section class="lucky-card">
+        <h2>What was played</h2>
+        <div class="lucky-table" role="region" aria-label="Rounds of each game" tabindex="0"><table>
+            <thead><tr><th scope="col">Game</th><th scope="col" class="is-number">Rounds</th><th scope="col" class="is-number">Bet</th><th scope="col" class="is-number">Paid back</th></tr></thead>
+            <tbody>{% for row in played %}<tr><td>{{ row.name }}</td><td class="is-number">{{ row.count|amount }}</td><td class="is-number">{{ row.staked|amount }}</td><td class="is-number">{{ row.paid|amount }} {{ row.coin }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% for won in jackpots %}<p><strong>Won the jackpot of {{ won|amount }} {{ evr_name }}.</strong></p>{% endfor %}
+        <p class="lucky-note">Bets are in {{ house.coin_name }}.</p>
+    </section>
+    {% endif %}
+
+    {% if others %}
+    <section class="lucky-card">
+        <h2>Outside of the rounds</h2>
+        <ul class="money-list">{% for what, unit, sum in others %}<li><span>{{ what }}</span><strong>{{ sum|amount }} {{ unit }}</strong></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <section class="lucky-card">
+        <h2>Check it without us</h2>
+        <p>The payment itself carries the fingerprint of this proof, so nobody can swap the proof for another one later. Look up the payment, then get the file with that fingerprint from IPFS, a public file network.</p>
+        <dl class="lucky-fair">
+            <div><dt>Payment</dt><dd><a href="{% url 'transaction_detail' transfer.action.txid %}?network={{ transfer.action.network_mode }}">{{ transfer.action.txid }}</a></dd></div>
+            <div><dt>Fingerprint (IPFS)</dt><dd><code>{{ transfer.proof_cid }}</code></dd></div>
+            <div><dt>Rules of the casino</dt><dd><code>{{ house.rules_hash }}</code></dd></div>
+        </dl>
+        <div class="lucky-actions"><a class="btn" href="?file" download>Download the whole proof</a></div>
+        <p class="lucky-note">A proof shows that every round came out as its secret, word and moves decide, that the secret was fixed before the word was chosen, and that the amounts add up. It can't show that the site picked its secrets by chance.</p>
+        {% if document %}<details class="money-raw"><summary>Read the whole proof here</summary><pre tabindex="0">{{ document }}</pre></details>{% endif %}
+    </section>
+</div>
+{% endblock %}

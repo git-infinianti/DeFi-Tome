@@ -36,7 +36,11 @@ class PokerTable(models.Model):
     name = models.CharField(max_length=60)
     host = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='hosted_poker_tables')
     network_mode = models.CharField(max_length=10, default='testnet')
-    # Zero means a free game: nothing is paid and there is no prize.
+    # The casino that the table stands in. Its players buy in with chips of that casino.
+    house = models.ForeignKey('Lucky.House', on_delete=models.PROTECT, null=True, blank=True, related_name='poker_tables')
+    # What each player puts in, in hundred-millionths of a chip. Only at a table in a casino.
+    buy_in_sats = models.BigIntegerField(default=0)
+    # Older tables could be played for EVR. New ones can't, and those that are open still finish and pay.
     entry_evr = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     seat_count = models.PositiveSmallIntegerField(default=6)
     starting_chips = models.PositiveIntegerField(default=1000)
@@ -76,13 +80,20 @@ class PokerTable(models.Model):
 
     @property
     def is_free(self):
-        return self.entry_evr == 0
+        """Nothing is paid, and there is no prize."""
+        return self.entry_evr == 0 and self.buy_in_sats == 0
+
+    @property
+    def was_shared(self):
+        """Everyone stopped playing, so there is no winner and the pot was shared out."""
+        return self.status == self.STATUS_CANCELLED and self.started_at is not None
 
 
 class PokerSeat(models.Model):
     """One person's place at a table, and what happened to their entry payment."""
 
     ENTRY_FREE = 'free'
+    ENTRY_CHIPS = 'chips'
     ENTRY_SENDING = 'sending'
     ENTRY_SENT = 'sent'
     ENTRY_CONFIRMED = 'confirmed'
@@ -93,6 +104,7 @@ class PokerSeat(models.Model):
     ENTRY_CHECK = 'check'
     ENTRY_CHOICES = (
         (ENTRY_FREE, 'Free game'),
+        (ENTRY_CHIPS, 'Chips are on the table'),
         (ENTRY_SENDING, 'Paying'),
         (ENTRY_SENT, 'Waiting for the network'),
         (ENTRY_CONFIRMED, 'Paid'),
@@ -102,7 +114,7 @@ class PokerSeat(models.Model):
         (ENTRY_REFUNDED, 'Refunded'),
         (ENTRY_CHECK, 'Needs a person to check'),
     )
-    # Entries that count as money spent by the player.
+    # Entries that count as EVR spent by the player.
     SPENT_STATUSES = (ENTRY_SENDING, ENTRY_SENT, ENTRY_CONFIRMED, ENTRY_CHECK)
 
     table = models.ForeignKey(PokerTable, on_delete=models.CASCADE, related_name='seats')
@@ -112,6 +124,8 @@ class PokerSeat(models.Model):
     # 1 for the winner; empty while the person is still in the game.
     place = models.PositiveSmallIntegerField(null=True, blank=True)
     lucky_text = models.CharField(max_length=64, blank=True)
+    # What a player got back out of the pot of a casino table, in hundred-millionths of a chip.
+    paid_sats = models.BigIntegerField(default=0)
     entry_status = models.CharField(max_length=12, choices=ENTRY_CHOICES, default=ENTRY_FREE)
     entry_txid = models.CharField(max_length=100, blank=True)
     # Where the entry came from, so a refund goes back to the same address.

@@ -249,6 +249,7 @@ def check_on_chain(offer, site):
 def exchange():
     """Put this copy's offers on the relays, take in those of others, and move trades along."""
     from Listings import shared_markets
+    from Lucky import elsewhere
     if not relays.is_configured():
         return
     now = timezone.now()
@@ -261,6 +262,8 @@ def exchange():
 
     market_events, tell_markets = shared_markets.own_events()
     events += market_events
+    casino_events, tell_casinos = elsewhere.own_events()
+    events += casino_events
 
     filters = []
     is_waiting = SharedSwapTrade.objects.filter(status=SharedSwapTrade.STATUS_ASKED).exists()
@@ -274,14 +277,18 @@ def exchange():
         period = {'since': int((now - OFFER_LIFETIME).timestamp()), 'until': int(now.timestamp()) + 600}
         filters.append({'kinds': [KIND_SWAP], '#t': [TOPIC], 'limit': 400, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_markets.TOPIC], 'limit': 200, **period})
+        filters.append({'kinds': [KIND_SWAP], '#t': [elsewhere.TOPIC], 'limit': 100, **period})
     if events or filters:
         result = relays.exchange(events, filters)
         SwapOffer.objects.filter(pk__in=[published[key] for key in result.accepted if key in published]).update(shared_at=now)
         SwapOffer.objects.filter(pk__in=[ended[key] for key in result.accepted if key in ended]).update(shared_at=None)
         tell_markets(result.accepted)
+        tell_casinos(result.accepted)
         shared = [event for event in result.events if event['kind'] == KIND_SWAP]
         is_market = {event['id'] for event in shared if ['t', shared_markets.TOPIC] in event['tags']}
-        remember([event for event in shared if event['id'] not in is_market])
+        is_casino = {event['id'] for event in shared if ['t', elsewhere.TOPIC] in event['tags']}
+        remember([event for event in shared if event['id'] not in is_market | is_casino])
+        elsewhere.remember([event for event in shared if event['id'] in is_casino])
         shared_markets.remember([event for event in shared if event['id'] in is_market])
         answers, until = [], time.monotonic() + MESSAGE_SECONDS
         # Oldest first: whoever asked first is served first.

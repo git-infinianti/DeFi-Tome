@@ -1,0 +1,13 @@
+{# Works on any page, with its own small stylesheet. #}
+{% load static %}{% if shelf %}
+<link rel="stylesheet" href="{% static 'css/lucky-trophies.css' %}">
+<section class="trophy-shelf" aria-label="Your casino trophies">
+    <h2>Your casino trophies</h2>
+    <ul>{% for one in shelf %}
+        <li><a href="{% url 'lucky_trophy' one.trophy.pk %}">
+            <img src="{% url 'lucky_trophy_picture' one.trophy.pk %}" alt="{{ one.trophy.title }}" width="96" height="96" loading="lazy">
+            <span>{{ one.level }}{% if one.trophy.status == 'won' %}<br>Not made yet{% elif one.trophy.status == 'making' %}<br>Being made{% endif %}</span>
+        </a></li>
+    {% endfor %}</ul>
+    {% if more %}<p>And {{ more }} more. <a href="{% url 'lucky_trophies' shelf.0.trophy.house_id %}">See the trophies of {{ shelf.0.trophy.house.title }}</a></p>{% endif %}
+</section>{% endif %}

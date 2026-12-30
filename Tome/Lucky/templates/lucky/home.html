@@ -1,0 +1,48 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags lucky_quibs %}
+{% block title %}{{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    {% include "lucky/_floor_sign.html" with sign_title=house.title sign_text="Slot machines, small games and cards, all with one balance. The casino keeps a little of all bets in the long run, so play for fun and only with what you can lose." %}
+    {% include "lucky/_floor_bar.html" %}
+    {% if jackpot %}<p class="lucky-jackpot"><img class="lucky-sprite" src="{% static 'lucky/sprites/crown.png' %}" alt="" width="48" height="48"><span><strong>Jackpot: {{ jackpot|amount }} {% evr %}</strong> <span>Every slot machine can hit it, with 1 chance in {{ jackpot_odds|amount }} for each chip you bet.</span></span></p>{% endif %}
+    {% if purses %}<p class="lucky-note">You also won {% for name, held in purses %}{{ held|amount }} {{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}. <a href="{% url 'lucky_cashier' house.pk %}">Move it to your wallet</a></p>{% endif %}
+
+    {% if is_setting_up %}
+    <p class="lucky-note is-warning">This casino is being set up. Try again in about a minute.</p>
+    {% elif is_paused %}
+    <p class="lucky-note is-warning">This casino is paused, so you can't bet right now. Your chips are safe, and you can still cash out.</p>
+    {% endif %}
+
+    {% if open_round %}
+    <section class="lucky-card is-gold lucky-next">
+        <div><h2>Your round of {{ open_game.name }} is still open</h2><p>It waits for your next move. You can start another game once it's finished.</p></div>
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky_game' house.pk open_round.game %}">Go on with it</a></div>
+    </section>
+    {% elif not user.is_authenticated %}
+    <section class="lucky-card is-gold lucky-next">
+        <div><h2>New here?</h2><p>Have a look around: every game shows its odds before you bet. Sign in when you want to play.</p></div>
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in</a><a class="btn" href="{% url 'lucky_odds' house.pk %}">See the odds</a></div>
+    </section>
+    {% elif not has_chips and not is_setting_up %}
+    <section class="lucky-card is-gold lucky-next">
+        <div><h2>First, get some chips</h2><p>{% if house.sells_chips %}You can buy them at the cashier, or bring {{ coin }} from your wallet.{% else %}Bring {{ coin }} from your wallet at the cashier.{% endif %} One balance is good for every game here.</p></div>
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky_cashier' house.pk %}">Go to the cashier</a></div>
+    </section>
+    {% endif %}
+
+    {% if not is_setting_up %}{% lucky_quib house user %}{% endif %}
+
+    {% load lucky_daily %}{% daily_wheel house user %}
+
+    {% include "lucky/_floor_cabinets.html" %}
+
+    {% include "lucky/_holdem.html" %}
+
+    <section class="lucky-card">
+        <h2>Before you play</h2>
+        <p>Every game gives back less than all players bet, so the longer you play, the more likely you are to lose. The smallest bet is {{ min_bet|amount }}. You can check every round afterwards, and you can set a daily limit or <a href="{% url 'casino_stats' %}">take a break</a> at any time.</p>
+    </section>
+</div>
+{% endblock %}

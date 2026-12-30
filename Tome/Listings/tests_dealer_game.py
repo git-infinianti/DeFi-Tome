@@ -1,7 +1,6 @@
-"""The two-step dealer game: rules, exact odds, payments, hidden cards and practice."""
+"""The retired dealer game: its rules, open hands that still finish and pay, hidden cards, and closing tables."""
 
 import random
-import uuid
 from datetime import timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -13,17 +12,15 @@ from unittest.mock import patch
 from django.contrib.admin.sites import site as admin_site
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db import DatabaseError, connection, transaction
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached, check_spend, limits_for, set_daily_cap
-from Listings import dec_hands, dec_payments, dec_rules, practice
+from Casino.limits import SpendingLimitReached, check_spend, confirm_adult, limits_for, set_daily_cap
+from Listings import dec_closing, dec_hands, dec_payments, dec_rules
 from Listings.channel_reconciliation import _hand_mismatches
 from Listings.dec_display import (
-    BEST_PLAY_TIP,
-    best_play_tip,
     card_name,
     describe_dec_poker_hand,
     parse_choice,
@@ -45,9 +42,10 @@ from Listings.models import (
     DecPokerHand,
     DecPokerPayoutLedgerEntry,
     DecPokerPayoutPolicy,
-    PracticeBankroll,
-    PracticeHand,
 )
+from Listings.testing import deal_hand
+from Practice.chain import EVR, Output, PracticeError, to_sats
+from Practice.models import ChainAction
 from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
@@ -136,7 +134,7 @@ class DealerOddsTests(SimpleTestCase):
         self.assertAlmostEqual(float(report["average_prize_per_hand"]), 0.75531593, places=8)
         self.assertAlmostEqual(float(report["average_bets_per_hand"]), 1.17043741, places=8)
 
-    def test_the_advice_on_the_page_follows_the_published_strategy(self):
+    def test_the_published_strategy_is_a_simple_one(self):
         report = dec_rules.best_play_report("1", 8)
         differs = set()
         for name, (choice, index, examples) in report["choices"].items():
@@ -156,8 +154,6 @@ class DealerOddsTests(SimpleTestCase):
         self.assertEqual(report["choices"]["Q9 suited"][0], "stand")
         # A two is worth keeping, because an ace next to it earns a bonus.
         self.assertEqual(report["choices"]["62"][:2], ("swap", 0))
-        self.assertEqual(best_play_tip(dec_rules.published_strategy(report)), BEST_PLAY_TIP)
-        self.assertEqual(best_play_tip({"double": []}), "")
 
     def test_played_hands_agree_with_the_odds(self):
         """Play the real shuffle many times with the published strategy."""
@@ -206,12 +202,9 @@ class DealerGameTestCase(TestCase):
         )
         self.sent = []
         self.bet_confirmations = 1
-        self.vault_balance = Decimal("10000")
         # Queue exceptions here to make the next payments fail.
         self.outcomes = []
         for name, stand_in in {
-            "_active_dec_policy": lambda *_args, **_kwargs: SimpleNamespace(id=1),
-            "_pause_instance_for_insufficient_reward_reserve": lambda *_args: self.vault_balance,
             "_primary_address_and_wif": lambda user, _mode: (f"address-{user.pk}", "wif"),
             "build_evr_payment": lambda address, outputs: {"raw_tx": ("bet", address, outputs)},
             "create_raw_asset_transfer_transaction": lambda **kwargs: {"raw_tx": ("prize", kwargs)},
@@ -260,18 +253,15 @@ class DealerGameTestCase(TestCase):
             )):
                 DecPokerGameInstance.objects.filter(pk=self.instance.pk).update(
                     active_server_seed_secret=seed, active_server_seed_hash=_sha256_hex(seed),
-                    hand_cooldown_until=None,
                 )
                 self.instance.refresh_from_db()
                 return seed
         self.fail("No seed gives this hand.")
 
-    def deal(self, bet="0.5", key=None, player=None):
-        # The table's pause between hands counts from the last hand.
-        DecPokerHand.objects.update(created_at=timezone.now() - timedelta(hours=1))
-        DecPokerGameInstance.objects.filter(pk=self.instance.pk).update(hand_cooldown_until=None)
+    def deal(self, bet="0.5", player=None):
+        """A hand that was paid for before the game ended. Its bet was the first payment."""
         self.instance.refresh_from_db()
-        return dec_hands.deal_dec_poker_hand(player or self.player, self.instance, bet, "lucky", key)
+        return deal_hand(player or self.player, self.instance, Decimal(bet))
 
     def events(self, hand):
         return list(hand.payout_ledger_entries.order_by("sequence").values_list("event_type", flat=True))
@@ -336,8 +326,8 @@ class DealerFeeTests(DealerGameTestCase):
         page = reverse("dec_poker_instance", args=[self.instance.pk])
         stranger = get_user_model().objects.create_user("stranger")
         with using_network_mode("mainnet"):
-            with self.assertRaisesMessage(ValueError, "other network"):
-                dec_hands.deal_dec_poker_hand(self.player, self.instance, "0.5", "lucky")
+            with self.assertRaisesMessage(PracticeError, "belongs to testnet"):
+                dec_closing.send_back(self.player, self.instance)
         with patch("Settings.middleware.site_network", return_value="mainnet"):
             self.client.force_login(stranger)
             self.assertGreaterEqual(self.client.get(page).status_code, 400)
@@ -348,13 +338,6 @@ class DealerFeeTests(DealerGameTestCase):
             self.assertNotIn(b'value="play_hand"', self.client.get(page).content)
         hand.refresh_from_db()
         self.assertEqual(hand.settlement_status, "settled")
-
-    def test_no_hand_starts_without_evr_for_its_fees(self):
-        self.mock_require_evr_with_fees.side_effect = InsufficientFeeBalance("You need about 0.53 EVR")
-        with self.assertRaisesMessage(ValueError, "You need about 0.53 EVR"):
-            self.deal()
-        self.assertFalse(DecPokerHand.objects.exists())
-        self.assertEqual(self.sent, [])
 
     def test_a_double_without_evr_for_its_fees_leaves_the_choice_open(self):
         hand = self.deal()
@@ -394,7 +377,7 @@ class DealerSettlementTests(DealerGameTestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.events(hand), ["wager_accepted", "wager_spend_settled", "choice_made", "hand_resolved"])
         self.assertEqual([stage for stage, _payload in self.published], ["game_spend_recorded"])
-        self.assertEqual(self.checked, [(self.player, Decimal("0.5"))])
+        self.assertEqual(self.checked, [])
         self.assert_checks_out(hand)
 
     def test_swap_uses_the_next_card_and_pays_the_bonus(self):
@@ -406,7 +389,7 @@ class DealerSettlementTests(DealerGameTestCase):
         self.assertEqual(hand.reward_amount, Decimal("30"))
         self.assertEqual(hand.player_cards[1], hand.dealt_cards[1])
         self.assertNotEqual(hand.player_cards[0], hand.dealt_cards[0])
-        self.assertEqual(self.checked, [(self.player, Decimal("1"))])
+        self.assertEqual(self.checked, [])
         self.assert_checks_out(hand)
 
     def test_double_pays_a_second_bet_and_twice_the_prize(self):
@@ -417,7 +400,7 @@ class DealerSettlementTests(DealerGameTestCase):
         self.assertEqual(hand.wager_evr, Decimal("2"))
         self.assertEqual(hand.reward_amount, Decimal("80"))
         self.assertEqual(len(self.sent), 3)
-        self.assertEqual(self.checked, [(self.player, Decimal("1"))] * 2)
+        self.assertEqual(self.checked, [(self.player, Decimal("1"))])
         self.assertEqual(self.events(hand), [
             "wager_accepted", "wager_spend_settled", "choice_made",
             "double_spend_settled", "hand_resolved", "reward_payout_settled",
@@ -465,30 +448,6 @@ class DealerSettlementTests(DealerGameTestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.published, [])
 
-    def test_a_bet_that_was_not_paid_ends_the_hand(self):
-        seed = self.use_seed(lambda play: play("stand")["won"])
-        self.outcomes = [ValueError("The node refused it.")]
-
-        with self.assertRaisesRegex(ValueError, "not paid"):
-            self.deal()
-
-        hand = DecPokerHand.objects.get()
-        self.assertEqual((hand.settlement_status, hand.reward_amount, hand.reserved_reward), ("failed", 0, 0))
-        self.instance.refresh_from_db()
-        self.assertNotEqual(self.instance.active_server_seed_secret, seed)
-        self.assertEqual(self.deal().settlement_status, "awaiting_choice")
-
-    def test_an_uncertain_bet_is_held(self):
-        self.outcomes = [BroadcastUncertain("No answer.", txid="e" * 64)]
-
-        with self.assertRaisesRegex(ValueError, "on hold"):
-            self.deal(key="same-bet")
-
-        self.assertEqual(DecPokerHand.objects.get().settlement_status, "reconciliation_required")
-        with self.assertRaisesRegex(ValueError, "reconciliation"):
-            self.deal(key="same-bet")
-        self.assertEqual(self.sent, [])
-
     def test_a_refused_prize_is_tried_again_but_an_uncertain_one_is_not(self):
         self.use_seed(lambda play: play("stand")["won"])
         hand = self.deal()
@@ -519,36 +478,7 @@ class DealerSettlementTests(DealerGameTestCase):
         self.assertEqual((hand.settlement_status, hand.double_status), ("reconciliation_required", "uncertain"))
         self.assertEqual(hand.wager_evr, Decimal("1"))
 
-    def test_repeated_requests_change_nothing(self):
-        self.use_seed(lambda play: play("double")["won"])
-        hand = self.deal(key="once")
-        self.assertEqual(self.deal(key="once").pk, hand.pk)
-        self.assertEqual(len(self.sent), 1)
-
-        # All three requests loaded the hand before any of them finished.
-        stale = [DecPokerHand.objects.get(pk=hand.pk) for _request in range(3)]
-        for request, choice in zip(stale, ("double", "double", "stand")):
-            dec_hands.choose_dec_poker_hand(request, choice)
-
-        self.assertEqual(len(self.sent), 3)
-        hand.refresh_from_db()
-        self.assertEqual((hand.choice, hand.wager_evr), ("double", Decimal("1")))
-        self.assertEqual(self.deal(key="once").pk, hand.pk)
-
-    def test_bet_limits(self):
-        for bet in ("0.4", "5.00000001", "-1", "nan", "1e40", "abc", "0.123456789"):
-            with self.subTest(bet), self.assertRaises(ValueError):
-                self.deal(bet)
-        self.assertEqual(DecPokerHand.objects.count(), 0)
-        self.assertEqual(self.deal("5").reserved_reward, Decimal("400"))
-
-    def test_the_spending_limit_can_stop_a_bet_and_a_double(self):
-        self.mock_check_spend.side_effect = ValueError("You reached your limit.")
-        with self.assertRaisesRegex(ValueError, "limit"):
-            self.deal()
-        self.assertEqual(self.sent, [])
-
-        self.mock_check_spend.side_effect = self.check_spend
+    def test_the_spending_limit_can_stop_a_double(self):
         hand = self.deal()
         self.mock_check_spend.side_effect = ValueError("You reached your limit.")
         with self.assertRaisesRegex(ValueError, "limit"):
@@ -558,35 +488,8 @@ class DealerSettlementTests(DealerGameTestCase):
         self.assertEqual(dec_hands.choose_dec_poker_hand(hand, "stand").wager_evr, Decimal("0.5"))
 
     def test_every_open_hand_keeps_its_largest_prize_in_reserve(self):
-        other, _address = self.create_player("second-player", "mnnU7V6W4Kk2XQsSTSWQyyyZpwShuyNNcU")
-        self.vault_balance = Decimal("100")
         self.deal("1")
         self.assertEqual(dec_hands.reserved_rewards(self.instance), Decimal("80"))
-
-        with self.assertRaisesRegex(ValueError, "can't cover"):
-            self.deal("0.5", player=other)
-        self.assertEqual(len(self.sent), 1)
-
-        self.vault_balance = Decimal("120")
-        self.assertEqual(self.deal("0.5", player=other).settlement_status, "awaiting_choice")
-
-    def test_the_pause_between_hands_stops_a_bet_before_it_is_paid(self):
-        self.instance.hand_cooldown_until = timezone.now() + timedelta(seconds=60)
-        self.instance.save()
-
-        with self.assertRaisesRegex(ValueError, "reconciliation buffer"):
-            dec_hands.deal_dec_poker_hand(self.player, self.instance, "0.5", "lucky")
-
-        self.assertEqual((self.sent, DecPokerHand.objects.count()), ([], 0))
-
-    def test_one_open_hand_per_player(self):
-        hand = self.deal()
-        with self.assertRaisesRegex(ValueError, "already have a hand"):
-            self.deal()
-        hand.pk, hand.idempotency_key = None, "copy"
-        hand.settlement_id = uuid.uuid4()
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            hand.save(force_insert=True)
 
 
 class DealerTimeoutTests(DealerGameTestCase):
@@ -639,13 +542,10 @@ class DealerHiddenCardTests(DealerGameTestCase):
 
     def test_nothing_about_the_hidden_cards_leaves_before_the_choice(self):
         seed = self.use_seed(lambda play: True)
-        response = self.client.post(
-            self.url, {"action": "play_hand", "wager_evr": "0.5", "client_seed": "lucky"}, follow=True,
-        )
-        hand = DecPokerHand.objects.get()
+        hand = self.deal()
+        response = self.client.get(self.url)
         hidden = dec_rules.shuffled_deck(seed, "lucky", hand.fairness_nonce)[2:6]
         self.assertContains(response, 'name="choice"', count=4)
-        self.assertContains(response, "is-deal")
 
         verify = reverse("dec_poker_hand_verify", args=[hand.pk])
         pages = [
@@ -654,6 +554,7 @@ class DealerHiddenCardTests(DealerGameTestCase):
             self.client.get(verify, follow=True),
             self.client.get(f"{verify}?format=json"),
             self.client.get(reverse("dec_poker_lobby")),
+            self.client.get(reverse("dec_poker_hands")),
             self.client.post(self.url, {"action": "choose", "hand_id": hand.pk, "choice": "peek"}, follow=True),
             self.client.post(self.url, {"action": "play_hand", "wager_evr": "0.5"}, follow=True),
         ]
@@ -685,7 +586,7 @@ class DealerHiddenCardTests(DealerGameTestCase):
         page = self.client.get(self.url)
 
         self.assertNotContains(page, 'name="choice"')
-        self.assertContains(page, "No hands played at this table yet.")
+        self.assertContains(page, "No hands were played at this table.")
         self.assertEqual(self.client.post(
             self.url, {"action": "choose", "hand_id": hand.pk, "choice": "stand"},
         ).status_code, 404)
@@ -707,6 +608,7 @@ class DealerHiddenCardTests(DealerGameTestCase):
         self.assertNotEqual(self.instance.active_server_seed_hash, hand.server_seed_hash)
 
     def test_each_choice_can_be_made_on_the_page(self):
+        confirm_adult(self.player)
         for value in ("stand", "swap-0", "swap-1", "double"):
             with self.subTest(value):
                 hand = self.deal()
@@ -718,7 +620,25 @@ class DealerHiddenCardTests(DealerGameTestCase):
                 verify = self.client.get(reverse("dec_poker_hand_verify", args=[hand.pk]))
                 self.assertContains(verify, "Everything matches.")
 
+    def test_a_double_asks_for_the_age_first_and_the_other_choices_do_not(self):
+        hand = self.deal()
+        page = self.client.post(self.url, {"action": "choose", "hand_id": hand.pk, "choice": "double"}, headers={"referer": self.url})
+        self.assertRedirects(page, f"{reverse('arcade_age')}?next={self.url}", fetch_redirect_response=False)
+        hand.refresh_from_db()
+        self.assertEqual(hand.settlement_status, "awaiting_choice")
+        self.client.post(self.url, {"action": "choose", "hand_id": hand.pk, "choice": "stand"})
+        hand.refresh_from_db()
+        self.assertEqual(hand.settlement_status, "settled")
+
+    def test_nobody_is_dealt_a_new_hand(self):
+        page = self.client.post(self.url, {"action": "play_hand", "wager_evr": "0.5"}, follow=True)
+        self.assertContains(page, "The dealer game has ended")
+        self.assertContains(page, "This table is closed")
+        self.assertNotContains(page, 'value="play_hand"')
+        self.assertEqual((DecPokerHand.objects.count(), self.sent), (0, []))
+
     def test_only_paying_choices_ask_for_the_password(self):
+        confirm_adult(self.player)
         hand = self.deal()
         self.client.logout()
         self.client.force_login(self.player)
@@ -842,113 +762,6 @@ class DealerPolicyTests(DealerGameTestCase):
         self.assertEqual(_hand_mismatches(hand, event, {**context, "double_txid": ""}), ["double_txid"])
 
 
-class PracticeTests(TestCase):
-    def setUp(self):
-        self.player = get_user_model().objects.create_user(username="newcomer", password="test-password")
-        self.client.force_login(self.player)
-        self.url = reverse("dec_poker_practice")
-
-    def use_hand(self, matches):
-        """Make the next practice hand one that passes the test."""
-        for number in range(20000):
-            seed = f"practice-{number}"
-            if matches(lambda choice, index=None: dec_rules.play_out(
-                seed, practice.CLIENT_SEED, practice.NONCE, choice, index,
-            )):
-                patcher = patch.object(practice.secrets, "token_hex", return_value=seed)
-                patcher.start()
-                self.addCleanup(patcher.stop)
-                return seed
-        self.fail("No seed gives this hand.")
-
-    def chips(self):
-        return PracticeBankroll.objects.get(player=self.player).chips
-
-    def test_practice_needs_no_table_wallet_or_password(self):
-        with (
-            patch("Listings.dec_hands.check_spend") as limit,
-            patch("Listings.dec_hands.sign_and_broadcast_raw_transaction") as payment,
-            patch("Wallet.rpc.RPC") as node,
-        ):
-            page = self.client.get(self.url)
-            self.assertContains(page, "Practice: pretend chips only")
-            self.assertContains(self.client.get(reverse("dec_poker_lobby")), self.url)
-            for value in ("stand", "swap-1", "double"):
-                page = self.client.post(self.url, {"action": "play_hand", "bet": "20"}, follow=True)
-                self.assertContains(page, 'name="choice"', count=4)
-                hand = PracticeHand.objects.get(is_open=True)
-                page = self.client.post(
-                    self.url, {"action": "choose", "hand_id": hand.pk, "choice": value}, follow=True,
-                )
-                self.assertContains(page, "is-reveal")
-        limit.assert_not_called()
-        payment.assert_not_called()
-        self.assertEqual(node.mock_calls, [])
-        self.assertEqual(PracticeHand.objects.filter(is_open=False).count(), 3)
-        self.assertEqual(DecPokerHand.objects.count(), 0)
-        self.assertEqual(DecPokerPayoutLedgerEntry.objects.count(), 0)
-
-    def test_chips_follow_the_same_prize_rules(self):
-        self.use_hand(lambda play: play("double")["bonus"] == dec_rules.BONUS_HIGH_PAIR)
-        hand = practice.deal_practice_hand(self.player, 40)
-        self.assertEqual(self.chips(), 960)
-
-        hand = practice.choose_practice_hand(hand, "double")
-
-        # 30 chips for each 20 bet, twice for the double and twice for the pair.
-        self.assertEqual((hand.bet, hand.prize, self.chips()), (80, 240, 1160))
-
-    def test_hidden_practice_cards_stay_hidden(self):
-        seed = self.use_hand(lambda play: True)
-        page = self.client.post(self.url, {"action": "play_hand", "bet": "20"}, follow=True).content.decode()
-
-        self.assertNotIn(seed, page)
-        for item in dec_rules.shuffled_deck(seed, practice.CLIENT_SEED, practice.NONCE)[2:6]:
-            self.assertNotIn(card_name(item), page)
-
-    def test_one_open_hand_and_one_result(self):
-        self.use_hand(lambda play: play("stand")["won"] and not play("stand")["bonus"])
-        hand = practice.deal_practice_hand(self.player, 20)
-        with self.assertRaises(practice.PracticeError):
-            practice.deal_practice_hand(self.player, 20)
-        self.assertEqual(self.chips(), 980)
-
-        stale = PracticeHand.objects.get(pk=hand.pk)
-        practice.choose_practice_hand(hand, "stand")
-        practice.choose_practice_hand(stale, "double")
-
-        self.assertEqual(self.chips(), 1010)
-
-    def test_a_double_without_enough_chips_leaves_the_hand_open(self):
-        hand = practice.deal_practice_hand(self.player, 20)
-        PracticeBankroll.objects.update(chips=10)
-
-        with self.assertRaises(practice.PracticeError):
-            practice.choose_practice_hand(hand, "double")
-
-        self.assertTrue(PracticeHand.objects.get().is_open)
-        self.assertFalse(practice.choose_practice_hand(PracticeHand.objects.get(), "stand").is_open)
-
-    def test_refill_only_when_low(self):
-        practice.bankroll_for(self.player)
-        with self.assertRaises(practice.PracticeError):
-            practice.refill_practice_chips(self.player)
-        PracticeBankroll.objects.update(chips=15)
-
-        self.client.post(self.url, {"action": "refill"})
-
-        self.assertEqual(self.chips(), 1000)
-
-    def test_bad_bets_and_other_peoples_hands(self):
-        for bet in ("", "19", "201", "20.5", "abc"):
-            with self.subTest(bet), self.assertRaises(practice.PracticeError):
-                practice.deal_practice_hand(self.player, bet)
-        other = get_user_model().objects.create_user(username="other", password="test-password")
-        hand = practice.deal_practice_hand(other, 20)
-        response = self.client.post(self.url, {"action": "choose", "hand_id": hand.pk, "choice": "stand"})
-        self.assertEqual(response.status_code, 404)
-
-
 class DoublePaymentCoinTests(SimpleTestCase):
     def build(self, change):
         with (
@@ -982,6 +795,7 @@ class DailyLimitTests(DealerGameTestCase):
     def setUp(self):
         super().setUp()
         self.mock_check_spend.side_effect = check_spend
+        confirm_adult(self.player)
         set_daily_cap(self.player, Decimal("1"))
 
     def test_a_double_counts_once_and_stays_within_the_limit(self):
@@ -999,14 +813,6 @@ class DailyLimitTests(DealerGameTestCase):
             dec_hands.choose_dec_poker_hand(hand, "double")
         hand.refresh_from_db()
         self.assertEqual(hand.settlement_status, "awaiting_choice")
-
-    def test_a_refused_bet_uses_up_nothing(self):
-        with patch.object(dec_hands, "_claim_dec_poker_hand_slot", side_effect=ValueError("The table is pausing.")):
-            with self.assertRaisesMessage(ValueError, "pausing"):
-                self.deal("1")
-
-        self.assertEqual(limits_for(self.player)["spent"], Decimal("0"))
-        self.deal("1")
 
 
 class InterruptedHandTests(DealerGameTestCase):
@@ -1027,6 +833,80 @@ class InterruptedHandTests(DealerGameTestCase):
         hand.refresh_from_db()
         self.assertEqual((hand.settlement_status, hand.reward_status), ("settled", "sent"))
         self.assert_checks_out(hand)
+
+
+class ClosingTests(DealerGameTestCase):
+    """What is left in a vault goes back to who made the table, when an admin asks for it."""
+
+    def setUp(self):
+        super().setUp()
+        WalletProfile.objects.update(is_main=False)
+        self.vault = {"TWOSTEP": ["9000", "500"], EVR: ["1.5", "0.25"]}
+        self.boss = get_user_model().objects.create_superuser("boss", password="test-password")
+        self.built = []
+        for target, stand_in in {
+            "spendable_outputs": self.outputs,
+            "_resolve_fee_satoshis": lambda *_args: 2_000_000,
+            "_primary_address_and_wif": lambda user, _mode: (f"address-{user.pk}", "wif"),
+            "user_party": lambda user: SimpleNamespace(user=user),
+            "perform": self.perform,
+        }.items():
+            patcher = patch.object(dec_closing, target, side_effect=stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.client.force_login(self.boss)
+        confirm_password_recently(self.client)
+        self.url = reverse("dec_poker_admin")
+
+    def outputs(self, addresses, coin):
+        return [Output(f"{index:064x}", 0, addresses[0], coin, to_sats(sats)) for index, sats in enumerate(self.vault[coin])]
+
+    def perform(self, user, kind, summary, build, details=None):
+        self.built.append(build)
+        self.vault = {coin: [] for coin in self.vault}
+        return ChainAction.objects.create(user=user, kind=kind, summary=summary, details=details, txid=f"{len(self.built):064x}", status="sent")
+
+    def press(self, **data):
+        with patch("Listings.dec_views.get_owned_admin_assets", return_value=[]):
+            return self.client.post(self.url, {"action": "send_back", "instance_id": self.instance.pk, **data}, follow=True)
+
+    def test_everything_goes_to_the_maker_and_the_admin_who_asks_pays(self):
+        with patch("Listings.dec_views.get_owned_admin_assets", return_value=[]):
+            page = self.client.get(self.url)
+        self.assertContains(page, "9,500 TWOSTEP")
+        self.assertContains(page, "about 0.02 EVR")
+        self.assertEqual(self.built, [])
+
+        page = self.press()
+
+        build, = self.built
+        self.assertEqual(build.payer.user, self.boss)
+        self.assertEqual([(sender.change, to, coin, sats) for sender, to, coin, sats, *_rest in build.moves], [
+            (self.instance.vault_profile.address.address, f"address-{self.player.pk}", "TWOSTEP", to_sats(9500)),
+            (self.instance.vault_profile.address.address, f"address-{self.player.pk}", EVR, to_sats("1.75")),
+        ])
+        self.assertContains(page, "Nothing is left that can go back.")
+        self.assertContains(page, "9,500 TWOSTEP and 1.75 EVR sent back.")
+        self.assertContains(self.press(), "Nothing is left in this vault")
+        self.assertEqual(len(self.built), 1)
+
+    def test_what_players_can_still_win_stays(self):
+        hand = self.deal("1")
+        self.assertEqual(dec_closing.leftovers(self.instance)["coins"], Decimal("9420"))
+        DecPokerHand.objects.filter(pk=hand.pk).update(
+            settlement_status="reconciliation_required", reserved_reward=0, reward_amount=30,
+        )
+        self.assertEqual(dec_closing.leftovers(self.instance)["coins"], Decimal("9470"))
+
+    def test_evr_of_an_address_that_others_use_stays(self):
+        WalletProfile.objects.update(is_main=True)
+        self.assertEqual(dec_closing.leftovers(self.instance)["evr"], 0)
+
+    def test_only_admins_can_ask(self):
+        self.client.force_login(self.player)
+        confirm_password_recently(self.client)
+        self.press()
+        self.assertEqual(self.built, [])
 
 
 class SpendLimitHookTests(SimpleTestCase):

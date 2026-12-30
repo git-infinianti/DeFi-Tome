@@ -1,0 +1,21 @@
+{# On the play page of Quibloom: the way to the casino. See lucky_casino in lucky_quibs.py. #}
+{% load site_tags quibloom_tags %}{% if house %}
+<section class="panel quib-card" id="casino">
+    <h2>Take it to the casino</h2>
+    <p>{{ house.title }} has slot machines and card games, for adults. Your quib can sit with you there. It never changes your odds, and most players lose in the long run.</p>
+    {% if today.can_collect %}
+    <p>It's well looked after, so it brings you {{ today.chips|amount }} {{ house.coin_name }} there today.</p>
+    <form method="post" action="{% url 'lucky_quib_chips' house.pk %}">{% csrf_token %}<button type="submit">Collect {{ today.chips|amount }} {{ house.coin_name }}</button></form>
+    {% elif today.note %}<p>{{ today.note }}</p>{% endif %}
+    <h3>Your coins there</h3>
+    {% if shares_coin %}
+    <p>{{ garden.coin_name }} is what you play with there too. Collect what you earned to your wallet first. Then you can bring it in as chips at <a href="{% url 'lucky_cashier' house.pk %}">the cashier</a>.</p>
+    {% elif garden.coin == 'EVR' and house.sells_chips %}
+    <p>You earn {% evr %} here. Collect it to your wallet first. Then you can buy chips with it at <a href="{% url 'lucky_cashier' house.pk %}">the cashier</a>.</p>
+    {% elif pool %}
+    <p>The casino plays with {{ house.coin_name }}, which is another coin. You can <a href="{% url 'swap' %}?pool={{ pool.pk }}">swap {{ garden.coin_name }} and {{ house.coin_name }}</a> at the price of the moment, which goes up and down.</p>
+    {% else %}
+    <p>The casino plays with {{ house.coin_name }}, which is another coin. There is no fixed rate between them. You can <a href="{% url 'available_swap_offers' %}">look for a swap</a> with another player.</p>
+    {% endif %}
+    <a class="btn" href="{% url 'lucky' house.pk %}">Go to {{ house.title }}</a>
+</section>{% endif %}

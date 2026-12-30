@@ -1,4 +1,4 @@
-"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py, which start it.
+"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py and "elsewhere" of e2e_practice.py, which start it.
 
 It has its own process, database and key, and does what it reads from standard input.
 """
@@ -28,10 +28,12 @@ def main():
     from django.urls import reverse
     from django.utils import timezone
 
+    from Casino.limits import confirm_adult
     from DeFi import shared_swaps
     from DeFi.models import SharedSwap, SharedSwapTrade
     from Listings import shared_markets
     from Listings.models import SharedMarketTrade, TradingPair
+    from Lucky import elsewhere
     site = World(None)
     client = site.client(site.buyer)
 
@@ -116,7 +118,29 @@ def main():
         trade = SharedMarketTrade.objects.order_by('-pk').first()
         return said(client.post(reverse('withdraw_shared_trade', args=[trade.pk])))
 
+    def casinos():
+        work()
+        page = client.get(reverse('dec_poker_lobby')).content.decode()
+        found = [[one.title, one.url, one.coin] for one in elsewhere.open_elsewhere()]
+        assert all(url in page for _title, url, _coin in found), 'the arcade does not show them'
+        return found
+
+    def casino_pass():
+        confirm_adult(site.buyer.user)
+        page = client.get(reverse('casino_elsewhere', args=[elsewhere.open_elsewhere().get().pk])).content.decode()
+        return re.search('name="pass" value="([^"]+)"', page)[1]
+
+    def casino_pay(bill):
+        """Look at a bill, pay it, and say where the browser goes from there."""
+        url = reverse('casino_elsewhere_pay')
+        assert 'You pay' in client.get(url, {'bill': bill}).content.decode()
+        response = client.post(url, {'bill': bill})
+        assert response.status_code == 302, said(response)
+        assert client.post(url, {'bill': bill}).headers['Location'] == response.headers['Location'], 'it was paid twice'
+        return response.headers['Location']
+
     actions = {
+        'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,
         'look_markets': look_markets, 'take_order': take_order, 'market_state': market_state, 'withdraw': withdraw,
     }

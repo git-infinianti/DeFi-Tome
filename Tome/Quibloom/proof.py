@@ -262,7 +262,7 @@ def _quibs_of(garden, entries):
         return {}
     names = {entry.data.get('quib') for entry in entries if entry.kind != ProofEntry.KIND_UPKEEP}
     found = Quib.objects.filter(asset__in=names - {None}).select_related('garden', 'origin')
-    return {'quibs': {quib.asset: rewards.record(quib, draw.chances(quib.home.rules)) for quib in found}}
+    return {'quibs': {quib.asset: rewards.record(quib, draw.chances_of(quib)) for quib in found}}
 
 
 def check_proof(proof):

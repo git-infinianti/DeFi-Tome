@@ -1,0 +1,6 @@
+{% load static %}
+{{ config|json_script:"lucky-config" }}
+<script src="{% static 'js/lucky.js' %}" defer></script>
+<script src="{% static 'js/lucky-slots.js' %}" defer></script>
+<script src="{% static 'js/lucky-minis.js' %}" defer></script>
+<script src="{% static 'js/lucky-cards.js' %}" defer></script>
