@@ -36,8 +36,8 @@ be recovered.
 
 ## 3. Create your admin account and check the parts
 
-Commands are typed in a terminal in the project folder. On Windows use `test-site.cmd`,
-on Mac and Linux `./test-site.sh`:
+Commands are typed in a terminal in the project folder. On Windows use `.\test-site.cmd`
+(PowerShell does not find it without the `.\`), on Mac and Linux `./test-site.sh`:
 
 | Command | What it does |
 | --- | --- |
