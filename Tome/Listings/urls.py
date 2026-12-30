@@ -1,7 +1,7 @@
-from django.urls import path
+from django.urls import path, re_path
 from django.views.generic import RedirectView
+from Casino.urls import moved_to
 from . import views
-from . import dec_views
 
 urlpatterns = [
     # Legacy listing URLs retained as compatibility redirects.
@@ -17,9 +17,8 @@ urlpatterns = [
     path('dex/cancel-order/<int:order_id>/', views.cancel_order),
     path('dex/cancel-stop-loss/<int:order_id>/', views.cancel_stop_loss),
     path('dex/my-orders/', RedirectView.as_view(pattern_name='my_orders', permanent=True)),
-    path('dec/', dec_views.dec_poker_lobby, name='dec_poker_lobby'),
-    path('dec/admin/', dec_views.dec_poker_admin, name='dec_poker_admin'),
-    path('dec/practice/', dec_views.dec_poker_practice, name='dec_poker_practice'),
-    path('dec/<int:instance_id>/', dec_views.dec_poker_instance, name='dec_poker_instance'),
-    path('dec/verify/<int:hand_id>/', dec_views.dec_poker_hand_verify, name='dec_poker_hand_verify'),
+    # The card games moved to the arcade.
+    path('dec/', moved_to('/arcade/')),
+    path('dec/admin/', moved_to('/arcade/admin/')),
+    re_path(r'^dec/(?P<rest>.+)$', moved_to('/arcade/dealer/')),
 ]

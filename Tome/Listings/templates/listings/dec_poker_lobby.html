@@ -1,7 +1,7 @@
 {% extends "site/base.html" %}
 {% load static site_tags poker_tags casino_tags quibloom_tags lightning_tags %}
 
-{% block title %}Casino{% endblock %}
+{% block title %}Arcade{% endblock %}
 
 {% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
 <link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
@@ -9,29 +9,43 @@
 
 {% block content %}
 <div class="wrap">
-    <div class="page-head">
-        <div>
-            <h1>Casino</h1>
-            <p class="lead">Play cards against the dealer or against other people. You can practice for free. When you bet EVR, you can lose it.</p>
+    <header class="marquee">
+        <div class="marquee-body">
+            <h1>Arcade</h1>
+            <p class="lead">Raise a pet, play cards with friends or take on the dealer. Practice is free. When you bet EVR, you can lose it.</p>
+            <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a>{% endif %}</div>
         </div>
-        <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Casino admin</a>{% endif %}</div>
-    </div>
+    </header>
 
     {% casino_notice %}
 
-    <section class="panel practice-invite">
-        <div>
-            <h2>New here? Practice first</h2>
-            <p>Play the dealer game with 1,000 pretend chips. It costs nothing and needs no wallet.</p>
-        </div>
-        <a class="play-link" href="{% url 'dec_poker_practice' %}">Open the practice table</a>
-    </section>
+    {% open_pet_games as pet_games %}
+    <ul class="cabinets" aria-label="Games">
+        <li><a class="cabinet cabinet-practice" href="{% url 'dec_poker_practice' %}">
+            <span class="cabinet-screen" aria-hidden="true">{% playing_card seven_of_clubs %}{% playing_card eight_of_diamonds %}</span>
+            <span class="cabinet-text"><strong>Practice table</strong><span>New here? Learn the dealer game with 1,000 pretend chips. No wallet needed.</span><span class="cabinet-cost">Free</span></span>
+        </a></li>
+        {% if pet_games %}
+        <li><a class="cabinet cabinet-pet" href="#quibloom-games">
+            <span class="cabinet-screen" aria-hidden="true"></span>
+            <span class="cabinet-text"><strong>Quibloom</strong><span>Hatch a pet that looks like no other and earn coins by looking after it.</span><span class="cabinet-cost">Costs EVR, no betting</span></span>
+        </a></li>
+        {% endif %}
+        <li><a class="cabinet cabinet-people" href="#play-people">
+            <span class="cabinet-screen" aria-hidden="true">{% playing_card queen_of_hearts %}{% playing_card jack_of_clubs %}{% playing_card ten_of_diamonds %}</span>
+            <span class="cabinet-text"><strong>Hold'em</strong><span>Texas Hold'em for 2 to 6 people. The last one with chips wins.</span><span class="cabinet-cost">Free tables, or pay to enter and risk losing it</span></span>
+        </a></li>
+        <li><a class="cabinet cabinet-dealer" href="#play-dealer">
+            <span class="cabinet-screen" aria-hidden="true">{% playing_card ace_of_spades %}{% playing_card king_of_hearts %}</span>
+            <span class="cabinet-text"><strong>Beat the dealer</strong><span>Get two cards, make one choice and win coins if your hand is better.</span><span class="cabinet-cost">You bet EVR and can lose it</span></span>
+        </a></li>
+    </ul>
 
     {% quibloom_lobby show_admin_link %}
 
     {% include "poker/_lobby_section.html" %}
 
-    <section class="open-tables">
+    <section class="open-tables" id="play-dealer">
         <div class="section-heading">
             <h2>Play against the dealer</h2>
             <span class="live-count">{{ live_instance_count }} live</span>

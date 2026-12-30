@@ -1,0 +1,233 @@
+/* The look of every page under /arcade/. It swaps the site's colours for the night sky of the
+   Quibloom artwork; layout stays in the stylesheets of the games. site/base.html loads this last. */
+
+body.in-arcade {
+    --app-bg: #0e1024;
+    --app-surface: #161935;
+    --app-surface-raised: #1e2244;
+    --app-surface-strong: #282d57;
+    --app-input: #0b0d1e;
+    --app-line: #2a2f59;
+    --app-line-strong: #474d82;
+    --app-text: #f6f3ff;
+    --app-text-secondary: #cfcfe8;
+    --app-muted: #a2a4c8;
+    --app-accent: #ffcf8f;
+    --app-accent-strong: #ffdfb3;
+    --app-accent-ink: #1c1330;
+    --app-accent-soft: rgba(255, 207, 143, 0.12);
+    --arcade-pixel: "Press Start 2P", var(--app-mono);
+}
+
+body.in-arcade.theme-light {
+    --app-bg: #f5f4fb;
+    --app-surface: #ffffff;
+    --app-surface-raised: #eeecf8;
+    --app-surface-strong: #e0ddf1;
+    --app-input: #ffffff;
+    --app-line: #dad7ec;
+    --app-line-strong: #b0abcf;
+    --app-text: #1a1832;
+    --app-text-secondary: #3d3a5c;
+    --app-muted: #625f82;
+    --app-accent: #9c2f63;
+    --app-accent-strong: #7d214d;
+    --app-accent-ink: #ffffff;
+    --app-accent-soft: rgba(156, 47, 99, 0.08);
+}
+
+/* Card tables: night blue felt in both themes. */
+.in-arcade .site-main {
+    --felt: #262b63;
+    --felt-edge: #171a40;
+    --felt-line: rgba(255, 255, 255, 0.18);
+    --felt-text: #f8f6ff;
+    --felt-muted: #c3c5e6;
+    --felt-win: #ffcf8f;
+}
+
+.in-arcade .choices .choice:hover,
+.in-arcade .choices .choice:focus-visible {
+    background: #20245a;
+}
+
+.in-arcade .playing-card-back {
+    background: repeating-linear-gradient(45deg, transparent 0 7px, #ff8fb4 7px 8px),
+        repeating-linear-gradient(-45deg, #1b1e4a 0 7px, #ff8fb4 7px 8px);
+}
+
+/* The cabinets jump to these. The header stays on screen, so stop below it. */
+#quibloom-games,
+#play-people,
+#play-dealer {
+    scroll-margin-top: 90px;
+}
+
+/* ---------- The sign over the door ---------- */
+
+.marquee {
+    margin-bottom: 1.5rem;
+    border-radius: var(--app-radius);
+    background: #14173a;
+    color: #cfd0ea;
+    text-align: center;
+}
+
+.marquee::before,
+.marquee::after {
+    content: "";
+    display: block;
+    height: 28px;
+    background: radial-gradient(circle, #ffcf8f 0 4px, rgba(255, 207, 143, 0.22) 5px 8px, transparent 9px) center / 28px 28px round;
+}
+
+.marquee-body {
+    padding: 1.25rem 1.25rem 1.5rem;
+}
+
+.marquee h1 {
+    margin: 0.5rem 0 1.75rem;
+    color: #ffe3bd;
+    font: 400 clamp(2.4rem, 9.5vw, 5rem)/1 var(--arcade-pixel);
+    letter-spacing: 0;
+    text-transform: uppercase;
+    text-shadow: 0 0.125em 0 #d9558a, 0 0.25em 0 #5c2358;
+}
+
+.marquee .lead {
+    margin-inline: auto;
+    max-width: 56ch;
+    color: inherit;
+}
+
+.marquee .page-actions {
+    justify-content: center;
+    margin-top: 1.25rem;
+}
+
+.marquee .btn {
+    border-color: #5a60a0;
+    color: #f8f6ff;
+}
+
+.marquee .btn:hover {
+    border-color: #ffcf8f;
+    background: #20245a;
+}
+
+/* ---------- One cabinet for each game ---------- */
+
+.cabinets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 1.25rem;
+    margin: 0 0 2.5rem;
+    padding: 0;
+    list-style: none;
+}
+
+.cabinet {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--app-line-strong);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
+    color: var(--app-text-secondary);
+    text-decoration: none;
+}
+
+.cabinet:hover,
+.cabinet:focus-visible {
+    border-color: var(--cabinet, var(--app-accent));
+}
+
+.cabinet-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 150px;
+    overflow: hidden;
+    border-bottom: 5px solid var(--cabinet, var(--app-accent));
+    background: var(--felt);
+}
+
+.cabinet-screen .playing-card {
+    --card-w: 74px;
+    margin-inline: -9px;
+}
+
+.cabinet-screen .playing-card:first-child {
+    transform: rotate(-8deg);
+}
+
+.cabinet-screen .playing-card:last-child {
+    transform: rotate(8deg);
+}
+
+.cabinet-pet { --cabinet: #9fdc7c; }
+.cabinet-people { --cabinet: #ff8fb4; }
+.cabinet-dealer { --cabinet: #ffcf8f; }
+.cabinet-practice { --cabinet: #6fd8dc; }
+
+.cabinet-pet .cabinet-screen {
+    background: #14173a url("../images/quibloom.webp") 62% 92% / 520px auto no-repeat;
+    image-rendering: pixelated;
+}
+
+.cabinet-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 1rem 1.1rem 1.1rem;
+}
+
+.cabinet-text strong {
+    color: var(--app-text);
+    margin-bottom: 0.2rem;
+    font: 400 0.95rem/1.4 var(--arcade-pixel);
+}
+
+.cabinet-cost {
+    margin-top: auto;
+    padding-top: 0.5rem;
+    color: var(--app-text);
+    font-weight: 600;
+}
+
+@media (max-width: 600px) {
+    .cabinets {
+        gap: 0.9rem;
+    }
+
+    .cabinet {
+        flex-direction: row;
+    }
+
+    .cabinet-screen {
+        flex: 0 0 112px;
+        height: auto;
+        min-height: 128px;
+        border-right: 5px solid var(--cabinet, var(--app-accent));
+        border-bottom: 0;
+    }
+
+    .cabinet-screen .playing-card {
+        --card-w: 46px;
+    }
+
+    .cabinet-people .playing-card {
+        --card-w: 38px;
+    }
+
+    .cabinet-pet .cabinet-screen {
+        background-position: 60% 100%;
+        background-size: 640px auto;
+    }
+
+    .marquee .page-actions .btn {
+        flex: 1 1 auto;
+    }
+}

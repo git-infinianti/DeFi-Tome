@@ -283,6 +283,11 @@ def dec_poker_lobby(request):
         "recent_hands": [describe_dec_poker_hand(hand) for hand in recent_hands],
         "ace_of_spades": {"rank": "A", "suit": "S"},
         "king_of_hearts": {"rank": "K", "suit": "H"},
+        "queen_of_hearts": {"rank": "Q", "suit": "H"},
+        "jack_of_clubs": {"rank": "J", "suit": "C"},
+        "ten_of_diamonds": {"rank": "10", "suit": "D"},
+        "eight_of_diamonds": {"rank": "8", "suit": "D"},
+        "seven_of_clubs": {"rank": "7", "suit": "C"},
         "show_admin_link": _can_manage_dec_admin(request.user),
         **lobby_context(request.user),
     }

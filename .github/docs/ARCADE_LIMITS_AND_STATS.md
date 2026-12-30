@@ -1,6 +1,8 @@
-# Casino Limits, Stats and Leaderboard
+# Arcade Limits, Stats and Leaderboard
 
-Everything here is in the `Casino` app. Pages: `/casino/stats/` and `/casino/leaderboard/`.
+The arcade was called the casino until December 2026. The code still says `Casino` in names that
+the database or saved links depend on. Everything here is in that app. Pages: `/arcade/stats/` and
+`/arcade/leaderboard/`. Old `/casino/`, `/poker/` and `/listings/dec/` links lead to the new pages.
 
 ## Spending limits
 
