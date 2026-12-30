@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags lightning_tags %}
+{% load static site_tags lightning_tags quibloom_tags %}
 {% block title %}How {{ garden.coin_name }} works{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
@@ -18,7 +18,7 @@
         <div class="stat-card"><dt class="stat-label">In the reward fund</dt><dd class="stat-value">{{ stats.pot|amount }}</dd></div>
         <div class="stat-card"><dt class="stat-label">Paid to players</dt><dd class="stat-value">{{ stats.paid_out|amount }}</dd></div>
         {% if rules.burn_percent %}<div class="stat-card"><dt class="stat-label">Destroyed by this game</dt><dd class="stat-value">{{ stats.burned|amount }}</dd></div>{% endif %}
-        {% if offers %}<div class="stat-card"><dt class="stat-label">Upkeep from wallets{% if upkeep_in_evr %}, in test EVR{% endif %}</dt><dd class="stat-value">{{ stats.upkeep|amount }}</dd></div>{% endif %}
+        {% if offers %}<div class="stat-card"><dt class="stat-label">Upkeep from wallets{% if upkeep_in_evr %}, in {% evr %}{% endif %}</dt><dd class="stat-value">{{ stats.upkeep|amount }}</dd></div>{% endif %}
         <div class="stat-card"><dt class="stat-label">Players</dt><dd class="stat-value">{{ stats.players|amount }}</dd></div>
     </dl>
     {% elif no_numbers %}
@@ -43,12 +43,12 @@
     {% if dividends %}
     <section class="panel" id="dividends">
         <h2>{{ coin }} pays dividends</h2>
-        <p>Players pay upkeep in test EVR to keep their quib. {% if dividends.every == 1 %}Every day{% else %}Every {{ dividends.every }} days{% endif %}, that EVR goes to everyone who holds {{ coin }}. Whoever holds twice as much gets twice as much.</p>
+        <p>Players pay upkeep in {% evr %} to keep their quib. {% if dividends.every == 1 %}Every day{% else %}Every {{ dividends.every }} days{% endif %}, that EVR goes to everyone who holds {{ coin }}. Whoever holds twice as much gets twice as much.</p>
         <dl class="quib-facts">
             <div><dt>Next dividend</dt><dd>{{ dividends.next|date:"F j, Y" }} or soon after</dd></div>
-            {% if stats %}<div><dt>Collected and not paid out yet</dt><dd>{{ stats.upkeep_held|amount }} test EVR</dd></div>{% endif %}
-            <div><dt>Paid so far</dt><dd>{{ dividends.paid|amount }} test EVR</dd></div>
-            {% if dividends.mine is not None %}<div><dt>Paid to you</dt><dd>{{ dividends.mine|amount }} test EVR</dd></div>{% endif %}
+            {% if stats %}<div><dt>Collected and not paid out yet</dt><dd>{{ stats.upkeep_held|amount }} {% evr %}</dd></div>{% endif %}
+            <div><dt>Paid so far</dt><dd>{{ dividends.paid|amount }} {% evr %}</dd></div>
+            {% if dividends.mine is not None %}<div><dt>Paid to you</dt><dd>{{ dividends.mine|amount }} {% evr %}</dd></div>{% endif %}
         </dl>
         <p class="muted">What counts is the {{ coin }} in your wallet at that moment. What you earned and did not collect doesn't count, and neither do coins in the reward fund or in a pool. The network fee comes out of the dividend. A share below 0.001 EVR waits until more comes together.</p>
         {% if dividends.recent %}<h3>Latest dividends</h3>{% include "quibloom/_dividends.html" %}{% endif %}
@@ -70,7 +70,7 @@
         <section class="panel">
             <h2>Proof of game</h2>
             <p>Every payout carries a proof. It holds each tap of each round and all care of the pet, so anyone can play it again and get the same amount. The site does that too, before it pays.</p>
-            <p>{% if is_evr %}<a href="{% url 'explorer' %}">Open the explorer</a>{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network=testnet">Look up {{ garden.coin }}</a>{% endif %}</p>
+            <p>{% if is_evr %}<a href="{% url 'explorer' %}">Open the explorer</a>{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network={{ garden.network_mode }}">Look up {{ garden.coin }}</a>{% endif %}</p>
         </section>
         <section class="panel">
             <h2>Use it outside the game</h2>
@@ -85,9 +85,9 @@
         <section class="panel">
             <h2>Good to know</h2>
             <ul>
-                <li>This is a test network. Nothing here has money value.</li>
-                <li>Players pay {{ quib_cost|amount }} test EVR for a pet, a <a href="{% url 'quibloom_quibs' garden.pk %}">quib</a>. The network destroys it, so it doesn't go to the fund or to this site.</li>
-                <li>Players pay their own network fees in test EVR, for every payment from or to their wallet. Feeding a quib and playing rounds need no payment.</li>
+                {% if garden.network_mode == 'mainnet' %}<li>This is the main network. The EVR you pay is real money, and what you pay, or what the network destroys, does not come back. Nobody promises that {{ coin }} will be worth anything.</li>{% else %}<li>This is a test network. Nothing here has money value.</li>{% endif %}
+                <li>Players pay {{ quib_cost|amount }} {% evr %} for a pet, a <a href="{% url 'quibloom_quibs' garden.pk %}">quib</a>. The network destroys it, so it doesn't go to the fund or to this site.</li>
+                <li>Players pay their own network fees in {% evr %}, for every payment from or to their wallet. Feeding a quib and playing rounds need no payment.</li>
                 <li>This site keeps the keys to the reward fund and to your wallet, so you trust whoever runs it.</li>
                 <li>A proof shows that a game was played by the rules and in real time. It can't show that a person played it, so there is a daily limit.</li>
             </ul>

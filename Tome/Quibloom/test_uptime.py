@@ -127,12 +127,12 @@ class CommandTests(UptimeMixin, TestCase):
         self.assertFalse(Heartbeat.objects.exists())
 
 
-class EnsureTests(PlayerMixin, TransactionTestCase):
-    """In a web server, every visit notices an outage by itself."""
+class ServingMixin(PlayerMixin):
+    """This process is a web server that just started."""
 
     def setUp(self):
         super().setUp()
-        for name, value in (('_thread_of', None), ('_beaten_at', None), ('is_serving', lambda: True)):
+        for name, value in (('_thread_of', None), ('_beaten_at', {}), ('is_serving', lambda: True)):
             change = patch.object(uptime, name, value)
             change.start()
             self.addCleanup(change.stop)
@@ -142,6 +142,10 @@ class EnsureTests(PlayerMixin, TransactionTestCase):
         real = patch.object(uptime.time, 'time', lambda: self.moment.timestamp())
         real.start()
         self.addCleanup(real.stop)
+
+
+class EnsureTests(ServingMixin, TransactionTestCase):
+    """In a web server, every visit notices an outage by itself."""
 
     def test_a_visit_after_the_computer_slept(self):
         self.hatch()

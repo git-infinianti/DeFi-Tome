@@ -26,7 +26,7 @@ def _player_view(method):
                 return response
             if not request.user.is_authenticated:
                 return _problem(401, 'Please sign in to look after your pet.')
-            return view_func(request, get_object_or_404(Garden, pk=garden_id))
+            return view_func(request, get_object_or_404(Garden.objects.here(), pk=garden_id))
         return never_cache(csrf_protect(wrapper))
     return decorate
 

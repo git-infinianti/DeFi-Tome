@@ -11,7 +11,7 @@
         </div>
         <div class="page-actions"><a class="btn btn-primary" href="{% url 'quibloom_create' %}">Open a new game</a><a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a></div>
     </div>
-    {% if is_down %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>The games can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
+    {% if is_down %}<div class="warning-box" role="alert"><h3>The network can't be reached</h3><p>The games can still be played. Amounts appear here once your node answers.</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}
     {% if games %}
     <ul class="quib-manage">

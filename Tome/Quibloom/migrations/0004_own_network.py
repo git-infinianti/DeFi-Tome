@@ -54,4 +54,16 @@ class Migration(migrations.Migration):
                 max_length=10,
             ),
         ),
+        # A test game and a real one can have the same title.
+        migrations.AlterField(
+            model_name="garden",
+            name="title",
+            field=models.CharField(max_length=60),
+        ),
+        migrations.AddConstraint(
+            model_name="garden",
+            constraint=models.UniqueConstraint(
+                fields=("network_mode", "title"), name="quibloom_one_title_per_network"
+            ),
+        ),
     ]

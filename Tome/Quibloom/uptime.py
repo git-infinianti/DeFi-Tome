@@ -1,7 +1,8 @@
 """Knows when the site was not running, so that no pet is neglected because of it.
 
 While the site runs, it writes the time down once a minute. A gap in that is an outage, and
-time stood still for every pet in it. Only a web server counts as the site: a command that is
+time stood still for every pet in it. Each network has its own time, which is only written down while the
+site is on that network. So the days on the other network are an outage as well: nobody could visit. Only a web server counts as the site: a command that is
 started now and then lets no time pass by itself, because players could not visit.
 """
 import logging
@@ -10,6 +11,7 @@ import sys
 import threading
 import time
 from datetime import timedelta
+from functools import partial
 
 from django.conf import settings
 from django.db import DatabaseError, close_old_connections, connection, transaction
@@ -17,7 +19,6 @@ from django.db.models import F
 from django.utils import timezone
 
 from Settings.networks import site_network
-from Settings.test_only import feature_available
 
 from . import game
 from .models import Garden, Heartbeat, Outage
@@ -29,7 +30,7 @@ LONGEST_GAP = timedelta(minutes=5)
 
 _lock = threading.Lock()
 _thread_of = None  # the process that has a thread: a forked one has to start its own
-_beaten_at = None  # by this process
+_beaten_at = {}  # network -> when this process did
 
 
 def is_serving():
@@ -38,10 +39,10 @@ def is_serving():
     return _thread_of == os.getpid() or any(name and name.rsplit('.', 1)[0] in sys.modules for name in servers)
 
 
-def now():
-    """The time for the pets. Outside a web server it only goes as far as the site is known to have run."""
-    if not is_serving():
-        beat = Heartbeat.objects.filter(pk=1).first()
+def now(network):
+    """The time for the pets of a network. It only goes as far as players are known to have had the site on it."""
+    if not is_serving() or network != site_network():
+        beat = Heartbeat.objects.filter(network_mode=network).first()
         if beat:
             return min(timezone.now(), beat.beat_at)
     return timezone.now()
@@ -54,7 +55,8 @@ def ensure():
         return
     start()
     # Real time, so that a computer that slept is noticed at once.
-    if _beaten_at is None or abs(time.time() - _beaten_at) >= BEAT_SECONDS / 2:
+    beaten_at = _beaten_at.get(site_network())
+    if beaten_at is None or abs(time.time() - beaten_at) >= BEAT_SECONDS / 2:
         beat()
 
 
@@ -83,34 +85,32 @@ def _beat_on():
 
 
 def beat(now=None, serving=None):
-    """Write down that the site runs, and make up for the time in which it did not.
+    """Write down that the site runs on its network, and make up for the time in which it did not.
 
     serving: false for a command, which only makes up for lost time. Returns the Outage, or None.
     """
-    if not feature_available('quibloom', site_network()):
-        return None  # nobody can visit while the game is closed, so that counts as an outage later
+    network = site_network()
     serving = is_serving() if serving is None else serving
     with transaction.atomic():
         # Writing first takes the lock, so that two processes never see the same gap.
-        if not Heartbeat.objects.filter(pk=1).update(beat_at=F('beat_at')):
+        if not Heartbeat.objects.filter(network_mode=network).update(beat_at=F('beat_at')):
             if serving:
-                Heartbeat.objects.get_or_create(pk=1, defaults={'beat_at': now or timezone.now()})
-                transaction.on_commit(_remember)
+                Heartbeat.objects.get_or_create(network_mode=network, defaults={'beat_at': now or timezone.now()})
+                transaction.on_commit(partial(_remember, network))
             return None
         now = now or timezone.now()
-        last = Heartbeat.objects.select_for_update().get(pk=1).beat_at
+        last = Heartbeat.objects.select_for_update().get(network_mode=network).beat_at
         outage = None
         if now - last > LONGEST_GAP:
-            outage = Outage.objects.create(start=last, end=now)
-            for garden in Garden.objects.filter(status=Garden.STATUS_OPEN):
+            outage = Outage.objects.create(network_mode=network, start=last, end=now)
+            for garden in Garden.objects.filter(network_mode=network, status=Garden.STATUS_OPEN):
                 game.stand_still(garden, last.timestamp(), now.timestamp())
         if serving or outage:
-            Heartbeat.objects.filter(pk=1).update(beat_at=now)
+            Heartbeat.objects.filter(network_mode=network).update(beat_at=now)
             # Not before it is certain: when this is undone, the next visit has to notice the outage again.
-            transaction.on_commit(_remember)
+            transaction.on_commit(partial(_remember, network))
         return outage
 
 
-def _remember():
-    global _beaten_at
-    _beaten_at = time.time()
+def _remember(network):
+    _beaten_at[network] = time.time()

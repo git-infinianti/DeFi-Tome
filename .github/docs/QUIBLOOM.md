@@ -3,17 +3,21 @@
 Quibloom is the pet game of the arcade. Players pay for a pet of their own, a **quib**, earn a
 coin by looking after it, and pay for items in the game with that coin. There is no betting. Admins can open as many games as they
 like, each with its own coin, rules, reward fund and pets. Like the
-[practice area](PRACTICE_AREA.md) it is built on, it always uses the **test network**, and
-nothing in it has money value.
+[practice area](PRACTICE_AREA.md) it is built on, it runs on the network that the site is on. On the test network nothing in it has
+money value. **On the main network everything is paid in real EVR**, and works the same.
+
+A game belongs to the network it was opened on, with its coin, fund, pets and quibs. While the site is
+on the other network, its pages are not there, and time stands still for its pets (see [Outages](#outages-and-the-other-network)).
+The public pages of proofs and quibs stay.
 
 ## Opening a game
 
 Go to Arcade admin, Quibloom games, Open a new game (`/arcade/quibloom/manage/new/`). You need
-a testnet node that this site can reach, IPFS running, and test EVR in an admin's wallet.
+a node for that network that this site can reach, IPFS running, and EVR in an admin's wallet.
 
 | Coin | What it costs |
 |---|---|
-| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 test EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |
+| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |
 | A coin in your wallet, or EVR | What you put in the reward fund |
 
 A new coin gets the details that people see in the explorer: name, description, picture, website and
@@ -38,8 +42,8 @@ Each pet is a one-of-a-kind asset, `ROOT#QUIB-XXXXXXXX`, with a look that no oth
 player has one at a time in a game, and can't play without.
 
 - **Paying:** `/arcade/quibloom/<game>/new/` shows the full cost first. The network destroys the
-  5 test EVR for making the asset. The player also pays the network fee, and sets
-  `quibs.BURN_RESERVE` (0.04 test EVR) aside for the day the quib leaves. Change goes back. IPFS must be running, because it
+  5 EVR for making the asset. The player also pays the network fee, and sets
+  `quibs.BURN_RESERVE` (0.04 EVR) aside for the day the quib leaves. Change goes back. IPFS must be running, because it
   keeps the picture and the description. If it is off, nothing is paid.
 - **Look:** drawn at one of five levels, from common to ultra rare. The game's options set the
   chances. The level changes the look only, not what a quib earns.
@@ -66,10 +70,12 @@ Nothing has to be scheduled. A visit to a game or its gallery also looks at some
 away, longest unseen first, and burns what is waiting. While nobody visits, that waits too.
 `refresh_quibloom` does all of it at once.
 
-### Outages
+### Outages and the other network
 
 The site writes down once a minute that it is running. After a gap of more than 5 minutes, time
-stood still for every pet during the gap. This also covers a computer that slept. It does **not**
+stood still for every pet during the gap. This also covers a computer that slept, and
+the time that the site was on the other network: each network has its own count. After a switch of less than
+5 minutes the time just goes on. It does **not**
 cover a site that runs but can't be reached from outside, or one where only IPFS or the node is
 off: pets can still be looked after then, but nothing can be bought. Pause the game in such a case.
 
@@ -79,7 +85,7 @@ While a quib plays, the game holds its asset, at an address of its own together 
 set aside. That way the site can burn it. The player can take a quib or an egg out to their own
 wallet, **except while it is about to leave**: with two or more empty needs, or with unpaid upkeep. The EVR set aside pays that fee, and the rest of it comes along. In a wallet
 time stands still for the quib: it earns nothing and can't be burned. Whoever holds it can bring it
-back into the same game, if they have no quib there. They pay the network fee and set 0.04 test EVR
+back into the same game, if they have no quib there. They pay the network fee and set 0.04 EVR
 aside again.
 
 The stats go along: age, stage, needs, food eaten, average care and the upkeep that is still paid.
@@ -89,8 +95,8 @@ them. Back in the game, it goes on from exactly these. If IPFS is off, nothing i
 ## What it costs a player from day to day
 
 Hatching, care, rounds and growing up are kept by the site and need no payment. Upkeep does, in
-test EVR. Collecting, buying, moving a quib and paying upkeep from a wallet also have a
-network fee in test EVR. The player pays it.
+EVR. Collecting, buying, moving a quib and paying upkeep from a wallet also have a
+network fee in EVR. The player pays it.
 
 What a player earned waits until they can pay the fee for collecting it. Upkeep doesn't wait: a player
 who has no EVR when the warning days are over loses their quib. The daily gift is free where the game has it. A quib that is about to leave gets
@@ -121,7 +127,8 @@ be above 0. Games opened before there was upkeep have none.
 - **Not paid in time:** the player has 3 more days (an option), with a warning and the date in the
   game and on its page. The days that are late have to be paid too. After that the quib leaves for good.
 - **It doesn't leave** while the fund holds less than its player has earned, while a payment is on
-  its way, or while the node can't be asked.
+  its way, or while the network can't be asked or
+  nothing may be sent on it. If the site notices that when a quib is due, the quib gets one more day each time.
 
 ### Dividends
 
@@ -160,7 +167,7 @@ This works only when the coin is **reissuable** on the network. For a new coin, 
 later" when you open the game. Without it the number is fixed for good. A coin that already existed
 keeps what its maker chose, and the form shows which it is. EVR can't be made here.
 
-On the page of the game in Arcade admin, type how much to make and check it. It costs 100 test EVR,
+On the page of the game in Arcade admin, type how much to make and check it. It costs 100 EVR,
 which the network destroys, and a network fee. The admin pays both. All that is made goes in the
 reward fund, up to 21,000,000,000 in all. The page of the coin shows players that more can be made,
 and when it was.
@@ -209,6 +216,10 @@ What it does **not** show:
 - The site knows its secret before the player chooses a word. It can't change the draw after that,
   but the player has to trust that it doesn't refuse a draw it dislikes.
 - That a coin can run out, see [above](#when-a-coin-runs-out).
+- **With real EVR in the fund, options are money.** One person can have many accounts, each with a quib, and a
+  program can play. Set the rewards so that a quib earns less than it costs, and put in the fund only what may be
+  paid out. What is in the fund can't be taken out again.
+- Payments count from the first confirmation, and items are handed out before that.
 - Nobody is told by mail that upkeep is due. Players see it when they visit.
 - Proofs are public, and show when somebody played and which address was paid.
 
@@ -217,13 +228,14 @@ What it does **not** show:
 They are handled as in the practice area. Items go in the bag once the network has the payment.
 If it is refused later, they are taken out again as far as they are still there. Refused rewards
 can be collected again. `python Tome/manage.py refresh_quibloom` settles everything without
-waiting for a visit.
+waiting for a visit. What was sent is settled, delivered and burned for both networks. Pets age, quibs leave and
+dividends are paid only on the network that the site is on.
 
 ## Checking it
 
     python Tome/manage.py test Quibloom
     python scripts/e2e_practice.py --evrmored /path/to/evrmored --only quibloom
 
-Not tested yet: a real IPFS node (the checks use one in memory), the public test network (they use
+Not tested yet: a real IPFS node (the checks use one in memory), the public test and main networks (they use
 a private one), Evrmore 2.0, upkeep over real days (the checks move the clock), several web server
 processes under load, and a long outage of a server that is in use.

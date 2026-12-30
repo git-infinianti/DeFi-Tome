@@ -18,8 +18,8 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(models.Garden)
 class GardenAdmin(ReadOnlyAdmin):
-    list_display = ('title', 'coin', 'status', 'created_by', 'created_at')
-    list_filter = ('status',)
+    list_display = ('title', 'network_mode', 'coin', 'status', 'created_by', 'created_at')
+    list_filter = ('network_mode', 'status')
     search_fields = ('title', 'coin')
 
 

@@ -3,7 +3,7 @@
 <section class="panel" id="quib-waiting" aria-label="Waiting for the network">
     <h2>Waiting for the next block</h2>
     <ul>{% for action in open_actions %}
-        <li>{{ action.summary }} <a href="{% url 'transaction_detail' action.txid %}?network=testnet">View on the network</a></li>
+        <li>{{ action.summary }} <a href="{% url 'transaction_detail' action.txid %}?network={{ action.network_mode }}">View on the network</a></li>
     {% endfor %}</ul>
 </section>
 {% endif %}

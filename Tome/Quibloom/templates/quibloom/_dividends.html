@@ -1,5 +1,5 @@
-{% load site_tags %}
+{% load site_tags quibloom_tags %}
 {# The latest dividends of a game. Needs dividends.recent. #}
 {% if dividends.recent %}<dl class="quib-facts">{% for dividend in dividends.recent %}
-    <div><dt>{{ dividend.created_at|date:"F j, Y" }}</dt><dd>{{ dividend.total|amount }} test EVR to {{ dividend.holders }} holder{{ dividend.holders|pluralize }}{% for txid in dividend.txids %} <a href="{% url 'transaction_detail' txid %}?network=testnet">View{% if dividend.txids|length > 1 %} {{ forloop.counter }}{% endif %}</a>{% endfor %}</dd></div>
+    <div><dt>{{ dividend.created_at|date:"F j, Y" }}</dt><dd>{{ dividend.total|amount }} {% evr %} to {{ dividend.holders }} holder{{ dividend.holders|pluralize }}{% for txid in dividend.txids %} <a href="{% url 'transaction_detail' txid %}?network={{ garden.network_mode }}">View{% if dividend.txids|length > 1 %} {{ forloop.counter }}{% endif %}</a>{% endfor %}</dd></div>
 {% endfor %}</dl>{% endif %}

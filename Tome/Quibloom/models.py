@@ -30,7 +30,7 @@ class Garden(models.Model):
     )
 
     network_mode = network_field()
-    title = models.CharField(max_length=60, unique=True)
+    title = models.CharField(max_length=60)
     coin = models.CharField(max_length=32)
     # What players read: 'Spark' for PRACTICE/SPARK.
     coin_name = models.CharField(max_length=32)
@@ -55,6 +55,7 @@ class Garden(models.Model):
 
     class Meta:
         ordering = ('id',)
+        constraints = [models.UniqueConstraint(fields=('network_mode', 'title'), name='quibloom_one_title_per_network')]
 
     def __str__(self):
         return self.title

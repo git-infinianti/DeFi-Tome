@@ -7,6 +7,8 @@ from Quibloom.coin import deliver_paid, refresh_garden
 from Quibloom.dividends import pay_due
 from Quibloom.models import Garden, Order, Quib
 from Quibloom.quibs import burn_departed, leave_unpaid_quibs, settle, visit_absent
+from Settings.networks import site_network
+from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, using_network_mode
 
 
 class Command(BaseCommand):
@@ -16,13 +18,16 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **options):
-        refresh_actions(limit=500)
+        # What was sent is settled on both networks. Time only passes on the one that the site is on.
+        for network in (NETWORK_TESTNET, NETWORK_MAINNET):
+            with using_network_mode(network):
+                refresh_actions(limit=500)
         for garden in Garden.objects.filter(status=Garden.STATUS_SETTING_UP):
             refresh_garden(garden)
         deliver_paid()
         settle()
         uptime.ensure()
-        for garden in Garden.objects.filter(status=Garden.STATUS_OPEN):
+        for garden in Garden.objects.filter(network_mode=site_network(), status=Garden.STATUS_OPEN):
             visit_absent(garden)
         leave_unpaid_quibs(limit=500)
         burned = burn_departed(limit=500)

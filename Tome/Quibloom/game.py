@@ -228,7 +228,7 @@ def _brought_in(quib):
 
 def _now(keeper):
     """The time for the pet. It never goes back, even when the clock of the site is corrected."""
-    return max(uptime.now().timestamp(), keeper.pet['last_time'])
+    return max(uptime.now(keeper.garden.network_mode).timestamp(), keeper.pet['last_time'])
 
 
 # What the site calls
@@ -281,7 +281,7 @@ def reopen(garden):
     """Open a paused game again. The pets go on from where they were."""
     with transaction.atomic():
         if Garden.objects.filter(pk=garden.pk, status=Garden.STATUS_PAUSED).update(status=Garden.STATUS_OPEN):
-            now = uptime.now().timestamp()
+            now = uptime.now(garden.network_mode).timestamp()
             for keeper in _keepers_with_care(garden):
                 _skip_time(keeper, now, 'pause')
     garden.refresh_from_db(fields=['status'])

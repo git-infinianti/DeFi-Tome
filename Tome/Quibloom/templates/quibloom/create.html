@@ -51,7 +51,7 @@
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'quibloom_manage' %}">All games</a></div>
     </div>
-    {% if problem %}<div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>{{ problem }} What you type here is kept when you press the button again.</p></div>
+    {% if problem %}<div class="warning-box" role="alert"><h3>The network can't be reached</h3><p>{{ problem }} What you type here is kept when you press the button again.</p></div>
     {% elif form.is_bound and form.errors or form.details_errors %}<div class="alert alert-error" role="alert">Something needs another look. It is marked below, and nothing was sent.</div>{% endif %}
     {% include "quibloom/_waiting.html" %}
     <form method="post" action="{% url 'quibloom_create' %}" id="quib-create" data-root="{{ issuer.root_name }}" data-upload-url="{% url 'media_upload_image' %}" data-description="{{ followed }}" novalidate>
@@ -67,7 +67,7 @@
             <p class="muted">What players earn and pay with.</p>
             {% if form.coin_choice.errors %}<p class="quib-error" id="id_coin_choice_error">{{ form.coin_choice.errors.0 }}</p>{% endif %}
             <div class="picks quib-coin-choice" role="radiogroup" aria-label="Coin">
-                <label class="pick"><input type="radio" name="coin_choice" value="new" id="coin_new"{% if form.coin_choice.value != 'existing' %} checked{% endif %}><span class="pick-text"><strong>A new coin</strong>Made for this game. Costs 100 test EVR.</span></label>
+                <label class="pick"><input type="radio" name="coin_choice" value="new" id="coin_new"{% if form.coin_choice.value != 'existing' %} checked{% endif %}><span class="pick-text"><strong>A new coin</strong>Made for this game. Costs 100 {% evr %}.</span></label>
                 <label class="pick"><input type="radio" name="coin_choice" value="existing" id="coin_existing"{% if form.coin_choice.value == 'existing' %} checked{% endif %}><span class="pick-text"><strong>A coin you have</strong>Any coin in your wallet, or EVR.</span></label>
             </div>
             <div class="quib-if-new">
@@ -91,7 +91,7 @@
                 <input type="hidden" name="coin" value="{{ form.coin.value|default_if_none:'' }}">
                 <input type="hidden" name="deposit" value="{{ form.deposit.value|default_if_none:'' }}">
                 {% else %}
-                <p class="quib-error">Your wallet has no coins on the test network yet. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>
+                <p class="quib-error">Your wallet has no coins on this network yet. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>
                 {% endif %}
             </div>
         </section>
@@ -125,7 +125,7 @@
                 <div class="quib-field quib-check"><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>
                 {% elif option.kind == 'coin' %}{% include "quibloom/_field.html" with unit="coin" %}
                 {% elif option.kind == 'choice' %}{% include "quibloom/_field.html" with unit="" %}
-                {% elif option.kind == 'evr' %}{% include "quibloom/_field.html" with unit="test EVR" %}
+                {% elif option.kind == 'evr' %}{% evr as evr_unit %}{% include "quibloom/_field.html" with unit=evr_unit %}
                 {% elif option.kind == 'percent' %}{% include "quibloom/_field.html" with unit="%" %}
                 {% else %}{% include "quibloom/_field.html" with unit="" %}{% endif %}
                 {% endfor %}

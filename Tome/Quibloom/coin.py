@@ -152,7 +152,7 @@ def _read_title(value):
     title = ' '.join(str(value or '').split())
     if not 1 <= len(title) <= 60:
         raise PracticeError('Give the game a title of at most 60 characters.')
-    if Garden.objects.filter(title__iexact=title).exists():
+    if Garden.objects.here().filter(title__iexact=title).exists():
         raise PracticeError('There already is a game with that title.')
     return title
 

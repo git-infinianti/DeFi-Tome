@@ -41,6 +41,8 @@ from Practice.chain import (
 )
 from Practice.issuer import holds, require_issuer, treasury_party
 from Practice.models import ChainAction, PracticeIssuer
+from Settings.networks import site_network
+from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import _resolve_burn_address
 
 from . import art, coin, draw, game, proof, upkeep, uptime
@@ -385,35 +387,42 @@ def _undo_upkeep(action):
     Upkeep.objects.filter(pk=payment.pk).update(settled_at=None)
 
 
-@on_its_network
 def leave_unpaid_quibs(garden=None, limit=20):
     """Let quibs leave whose upkeep is unpaid for too long. Returns how many did. burn_departed() does the rest.
 
-    Nobody loses a quib while the fund cannot pay what they earned: it then gets another day.
+    Only on the network that the site is on. Nobody loses a quib while the fund cannot pay what they earned, or
+    while the network cannot be reached or used to pay: it then gets another day.
     """
     # Before anything else, so that time in which the site was off does not count.
     uptime.ensure()
-    gardens = Garden.objects.filter(status=Garden.STATUS_OPEN).select_related('pot')
+    gardens = Garden.objects.filter(network_mode=site_network(), status=Garden.STATUS_OPEN).select_related('pot')
     if garden is not None:
         gardens = gardens.filter(pk=garden.pk)
     left = 0
     for one in gardens:
-        latest = uptime.now().timestamp() - one.rules['upkeep_grace_days'] * DAY
+        latest = uptime.now(one.network_mode).timestamp() - one.rules['upkeep_grace_days'] * DAY
         due = one.quibs.filter(status=Quib.STATUS_PLAYING, paid_until__lte=latest).select_related('keeper__user')
         due = list(due.order_by('paid_until')[:limit - left])
         if not due:
             continue
         try:
-            fund = balance(one.pot.address, one.coin)
-        except PracticeError as exc:
-            logger.warning('The fund of Quibloom game %s could not be read, so no quib leaves: %s', one.pk, exc)
-            continue
+            fund = _fund_that_can_be_used(one)
+        except (PracticeError, BroadcastBlockedError) as exc:
+            logger.warning('Nobody can pay for a quib in Quibloom game %s now, so none leaves: %s', one.pk, exc)
+            fund = None
         left += sum(_let_leave(one, quib, fund) for quib in due)
     return left
 
 
+@on_its_network
+def _fund_that_can_be_used(garden):
+    """What is in the fund. Raises when the network cannot be reached, or nothing may be sent on it."""
+    assert_broadcast_allowed('sendrawtransaction', garden.network_mode)
+    return balance(garden.pot.address, garden.coin)
+
+
 def _let_leave(garden, quib, fund):
-    """Returns whether it left. What it depends on is looked at again under the lock."""
+    """fund: None while nobody can pay. Returns whether it left. What it depends on is looked at again under the lock."""
     user = quib.keeper.user
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)
@@ -422,7 +431,8 @@ def _let_leave(garden, quib, fund):
             return False
         quib = game.current_quib(keeper)
         earned = game.earned(keeper)
-        if keeper.garden.status == Garden.STATUS_OPEN and earned > max(fund, 0) and now >= upkeep.leaves_at(quib):
+        cannot = fund is None or earned > max(fund, 0)
+        if keeper.garden.status == Garden.STATUS_OPEN and cannot and now >= upkeep.leaves_at(quib):
             upkeep.hold(quib, now)
             return False
         return upkeep.leave_unpaid(keeper, quib, now)
@@ -432,16 +442,17 @@ def _let_leave(garden, quib, fund):
 
 def visit_absent(garden, limit=None):
     """Bring the pets of players who are away up to now, so that a pet that left is noticed. Longest unseen first."""
+    if garden.network_mode != site_network():
+        return
     keepers = Keeper.objects.filter(garden=garden).exclude(care_from={}).select_related('user').order_by('updated_at')
     for keeper in list(keepers[:limit]):
         game.visit(garden, keeper.user)
 
 
-@on_its_network
 def burn_departed(garden=None, limit=20):
     """Burn the assets of quibs that left for good. Returns how many were sent.
 
-    Safe to run at any time and by several at once. What cannot be burned now waits, for example
+    On the network of each, also while the site is on the other one. Safe to run at any time and by several at once. What cannot be burned now waits, for example
     while the network asks for a higher fee than was set aside: nobody else pays for it.
     """
     waiting = Quib.objects.filter(status=Quib.STATUS_LEFT).exclude(
@@ -453,19 +464,20 @@ def burn_departed(garden=None, limit=20):
     # In any order, so that those that have to wait do not keep the others waiting too.
     for quib in waiting.order_by('?')[:limit]:
         try:
-            _burn(quib)
+            _burn(quib.garden, quib)
             sent += 1
         except (PracticeError, StorageUnavailable) as exc:
             logger.warning('Quib %s left and could not be burned yet: %s', quib.asset, exc)
     return sent
 
 
-def _burn(quib):
+@on_its_network
+def _burn(garden, quib):
     document = proof.leaving_proof(quib)
     ok, findings = proof.check_leaving(document)
     if not ok:
         raise PracticeError(f'the record does not show that it left: {findings}')
-    garden, user = quib.garden, quib.keeper.user
+    user = quib.keeper.user
     build = VaultTransaction(quib, user_party(user).change)
     if balance(quib.vault.address, EVR) < CRUMB:
         # Without the fee there is no use for the proof yet.
