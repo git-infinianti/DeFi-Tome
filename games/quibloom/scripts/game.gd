@@ -49,6 +49,8 @@ var quib: Dictionary = {}
 var upkeep: Dictionary = {}
 ## What happens to a quib that is not cared for, in the words of the site.
 var burn_rule: String = ""
+## What happens to coins that are paid for items, in the words of the site.
+var pay_rule: String = ""
 ## What the site says about this game. An admin chose it. Amounts of the coin are text, because
 ## a float cannot hold them all.
 var coin: String = ""
@@ -62,6 +64,12 @@ var paused: bool = false
 var earned: String = "0"
 ## What the wallet holds, or "" when nobody knows.
 var wallet: String = ""
+## What the network asks for buying, and the EVR in the wallet for it, or "" when nobody knows.
+var fee: String = ""
+var evr: String = ""
+var evr_name: String = "EVR"
+## What was picked to buy: item id -> how many. Nothing is paid yet.
+var basket: Dictionary[String, int] = {}
 ## Lights caught in a round that can still count today.
 var catches_left: int = 0
 ## The round that the site has begun: seed, width, height and net. Empty while there is none.
@@ -97,6 +105,7 @@ func _ready() -> void:
 	site.answered.connect(_on_answered)
 	site.refresh_asked.connect(fetch)
 	site.wallet_told.connect(_on_wallet_told)
+	site.fee_told.connect(_on_fee_told)
 	site.shown.connect(_on_shown)
 	site.open()
 	var timer := Timer.new()
@@ -220,9 +229,43 @@ static func most(id: String) -> int:
 	return BASIC_MAX if id in BASICS else BAG_MAX
 
 
-## The page around the game sells the items and pays out.
-func open_shop(id := "") -> void:
-	site.tell({"quibloom": "shop", "item": id})
+## How many more of an item fit in the bag.
+func room(id: String) -> int:
+	return maxi(most(id) - held(id), 0)
+
+
+## How many of an item are picked to buy.
+func picked(id: String) -> int:
+	return mini(basket.get(id, 0), room(id))
+
+
+func pick(id: String, count: int) -> void:
+	basket[id] = clampi(count, 0, room(id))
+	changed.emit()
+
+
+## Everything that is picked: item id -> how many.
+func order() -> Dictionary:
+	var items := {}
+	for id: String in prices:
+		if picked(id) > 0:
+			items[id] = picked(id)
+	return items
+
+
+## Asks the page around the game to look in the wallet again.
+func look_in_wallet() -> void:
+	site.tell({"quibloom": "wallet"})
+
+
+## The page around the game takes the payment, and the site asks for the password when it has to.
+func buy() -> void:
+	site.tell({"quibloom": "buy", "items": order()})
+
+
+## The page around the game shows where to receive EVR.
+func receive_evr() -> void:
+	site.tell({"quibloom": "receive"})
 
 
 ## The page around the game shows what a new quib costs, and sells it.
@@ -396,6 +439,7 @@ func _on_lost(action: Dictionary, why: String) -> void:
 func _read_game() -> void:
 	needs_quib = _state.needs_quib
 	burn_rule = _state.burn_rule
+	pay_rule = _state.pay_rule
 	upkeep = _state.upkeep if _state.upkeep else {}
 	_read_quib(_state.quib if _state.quib else {})
 	if is_making():
@@ -437,6 +481,14 @@ func _adopt() -> void:
 
 func _on_wallet_told(amount: String) -> void:
 	wallet = amount
+	changed.emit()
+
+
+func _on_fee_told(asked: String, in_wallet: String, name_of_evr: String) -> void:
+	fee = asked
+	evr = in_wallet
+	if name_of_evr != "":
+		evr_name = name_of_evr
 	changed.emit()
 
 

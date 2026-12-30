@@ -15,6 +15,8 @@ const ITEMS := {  # name, what it does
 	"skip_six": ["Skip 6 hours", "6 hours pass at once. Needs drop as usual."],
 	"skip_day": ["Skip 1 day", "1 day passes at once. Needs drop as usual."],
 }
+const PLACES := 8
+const SATS := 100_000_000
 const FEEL := {"food": "hungry", "joy": "bored", "clean": "messy", "rest": "tired"}
 
 
@@ -97,6 +99,54 @@ static func buy_problem(id: String) -> String:
 ## The wallet is known to hold too little for this item.
 static func too_dear(id: String) -> bool:
 	return Game.wallet != "" and Game.wallet.to_float() < Game.prices[id].to_float()
+
+
+## An amount as text in hundred-millionths, so that nothing is rounded, and back.
+static func sats(amount: String) -> int:
+	return amount.get_slice(".", 0).to_int() * SATS + (amount.get_slice(".", 1).rpad(PLACES, "0").to_int() if "." in amount else 0)
+
+
+static func plain(amount: int) -> String:
+	var part := str(amount % SATS).lpad(PLACES, "0").rstrip("0")
+	return str(amount / SATS) + ("." + part if part != "" else "")
+
+
+static func price_of(id: String, n: int) -> String:
+	return plain(sats(Game.prices[id]) * n)
+
+
+## What everything that is picked costs.
+static func order_total() -> String:
+	var total := 0
+	var items := Game.order()
+	for id: String in items:
+		total += sats(Game.prices[id]) * int(items[id])
+	return plain(total)
+
+
+## In a game whose coin is EVR, the network fee comes out of the same money.
+static func pays_in_evr() -> bool:
+	return Game.coin == Game.evr_name
+
+
+## The wallet is known to hold too little EVR for the network fee.
+static func lacks_fee() -> bool:
+	return Game.fee != "" and Game.evr != "" and sats(Game.evr) < sats(Game.fee)
+
+
+## Why what is picked cannot be paid right now, or "".
+static func pay_problem() -> String:
+	if Game.blocked() != "":
+		return Game.blocked()
+	if Game.wallet == "":
+		return "Your wallet can't be reached right now. Please try again in a moment."
+	if lacks_fee():
+		return "You have %s %s, which is not enough for the network fee." % [Game.evr, Game.evr_name]
+	var costs := sats(order_total()) + (sats(Game.fee) if pays_in_evr() else 0)
+	var short := costs - sats(Game.wallet)
+	if short > 0:
+		return "That is %s more than you have%s." % [coins(plain(short)), ", with the network fee" if pays_in_evr() else ""]
+	return ""
 
 
 ## An amount with its coin: "12.5 Spark".

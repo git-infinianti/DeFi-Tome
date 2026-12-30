@@ -24,7 +24,7 @@
     <div class="warning-box"><h3>Being set up</h3><p>This game opens after the next block, in about a minute.</p></div>
     {% endif %}
 
-    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-evr="{% evr %}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}"{% if garden.coin == 'EVR' %} data-is-evr{% endif %}>
+    <div class="quib-layout" id="quibloom" data-new="{% url 'quibloom_new' garden.pk %}" data-wallet="{% url 'quibloom_wallet' garden.pk %}" data-status="{{ garden.status }}" data-coin="{{ coin }}" data-evr="{% evr %}" data-least="{{ min_collect }}" data-receive="{% url 'recieve_funds' %}">
         <div class="quib-game">
             <iframe id="quib-frame" src="{% url 'quibloom_frame' garden.pk %}" title="Quibloom, the game" allow="autoplay"></iframe>
         </div>
@@ -79,34 +79,8 @@
             </section>
         </div>
 
-        <section class="panel quib-shop" id="shop">
-            <h2>Shop</h2>
-            <p class="muted">{% include "quibloom/_split.html" %}</p>
-            <form method="post" action="{% url 'quibloom_buy' garden.pk %}" id="quib-buy">
-                {% csrf_token %}
-                <ul class="quib-shelf">
-                    {% for item in shelf %}
-                    <li data-item="{{ item.id }}" data-price="{{ item.price }}">
-                        <div class="quib-item">
-                            <label for="{{ item.field }}">{{ item.name }}</label>
-                            <span>{{ item.text }}</span>
-                            <small>In your bag: <span class="quib-have">{{ item.have }}</span> of {{ item.most }}</small>
-                        </div>
-                        <span class="quib-price">{{ item.price|amount }} {{ coin }}</span>
-                        <div class="quib-stepper">
-                            <button type="button" data-step="-1" aria-label="One less: {{ item.name }}">−</button>
-                            <input type="number" id="{{ item.field }}" name="{{ item.field }}" value="0" min="0" max="{{ item.room }}" step="1" inputmode="numeric">
-                            <button type="button" data-step="1" aria-label="One more: {{ item.name }}">+</button>
-                        </div>
-                    </li>
-                    {% endfor %}
-                </ul>
-                <div class="quib-total">
-                    <p><strong>Total: <span id="quib-total">0 {{ coin }}</span></strong><small id="quib-short" role="status"></small><small class="is-fee" data-fee="buy"></small></p>
-                    <button type="submit"{% if garden.status != 'open' %} disabled{% endif %}>Buy</button>
-                </div>
-            </form>
-        </section>
+        {# The bag in the game says what to buy. This sends it. #}
+        <form method="post" action="{% url 'quibloom_buy' garden.pk %}" id="quib-buy" hidden>{% csrf_token %}</form>
     </div>
 
     {% trophies_of user %}

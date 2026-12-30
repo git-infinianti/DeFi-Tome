@@ -68,6 +68,8 @@ func _on_changed() -> void:
 	_update_backdrop()
 	if sheet_open() and sheet is BagSheet:
 		(sheet as BagSheet).refresh()
+	elif sheet_open() and sheet is PaySheet:
+		(sheet as PaySheet).refresh()
 	_refresh_notice()
 
 
@@ -247,7 +249,15 @@ func _open_settings() -> void:
 func _open_bag(missing := "") -> void:
 	var bag := BagSheet.new(_bottom_inset(), missing)
 	bag.skip_asked.connect(_confirm_skip)
+	bag.pay_asked.connect(_open_pay)
 	_put(bag)
+
+
+func _open_pay() -> void:
+	var pay := PaySheet.new(_bottom_inset())
+	pay.back_asked.connect(_open_bag)
+	_put(pay)
+	Game.look_in_wallet()
 
 
 ## Says what the skip will do to this very pet. Losing it is then the player's own choice.

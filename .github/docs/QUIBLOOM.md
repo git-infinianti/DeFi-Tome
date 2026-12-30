@@ -232,7 +232,8 @@ and when it was.
 - **Collecting** is one transaction from the game's fund to the player. It carries the proof, and
   the player pays the fee.
 - **Buying** is one transaction from the player: the chosen part to the network's burn address,
-  the rest to the fund.
+  the rest to the fund. Players pick everything in the bag inside the game, and see the total and the
+  network fee there. The page around the game sends it, and the site asks for the password.
 - **Upkeep** from a wallet is one transaction from the player to the upkeep address of the game. From
   earned coins, where that is possible, nothing is sent: they stay in the fund, and the next payout is
   that much smaller.
