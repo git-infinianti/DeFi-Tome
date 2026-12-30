@@ -159,8 +159,12 @@ class MarketsTests(SharedMarketPageCase):
         buyer = self.order('buy', base='SILVER', price='0.5')
         other = self.order(base='TIN')
         response = self.client.get(reverse('shared_market', args=['silver-evr']))
-        self.assertEqual(response.context['sell_orders'], [cheap, dear])
-        self.assertEqual(response.context['buy_orders'], [buyer])
+        self.assertEqual([row['shared'] for row in response.context['sell_orders']], [cheap, dear])
+        self.assertEqual([row['shared'] for row in response.context['buy_orders']], [buyer])
+        self.assertTemplateUsed(response, 'listings/dex_orderbook.html')
+        self.assertContains(response, '<option value="/listings/shared/silver-evr/" selected>')
+        self.assertContains(response, '<option value="/listings/shared/tin-evr/" >')
+        self.assertNotContains(response, 'Stop loss</button>')
         self.assertContains(response, self.url(cheap))
         self.assertNotContains(response, self.url(other))
 
@@ -170,6 +174,85 @@ class MarketsTests(SharedMarketPageCase):
             self.client.get(reverse('shared_market', args=['gold-evr'])), self.book, fetch_redirect_response=False,
         )
         self.assertRedirects(self.client.get(reverse('shared_market', args=['tin-evr'])), reverse('markets'))
+
+
+class TradeElsewhereTests(SharedMarketPageCase):
+    """The trading page of a market that is only on other sites."""
+
+    def setUp(self):
+        super().setUp()
+        self.cheap = self.order(base='SILVER', price='1', quantity='3')
+        self.order(base='SILVER', price='2')
+        self.high = self.order('buy', base='SILVER', price='0.5')
+        self.page = reverse('shared_market', args=['silver-evr'])
+        self.limit = reverse('shared_market_limit_order', args=['silver-evr'])
+        self.best = reverse('shared_market_best_offer', args=['silver-evr'])
+
+    def test_market_goes_to_the_best_order(self):
+        for side, order in (('buy', self.cheap), ('sell', self.high)):
+            self.assertRedirects(
+                self.client.post(self.best, {'side': side, 'quantity': '1.5'}), f'{self.url(order)}?quantity=1.5',
+            )
+        response = self.client.get(self.url(self.cheap), {'quantity': '1.5'})
+        self.assertContains(response, 'value="1.5"')
+        response = self.client.get(self.url(self.cheap), {'quantity': '5'})
+        self.assertContains(response, 'value="3"')
+        self.assertContains(response, 'The best offer is for 3 SILVER')
+        for wrong in ('x', '-1', '0.001'):
+            self.assertContains(self.client.get(self.url(self.cheap), {'quantity': wrong}), 'value="3"')
+        self.take.assert_not_called()
+
+    def test_market_when_nobody_is_there(self):
+        self.high.delete()
+        self.assertRedirects(self.client.post(self.best, {'side': 'sell', 'quantity': '1'}), self.page)
+
+    def test_an_order_at_ones_own_price_opens_the_market_here(self):
+        def order(user, pair, side, price, quantity):
+            return LimitOrder.objects.create(user=user, trading_pair=pair, side=side, price=price, quantity=quantity)
+        with (
+            patch.object(views, '_create_reserved_limit_order', side_effect=order),
+            patch.object(views, 'record_market_stage_event'), patch.object(views, '_match_order', return_value=''),
+        ):
+            response = self.client.post(self.limit, {'side': 'buy', 'price': '0.7', 'quantity': '2'})
+        pair = TradingPair.objects.get(base_token='SILVER')
+        self.assertRedirects(response, reverse('dex_orderbook', args=[pair.pair_slug]))
+        self.assertEqual((pair.quote_token, pair.is_active, pair.created_by), ('EVR', True, self.ben))
+        self.assertEqual(LimitOrder.objects.get().trading_pair, pair)
+
+    def test_an_order_that_fails_opens_nothing(self):
+        with patch.object(views, '_create_reserved_limit_order', side_effect=ValueError('Not enough EVR.')):
+            response = self.client.post(self.limit, {'side': 'buy', 'price': '0.7', 'quantity': '2'}, follow=True)
+        self.assertRedirects(response, self.page)
+        self.assertContains(response, 'Not enough EVR.')
+        self.assertFalse(TradingPair.objects.filter(base_token='SILVER').exists())
+
+    def test_a_market_an_admin_closed_stays_closed(self):
+        TradingPair.objects.create(base_token='SILVER', quote_token='EVR', network_mode='testnet', is_active=False)
+        self.assertNotContains(self.client.get(self.page), 'data-tab="limit"')
+        with patch.object(views, '_create_reserved_limit_order') as create:
+            self.assertRedirects(self.client.post(self.limit, {'side': 'buy', 'price': '1', 'quantity': '1'}), self.page)
+        create.assert_not_called()
+        self.assertFalse(TradingPair.objects.get(base_token='SILVER').is_active)
+
+    def test_past_prices_from_there_are_in_the_chart(self):
+        with patch.object(views.shared_markets, 'past_prices', return_value=[[100, '1.5']]):
+            response = self.client.get(self.page)
+            self.assertEqual(response.context['chart_trades'], [{'time': 100, 'price': '1.5'}])
+            self.assertContains(response, "This site can't check them")
+            # Never mixed with trades that happened here.
+            OrderExecution.objects.create(trading_pair=self.pair, buyer=self.ann, seller=self.ben, price=2, quantity=1)
+            response = self.client.get(self.book)
+            self.assertEqual([trade['price'] for trade in response.context['chart_trades']], ['2.00000000'])
+            self.assertNotContains(response, "This site can't check them")
+
+    def test_balances(self):
+        with (
+            patch.object(views, 'get_asset_units', return_value=2),
+            patch.object(views, '_fetch_user_token_balance', return_value=(Decimal(2), None)),
+        ):
+            data = self.client.get(reverse('shared_market_balances', args=['silver-evr'])).json()
+        self.assertEqual((data['quote_available_balance'], data['market_buy_capacity']), ('2', '2'))
+        self.assertEqual(self.client.get(reverse('shared_market_balances', args=['lead-evr'])).status_code, 404)
 
 
 class TakeOrderTests(SharedMarketPageCase):

@@ -1303,3 +1303,90 @@ class FoundProblemTests(MakerCase):
             events, _arrived = shared_markets.own_events()
         self.assertFalse(shared_swaps._is_resting('testnet'))
         self.assertIn('SILVER', [json.loads(event['content'])['base'] for event in events])
+
+
+class PastPriceTests(SharedMarketCase):
+    """Past prices travel in notes of their own and are only for the chart."""
+
+    def setUp(self):
+        super().setUp()
+        SharedMarket.objects.create(
+            site=self.site, network_mode='testnet', base_token='GOLD', quote_token='EVR', seen_at=timezone.now(),
+        )
+
+    def note(self, trades, *, age=0, key=None, topic_tag=True, **changes):
+        content = {'v': 1, 'network': 'testnet', 'base': 'GOLD', 'quote': 'EVR', 'trades': trades, **changes}
+        event = nostr.make_event(
+            key or self.key, shared_swaps.KIND_SWAP, json.dumps(content),
+            [['d', 'x'], ['t', shared_markets.TRADES_TOPIC]], int(time.time()) - age,
+        )
+        return event
+
+    def prices(self):
+        return shared_markets.past_prices('testnet', 'GOLD', 'EVR')
+
+    def test_told_once_until_there_is_a_new_trade(self):
+        pair = self.pair()
+        self.assertEqual(shared_markets.own_trade_events()[0], [])
+        for price in (1, 2):
+            OrderExecution.objects.create(trading_pair=pair, buyer=self.ann, seller=self.ben, price=price, quantity=1)
+        events, arrived = shared_markets.own_trade_events()
+        note = shared_markets._parse_trades(events[0]['content'])
+        self.assertEqual([price for _, price in note['trades']], ['1', '2'])
+        self.assertNotIn('ann', events[0]['content'])
+        self.assertNotIn(ADDRESS, events[0]['content'])
+        arrived(set())
+        self.assertEqual(len(shared_markets.own_trade_events()[0]), 1)
+        arrived({events[0]['id']})
+        self.assertEqual(shared_markets.own_trade_events()[0], [])
+        OrderExecution.objects.create(trading_pair=pair, buyer=self.ann, seller=self.ben, price=3, quantity=1)
+        later, = shared_markets.own_trade_events()[0]
+        self.assertGreater(later['created_at'], events[0]['created_at'])
+
+    def test_kept_for_the_market_of_that_site(self):
+        old, new = self.note([[200, '2'], [100, '1.5']], age=60), self.note([[300, '3']])
+        shared_markets.remember_trades([old])
+        self.assertEqual(self.prices(), [[100, '1.5'], [200, '2']])
+        shared_markets.remember_trades([new, old])
+        self.assertEqual(self.prices(), [[300, '3']])
+        shared_markets.remember_trades([self.note([[400, '4']], key=nostr.new_key())])
+        self.assertEqual(self.prices(), [[300, '3']])
+
+    def test_wrong_notes(self):
+        far = int(time.time()) + 9999
+        for name, event in {
+            'text as time': self.note([['100', '1']]), 'future trade': self.note([[far, '1']]),
+            'no price': self.note([[100, '0']]), 'number as price': self.note([[100, 1]]),
+            'script as price': self.note([[100, '</script>']]), 'nested': self.note([[100, ['1']]]),
+            'truth as time': self.note([[True, '1']]), 'not a list': self.note({'a': 1}),
+            'coin that is a list': self.note([[100, '1']], base=['GOLD']), 'other network': self.note([[100, '1']], network='mainnet'),
+            'too many': self.note([[100, '1']] * 501), 'extra field': self.note([[100, '1']], extra=1),
+            'note from the future': self.note([[100, '1']], age=-3600),
+        }.items():
+            with self.subTest(name):
+                shared_markets.remember_trades([event])
+                self.assertEqual(self.prices(), [])
+
+    def test_a_site_that_only_tells_its_latest_price(self):
+        SharedMarket.objects.update(last_price=Decimal('2.5'), last_trade_at=timezone.now())
+        (_, price), = self.prices()
+        self.assertEqual(Decimal(price), Decimal('2.5'))
+
+    def test_a_whole_round(self):
+        event = self.note([[100, '1']])
+        asked = []
+
+        def exchange(_events, filters):
+            asked.extend(filters)
+            return Exchange(events=[event], answered={'wss://relay.invalid'})
+        with patch('Lightning.relays.exchange', exchange):
+            shared_swaps.exchange()
+            cache.delete('shared-swaps-read')
+            shared_swaps.exchange()
+            cache.delete('shared-swaps-read')
+        self.assertEqual(self.prices(), [[100, '1']])
+        first, second = (row for row in asked if row.get('#t') == [shared_markets.TRADES_TOPIC])
+        self.assertGreater(second['since'], first['since'])
+        with patch.object(shared_swaps, 'remember') as remember, patch('Lightning.relays.exchange', exchange):
+            shared_swaps.exchange()
+        remember.assert_called_once_with([])

@@ -1190,6 +1190,13 @@ def _with_shared_orders(orders, shared_orders, side):
 @login_required
 def dex_orderbook(request, pair_slug):
     """Main DEX order book interface"""
+    return _trading_page(request, get_object_or_404(
+        TradingPair, pair_slug=pair_slug, is_active=True, network_mode=get_current_network_mode(),
+    ))
+
+
+def _trading_page(request, selected_pair):
+    """The page of a market. One that is only on other copies of DeFi Tome has a pair that isn't saved."""
     from DeFi import shared_swaps
     from DeFi.models import SwapOffer
 
@@ -1199,11 +1206,13 @@ def dex_orderbook(request, pair_slug):
         is_active=True,
         network_mode=current_network,
     ).order_by('base_token', 'quote_token')
-    selected_pair = get_object_or_404(
-        trading_pairs,
-        pair_slug=pair_slug,
-    )
-    
+    is_here = selected_pair.pk is not None
+    local_names = {(pair.base_token, pair.quote_token) for pair in trading_pairs}
+    other_pairs = [
+        market for market in shared_markets.markets(current_network)
+        if (market.base_token, market.quote_token) not in local_names
+    ]
+
     # Get order book for selected pair
     buy_orders = []
     sell_orders = []
@@ -1223,14 +1232,14 @@ def dex_orderbook(request, pair_slug):
     
     if selected_pair:
         # Get active buy orders (sorted by price descending - highest first)
-        buy_orders = LimitOrder.objects.filter(
+        buy_orders = [] if not is_here else LimitOrder.objects.filter(
             trading_pair=selected_pair,
             side='buy',
             status__in=['pending', 'partial']
         ).order_by('-price')[:ORDER_BOOK_ROWS]
         
         # Get active sell orders (sorted by price ascending - cheapest first)
-        sell_orders = LimitOrder.objects.filter(
+        sell_orders = [] if not is_here else LimitOrder.objects.filter(
             trading_pair=selected_pair,
             side='sell',
             status__in=['pending', 'partial']
@@ -1270,10 +1279,10 @@ def dex_orderbook(request, pair_slug):
                 selected_pair.base_token,
                 selected_pair.network_mode,
             ),
-        )
-        
+        ) if is_here else _best_offer_capacity(selected_pair, shared_orders, quote_available_balance)
+
         # Get recent trades
-        recent_trades = OrderExecution.objects.filter(
+        recent_trades = [] if not is_here else OrderExecution.objects.filter(
             trading_pair=selected_pair
         ).select_related('buyer', 'seller').annotate(
             total_cost=ExpressionWrapper(
@@ -1281,7 +1290,7 @@ def dex_orderbook(request, pair_slug):
                 output_field=DecimalField(max_digits=20, decimal_places=8)
             )
         ).order_by('-created_at')[:20]
-        chart_rows = list(OrderExecution.objects.filter(
+        chart_rows = [] if not is_here else list(OrderExecution.objects.filter(
             trading_pair=selected_pair,
         ).order_by('-created_at').values('created_at', 'price')[:5000])
         chart_trades = [
@@ -1291,10 +1300,28 @@ def dex_orderbook(request, pair_slug):
             }
             for row in reversed(chart_rows)
         ]
+    # Trades here never mix with those that other sites tell about, which nobody can check.
+    has_shared_prices = False
+    if not chart_trades:
+        chart_trades = [
+            {'time': at, 'price': price}
+            for at, price in shared_markets.past_prices(current_network, selected_pair.base_token, selected_pair.quote_token)
+        ]
+        has_shared_prices = bool(chart_trades)
     
     context = {
         'trading_pairs': trading_pairs,
         'selected_pair': selected_pair,
+        'is_here': is_here,
+        'other_pairs': other_pairs,
+        'can_name_price': is_here or _can_open_here(selected_pair),
+        'has_shared_prices': has_shared_prices,
+        'balances_url': reverse('market_pair_balances', args=[selected_pair.pk]) if is_here
+        else reverse('shared_market_balances', args=[selected_pair.pair_slug]),
+        'limit_url': reverse('place_limit_order') if is_here
+        else reverse('shared_market_limit_order', args=[selected_pair.pair_slug]),
+        'market_url': reverse('place_market_order') if is_here
+        else reverse('shared_market_best_offer', args=[selected_pair.pair_slug]),
         'base_amount_step': format(
             amount_quantum_for_units(_get_stored_asset_units(
                 selected_pair.base_token,
@@ -1338,6 +1365,10 @@ def market_pair_balances(request, pair_id):
         is_active=True,
         network_mode=get_current_network_mode(),
     )
+    return _pair_balances(request, trading_pair)
+
+
+def _pair_balances(request, trading_pair):
     base_units = get_asset_units(trading_pair.base_token, trading_pair.network_mode)
     quote_units = get_asset_units(trading_pair.quote_token, trading_pair.network_mode)
     base_live_balance, base_balance_error = _fetch_user_token_balance(
@@ -1383,7 +1414,9 @@ def market_pair_balances(request, pair_id):
                 trading_pair,
                 quote_available=quote_available_balance,
                 base_units=base_units,
-            ),
+            ) if trading_pair.pk else _best_offer_capacity(trading_pair, shared_markets.current_orders(
+                trading_pair.network_mode, trading_pair.base_token, trading_pair.quote_token,
+            ), quote_available_balance, base_units),
         ),
         'balances_are_live': not base_balance_error and not quote_balance_error,
         'balance_error': base_balance_error or quote_balance_error,
@@ -1394,8 +1427,11 @@ def market_pair_balances(request, pair_id):
 @password_required('place this order', recent_ok=True)
 def place_limit_order(request):
     """Place a limit order"""
+    return _place_limit_order(request, request.POST.get('pair_id'))
+
+
+def _place_limit_order(request, pair_id):
     if request.method == 'POST':
-        pair_id = request.POST.get('pair_id')
         side = request.POST.get('side', '').strip().lower()
         price = request.POST.get('price', '').strip()
         quantity = request.POST.get('quantity', '').strip()
@@ -1706,25 +1742,104 @@ def _market_url(network_mode, base_token, quote_token):
     return reverse('shared_market', args=[TradingPair.build_pair_slug(base_token, quote_token)])
 
 
+def _pair_elsewhere(network_mode, slug):
+    """A market that other copies of DeFi Tome have, as a pair that isn't saved here, or None."""
+    market = next((market for market in shared_markets.markets(network_mode) if market.slug == slug), None)
+    return market and TradingPair(
+        base_token=market.base_token, quote_token=market.quote_token, network_mode=network_mode, pair_slug=market.slug,
+    )
+
+
+def _can_open_here(pair):
+    """Whether an order can be the first one of this market here. Not if an admin closed it, or it exists the other way round."""
+    return _is_marketable_token_asset(pair.base_token) and (
+        pair.quote_token == MARKET_QUOTE_TOKEN or _is_marketable_token_asset(pair.quote_token)
+    ) and not TradingPair.objects.filter(
+        network_mode=pair.network_mode, pair_key=TradingPair.build_pair_key(pair.base_token, pair.quote_token),
+    ).exists()
+
+
+def _best_offer_capacity(pair, orders, quote_available, base_units=None):
+    """How much one trade with the cheapest seller on another site can buy."""
+    cheapest = min((order for order in orders if order.side == 'sell'), key=lambda order: order.price, default=None)
+    if cheapest is None:
+        return Decimal('0')
+    if base_units is None:
+        base_units = _get_stored_asset_units(pair.base_token, pair.network_mode)
+    return min(cheapest.quantity, quote_available / cheapest.price).quantize(
+        amount_quantum_for_units(base_units), rounding=ROUND_DOWN,
+    )
+
+
+def _gone_elsewhere(request):
+    messages.info(request, 'Nobody on another site is trading this coin right now.')
+    return redirect('markets')
+
+
 @login_required
 def shared_market(request, slug):
-    """A market that only exists on other copies of DeFi Tome."""
-    network_mode = get_current_network_mode()
-    market = next((market for market in shared_markets.markets(network_mode) if market.slug == slug), None)
-    if market is None:
-        messages.info(request, 'Nobody on another site is trading this coin right now.')
-        return redirect('markets')
-    local = _local_market(network_mode, market.base_token, market.quote_token)
+    """A market that only exists on other copies of DeFi Tome. It looks and works like one on this site."""
+    pair = _pair_elsewhere(get_current_network_mode(), slug)
+    if pair is None:
+        return _gone_elsewhere(request)
+    local = _local_market(pair.network_mode, pair.base_token, pair.quote_token)
     if local:
         return redirect('dex_orderbook', pair_slug=local.pair_slug)
-    orders = list(shared_markets.current_orders(network_mode, market.base_token, market.quote_token))
-    return render(request, 'listings/shared_market.html', {
-        'market': market,
-        'sell_orders': sorted((order for order in orders if order.side == 'sell'), key=lambda order: order.price),
-        'buy_orders': sorted(
-            (order for order in orders if order.side == 'buy'), key=lambda order: order.price, reverse=True,
-        ),
-    })
+    return _trading_page(request, pair)
+
+
+@login_required
+def shared_market_balances(request, slug):
+    pair = _pair_elsewhere(get_current_network_mode(), slug)
+    if pair is None:
+        return JsonResponse({'error': 'This market is gone.'}, status=404)
+    return _pair_balances(request, pair)
+
+
+@login_required
+@require_POST
+@password_required('place this order', recent_ok=True)
+def shared_market_limit_order(request, slug):
+    """An order at one's own price in a market from another site. It opens the market here, and other sites see the order."""
+    pair = _pair_elsewhere(get_current_network_mode(), slug)
+    if pair is None:
+        return _gone_elsewhere(request)
+    local = _local_market(pair.network_mode, pair.base_token, pair.quote_token)
+    if local:
+        return _place_limit_order(request, local.pk)
+    if not _can_open_here(pair):
+        messages.error(request, 'This site has closed this market, so you can only pick one of the orders shown.')
+        return redirect('shared_market', slug=slug)
+    try:
+        with transaction.atomic():
+            pair.created_by = request.user
+            pair.save()
+    except IntegrityError:  # somebody else was faster
+        messages.info(request, 'This market has just opened here. Please place your order again.')
+        return redirect('shared_market', slug=slug)
+    response = _place_limit_order(request, pair.pk)
+    # Without an order there is no reason to have it here.
+    empty, _ = TradingPair.objects.filter(pk=pair.pk, limit_orders=None, market_orders=None, stop_loss_orders=None).delete()
+    return redirect('shared_market', slug=slug) if empty else response
+
+
+@login_required
+@require_POST
+def shared_market_best_offer(request, slug):
+    """Go to the best order on another site. Nothing is agreed before the person has seen the whole trade."""
+    pair = _pair_elsewhere(get_current_network_mode(), slug)
+    if pair is None:
+        return _gone_elsewhere(request)
+    is_buying = request.POST.get('side') != 'sell'
+    orders = [
+        order for order in shared_markets.current_orders(pair.network_mode, pair.base_token, pair.quote_token)
+        if order.side == ('sell' if is_buying else 'buy')
+    ]
+    if not orders:
+        messages.info(request, 'Nobody is selling right now.' if is_buying else 'Nobody is buying right now.')
+        return redirect('shared_market', slug=slug)
+    best = (min if is_buying else max)(orders, key=lambda order: order.price)
+    return redirect(f'{reverse("take_shared_order", args=[best.pk])}?{urlencode({"quantity": request.POST.get("quantity", "")})}')
 
 
 def _shared_order_terms(order):
@@ -1764,6 +1879,17 @@ def take_shared_order(request, order_id):
                 return redirect('my_orders')
         except (ValueError, shared_swaps.SharedSwapError) as exc:
             messages.error(request, str(exc))
+    elif request.GET.get('quantity'):
+        # From the trading page, where people name an amount before they see how much this order has.
+        try:
+            wanted = normalize_amount_for_asset(
+                request.GET['quantity'], order.base_token, network_mode, field_label='amount', strict=True,
+            )
+            if wanted > quantity:
+                messages.info(request, f'The best offer is for {_format_asset_amount(quantity)} {order.base_token}. For more, take the next one afterwards.')
+            quantity = min(wanted, quantity)
+        except (ValueError, InvalidOperation) as exc:
+            messages.error(request, str(exc) if isinstance(exc, ValueError) else 'Invalid amount specified.')
     return render(request, 'listings/shared_order.html', {
         'order': order,
         'terms': _shared_order_terms(order),

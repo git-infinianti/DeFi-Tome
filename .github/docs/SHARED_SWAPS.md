@@ -32,7 +32,7 @@ while at least one relay that both use works. Without the setting, all use the s
 | Item for EVR or a coin | Yes, on copies that are on the same network | Yes |
 | Anything for test bitcoin, if the seller allows it | Yes, on Testnet | Yes, see [LIGHTNING.md](LIGHTNING.md) |
 | Open limit orders, to buy and to sell | Yes, the best 40 of each side of a market | Yes, all of it or a part |
-| Markets and their latest price | Yes | |
+| Markets, their latest price and the last 500 prices for the chart | Yes | |
 | Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies), if it has a public address |
 | Quibloom games and Hold'em tables that wait for players | Yes | On the site that opened it, with an account there, if it has a public address |
 | Stop-loss orders | No | No |
@@ -40,6 +40,11 @@ while at least one relay that both use works. Without the setting, all use the s
 
 An order from another copy is filled by picking it. Limit, market and stop-loss orders are only matched with
 orders on the same site, because a site can't promise an answer for another one.
+
+A market that is only on other copies has the same trading page as one here. There, **Market** leads to the
+best order, which is filled after the person has seen the whole trade. **Limit** opens the market on this site
+with the person's own order, which the other copies then show. A market that an admin closed here stays closed.
+Past prices come from the site with the market. Nobody can check them, so they are only used for the chart.
 
 While an item is up for swap, it waits at an address of the site that was made for this offer alone, with
 1 EVR for network fees. An offer on the relay names the item, the price, the end date and that address, never a

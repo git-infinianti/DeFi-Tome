@@ -93,6 +93,23 @@ def main():
             }
         return found
 
+    def chart(base, quote):
+        """The prices in the chart on the page of a market that is only elsewhere."""
+        page = client.get(reverse('shared_market', args=[f'{base}-{quote}'.lower()])).content.decode()
+        return [plain(trade['price']) for trade in json.loads(re.search('id="chart-trades-data"[^>]*>(.*?)</script>', page)[1])]
+
+    def go_to_best_offer(base, quote, side, quantity):
+        """Name an amount on the trading page: where that leads, and the amount filled in there."""
+        url = reverse('shared_market_best_offer', args=[f'{base}-{quote}'.lower()])
+        page = client.post(url, {'side': side, 'quantity': quantity}, follow=True).content.decode()
+        price = re.search(r'Price for one</span><span class="detail-value">([\d.]+) ', page)[1]
+        return [plain(price), plain(re.search('name="quantity" value="([^"]+)"', page)[1])]
+
+    def name_price(base, quote, side, price, quantity):
+        """The first order of a market that was only elsewhere."""
+        url = reverse('shared_market_limit_order', args=[f'{base}-{quote}'.lower()])
+        return said(client.post(url, {'side': side, 'price': price, 'quantity': quantity}))
+
     def take_order(base, quote, side, quantity):
         """Fill (part of) the only order on one side of a market, the way a person does it on the page."""
         [order] = shared_markets.current_orders(MODE, base, quote).filter(side=side)
@@ -155,6 +172,7 @@ def main():
         'open_table': open_table, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,
+        'chart': chart, 'go_to_best_offer': go_to_best_offer, 'name_price': name_price,
         'look_markets': look_markets, 'take_order': take_order, 'market_state': market_state, 'withdraw': withdraw,
     }
     for line in sys.stdin:

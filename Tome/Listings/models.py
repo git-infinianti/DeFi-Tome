@@ -465,6 +465,9 @@ class SharedMarket(models.Model):
     last_txid = models.CharField(max_length=64, blank=True)
     last_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
     last_trade_at = models.DateTimeField(null=True, blank=True)
+    # [second, price] of each trade there, oldest first, for the chart. Only what that site says.
+    trades = models.JSONField(default=list)
+    trades_at = models.DateTimeField(null=True, blank=True)
     is_open = models.BooleanField(default=True)
     seen_at = models.DateTimeField(db_index=True)
 
