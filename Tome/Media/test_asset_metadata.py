@@ -164,7 +164,7 @@ class AssetMetadataDisplayTests(TestCase):
 
     @patch('Media.asset_metadata.PublicIPFSGatewayResolver.download_json')
     @patch('Media.asset_metadata.KuboAPIUploader.download_json', side_effect=ValueError('offline'))
-    @patch('Explorer.views._rpc_call', return_value={
+    @patch('Explorer.chain.rpc_call', return_value={
         'name': 'LEMONADE', 'amount': 100, 'units': 0, 'reissuable': 1, 'ipfs_hash': 'QmMeta',
     })
     def test_explorer_shows_every_field(self, _mock_rpc, _mock_kubo, mock_gateway):
@@ -183,13 +183,13 @@ class AssetMetadataDisplayTests(TestCase):
         self.assertNotContains(response, '<script>x</script>')
         self.assertContains(response, 'including the contract signature')
 
-    @patch('Explorer.views._rpc_call', return_value=None)
+    @patch('Explorer.chain.rpc_call', return_value=None)
     def test_unknown_unique_asset_is_reported(self, mock_rpc):
         response = self.client.get(reverse('explorer_asset_detail', args=['ART/SUB#001']))
         self.assertContains(response, 'No asset named ART/SUB#001', status_code=404)
-        mock_rpc.assert_called_once_with('getassetdata', 'ART/SUB#001')
+        mock_rpc.assert_any_call('getassetdata', 'ART/SUB#001')
 
-    @patch('Explorer.views._rpc_call', return_value={'name': 'LEMONADE'})
+    @patch('Explorer.chain.rpc_call', return_value={'name': 'LEMONADE'})
     def test_explorer_search_finds_assets(self, _mock_rpc):
         response = self.client.get(reverse('explorer'), {'search': 'LEMONADE'})
         self.assertRedirects(response, reverse('explorer_asset_detail', args=['LEMONADE']), fetch_redirect_response=False)

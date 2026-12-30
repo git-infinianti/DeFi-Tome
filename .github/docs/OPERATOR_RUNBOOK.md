@@ -54,13 +54,16 @@ server=1
 txindex=1
 assetindex=1
 addressindex=1
+spentindex=1
 rpcbind=127.0.0.1
 rpcallowip=127.0.0.1
 rpcuser=<user>
 rpcpassword=<long random password>
 ```
 
-Turning on an index for an existing node needs a reindex. Never expose the RPC
+Turning on an index for an existing node needs a reindex. The explorer works without
+`spentindex`, only slower, because it then looks up every coin a transaction uses. It needs
+the other three, and says on the page which one is missing. Never expose the RPC
 port: private keys are sent over it when a transaction is signed. The site
 uses only the nodes in the `RPC_MAINNET_` and `RPC_TESTNET_` settings. There is no public
 server to fall back on, so a network without a running node shows no live data.

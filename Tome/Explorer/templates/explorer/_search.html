@@ -1,0 +1,8 @@
+{% load explorer_tags %}
+<form class="explorer-search" method="get" action="{% url 'explorer' %}" role="search" data-suggest="{% url 'explorer_suggest' %}">
+    {% if network %}<input type="hidden" name="network" value="{{ network }}">{% endif %}
+    <input type="search" name="search" value="{{ searched|default:'' }}" placeholder="Paste or type anything" aria-label="Search the explorer" aria-describedby="search-hint" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    <button type="submit" class="search-button">Look up</button>
+    <ul class="explorer-names" hidden></ul>
+</form>
+<p class="explorer-hint" id="search-hint">Works with an asset name, an address, a transaction ID or a block number.</p>

@@ -1,0 +1,54 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize site_tags %}
+{% block title %}Network{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>The {{ shown_network }} network</h1>
+    <p class="lead">How busy Evrmore is and how well this site's own node follows it.</p>
+</div></div>
+{% if status.behind > 5 %}
+<div class="verdict is-waiting"><strong>The node is still catching up</strong><span>{{ status.behind|intcomma }} blocks to go.</span></div>
+{% elif is_quiet %}
+<div class="verdict is-waiting"><strong>No new block for a while</strong><span>The last one was added {{ tip_time|ago }}. The node may have lost its connection.</span></div>
+{% else %}
+<div class="verdict"><strong>The node is up to date</strong><span>Its last block was added {{ tip_time|ago }}.</span></div>
+{% endif %}
+{% if details.warnings %}<p class="alert">The node warns: {{ details.warnings }}</p>{% endif %}
+
+<div class="explorer-stats">
+    <div class="stat-card"><div class="stat-label">Blocks</div><div class="stat-value">{{ status.height|intcomma }}</div></div>
+    {% if pulse.total %}<div class="stat-card"><div class="stat-label">Transactions ever</div><div class="stat-value">{{ pulse.total|intcomma }}</div></div>{% endif %}
+    <div class="stat-card"><div class="stat-label">Waiting</div><div class="stat-value">{{ details.waiting|default_if_none:"Not known" }}</div></div>
+    <div class="stat-card"><div class="stat-label">Computing power</div><div class="stat-value">{{ details.hashrate|hashrate }}</div></div>
+    <div class="stat-card"><div class="stat-label">Difficulty</div><div class="stat-value">{{ status.difficulty|difficulty }}</div></div>
+    <div class="stat-card"><div class="stat-label">Connected to</div><div class="stat-value">{{ details.connections|default_if_none:"?" }} node{{ details.connections|pluralize }}</div></div>
+</div>
+
+{% if charts %}
+<h2>Over time</h2>
+<p class="muted">Each column covers {{ pulse.span|intcomma }} block{{ pulse.span|pluralize }}{% if pulse.span == 1440 %}, about a day{% endif %}.</p>
+<div class="explorer-columns">
+{% for chart in charts %}
+<figure class="card chart">
+    <figcaption><div><strong>{{ chart.title }}</strong><span>{{ chart.note }}</span></div><span>Highest {{ chart.highest }}</span></figcaption>
+    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="group" aria-label="{{ chart.title }}">
+        {% for bar in chart.bars %}<g tabindex="0" role="img" data-tip="{{ bar.words }} until {{ bar.time|unix_time|date:'M j, H:i' }} UTC (blocks {{ bar.from_height|intcomma }} to {{ bar.height|intcomma }})" aria-label="{{ bar.words }} until {{ bar.time|unix_time|date:'M j, H:i' }} UTC"><rect class="slot" x="{{ bar.slot_x }}" y="0" width="{{ bar.slot_width }}" height="{{ chart.height }}"/><rect class="bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.tall }}" rx="2"/></g>{% endfor %}
+    </svg>
+    <div class="chart-ends"><span>{{ chart.first|unix_time|date:"M j" }}</span><span>{{ chart.last|unix_time|date:"M j" }}</span></div>
+    <p class="chart-tip">Point at or tap a column for its number.</p>
+</figure>
+{% endfor %}
+</div>
+<details class="explain"><summary>The same numbers as a table</summary><div><div class="table-wrap"><table>
+    <thead><tr><th>Until</th><th>Blocks</th><th>Payments</th><th>Difficulty</th><th>Seconds per block</th></tr></thead>
+    <tbody>{% for row in pulse.rows reversed %}<tr><td>{{ row.time|unix_time|date:"M j, Y, H:i" }}</td><td><a href="{% look 'block_detail' row.height %}">{{ row.height|intcomma }}</a></td><td>{{ row.payments|intcomma }}</td><td>{{ row.difficulty|difficulty }}</td><td>{{ row.block_seconds|floatformat:0 }}</td></tr>{% endfor %}</tbody>
+</table></div></div></details>
+{% endif %}
+
+<div class="card"><h2>This site's node</h2><dl class="facts">
+    <div><dt>Software</dt><dd>{{ details.version|default:"Not known" }}</dd></div>
+    {% if details.relay_fee %}<div><dt>Lowest fee it passes on</dt><dd>{{ details.relay_fee }} EVR for each 1,000 bytes</dd></div>{% endif %}
+    {% if status.size_on_disk %}<div><dt>Size of the whole record</dt><dd>{{ status.size_on_disk|filesizeformat }}</dd></div>{% endif %}
+    {% if details.peer_versions %}<div><dt>Software of the nodes it is connected to</dt><dd>{% for name, count in details.peer_versions %}{{ name }}: {{ count }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}
+</dl></div>
+{% endblock %}

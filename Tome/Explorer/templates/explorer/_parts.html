@@ -1,0 +1,17 @@
+{% load explorer_tags humanize %}
+<h3>Coins used ({{ transaction.input_count|intcomma }})</h3>
+<div class="table-wrap"><table>
+    <thead><tr><th>From</th><th>Amount</th><th>Made in</th></tr></thead>
+    <tbody>{% for part in inputs %}
+    <tr>{% if part.coinbase %}<td colspan="2">New coins for the miner</td><td class="ref">{{ part.coinbase|truncatechars:60 }}</td>{% else %}<td>{% address part.address %}</td><td>{% if part.coin %}{% coins part.coin part.sats %}{% else %}Not known{% endif %}</td><td><a class="ref" href="{% look 'transaction_detail' part.txid %}">{{ part.txid|short }}</a> #{{ part.vout }}</td>{% endif %}</tr>
+    {% empty %}<tr><td colspan="3">Too many to look up here.</td></tr>{% endfor %}</tbody>
+</table></div>
+<h3>Coins made ({{ output_count|intcomma }})</h3>
+<div class="table-wrap"><table>
+    <thead><tr><th>#</th><th>To</th><th>Amount</th><th>Kind</th></tr></thead>
+    <tbody>{% for part in outputs %}
+    <tr><td>{{ part.index }}</td><td>{% if part.burn %}Destroyed: {{ part.burn }}{% else %}{% address part.address %}{% for more in part.other_addresses %}, {% address more %}{% endfor %}{% endif %}</td><td>{% if part.sats %}{% coins part.coin part.sats %}{% endif %}</td>
+    <td>{{ part.kind_label }}{% if part.spent_in %}<br><a href="{% look 'transaction_detail' part.spent_in %}">Used again later</a>{% endif %}{% if part.message %}<br>Message file: <span class="ref">{{ part.message }}</span>{% endif %}<details><summary>Script</summary><pre class="script">{{ part.script|truncatechars:4000 }}</pre></details></td></tr>
+    {% endfor %}</tbody>
+</table></div>
+{% if output_count > parts_shown or transaction.input_count > parts_shown %}<p class="muted">Only the first {{ parts_shown }} of each are listed.</p>{% endif %}

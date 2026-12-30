@@ -1,0 +1,15 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags %}
+{% block title %}Data for other programs{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Data for other programs</h1>
+    <p class="lead">These addresses answer with JSON. They need no key and only read. Amounts are texts in whole coins, so nothing gets rounded.</p>
+</div></div>
+<div class="table-wrap"><table>
+    <thead><tr><th>Address</th><th>What it gives</th></tr></thead>
+    <tbody>{% for path, about in endpoints %}<tr><td><code>{{ path }}</code></td><td>{{ about }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p>Add <code>?network=mainnet</code> or <code>?network=testnet</code> to choose a network. Without it you get the one the site is on. Each visitor can ask {{ limit }} times a minute.</p>
+<p>When something goes wrong, the answer is <code>{"error": "..."}</code> with status 404 when it does not exist, 429 when you ask too often, or 503 when the node does not answer.</p>
+{% endblock %}

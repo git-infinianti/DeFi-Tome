@@ -1,139 +1,100 @@
-{% extends "site/base.html" %}
-{% load site_tags %}
-
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize site_tags %}
 {% block title %}{{ asset_name }}{% endblock %}
+{% block page %}
+<div class="breadcrumb"><a href="{% look 'explorer_assets' %}">Assets</a> / {{ asset_name }}</div>
+<div class="page-head"><div>
+    <h1>{{ asset_name }}</h1>
+    <p class="lead">{{ asset_kind.label }}. {{ asset_kind.about }}</p>
+</div></div>
 
-{% block styles %}
-<style>
-    .card {
-        padding: 2rem;
-        margin-bottom: 2rem;
-    }
+{% if error_message %}
+<div class="error-message">{{ error_message }}</div>
+{% if similar %}<div class="card"><h2>Did you mean one of these?</h2><ul class="names">{% for name in similar %}<li><a href="{% look 'explorer_asset_detail' name %}">{{ name }}</a></li>{% endfor %}</ul></div>{% endif %}
+{% else %}
+{% if is_frozen %}<p class="alert">Its issuer has frozen it. Nobody can send it until that is lifted.</p>{% endif %}
+{% if is_control %}<p class="alert">This is the key to <a href="{% look 'explorer_asset_detail' main_name %}">{{ main_name }}</a>, not the asset itself.</p>{% endif %}
 
-    .card-title {
-        font-size: 1.25rem;
-        font-weight: 600;
-        color: var(--app-text);
-        margin-bottom: 1.5rem;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid var(--app-line);
-    }
+<div class="explorer-stats">
+    <div class="stat-card"><div class="stat-label">How many exist</div><div class="stat-value">{{ supply|sats }}</div></div>
+    <div class="stat-card"><div class="stat-label">Held by</div><div class="stat-value">{% if holder_count %}{{ holder_count|intcomma }} address{{ holder_count|pluralize:"es" }}{% else %}Not known{% endif %}</div></div>
+    <div class="stat-card"><div class="stat-label">More can be made</div><div class="stat-value">{% if is_control %}No{% else %}{{ asset.reissuable|yesno:"Yes,No" }}{% endif %}</div></div>
+    <div class="stat-card"><div class="stat-label">Made</div><div class="stat-value">{% if born_time %}{{ born_time|unix_time|date:"M j, Y" }}{% else %}Not known{% endif %}</div></div>
+</div>
 
-    .detail-grid {
-        display: grid;
-        gap: 1.5rem;
-    }
+{% if not is_control %}
+<div class="card">
+    <h2>What the creator says</h2>
+    {% if asset_metadata %}{% include "media/asset_metadata.html" %}
+    {% elif metadata_error %}<p class="muted">{{ metadata_error }}</p>
+    {% else %}<p class="muted">The creator did not attach any details.</p>{% endif %}
+</div>
+{% endif %}
 
-    .detail-item {
-        display: grid;
-        grid-template-columns: 200px 1fr;
-        gap: 1rem;
-        align-items: start;
-    }
+<div class="card">
+    <h2>What the blockchain records</h2>
+    <dl class="facts">
+        {% if born_txid %}<div><dt>Made in</dt><dd><a class="ref" href="{% look 'transaction_detail' born_txid %}">{{ born_txid|short }}</a>, block <a href="{% look 'block_detail' born_height %}">{{ born_height|intcomma }}</a></dd></div>
+        {% elif born_height is not None %}<div><dt>Made in</dt><dd>Block <a href="{% look 'block_detail' born_height %}">{{ born_height|intcomma }}</a></dd></div>{% endif %}
+        {% if parent %}<div><dt>Belongs to</dt><dd><a href="{% look 'explorer_asset_detail' parent %}">{{ parent }}</a></dd></div>{% endif %}
+        {% if controller %}<div><dt>Run by</dt><dd>{% address controller %}<small class="muted">Holds the control token <a href="{% look 'explorer_asset_detail' main_name|add:'!' %}">{{ main_name }}!</a></small></dd></div>{% endif %}
+        {% if not is_control %}<div><dt>Decimal places</dt><dd>{{ asset.units }}<small class="muted">{% if asset.units %}One can be split into smaller parts.{% else %}Only whole ones can be sent.{% endif %}</small></dd></div>{% endif %}
+        {% if verifier %}<div><dt>Who can hold it</dt><dd class="ref">{{ verifier }}<small class="muted">{% if verifier == 'true' %}Anyone.{% else %}Only addresses with these tags.{% endif %}</small></dd></div>{% endif %}
+        {% if metadata_cid %}<div><dt>Details file (IPFS)</dt><dd class="ref">{{ metadata_cid }}</dd></div>{% endif %}
+    </dl>
+</div>
 
-    .detail-label {
-        font-weight: 600;
-        color: var(--app-muted);
-    }
+{% if holders %}
+<section id="holders">
+    <div class="section-head"><h2>Who holds it</h2><span class="muted">{{ holder_count|intcomma }} address{{ holder_count|pluralize:"es" }}</span></div>
+    <div class="table-wrap"><table>
+        <thead><tr><th>#</th><th>Address</th><th>Amount</th><th>Share</th></tr></thead>
+        <tbody>{% for holder in holders %}
+        <tr><td>{{ holder.place }}</td><td>{% address holder.address %}{% if holder.burn %} <span class="badge">Destroyed</span>{% endif %}</td><td>{{ holder.sats|sats }}</td><td>{{ holder.share|floatformat:"-2" }}%<span class="share-bar" aria-hidden="true"><i style="width:{{ holder.share|floatformat:'1u' }}%"></i></span></td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% if show_all_holders %}{% include "explorer/_pager.html" with page_obj=holders_page name='holders' %}
+    {% elif holders_page.has_next %}<p><a class="btn" href="{% page_link 1 'holders' %}#holders">See more holders</a></p>{% endif %}
+</section>
+{% endif %}
 
-    .detail-value {
-        color: var(--app-text-secondary);
-        word-break: break-all;
-    }
+{% if is_tag %}
+<div class="card"><h2>Addresses with this tag</h2>
+    {% if tagged %}<ul class="names">{% for each in tagged %}<li>{% address each %}</li>{% endfor %}</ul>{% if tagged_count > 50 %}<p class="muted">The first 50 of {{ tagged_count|intcomma }}.</p>{% endif %}
+    {% else %}<p class="muted">No address has it.</p>{% endif %}
+</div>
+{% endif %}
 
-    .detail-value.mono {
-        font-family: var(--app-mono);
-        font-size: 0.9rem;
-        background: var(--app-input);
-        padding: 0.5rem;
-        border-radius: var(--app-radius-sm);
-    }
+{% if family %}
+<div class="card"><h2>Also made under this name</h2>
+    <ul class="names">{% for each in family %}<li><a href="{% look 'explorer_asset_detail' each.name %}">{{ each.name }}</a></li>{% endfor %}</ul>
+    {% if family_count > family|length %}<p><a href="{% look 'explorer_assets' sort='name' q=main_name %}">See all {{ family_count|intcomma }}</a></p>{% endif %}
+</div>
+{% endif %}
 
-    .detail-value a {
-        color: var(--app-accent);
-        text-decoration: none;
-    }
+{% if moves %}
+<div class="section-head"><h2>Latest moves</h2></div>
+<ul class="moves">{% for row in moves %}
+    <li><span class="what">{% for holder, changes in row.by_address.items %}{% if forloop.counter <= 3 %}{% address holder %} {% for coin, change in changes.items %}<span class="{% if change > 0 %}is-in{% else %}is-out{% endif %}">{% if change > 0 %}+{% elif change < 0 %}−{% else %}kept its {% endif %}{{ change|size|sats }}</span>{% endfor %}{% if not forloop.last %}<br>{% endif %}{% endif %}{% endfor %}</span><span class="when">{{ row.time|ago }}</span><span class="who"><a class="ref" href="{% look 'transaction_detail' row.txid %}">{{ row.txid|short }}</a></span></li>
+{% endfor %}</ul>
+<p class="muted">These are the newest moves of the addresses that hold it now.</p>
+{% endif %}
+{% endif %}
 
-    @media (max-width: 760px) {
-        .detail-item {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 0.25rem;
-        }
-    }
-</style>
-{% endblock %}
-
-{% block content %}
-    <div class="container">
-        <div class="breadcrumb">
-            <a href="{% url 'explorer' %}">Explorer</a> / Asset
-        </div>
-
-        <div class="page-head">
-            <div>
-                <h1>{{ asset_name }}</h1>
-                <p class="lead">A coin or item recorded on the blockchain, and what its creator says about it.</p>
-            </div>
-        </div>
-
-        {% if shown_network %}
-        <p class="alert">This is what {{ shown_network }} records. The site itself is on {{ user_network_display }}.</p>
-        {% endif %}
-
-        {% if error_message %}
-        <div class="error-message">{{ error_message }}</div>
-        {% else %}
-        <div class="card">
-            <h2 class="card-title">What the blockchain records</h2>
-            <div class="detail-grid">
-                <div class="detail-item">
-                    <div class="detail-label">How many exist</div>
-                    <div class="detail-value">{{ asset.amount|amount }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Decimal places</div>
-                    <div class="detail-value">{{ asset.units }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">More can be made</div>
-                    <div class="detail-value">{{ asset.reissuable|yesno:"Yes,No" }}</div>
-                </div>
-                {% if metadata_cid %}
-                <div class="detail-item">
-                    <div class="detail-label">Details file (IPFS)</div>
-                    <div class="detail-value mono">{{ metadata_cid }}</div>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-
-        <div class="card">
-            <h2 class="card-title">What the creator says</h2>
-            {% if asset_metadata %}
-                {% include "media/asset_metadata.html" %}
-            {% elif metadata_error %}
-                <p class="muted">{{ metadata_error }}</p>
-            {% else %}
-                <p class="muted">The creator did not attach any details.</p>
-            {% endif %}
-        </div>
-        {% endif %}
-
-        {% if lightning_listing or lightning_can_sell %}
-        <div class="card">
-            <h2 class="card-title">Buy with Bitcoin</h2>
-            {% if lightning_listing %}
-            <p>For sale here from <strong>{{ lightning_listing.price_sats|amount }} sats</strong> each. A sat is a tiny part of a bitcoin. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}These are test coins, without real value.{% endif %}</p>
-            {% else %}
-            <p>You have this, and nobody is selling it for Bitcoin yet. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}These are test coins, without real value.{% endif %}</p>
-            {% endif %}
-            <div class="actions">
-                {% if lightning_listing %}<a class="btn btn-primary" href="{% url 'lightning_offer' lightning_listing.token %}">Buy with Bitcoin</a>{% endif %}
-                {% if lightning_can_sell %}<a class="btn btn-secondary" href="{% url 'lightning_sell' %}?asset={{ lightning_asset|urlencode:"" }}">Sell for Bitcoin</a>{% endif %}
-            </div>
-        </div>
-        {% endif %}
-
-        {% if announcing_asset %}{% include "announcements/asset_section.html" %}{% endif %}
+{% if lightning_listing or lightning_can_sell %}
+<div class="card">
+    <h2>Buy with Bitcoin</h2>
+    {% if lightning_listing %}
+    <p>For sale here from <strong>{{ lightning_listing.price_sats|amount }} sats</strong> each. A sat is a tiny part of a bitcoin. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}These are test coins, without real value.{% endif %}</p>
+    {% else %}
+    <p>You have this, and nobody is selling it for Bitcoin yet. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}These are test coins, without real value.{% endif %}</p>
+    {% endif %}
+    <div class="actions">
+        {% if lightning_listing %}<a class="btn btn-primary" href="{% url 'lightning_offer' lightning_listing.token %}">Buy with Bitcoin</a>{% endif %}
+        {% if lightning_can_sell %}<a class="btn btn-secondary" href="{% url 'lightning_sell' %}?asset={{ lightning_asset|urlencode:"" }}">Sell for Bitcoin</a>{% endif %}
     </div>
+</div>
+{% endif %}
+{% if announcing_asset %}{% include "announcements/asset_section.html" %}{% endif %}
+{% if asset %}<p><a href="{% url 'explorer_api_asset' %}?name={{ asset_name|urlencode:'' }}{% if network %}&amp;network={{ network }}{% endif %}">This asset as data (JSON)</a></p>{% endif %}
 {% endblock %}
