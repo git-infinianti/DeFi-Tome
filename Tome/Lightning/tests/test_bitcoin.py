@@ -82,19 +82,19 @@ class AddressTests(SimpleTestCase):
     def test_choosing_coins(self):
         script = b'x' * 22
         coins = [coin(1000), coin(5000), coin(3000)]
-        chosen, sats, change = bitcoin._choose(coins, 4000, script, script)
+        chosen, sats, change = bitcoin._choose(coins, 4000, script, script, 2)
         self.assertEqual(([item.sats for item in chosen], sats), ([5000], 4000))
-        self.assertEqual(change, 5000 - 4000 - bitcoin._fee(1, script, script))
+        self.assertEqual(change, 5000 - 4000 - bitcoin._fee(2, 1, script, script))
         # Change too small for its own output goes to the fee.
-        self.assertEqual(bitcoin._choose(coins, 4500, script, script)[2], 0)
-        chosen, sats, change = bitcoin._choose(coins, None, script, script)
-        self.assertEqual((len(chosen), sats, change), (3, 9000 - bitcoin._fee(3, script), 0))
+        self.assertEqual(bitcoin._choose(coins, 4500, script, script, 2)[2], 0)
+        chosen, sats, change = bitcoin._choose(coins, None, script, script, 2)
+        self.assertEqual((len(chosen), sats, change), (3, 9000 - bitcoin._fee(2, 3, script), 0))
         for sats in (9000, 10 ** 9):
             with self.assertRaisesRegex(LightningError, 'up to 8,5'):
-                bitcoin._choose(coins, sats, script, script)
+                bitcoin._choose(coins, sats, script, script, 2)
         for few in ([], [coin(600)]):
             with self.assertRaises(LightningError):
-                bitcoin._choose(few, None, script, script)
+                bitcoin._choose(few, None, script, script, 2)
 
 
 @override_settings(**READY)
@@ -123,13 +123,12 @@ class PaymentTests(WalletCase):
         UserWallet.objects.create(user=ben, name='main', entropy='00' * 16, passphrase='extra')
         self.assertNotEqual(bitcoin.derive(ben, 'signet')[0], ADDRESS)
 
-    def test_real_bitcoin_is_refused(self):
+    def test_real_bitcoin_is_refused_on_testnet(self):
         self.node.network = 'mainnet'
         for function in (bitcoin.overview, bitcoin.history, lambda user: bitcoin.send(user, OTHER, 1000)):
             with self.assertRaisesRegex(LightningError, 'real bitcoin'):
                 function(self.anna)
-        with self.assertRaises(LightningError):
-            bitcoin.derive(self.anna, 'mainnet')
+        self.assertFalse(BitcoinAddress.objects.exists())
 
     def test_address_is_not_shown_before_the_node_follows_it(self):
         self.node.watch = lambda key: (_ for _ in ()).throw(lnd.LndUnavailable('away'))
@@ -178,7 +177,7 @@ class PageTests(WalletCase):
         self.page = reverse('lightning_bitcoin')
 
     def send(self, **changes):
-        data = {'address': OTHER, 'sats': '1000', 'form_id': 'one', 'confirm_password': 'pw', **changes}
+        data = {'address': OTHER, 'sats': '1000', 'form_id': 'one', 'fee_rate': '2', 'confirm_password': 'pw', **changes}
         return self.client.post(changes.pop('url', self.page), data, follow=True)
 
     def test_page_and_card(self):
@@ -214,7 +213,7 @@ class PageTests(WalletCase):
         self.assertEqual(self.node.sent, [])
 
     def test_wrong_forms(self):
-        for changes in ({'sats': ''}, {'sats': '0'}, {'sats': '1.5'}, {'address': ''}, {'form_id': ''}):
+        for changes in ({'sats': ''}, {'sats': '0'}, {'sats': '1.5'}, {'address': ''}, {'form_id': ''}, {'fee_rate': ''}):
             with self.subTest(changes):
                 self.assertEqual(self.send(**changes).status_code, 200)
         self.assertEqual(self.node.sent, [])

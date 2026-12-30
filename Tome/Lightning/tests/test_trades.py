@@ -257,7 +257,7 @@ class SaleTests(TradeTestCase):
         self.chain.submit(sale.funding_tx)
         worker.run_once()
         self.assert_status(sale, 'refunding')
-        self.chain.mine(2)
+        self.chain.mine(3)
         self.step(sale, 'refunded')
 
     def test_item_that_someone_else_put_on_the_lock(self):
@@ -322,9 +322,9 @@ class SaleTests(TradeTestCase):
             self.step(sale, 'cancelled')
         self.assertEqual(self.state(sale), 'CANCELED')
 
-    def test_payment_goes_back_only_after_two_confirmations(self):
+    def test_payment_goes_back_only_after_three_confirmations(self):
         sale = self.refunding_sale()
-        for _block in range(2):
+        for _block in range(3):
             self.step(sale, 'refunding')
             self.assertEqual(self.state(sale), 'ACCEPTED')
             self.chain.mine()
@@ -429,7 +429,7 @@ class PurchaseTests(TradeTestCase):
         purchase = self.step(self.buy(), 'waiting')
         self.node.pay(purchase)
         self.step(purchase, 'locked')
-        self.chain.mine()
+        self.chain.mine(3)
         purchase = self.step(purchase, 'collecting')
         self.assertEqual(self.chain.sent[-1], purchase.spend_tx)
         self.chain.mine()
@@ -437,8 +437,9 @@ class PurchaseTests(TradeTestCase):
         self.assertEqual(purchase.sale.status, 'completed')
         self.assertEqual(self.node.states[purchase.payment_hash], 'SETTLED')
 
-    def test_secret_stays_until_a_block_has_the_item(self):
+    def test_secret_stays_until_enough_blocks_have_the_item(self):
         purchase = self.locked_purchase()
+        self.chain.mine(2)
         self.step(purchase, 'locked')
         self.assertFalse(self.is_secret_out())
         self.assertEqual(len(self.chain.sent), 1)
@@ -474,7 +475,7 @@ class PurchaseTests(TradeTestCase):
 
     def test_lost_collection_is_sent_again(self):
         purchase = self.locked_purchase()
-        self.chain.mine()
+        self.chain.mine(3)
         self.chain.trouble = [BroadcastUncertain('?')]
         self.step(purchase, 'collecting')
         self.step(purchase, 'collecting')
@@ -483,7 +484,7 @@ class PurchaseTests(TradeTestCase):
 
     def test_collecting_does_not_need_the_sellers_node(self):
         purchase = self.locked_purchase()
-        self.chain.mine()
+        self.chain.mine(3)
         with patch.object(self.node, 'trouble', lnd.LndUnavailable('away')):
             self.step(purchase, 'collecting')
             self.chain.mine()

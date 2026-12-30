@@ -23,11 +23,14 @@ class QuantityForm(forms.Form):
 
 
 class SendBitcoinForm(forms.Form):
-    """How much test bitcoin to send, and where to. form_id makes one form good for one payment."""
+    """How much bitcoin to send, and where to. form_id makes one form good for one payment.
+
+    fee_rate is the one that the page showed.
+    """
 
     address = forms.CharField(
-        label='To which bitcoin test address?', max_length=100,
-        widget=forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false', 'placeholder': 'tb1...'}),
+        label='To which bitcoin address?', max_length=100,
+        widget=forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false'}),
     )
     sats = forms.IntegerField(
         label='How many sats?', required=False, min_value=1, max_value=21_000_000 * 100_000_000,
@@ -35,6 +38,7 @@ class SendBitcoinForm(forms.Form):
     )
     everything = forms.BooleanField(label='Send everything', required=False)
     form_id = forms.CharField(max_length=40, widget=forms.HiddenInput)
+    fee_rate = forms.IntegerField(min_value=1, max_value=10_000, widget=forms.HiddenInput)
 
     def __init__(self, *args, to_node=False, **kwargs):
         super().__init__(*args, **kwargs)

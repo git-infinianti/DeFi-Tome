@@ -1,5 +1,7 @@
-"""Pages for buying and selling with bitcoin over Lightning. Always on the test network."""
-from functools import wraps
+"""Pages for buying and selling with bitcoin over Lightning, on the network the site is on.
+
+Only a purchase opens on its own network, so that someone who paid can see it through after a switch.
+"""
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -19,15 +21,15 @@ from django.views.decorators.http import require_POST
 
 from Practice.chain import PracticeError, explain
 from Tome.qr import build_qr_data_uri
-from Tome.rpc_client import BroadcastBlockedError, using_network_mode
+from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode, using_network_mode
 from User.password_check import password_recently_confirmed, password_required
 from Wallet.asset_names import normalize_asset_name
 from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance, TransactionRejected
 
-from . import buyer, earnings, lnd, offers, relays, seller
+from . import buyer, chain, earnings, lnd, offers, relays, seller
 from .errors import LightningError
 from .forms import NodeForm, QuantityForm, SellForm
-from .holdings import NETWORK, can_be_sold, held_assets
+from .holdings import can_be_sold, held_assets
 from .market import PAGE_SIZE, current_shared_offers, quantity_range, shared_card, shared_cards
 from .models import LightningListing, LightningNode, LightningPurchase, LightningSale, SharedOffer
 
@@ -36,15 +38,6 @@ REFUSALS = (
     LightningError, PracticeError, BroadcastBlockedError, BroadcastUncertain, InsufficientSpendableBalance,
     TransactionRejected,
 )
-
-
-def lightning_view(view):
-    """Run a view on the test network, whatever network the site is on. Settings/networks.py says which may."""
-    @wraps(view)
-    def wrapped(request, *args, **kwargs):
-        with using_network_mode(NETWORK):
-            return view(request, *args, **kwargs)
-    return wrapped
 
 
 def reason(exc):
@@ -72,13 +65,12 @@ def units_left(listing):
         return None
 
 
-@lightning_view
 def home(request):
     """The shop window for people who are not signed in. Everyone else finds these offers under Swaps."""
     if request.user.is_authenticated:
         return redirect(f"{reverse('available_swap_offers')}?pay=bitcoin")
     listings, left = [], 0
-    for listing in LightningListing.objects.filter(
+    for listing in LightningListing.objects.here().filter(
         status=LightningListing.STATUS_ACTIVE,
     ).select_related('seller')[:PAGE_SIZE]:
         # When the network does not answer once, don't wait for it again at every item.
@@ -128,7 +120,7 @@ def _total_answer(request, limits, total):
 
 
 def _unpaid_purchases(user):
-    return LightningPurchase.objects.filter(
+    return LightningPurchase.objects.here().filter(
         buyer=user, status__in=(LightningPurchase.ASKING, LightningPurchase.WAITING),
     ).filter(Q(sale=None) | Q(sale__status=LightningSale.WAITING)).count()
 
@@ -175,9 +167,8 @@ def _listing_total(listing):
     return lambda quantity: seller.price(listing, quantity)
 
 
-@lightning_view
 def offer(request, token):
-    listing = get_object_or_404(LightningListing.objects.select_related('seller'), token=token)
+    listing = get_object_or_404(LightningListing.objects.here().select_related('seller'), token=token)
     is_seller = request.user == listing.seller
     if is_seller and request.method == 'POST':
         messages.error(request, 'This is your own listing, so you cannot buy it.')
@@ -200,22 +191,20 @@ def offer(request, token):
     )
 
 
-@lightning_view
 def offer_total(request, token):
-    listing = get_object_or_404(LightningListing, token=token)
+    listing = get_object_or_404(LightningListing.objects.here(), token=token)
     # The number left is checked when buying. Asking the network for it at every key press is too slow.
     return _total_answer(request, quantity_range(listing, None), _listing_total(listing))
 
 
 def _open_shared_offer(offer_id):
     """An offer from another app, with its details when it can still be bought."""
-    shared = get_object_or_404(SharedOffer, offer_id=offer_id)
+    shared = get_object_or_404(SharedOffer.objects.here(), offer_id=offer_id)
     card = shared_card(shared) if current_shared_offers().filter(pk=shared.pk).exists() else None
     limits = (card['smallest'], card['largest']) if card and relays.is_configured() else None
     return shared, card, limits, lambda quantity: offers.price_sats(shared.content, quantity)
 
 
-@lightning_view
 def shared_offer(request, offer_id):
     shared, card, limits, total = _open_shared_offer(offer_id)
     return _show_or_buy(
@@ -225,7 +214,6 @@ def shared_offer(request, offer_id):
     )
 
 
-@lightning_view
 def shared_offer_total(request, offer_id):
     _shared, _card, limits, total = _open_shared_offer(offer_id)
     return _total_answer(request, limits, total)
@@ -268,7 +256,8 @@ def purchase_state(record):
     elif status == LightningPurchase.LOCKED:
         state.update(
             step=3, title='The item is locked for you',
-            text='Nobody else can take it now. It moves to your wallet after the next block, usually in about a minute.',
+            text='Nobody else can take it now. It moves to your wallet by itself after '
+                 f'{chain.confirmations_needed(record.sats)} blocks, usually as many minutes.',
         )
     elif status == LightningPurchase.COLLECTING:
         state.update(
@@ -303,7 +292,7 @@ def _purchase_context(record):
     if state['show_invoice']:
         # Upper case makes a smaller code, and Lightning wallets read both.
         state['invoice_qr'] = build_qr_data_uri('lightning:' + record.invoice.upper())
-    return {'purchase': record, 'state': state}
+    return {'purchase': record, 'state': state, 'network_mode': record.network_mode}
 
 
 def _own_purchase(request, token):
@@ -312,22 +301,23 @@ def _own_purchase(request, token):
 
 @login_required
 @never_cache
-@lightning_view
 def purchase(request, token):
-    return render(request, 'lightning/purchase.html', _purchase_context(_own_purchase(request, token)))
+    record = _own_purchase(request, token)
+    with using_network_mode(record.network_mode):
+        return render(request, 'lightning/purchase.html', _purchase_context(record))
 
 
 @login_required
 @never_cache
 @require_POST
-@lightning_view
 def purchase_status(request, token):
     """Move a purchase on if possible, and say where it stands. The payment page asks every few seconds."""
     record = _own_purchase(request, token)
     problem = ''
     if record.is_open:
         try:
-            buyer.step_purchase(record)
+            with using_network_mode(record.network_mode):
+                buyer.step_purchase(record)
         except REFUSALS as exc:
             problem = reason(exc)
         record = _own_purchase(request, token)
@@ -343,10 +333,11 @@ def purchase_status(request, token):
 
 @login_required
 @require_POST
-@lightning_view
 def cancel_purchase(request, token):
     record = _own_purchase(request, token)
-    if attempt(request, buyer.cancel, record)[0]:
+    with using_network_mode(record.network_mode):
+        worked = attempt(request, buyer.cancel, record)[0]
+    if worked:
         messages.success(request, 'The purchase is cancelled. Please do not pay the old payment request.')
     return redirect('lightning_purchase', token=record.token)
 
@@ -363,13 +354,12 @@ def _node_of(user):
 
 @login_required
 @password_required('put this up for sale', recent_ok=True)
-@lightning_view
 def sell(request):
     node_client, node_problem = _node_of(request.user)
     is_held = earnings.is_held(request.user, node_client)
     context = {
         'has_node': node_client is not None, 'node_problem': node_problem, 'is_held': is_held,
-        'only_staff_can_sell': bool(settings.LIGHTNING_LND_URL) and not lnd.can_pay_out(),
+        'only_staff_can_sell': bool(lnd.site_setting('URL')) and not lnd.can_pay_out(),
         'min_payout': earnings.MIN_PAYOUT, 'upkeep_percent': settings.LIGHTNING_UPKEEP_PERCENT,
     }
     if node_client is None:
@@ -404,9 +394,8 @@ def sell(request):
 @login_required
 @require_POST
 @password_required('end this listing', recent_ok=True)
-@lightning_view
 def end_listing(request, token):
-    listing = get_object_or_404(LightningListing, token=token, seller=request.user)
+    listing = get_object_or_404(LightningListing.objects.here(), token=token, seller=request.user)
     if listing.is_active and attempt(request, seller.end_listing, listing)[0]:
         messages.success(request, f'{listing.asset_name} is no longer for sale. A purchase in progress still finishes.')
     return redirect('my_swap_offers')
@@ -414,10 +403,9 @@ def end_listing(request, token):
 
 @login_required
 @require_POST
-@lightning_view
 def share_listing(request, token):
     """Show a listing outside this site too. It was made before that was possible, or without choosing it."""
-    listing = get_object_or_404(LightningListing, token=token, seller=request.user)
+    listing = get_object_or_404(LightningListing.objects.here(), token=token, seller=request.user)
     if listing.is_active and '/' not in listing.asset_name:
         LightningListing.objects.filter(pk=listing.pk).update(is_shared=True)
         messages.success(request, f'{listing.asset_name} now also shows in EvrLight apps and on other DeFi Tome sites.')
@@ -433,7 +421,6 @@ def mine(request):
 @login_required
 @require_POST
 @password_required('move this bitcoin to your wallet', recent_ok=True)
-@lightning_view
 def payout(request):
     """Send what the site holds for this person to the bitcoin address in their own wallet."""
     fee = request.POST.get('fee', '')
@@ -452,7 +439,7 @@ def payout(request):
 # ---------- A person's own Lightning node ----------
 
 def _open_sales(user):
-    return LightningSale.objects.filter(listing__seller=user, status__in=LightningSale.OPEN_STATUSES)
+    return LightningSale.objects.here().filter(listing__seller=user, status__in=LightningSale.OPEN_STATUSES)
 
 
 def _save_node(user, data):
@@ -465,7 +452,7 @@ def _save_node(user, data):
             raise LightningError(
                 'You have a sale in progress on another node. Wait until it is finished, then connect this one.'
             )
-    LightningNode.objects.update_or_create(user=user, defaults={
+    LightningNode.objects.update_or_create(user=user, network_mode=get_current_network_mode(), defaults={
         'url': data['url'], 'macaroon': data['macaroon'], 'certificate': data['certificate'],
         'name': (info.name or '')[:64],
     })
@@ -476,16 +463,15 @@ def _save_node(user, data):
 @login_required
 @never_cache
 @password_required('connect your Lightning node', recent_ok=True)
-@lightning_view
 def node(request):
-    uses_site_node = bool(request.user.is_staff and settings.LIGHTNING_LND_URL)
-    saved = LightningNode.objects.filter(user=request.user).first()
+    uses_site_node = bool(request.user.is_staff and lnd.site_setting('URL'))
+    saved = LightningNode.objects.here().filter(user=request.user).first()
     form = NodeForm(request.POST or None, request.FILES or None, initial={'url': saved.url if saved else ''})
     if request.method == 'POST' and not uses_site_node and form.is_valid():
         worked, info = attempt(request, _save_node, request.user, form.cleaned_data)
         if worked:
             messages.success(
-                request, f'Connected to {info.name or "your node"} on the Bitcoin test network ({info.network}).',
+                request, f'Connected to {info.name or "your node"} on Bitcoin {info.network}.',
             )
             return redirect('lightning_node')
     info, problem = None, ''
@@ -510,13 +496,12 @@ def node(request):
 @login_required
 @require_POST
 @password_required('remove your Lightning node', recent_ok=True)
-@lightning_view
 def remove_node(request):
     if _open_sales(request.user).exists():
         messages.error(request, 'You have a sale in progress. You can remove the node when it is finished.')
     elif LightningListing.objects.filter(seller=request.user, status=LightningListing.STATUS_ACTIVE).exists():
         messages.error(request, 'You still have items for sale. End those listings first.')
     else:
-        LightningNode.objects.filter(user=request.user).delete()
+        LightningNode.objects.here().filter(user=request.user).delete()
         messages.success(request, 'Your Lightning node is no longer connected.')
     return redirect('lightning_node')

@@ -9,14 +9,10 @@ BUNDLE = Decimal(1)
 
 
 def run(world):
-    from Tome.rpc_client import using_network_mode
-
     item = world.seller_unique('LOCK')
-    # The site's visitors may have the main network selected. The lock must not care.
-    with using_network_mode('mainnet'):
-        for asset, quantity in (('APPLES', 25), (item, 1), (f'{ROOT}/PART', 3)):
-            Trade(world, asset, quantity).take_back()
-            Trade(world, asset, quantity).collect()
+    for asset, quantity in (('APPLES', 25), (item, 1), (f'{ROOT}/PART', 3)):
+        Trade(world, asset, quantity).take_back()
+        Trade(world, asset, quantity).collect()
     return 'a divisible coin, a one-of-a-kind item and a sub-asset, each taken back and collected'
 
 

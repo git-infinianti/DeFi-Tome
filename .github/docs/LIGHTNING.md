@@ -6,7 +6,9 @@ in the arcade for the coins of its games, in the coin pools and on the page of e
 Lightning payment so that either both change hands or neither does. The
 [Lightning Network](https://lightning.network/) sends small bitcoin payments in seconds.
 
-**Test networks only.** Real bitcoin cannot be chosen. The code has not been audited.
+On testnet this uses test bitcoin, and on mainnet **real bitcoin**. Each has its own Lightning node,
+addresses, offers and balances, and the site refuses a node, an address or a payment request of the other
+kind. The code has not been audited. See [Real bitcoin](#real-bitcoin) before you use it on mainnet.
 
 ## How a sale works
 
@@ -19,11 +21,19 @@ Lightning payment so that either both change hands or neither does. The
 
 If the buyer never collects, the asset goes back to the seller and the payment to the buyer.
 
+A block can still be replaced shortly after it appears. So the buyer's side shows the secret only once the
+asset is a few Evrmore blocks deep, which are about a minute apart: 3 blocks up to 100,000 sats, 10 up to
+1,000,000 and 30 above that. The seller's side waits as long before it lets a payment go back. This is the same
+on both networks.
+
+When an admin switches the site to the other network, sales that are open are still finished on their own.
+Keep both nodes running until then.
+
 ## Who holds what
 
 | | |
 | --- | --- |
-| This site | The wallets of its users, with their Evrmore and test bitcoin, for buyers here the secret, and the bitcoin from sales until the seller moves it to their wallet |
+| This site | The wallets of its users, with their Evrmore and bitcoin, for buyers here the secret, and the bitcoin from sales until the seller moves it to their wallet |
 | The seller's own Lightning node, if they connected one | The bitcoin from their sales. The site's key to it can make and accept payments but not spend |
 | The buyer's Lightning wallet | The buyer's bitcoin, until the payment is accepted |
 
@@ -39,7 +49,7 @@ a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the w
 | Evrmore fee for collecting it | The buyer, out of that 1 EVR |
 | Evrmore fee for taking it back | The seller, out of that 1 EVR |
 | Lightning fee for the payment | The buyer's wallet app |
-| Bitcoin fee for a payout, or for sending test bitcoin | Whoever moves the bitcoin |
+| Bitcoin fee for a payout, or for sending bitcoin | Whoever moves the bitcoin |
 | Opening and closing channels of the site's node | The operator, helped by the 1% from sellers who use it |
 
 ## Paying sellers
@@ -48,7 +58,8 @@ Anyone can sell without setting anything up. The site's own node receives the bi
 owes it to the seller. Under **Swaps → My swaps** they see the amount and move all of it, from
 1,000 sats, to the bitcoin address in their wallet.
 
-- **The seller pays the network fee**, usually about 300 sats. It is taken from the amount, and shown before they agree.
+- **The seller pays the network fee**, usually about 300 sats in test bitcoin. With real bitcoin it
+  follows what the network asks at that moment. It is taken from the amount, and shown before they agree.
 - **The site keeps 1% of each sale**, rounded up to a whole sat, towards the cost of the node's channels.
   Change it with `LIGHTNING_UPKEEP_PERCENT` in `.env`; 0 turns it off. A listing keeps the rate it was
   made with. Sellers with their own node pay nothing, because the site's node does no work for them.
@@ -58,27 +69,30 @@ owes it to the seller. Under **Swaps → My swaps** they see the amount and move
 - A payout is a raw transaction. The site chooses the coins, the node signs, and the site checks and
   saves the result before sending it. If an answer gets lost, it sends the same transaction again, so
   nobody is paid twice.
-- Staff see on the test bitcoin page how much belongs to sellers. `open` refuses a channel that would
+- Staff see on the bitcoin page how much belongs to sellers. `open` refuses a channel that would
   leave less than that. With Docker it can't check and only reminds you.
 - Sales of staff accounts are not counted: that bitcoin stays in the node.
 
-## Test bitcoin in every wallet
+## Bitcoin in every wallet
 
-Once the site's Lightning node runs, the **Wallet** page shows each account its own test bitcoin
-address, with the balance, past payments and a form to send. This is ordinary bitcoin on the test
-network, not Lightning: coins are ready after one block, about ten minutes on signet.
+Once the site's Lightning node runs, the **Wallet** page shows each account its own bitcoin
+address, with the balance, past payments and a form to send. This is ordinary bitcoin, not
+Lightning: coins are ready after one block, about ten minutes on signet and with real bitcoin.
 
 - The address comes from the account's 12 or 24 wallet words, made with
-  [hdwallet](https://github.com/hdwallet-io/python-hdwallet) on the usual path for test bitcoin
-  (`m/84'/1'/0'/0/0`). Another wallet app with the same words, and the same extra passphrase if
+  [hdwallet](https://github.com/hdwallet-io/python-hdwallet) on the usual path: `m/84'/1'/0'/0/0`
+  for test bitcoin and `m/84'/0'/0'/0/0` for real bitcoin. Another wallet app with the same words, and the same extra passphrase if
   there is one, finds the same coins.
+- The page shows the network fee before anything is sent. Test bitcoin always costs 2 sats per byte. For real
+  bitcoin the node says what it takes to be in a block within about an hour. If that goes up after the
+  page was opened, nothing is sent and the new fee is shown. Above 200 sats per byte the site waits.
 - The site signs payments itself. The Lightning node only watches the address and passes signed
   payments on. It cannot spend these coins.
 - Staff also see **Move bitcoin to the node**, because the node needs coins of its own to open channels.
 - The node sees only payments that arrive after an address was first shown. A node restored from
   its 24 words starts with an empty list, so it can miss coins that arrived before. The coins are
   still safe, and the wallet words still reach them.
-- Replacing a wallet gives a new address. Send the test bitcoin away first.
+- Replacing a wallet gives a new address. Send the bitcoin away first, on both networks.
 
 ## Set up
 
@@ -109,7 +123,7 @@ connections only from this computer. Running the script again never replaces the
 
 | Command after `setup_lightning.py` | What it does |
 | --- | --- |
-| `start`, `stop` | Runs or stops the node. **Run `start` after every restart of the computer** |
+| `start`, `stop` | Runs or stops the node, or both if you have a mainnet one too. **Run `start` after every restart of the computer** |
 | `status` | Up to date? Channels? How much can be received? |
 | `address` | An address of the node itself, made by LND. The one on the Wallet page is easier |
 | `connect`, `open` | Connects to another node, or opens a channel after asking |
@@ -161,12 +175,46 @@ The buyer's wallet must be able to reach your node through its own channels. A c
 between the two of you is the surest way to try it. Every sale uses up room. Paying someone from
 your node gives it back. We found no service that sells room to receive on these networks.
 
+## Real bitcoin
+
+Without a node for it, the site works on mainnet as before, and bitcoin is "not set up yet" there. To add one:
+
+1. The Evrmore **mainnet** node needs the same `spentindex=1` and `-reindex` as the testnet one.
+2. Run `python scripts/setup_lightning.py --network mainnet`. It asks first, shows **24 new words**, and adds the
+   `LIGHTNING_MAINNET_` lines to `.env`. Restart the site. The test node keeps its own wallet, folder, ports and
+   settings, and both can run at once. **Add `--network mainnet` to every other command** for this
+   node, such as `status`, `open` and `check`. Only `start` and `stop` handle both by themselves.
+3. Let it catch up, which can take hours the first time. `check` should also name the network fee. LND asks
+   `nodes.lightning.computer` for it, the source from LND's own example settings. While that can't be
+   reached, the site sends no bitcoin.
+4. Switch the site to mainnet, open **Wallet** with a staff account, and send real bitcoin to the address there. Then use
+   **Move bitcoin to the node**. The node also needs some outside its channels, to pay sellers.
+5. Get room to receive. `open KEY@HOST:PORT --sats 200000` lets you **send** first. **Do not use `--give` here**: it gives
+   real bitcoin away. To receive, either pay someone from the node, or buy room from another node. LND's
+   guide lists [the ways to do that](https://docs.lightning.engineering/the-lightning-network/liquidity/how-to-get-inbound-capacity-on-the-lightning-network).
+
+What to know before you put money in:
+
+- **Whoever controls the site or its computer can spend this bitcoin.** Keep only what you need there.
+- The computer and the node have to stay on. If the node is away for days, a dishonest channel partner could take
+  bitcoin that isn't theirs. Choose large, well-known nodes.
+- **Copy `channel.backup`** to another place after opening a channel. It is in
+  `.defitome/lightning/mainnet/data/chain/bitcoin/mainnet/`. The 24 words alone don't restore channels.
+- Payments below about 400 sats are too small to be protected if a channel closes in the middle of one.
+- A payment sent with a low fee can wait long when fees rise. The site can't raise the fee afterwards.
+- EvrLight Desktop only trades on test networks so far, so on mainnet offers reach only other copies of this site.
+- `MAINNET_BROADCAST_ENABLED=False` in `.env` also stops sending bitcoin. Sales that are open can then miss their
+  deadline, so use it for emergencies.
+
+With Docker, only the test node is set up.
+
 ## Sell with your own node
 
 Nobody needs this. Someone who prefers that the bitcoin never passes through the site can connect
 their own LND at `/lightning/node/`:
 
-- It must be on a Bitcoin test network, with room to receive.
+- It must be on a Bitcoin test network while the site is on testnet, and on the main one while it is on
+  mainnet, with room to receive. Each network has its own connection.
 - Its REST address must be reachable from the internet with `https://`. Private addresses are refused.
 - Make a key that can only handle invoices. Never use `admin.macaroon`, which can spend.
   Replace `signet` if your node uses another network:
@@ -188,6 +236,7 @@ older offer, "Show it outside this site" is under My offers.
 - An offer from outside is shown only if it is signed and well formed, is less than 15 minutes old, is
   not taken or withdrawn, and names an asset this site's own Evrmore node knows. Nobody can check
   beforehand that the seller has it. The payment returns if it doesn't arrive.
+- Offers made on testnet and on mainnet are kept apart, because they name another Evrmore network.
 - An offer doesn't say which Bitcoin test network its seller uses, and a payment works only if both
   sides use the same one. This site sets up signet. EvrLight Desktop offers signet and testnet4.
 - Offers of others are not sent out again. Their app does that itself every 5 minutes, and one that
@@ -247,6 +296,9 @@ This runs whole sales on throwaway Evrmore and Bitcoin networks. Nothing leaves 
 python scripts/e2e_lightning.py --evrmored PATH --lnd PATH --btcd PATH
 ```
 
+Add `--mainnet` to run the same as with real coins, on private networks too. That needs an Evrmore node built with
+mainnet's addresses, which `scripts/e2e_regtest.py` explains.
+
 The three paths point to the [Evrmore](https://github.com/EvrmoreOrg/Evrmore), LND and
 [btcd](https://github.com/btcsuite/btcd) programs.
 
@@ -257,5 +309,9 @@ build: normal ones, ones that stop halfway, and attempts to cheat either side.
 
 On Linux: download, wallet, keys, `.env`, restart, and the Docker node; and on a private Bitcoin
 network, with the same light client, funding, opening a channel and being paid. There too, test bitcoin was
-received in a site wallet, sent on, and moved to the node to open a channel. Not yet tried: the
-setup on Mac and Windows, and the public test networks and their faucets.
+received in a site wallet, sent on, and moved to the node to open a channel. The same whole sales and payments
+ran in mainnet mode on private networks. The setup of a mainnet node ran up to its first contact with
+other nodes.
+
+**Not yet tried**: real bitcoin on the real network, the setup on Mac and Windows, and the public test
+networks and their faucets.

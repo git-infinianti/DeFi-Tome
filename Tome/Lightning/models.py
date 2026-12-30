@@ -4,6 +4,8 @@ A sale has two sides, and this site can be either one or both. LightningSale is 
 side, LightningPurchase the buyer's. Each is a small state machine: seller.py and buyer.py
 look at the Evrmore node and the Lightning node, and move a record one step at a time.
 Everything needed to finish or take back a trade is saved before anything is sent.
+
+Every record belongs to one network. On testnet the bitcoin is test bitcoin, and on mainnet it is real.
 """
 import secrets
 from decimal import Decimal
@@ -11,6 +13,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
+from Practice.models import NetworkQuerySet, network_field
 from Wallet.encryption import EncryptedTextField
 
 ASSET_FIELD = {'max_length': 32}
@@ -24,7 +27,8 @@ def new_token():
 class LightningNode(models.Model):
     """A person's own LND node, where the bitcoin from their sales arrives."""
 
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lightning_node')
+    network_mode = network_field()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lightning_nodes')
     url = models.CharField(max_length=255)
     # Allows invoices only. It cannot spend from the node.
     macaroon = EncryptedTextField()
@@ -32,18 +36,29 @@ class LightningNode(models.Model):
     name = models.CharField(max_length=64, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('user', 'network_mode'), name='one_lightning_node_per_network')]
+
     def __str__(self):
         return f'Lightning node of {self.user}'
 
 
 class BitcoinAddress(models.Model):
-    """A person's test bitcoin address. Its key comes from their wallet's words and is never stored."""
+    """A person's bitcoin address on one network. Its key comes from their wallet's words and is never stored."""
 
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='bitcoin_address')
+    network_mode = network_field()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='bitcoin_addresses')
     address = models.CharField(max_length=90)
     # What was on it when the node was last asked.
     sats = models.PositiveBigIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('user', 'network_mode'), name='one_bitcoin_address_per_network')]
 
     def __str__(self):
         return self.address
@@ -56,6 +71,7 @@ class LightningListing(models.Model):
     STATUS_ENDED = 'ended'
     STATUS_CHOICES = ((STATUS_ACTIVE, 'For sale'), (STATUS_ENDED, 'Ended'))
 
+    network_mode = network_field()
     token = models.CharField(max_length=20, unique=True, default=new_token, editable=False)
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='lightning_listings')
     asset_name = models.CharField(**ASSET_FIELD, db_index=True)
@@ -81,6 +97,8 @@ class LightningListing(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = NetworkQuerySet.as_manager()
+
     class Meta:
         ordering = ('-id',)
 
@@ -95,6 +113,7 @@ class LightningListing(models.Model):
 class SwapRecord(models.Model):
     """What both sides of a trade remember."""
 
+    network_mode = network_field()
     quantity = models.PositiveBigIntegerField()
     sats = models.PositiveBigIntegerField()
     evr_bundle = models.DecimalField(**AMOUNT_FIELD)
@@ -119,6 +138,8 @@ class SwapRecord(models.Model):
     lease = models.CharField(max_length=16, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = NetworkQuerySet.as_manager()
 
     class Meta:
         abstract = True
@@ -191,8 +212,9 @@ class Payout(models.Model):
     STATUS_CHOICES = ((SENDING, 'On the way'), (SENT, 'Sent'))
     OPEN_STATUSES = (SENDING,)
 
+    network_mode = network_field()
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='bitcoin_payouts')
-    # Counts up for each person, so that two requests at once cannot both be saved.
+    # Counts up for each person on each network, so that two requests at once cannot both be saved.
     number = models.PositiveIntegerField()
     # Taken from the balance. The network fee comes out of it.
     sats = models.PositiveBigIntegerField()
@@ -211,9 +233,11 @@ class Payout(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = NetworkQuerySet.as_manager()
+
     class Meta:
         ordering = ('-id',)
-        constraints = [models.UniqueConstraint(fields=('user', 'number'), name='one_payout_per_number')]
+        constraints = [models.UniqueConstraint(fields=('user', 'network_mode', 'number'), name='one_payout_per_number')]
 
     def __str__(self):
         return f'Payout of {self.sats} sats to {self.user} ({self.status})'
@@ -268,6 +292,7 @@ class LightningPurchase(SwapRecord):
 class SharedOffer(models.Model):
     """The newest offer each seller elsewhere has put on a relay. Checked before it is saved."""
 
+    network_mode = network_field()
     author = models.CharField(max_length=64, unique=True)
     offer_id = models.CharField(max_length=64, unique=True)
     asset_name = models.CharField(**ASSET_FIELD, db_index=True)
@@ -278,6 +303,8 @@ class SharedOffer(models.Model):
     status = models.CharField(max_length=40, blank=True)
     status_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
+
+    objects = NetworkQuerySet.as_manager()
 
     class Meta:
         ordering = ('asset_name', '-event_at')

@@ -59,17 +59,18 @@ def is_held(user, node):
 
 
 def _earned():
-    return LightningSale.objects.filter(is_held_by_site=True, status=LightningSale.COMPLETED)
+    # Real and test bitcoin are never added up: each network has its own node and its own balances.
+    return LightningSale.objects.here().filter(is_held_by_site=True, status=LightningSale.COMPLETED)
 
 
 def balance(user):
     """The sats this site holds for a person, without what is already being paid out."""
-    return _for_sellers(_earned().filter(listing__seller=user)) - _total(Payout.objects.filter(user=user))
+    return _for_sellers(_earned().filter(listing__seller=user)) - _total(Payout.objects.here().filter(user=user))
 
 
 def owed():
     """The sats on the site's node that belong to sellers."""
-    return _for_sellers(_earned()) - _total(Payout.objects.filter(status=Payout.SENT))
+    return _for_sellers(_earned()) - _total(Payout.objects.here().filter(status=Payout.SENT))
 
 
 # ---------- Paying out ----------
@@ -78,12 +79,12 @@ def _name(coin):
     return f'{coin.txid}:{coin.index}'
 
 
-def _choose(node, sats, payout=None):
+def _choose(node, sats, rate, payout=None):
     """The fewest coins of the node that pay for this, and the network fee.
 
     The rest has to be large enough to come back as change. Otherwise the site would pay for it.
     """
-    others = Payout.objects.filter(status=Payout.SENDING).exclude(pk=payout and payout.pk)
+    others = Payout.objects.here().filter(status=Payout.SENDING).exclude(pk=payout and payout.pk)
     taken = {name for names in others.values_list('coins', flat=True) for name in names}
     coins = [coin for coin in node.own_coins() if _name(coin) not in taken]
     if sum(coin.sats for coin in coins) < sats + node.reserve():
@@ -92,7 +93,7 @@ def _choose(node, sats, payout=None):
     total = 0
     for count, coin in enumerate(coins, 1):
         total += coin.sats
-        fee = bitcoin.FEE_RATE * (BASE_SIZE + COIN_SIZE * count)
+        fee = rate * (BASE_SIZE + COIN_SIZE * count)
         if total >= sats + bitcoin.DUST:
             if sats - fee < bitcoin.DUST:
                 raise LightningError('The network fee is too high for this amount right now.')
@@ -103,7 +104,7 @@ def _choose(node, sats, payout=None):
 def payout_fee(sats):
     """The network fee for moving this much right now."""
     lnd.payout_node()  # refuses when payouts are off
-    return _choose(lnd.wallet_node(), sats)[1]
+    return _choose(lnd.wallet_node(), sats, bitcoin.current_fee_rate())[1]
 
 
 def page_context(user):
@@ -119,24 +120,25 @@ def page_context(user):
         'payout_fee': fee,
         'payout_arrives': sats - (fee or 0),
         'payout_problem': problem,
-        'payouts': user.bitcoin_payouts.all()[:60],
+        'payouts': user.bitcoin_payouts.here()[:60],
         'min_payout': MIN_PAYOUT,
-        'has_own_node': LightningNode.objects.filter(user=user).exists(),
+        'has_own_node': LightningNode.objects.here().filter(user=user).exists(),
     }
 
 
 def pay_out(user, agreed_fee):
     """Send everything the site holds for a person to their own bitcoin address, for at most this fee."""
     # In this order: a payout that is saved after the count takes our number, so ours is refused.
-    number = Payout.objects.filter(user=user).count() + 1
+    number = Payout.objects.here().filter(user=user).count() + 1
     sats = balance(user)
     if sats < MIN_PAYOUT:
         raise LightningError(f'You can move bitcoin to your wallet from {MIN_PAYOUT:,} sats.')
     lnd.payout_node()  # refuses when payouts are off
+    lnd.check_sending()
     overview = bitcoin.overview(user)
     if not overview.is_synced:
         raise LightningError('The node is still catching up with the Bitcoin network. Try again when it is done.')
-    coins, fee = _choose(lnd.wallet_node(), sats)
+    coins, fee = _choose(lnd.wallet_node(), sats, bitcoin.current_fee_rate())
     if fee > agreed_fee:
         raise LightningError(f'The network fee is {fee:,} sats now. Look at the new amount and try again.')
     try:
@@ -163,6 +165,7 @@ def _while_sending(payout):
         raise LightningError('Payouts are not switched on for this site.')
     if payout.raw_tx and _is_out(node, payout):
         return
+    lnd.check_sending()
     if not payout.raw_tx or _coins_are_gone(node, payout):
         _sign(node, payout)
     try:
@@ -191,13 +194,19 @@ def _coins_are_gone(node, payout):
     return not any(item.get('tx_hash') == payout.txid for item in node.transactions())
 
 
+def _agreed_rate(payout):
+    """The fee rate that the fee of a payout was worked out with."""
+    return payout.fee_sats // (BASE_SIZE + COIN_SIZE * len(payout.coins))
+
+
 def _sign(node, payout):
     try:
         ready = {_name(coin) for coin in node.own_coins()}
         if not set(payout.coins) <= ready:
-            coins, fee = _choose(node, payout.sats, payout)
+            # At the rate they agreed to, also when it has gone up since.
+            coins, fee = _choose(node, payout.sats, _agreed_rate(payout), payout)
             save(payout, coins=coins, fee_sats=fee, raw_tx='', txid='', signed_at=None)
-        raw = lnd.payout_node().signed_payment(payout.address, payout.arrives, bitcoin.FEE_RATE, payout.coins)
+        raw = lnd.payout_node().signed_payment(payout.address, payout.arrives, _agreed_rate(payout), payout.coins)
         txid, outputs = bitcoin.read_transaction(raw)
         if (payout.arrives, bitcoin.output_script(payout.address, node.info().network)) not in outputs:
             raise LightningError('The node signed something else.')

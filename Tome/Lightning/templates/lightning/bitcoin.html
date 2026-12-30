@@ -1,9 +1,9 @@
 {% extends "lightning/base.html" %}
 {% load site_tags %}
-{% block title %}Test bitcoin{% endblock %}
-{% block heading %}Test bitcoin{% endblock %}
+{% block title %}{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}{% endblock %}
+{% block heading %}{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}{% endblock %}
 {% block lead %}Part of your wallet, with its own address. The same recovery words bring it back.{% endblock %}
-{% block test_note %}<p class="lightning-note">This is test bitcoin, which is free and has no value. Never send real bitcoin here, because it would be lost.</p>{% endblock %}
+{% block test_note %}<p class="lightning-note">{% if user_network_mode == 'mainnet' %}This is real bitcoin. Payments can't be called back, so check each address. This site keeps the key for you, and your recovery words bring the bitcoin back in other wallet apps too.{% else %}This is test bitcoin, which is free and has no value. Never send real bitcoin here, because it would be lost.{% endif %}</p>{% endblock %}
 {% block lightning %}
 {% if not overview %}
 <p class="alert alert-warning" role="alert">{{ problem }}</p>
@@ -14,7 +14,7 @@
         {% include "lightning/_bitcoin_balance.html" %}
         {% if from_sales > 0 %}<p>Your sales brought in {{ from_sales|amount }} more sats. <a href="{% url 'my_swap_history' %}">Move them here</a>.</p>{% endif %}
         <div class="lightning-share">
-            <img class="qr-image" src="{{ address_qr }}" alt="QR code of your bitcoin test address" width="220" height="220">
+            <img class="qr-image" src="{{ address_qr }}" alt="QR code of your bitcoin address" width="220" height="220">
             <p class="lightning-address"><code>{{ overview.address }}</code></p>
             <button type="button" class="btn btn-secondary" data-copy="{{ overview.address }}">Copy address</button>
         </div>

@@ -3,7 +3,7 @@
 <div class="offer-card">
     <div class="offer-header">
         <div class="initiator">{% if card.seller %}Offered by {{ card.seller }}{% else %}Offered in another app{% endif %}</div>
-        <span class="badge">Test bitcoin</span>
+        <span class="badge">{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}</span>
     </div>
     <div class="swap-visual">
         <div class="token-box">

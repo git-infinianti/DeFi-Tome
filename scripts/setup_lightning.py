@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Set up a Lightning node for DeFi Tome on this computer, with test bitcoin only.
+"""Set up a Lightning node for DeFi Tome on this computer.
 
-    python scripts/setup_lightning.py
+    python scripts/setup_lightning.py                      with test bitcoin, for testnet
+    python scripts/setup_lightning.py --network mainnet    with REAL bitcoin, for mainnet
 
 It installs LND (the Lightning node program) into ~/.defitome/lightning, creates its wallet and
 fills in the LIGHTNING_ lines of .env. Running it again is safe: it only adds what is missing and
@@ -9,10 +10,13 @@ never replaces a wallet. Guide: .github/docs/LIGHTNING.md
 
     start, stop      run or stop the node, for example after the computer restarted
     status           is it up to date, and how much can it receive?
-    address          where to send test bitcoin from a faucet
+    address          where to send bitcoin for the node itself
     connect PEER     connect to another node, written as key@host:port
     open PEER        open a channel (asks first): --sats 200000 --give 100000
     check            test each part and say what is wrong
+
+The two nodes are separate and can run side by side. "start" and "stop" handle both. Everything
+else is about the test node unless --network mainnet is given.
 """
 
 import argparse
@@ -80,13 +84,18 @@ RELEASES = {
         '56aa997a043582c9b0ea16e3f76f7b6d8ad3f30cebe7e389eff1cea3491b9414',
     ),
 }
-# Test networks only. There is deliberately no entry, and no option, for real bitcoin.
+# The test networks. Real bitcoin is only used when --network mainnet is given.
 FAUCETS = {
     'signet': ('https://signetfaucet.com', 'https://signet257.bublina.eu.org', 'https://faucet.coinbin.org'),
     'testnet4': ('https://mempool.space/testnet4/faucet', 'https://coinfaucet.eu/en/btc-testnet4/'),
     'testnet': ('https://coinfaucet.eu/en/btc-testnet/',),
 }
 DEFAULT_NETWORK = 'signet'
+REAL = 'mainnet'
+NETWORKS = (*FAUCETS, REAL)
+# The light client can't tell what a transaction costs, so on the main network LND needs a place to ask.
+# This one is in LND's own example settings.
+FEE_SOURCE = 'https://nodes.lightning.computer/fees/v1/btc-fee-estimates.json'
 # Nodes to ask about the rest of the network when this node knows nobody. Connecting moves no
 # money. On signet, LND was seen to find no nodes by itself. The first is in the Lightning Labs guide.
 FIRST_PEERS = {
@@ -103,19 +112,22 @@ PACKAGES = (
 )
 # Enough to be paid. A program with this key cannot spend anything from the node.
 PERMISSIONS = (('invoices', 'read'), ('invoices', 'write'), ('info', 'read'))
-# For the test bitcoin on the Wallet page: watch people's addresses and pass on what they signed.
+# For the bitcoin on the Wallet page: watch people's addresses and pass on what they signed.
 # Single calls instead of whole groups, because the group for watching could also spend.
 WALLET_CALLS = (
     '/walletrpc.WalletKit/ImportPublicKey', '/walletrpc.WalletKit/ListUnspent',
     '/walletrpc.WalletKit/PublishTransaction', '/lnrpc.Lightning/GetTransactions', '/lnrpc.Lightning/GetInfo',
-    '/lnrpc.Lightning/NewAddress', '/lnrpc.Lightning/WalletBalance', '/lnrpc.Lightning/ListChannels',
+    '/walletrpc.WalletKit/EstimateFee', '/lnrpc.Lightning/NewAddress', '/lnrpc.Lightning/WalletBalance', '/lnrpc.Lightning/ListChannels',
 )
 # Pays sellers what the node received for them. Kept apart, because this one can spend the node's coins.
 PAYOUT_CALLS = ('/walletrpc.WalletKit/FundPsbt', '/walletrpc.WalletKit/FinalizePsbt')
 READY = ('RPC_ACTIVE', 'SERVER_ACTIVE')
 PEER = re.compile(r'(0[23][0-9a-fA-F]{64})@([A-Za-z0-9.\-]+|\[[0-9a-fA-F:]+\]):(\d{1,5})')
-# Sats per virtual byte. Without this, the light client guesses 50, which a faucet cannot pay for.
-FEE_RATE = 2
+# Sats per virtual byte on test networks. Without this, the light client guesses 50, which a faucet cannot
+# pay for. With real bitcoin the node is asked, and never more than the highest is paid.
+FEE_RATE, HIGHEST_FEE_RATE = 2, 200
+# Virtual bytes of a transaction that opens a channel, about.
+OPEN_SIZE = 155
 
 
 class SetupError(Exception):
@@ -363,7 +375,7 @@ def home():
 
 
 def chosen_network(asked):
-    """Return the network asked for, or the one set up last."""
+    """Return the network asked for, or the test network set up last. Real bitcoin has to be asked for."""
     remembered = home() / 'network'
     saved = remembered.read_text(encoding='utf-8').strip() if remembered.exists() else ''
     return asked or (saved if saved in FAUCETS else DEFAULT_NETWORK)
@@ -384,9 +396,11 @@ class Node:
     """An LND node, reached through its REST interface with its own certificate pinned."""
 
     def __init__(self, network, folder=None, server=''):
-        if network not in FAUCETS:
-            raise SetupError('Only Bitcoin test networks can be used.')
+        if network not in NETWORKS:
+            raise SetupError(f'{network} is not a Bitcoin network that can be used.')
         self.network = network
+        self.is_real = network == REAL
+        self.command = 'python scripts/setup_lightning.py' + (f' --network {REAL}' if self.is_real else '')
         self.folder = folder or home() / network
         self.server = server
         self.config = self.folder / 'lnd.conf'
@@ -419,13 +433,13 @@ class Node:
     def call(self, method, path, body=None, macaroon=None, timeout=30):
         """Send one request and return the answer. Never goes through a proxy."""
         if not self.exists():
-            raise SetupError('Lightning is not set up yet. Run: python scripts/setup_lightning.py')
+            raise SetupError(f'Lightning is not set up yet. Run: {self.command}')
         if not self.certificate.exists():
             raise NodeDown('The Lightning node is not running.')
         headers = {'Content-Type': 'application/json'}
         if macaroon:
             if not macaroon.exists():
-                raise SetupError(f'{macaroon} is missing. Run: python scripts/setup_lightning.py')
+                raise SetupError(f'{macaroon} is missing. Run: {self.command}')
             headers['Grpc-Metadata-macaroon'] = macaroon.read_bytes().hex()
         connection = None
         try:
@@ -457,7 +471,7 @@ class Node:
             return 'DOWN'
 
     def info(self):
-        """Return /v1/getinfo, after checking that this is a test network."""
+        """Return /v1/getinfo, after checking that the node is on the network it should be on."""
         info = self.get('/v1/getinfo')
         networks = [chain.get('network') for chain in info.get('chains', [])]
         if networks != [self.network]:
@@ -480,7 +494,7 @@ class Node:
         if self.config.exists():
             return
         # Each network has its own ports, so that a second node never takes those of the first.
-        offset = 100 * list(FAUCETS).index(self.network)
+        offset = 100 * NETWORKS.index(self.network)
         lines = [
             '# Written once by scripts/setup_lightning.py. Everything listens on this computer only.',
             '[Application Options]',
@@ -496,11 +510,14 @@ class Node:
             'logging.console.disable=true',
             '',
             '[Bitcoin]',
-            '# A Bitcoin test network, followed with the built-in light client.',
+            f'# {"The main Bitcoin network, with real bitcoin" if self.is_real else "A Bitcoin test network"}, '
+            'followed with the built-in light client.',
             f'bitcoin.{self.network}=true',
             'bitcoin.node=neutrino',
             '',
         ]
+        if self.is_real:
+            lines += ['[fee]', f'fee.url={FEE_SOURCE}', '']
         write_private(self.config, '\n'.join(lines).encode())
 
     # Running
@@ -526,9 +543,9 @@ class Node:
         if self.server:
             raise NodeDown('The Lightning node is not running yet. Wait a minute and try again.')
         if not self.exists():
-            raise SetupError('Lightning is not set up yet. Run: python scripts/setup_lightning.py')
+            raise SetupError(f'Lightning is not set up yet. Run: {self.command}')
         if not programs_are_genuine():
-            raise SetupError('LND is missing or was changed. Run: python scripts/setup_lightning.py')
+            raise SetupError(f'LND is missing or was changed. Run: {self.command}')
         if not self.running_pid():
             print('Starting the Lightning node')
             options = {'start_new_session': True}
@@ -536,7 +553,7 @@ class Node:
                 options = {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
             with open(self.folder / 'start.log', 'wb') as log:
                 self.process = subprocess.Popen(
-                    # The network is given again here, so that editing lnd.conf cannot switch to real bitcoin.
+                    # The network is given again here, so that editing lnd.conf cannot switch the kind of bitcoin.
                     [programs()[0] / ('lnd.exe' if os.name == 'nt' else 'lnd'),
                      f'--lnddir={self.folder}', f'--configfile={self.config}', f'--bitcoin.{self.network}'],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=self.folder, **options,
@@ -595,7 +612,8 @@ class Node:
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise SetupError('No wallet was created: run this in a terminal, because it shows 24 words once.')
         words = self.call('GET', '/v1/genseed')['cipher_seed_mnemonic']
-        print('\nThese 24 words are the key to your test bitcoin. Write them down on paper, in order.')
+        kind = 'the REAL bitcoin of this node' if self.is_real else 'your test bitcoin'
+        print(f'\nThese 24 words are the key to {kind}. Write them down on paper, in order.')
         print('They are shown only now, and are not saved anywhere.\n')
         for row in range(0, 24, 4):
             print('   '.join(f'{number + 1:2}. {words[number]:<9}' for number in range(row, row + 4)))
@@ -685,7 +703,7 @@ def show_sync(info):
     if info.get('synced_to_chain'):
         print(f'Up to date with Bitcoin {info["chains"][0]["network"]}, block {info["block_height"]}.')
     else:
-        print(f'Still catching up with the Bitcoin test network, at block {info["block_height"]}. This goes on alone.')
+        print(f'Still catching up with the Bitcoin network, at block {info["block_height"]}. This goes on alone.')
 
 
 def require_sync(info):
@@ -706,12 +724,13 @@ def wait_for_sync(node, seconds):
 
 
 def own_settings(node):
+    prefix = 'LIGHTNING_MAINNET_LND_' if node.is_real else 'LIGHTNING_LND_'
     return {
-        'LIGHTNING_LND_URL': node.url,
-        'LIGHTNING_LND_MACAROON': node.invoices.as_posix(),
-        'LIGHTNING_LND_CERT': node.certificate.as_posix(),
-        'LIGHTNING_LND_WALLET_MACAROON': node.wallet.as_posix(),
-        'LIGHTNING_LND_PAYOUT_MACAROON': node.payouts.as_posix(),
+        f'{prefix}URL': node.url,
+        f'{prefix}MACAROON': node.invoices.as_posix(),
+        f'{prefix}CERT': node.certificate.as_posix(),
+        f'{prefix}WALLET_MACAROON': node.wallet.as_posix(),
+        f'{prefix}PAYOUT_MACAROON': node.payouts.as_posix(),
     }
 
 
@@ -732,11 +751,18 @@ def run_setup(node, args):
     release_for(platform.system(), platform.machine())
     install_packages()
     current = current_env()
-    used = current.get('LIGHTNING_LND_URL', '')
+    used = current.get('LIGHTNING_MAINNET_LND_URL' if node.is_real else 'LIGHTNING_LND_URL', '')
     if used and not (node.exists() and used == node.url):
         print(f'.env already uses another Lightning node: {used}')
         print('Sales that are still open there need it to finish.')
         if not agreed(f'Use the one on this computer, on Bitcoin {node.network}, instead?', args.yes):
+            raise SetupError('Nothing was changed.')
+    if node.is_real and not node.exists():
+        print(
+            'This node is for REAL bitcoin. Whoever controls this computer or the site can spend what is in it,\n'
+            'and it has to stay on while anything is being sold. Start with an amount you can afford to lose.'
+        )
+        if not agreed('Set it up?', args.yes):
             raise SetupError('Nothing was changed.')
     install_lnd()
     node.configure()
@@ -756,13 +782,13 @@ def run_setup(node, args):
         if relays != 'off':
             print('Offers you choose to share will be public, for anyone on these relays to see.')
     save_env(changes)
-    remembered = home() / 'network'
-    remembered.write_text(node.network, encoding='utf-8')
+    if not node.is_real:
+        (home() / 'network').write_text(node.network, encoding='utf-8')
     node.find_others(wait_for_sync(node, args.wait))
     print(
         '\nLightning is set up. Restart the site to use it. Next:\n'
-        '    Open Wallet on the site                      your test bitcoin address is there\n'
-        '    python scripts/setup_lightning.py status     see what is still missing\n'
+        f'    Open Wallet on the site{" while it is on mainnet" if node.is_real else ""}: your bitcoin address is there\n'
+        f'    {node.command} status    shows what is still missing\n'
         'You cannot be paid before the node has a channel with room to receive.\n'
         'The steps are in .github/docs/LIGHTNING.md. After a computer restart, run "start".'
     )
@@ -777,9 +803,10 @@ def run_wallet(node, args):
 
 
 def run_start(node, args):
+    print(f'Bitcoin {node.network}:')
     if node.start() == 'NON_EXISTING':
         node.stop()
-        raise SetupError('There is no wallet yet. Run: python scripts/setup_lightning.py')
+        raise SetupError(f'There is no wallet yet. Run: {node.command}')
     node.wait_ready()
     node.find_others(wait_for_sync(node, args.wait))
 
@@ -787,6 +814,7 @@ def run_start(node, args):
 def run_stop(node, args):
     if not node.exists():
         raise SetupError('Lightning is not set up on this computer.')
+    print(f'Bitcoin {node.network}:')
     print('Stopped.' if node.stop() else 'It was not running.')
 
 
@@ -794,9 +822,9 @@ def run_status(node, args):
     state = node.state() if node.exists() else 'NOT SET UP'
     if state not in READY:
         shown = {
-            'DOWN': 'The Lightning node is not running. Start it with: python scripts/setup_lightning.py start',
-            'NON_EXISTING': 'The Lightning node has no wallet yet. Run: python scripts/setup_lightning.py',
-            'NOT SET UP': 'Lightning is not set up yet. Run: python scripts/setup_lightning.py',
+            'DOWN': f'The Lightning node is not running. Start it with: {node.command} start',
+            'NON_EXISTING': f'The Lightning node has no wallet yet. Run: {node.command}',
+            'NOT SET UP': f'Lightning is not set up yet. Run: {node.command}',
         }
         raise SetupError(shown.get(state, 'The Lightning node is still starting. Try again in a minute.'))
     info = node.info()
@@ -816,6 +844,10 @@ def run_status(node, args):
 def run_address(node, args):
     node.info()
     address = node.get('/v1/newaddress?type=UNUSED_WITNESS_PUBKEY_HASH')['address']
+    if node.is_real:
+        print(f'Send REAL bitcoin to:\n\n    {address}\n\nIt belongs to this node from then on, for channels and payouts.')
+        print('It shows in "status" once it is in a block, not before.')
+        return
     print(f'Send TEST bitcoin ({node.network}) to:\n\n    {address}\n\nFree test coins:')
     for faucet in FAUCETS[node.network]:
         print(f'    {faucet}')
@@ -830,21 +862,21 @@ def run_connect(node, args):
     print('Connected.')
 
 
-def owed_to_sellers():
+def owed_to_sellers(node):
     """Return the sats that the site owes to sellers, or None when it can't be asked, as in Docker."""
     manage = ROOT / 'Tome' / 'manage.py'
     if not manage.exists():
         return None
-    answer = subprocess.run([sys.executable, str(manage), 'lightning_owed'], capture_output=True, text=True)
+    answer = subprocess.run([sys.executable, str(manage), 'lightning_owed', '--network', 'mainnet' if node.is_real else 'testnet'], capture_output=True, text=True)
     last = answer.stdout.strip().rpartition('\n')[2]
     return int(last) if not answer.returncode and last.isdecimal() else None
 
 
 def keep_for_sellers(node, sats):
     """Refuse a channel that would use up the coins sellers are waiting for."""
-    owed = owed_to_sellers()
+    owed = owed_to_sellers(node)
     if owed is None:
-        print('Some coins in this node may belong to sellers. Staff see how much on the test bitcoin page.')
+        print('Some coins in this node may belong to sellers. Staff see how much on the bitcoin page.')
         return
     left = int(node.get('/v1/balance/blockchain').get('confirmed_balance', 0)) - sats
     if owed and left < owed:
@@ -852,6 +884,25 @@ def keep_for_sellers(node, sats):
             f'The site owes {owed:,} sats to sellers, and only {max(0, left):,} would be left to pay them. '
             'Open a smaller channel, or add coins first.'
         )
+
+
+def network_fee(node):
+    """Return what the node says a payment costs, in sats per virtual byte."""
+    answer = node.call('GET', '/v2/wallet/estimatefee/6', macaroon=node.wallet)
+    if not int(answer.get('min_relay_fee_sat_per_kw', 1)):
+        # Without its source, LND answers with the lowest fee there is.
+        raise SetupError(f'the node cannot reach its source of network fees, {FEE_SOURCE}. It tries again by itself')
+    return -(-int(answer['sat_per_kw']) * 4 // 1000)
+
+
+def opening_rate(node):
+    """Return the sats per virtual byte to open a channel with."""
+    if not node.is_real:
+        return FEE_RATE
+    rate = max(FEE_RATE, network_fee(node))
+    if rate > HIGHEST_FEE_RATE:
+        raise SetupError(f'Bitcoin network fees are unusually high right now ({rate} sats per byte). Try again later.')
+    return rate
 
 
 def run_open(node, args):
@@ -864,9 +915,13 @@ def run_open(node, args):
         raise SetupError('--give must be less than --sats.')
     require_sync(node.info())
     keep_for_sellers(node, args.sats)
-    print(f'Open a channel of {args.sats:,} test sats with\n    {args.peer}')
+    rate = opening_rate(node)
+    print(f'Open a channel of {args.sats:,} {"REAL" if node.is_real else "test"} sats with\n    {args.peer}')
+    print(f'The network fee is about {rate * OPEN_SIZE:,} sats now, and closing the channel later costs a fee too.')
     if args.give:
         print(f'{args.give:,} of them are given to that node for good. You can then receive nearly as much.')
+        if node.is_real:
+            print('With real bitcoin there are cheaper ways to get room. See "Real bitcoin" in the guide.')
     else:
         print('Nothing is given to that node, so you can receive only after you have paid someone through it.')
     if not agreed('The money stays in the channel until it is closed.', args.yes):
@@ -876,7 +931,7 @@ def run_open(node, args):
         'node_pubkey': base64.b64encode(bytes.fromhex(key)).decode(),
         'local_funding_amount': str(args.sats),
         'push_sat': str(args.give),
-        'sat_per_vbyte': str(FEE_RATE),
+        'sat_per_vbyte': str(rate),
     }, node.admin, timeout=90)
     try:
         txid = binascii.a2b_base64(answer.get('funding_txid_bytes', ''))[::-1].hex()
@@ -952,6 +1007,11 @@ def run_check(node, args):
                 return "can watch bitcoin addresses and cannot spend the node's coins"
         raise SetupError(f'the key in {node.wallet} allows too much. Delete it and run the setup again')
 
+    def fees():
+        if not node.is_real:
+            return f'{FEE_RATE} sats per byte on test networks'
+        return f'{network_fee(node)} sats per byte right now'
+
     def paying():
         try:
             # Without an address nothing is made. The answer still tells whether the key would be let in.
@@ -959,7 +1019,7 @@ def run_check(node, args):
         except NodeDown:
             raise
         except SetupError as exc:
-            if any(word in str(exc) for word in ('permission denied', 'missing', 'macaroon')):
+            if any(word in str(exc) for word in ('permission denied', 'macaroon')):
                 raise SetupError(f'{node.payouts} does not work. Delete it and run the setup again') from None
         return 'can pay sellers, so keep it private'
 
@@ -978,7 +1038,7 @@ def run_check(node, args):
     for name, test in (
         ('Python packages', packages), ('LND program', program), ('Settings of the node', config),
         ('Private files', private), ('Node', running), ('Up to date', synced),
-        ('Key for sales', limited), ('Key for wallets', watching), ('Key for payouts', paying),
+        ('Key for sales', limited), ('Key for wallets', watching), ('Key for payouts', paying), ('Network fees', fees),
         ('.env', settings), ('Room to receive', room),
     ):
         check(name, test)
@@ -992,11 +1052,22 @@ COMMANDS = {
 }
 
 
+def chosen_nodes(args):
+    """Return the nodes that a command is about. Without a network, start and stop handle every one that is set up."""
+    node = Node(chosen_network(args.network), args.folder, args.server)
+    if args.command in ('start', 'stop') and not args.network and not args.folder:
+        real = Node(REAL)
+        if real.exists():
+            return [node, real] if node.exists() else [real]
+    return [node]
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', nargs='?', default='setup', choices=COMMANDS, metavar='command')
     parser.add_argument('peer', nargs='?', help='the other node, as key@host:port')
-    parser.add_argument('--network', choices=FAUCETS, help=f'Bitcoin test network (first time: {DEFAULT_NETWORK})')
+    parser.add_argument('--network', choices=NETWORKS,
+                        help=f'Bitcoin network (first time: {DEFAULT_NETWORK}). mainnet is REAL bitcoin')
     parser.add_argument('--relay', action='append', metavar='wss://...',
                         help='share chosen offers with other EvrLight apps; "off" stops it')
     parser.add_argument('--sats', type=int, default=0, help='size of the channel to open')
@@ -1012,7 +1083,8 @@ def main(arguments=None):
     if args.server and args.command in ('setup', 'start', 'stop', 'check'):
         sys.exit('In Docker use: wallet, status, address, connect or open.')
     try:
-        COMMANDS[args.command](Node(chosen_network(args.network), args.folder, args.server), args)
+        for node in chosen_nodes(args):
+            COMMANDS[args.command](node, args)
     except SetupError as exc:
         sys.exit(str(exc))
     except KeyboardInterrupt:

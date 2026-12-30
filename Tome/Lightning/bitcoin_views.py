@@ -1,4 +1,4 @@
-"""Pages for the test bitcoin in a person's own wallet."""
+"""Pages for the bitcoin in a person's own wallet."""
 import secrets
 
 from django.contrib import messages
@@ -48,9 +48,9 @@ def _summarize(request):
     return f"Send {sats} to {request.POST.get('address', '').strip()}"
 
 
-def _new_form(to_node=False):
+def _new_form(rate, to_node=False):
     return SendBitcoinForm(
-        initial={'form_id': secrets.token_hex(12)}, to_node=to_node, auto_id='node_%s' if to_node else 'id_%s',
+        initial={'form_id': secrets.token_hex(12), 'fee_rate': rate}, to_node=to_node, auto_id='node_%s' if to_node else 'id_%s',
     )
 
 
@@ -60,7 +60,7 @@ def _pay(request, form, function, *args):
         messages.info(request, 'This was already sent once. See the history below.')
         return
     try:
-        txid, sats = function(request.user, *args, form.cleaned_data['sats'])
+        txid, sats = function(request.user, *args, form.cleaned_data['sats'], form.cleaned_data['fee_rate'])
     except bitcoin.PaymentUncertain as exc:
         messages.warning(request, str(exc))
     except LightningError as exc:
@@ -74,10 +74,13 @@ def _page(request, form=None, node_form=None):
     rows, history_problem = _ask(bitcoin.history, request.user) if overview else (None, '')
     node_funds = _ask(bitcoin.node_funds, request.user)[0] if overview else None
     network = overview.network if overview else ''
+    rate, fee_problem = _ask(bitcoin.current_fee_rate) if overview else (None, '')
     return render(request, 'lightning/bitcoin.html', {
         'overview': overview, 'problem': problem, 'rows': rows, 'history_problem': history_problem,
         'node_funds': node_funds, 'owed': earnings.owed() if node_funds else 0,
-        'from_sales': earnings.balance(request.user), 'form': form or _new_form(), 'node_form': node_form or _new_form(to_node=True),
+        'from_sales': earnings.balance(request.user), 'form': form or _new_form(rate),
+        'node_form': node_form or _new_form(rate, to_node=True), 'fee_problem': fee_problem,
+        'fee_rate': rate, 'usual_fee': rate and rate * bitcoin.USUAL_SIZE,
         'address_qr': build_qr_data_uri(overview.address) if overview else '',
         'faucets': bitcoin.FAUCETS.get(network, ()), 'explorer': bitcoin.EXPLORERS.get(network, ''),
     })

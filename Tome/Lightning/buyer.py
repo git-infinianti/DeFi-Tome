@@ -11,8 +11,8 @@ from hashlib import sha256
 
 from django.utils import timezone
 
-from Practice.chain import PracticeError, practice_network, user_party
-from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
+from Practice.chain import PracticeError, user_party
+from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed, get_current_network_mode
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from . import chain, nostr, offers, relays, seller
@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 
 # Blocks from now until the seller can take the asset back. The same in every EvrLight app.
 TIMELOCK_BLOCKS = 100
-MIN_CONFIRMATIONS = 1
 # With less time than this left, collecting could fail after the secret is out.
 MIN_BLOCKS_TO_COLLECT = 10
 ASK_AGAIN = timedelta(seconds=30)
@@ -36,11 +35,10 @@ MAX_HOLD_BLOCKS = 300
 def _new_purchase(user, content, quantity):
     """A purchase with fresh keys and a fresh secret, not saved yet."""
     try:
-        with practice_network():
-            destination = user_party(user).change
+        destination = user_party(user).change
     except PracticeError as exc:
         raise LightningError(str(exc)) from exc
-    assert_broadcast_allowed('sendrawtransaction', 'testnet')
+    assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     chain.asset_units(content['asset_name'])
     preimage = secrets.token_bytes(32)
     lock_key, lock_pubkey = chain.new_key()
@@ -58,6 +56,8 @@ def _new_purchase(user, content, quantity):
 def buy_listing(user, listing, quantity):
     """Buy from someone who sells on this site."""
     listing = LightningListing.objects.get(pk=listing.pk)
+    if listing.network_mode != get_current_network_mode():
+        raise LightningError('This offer is on the other network.')
     if listing.seller_id == user.pk:
         raise LightningError('This is your own listing.')
     purchase = _new_purchase(user, offers.offer_content(listing), quantity)
@@ -72,6 +72,8 @@ def buy_listing(user, listing, quantity):
 
 def buy_shared(user, shared_offer, quantity):
     """Buy from a seller who uses another EvrLight app. The seller is asked over the relays."""
+    if shared_offer.network_mode != get_current_network_mode():
+        raise LightningError('This offer is on the other network.')
     content = shared_offer.content
     if not content['asset_min_amount'] <= quantity <= content['asset_max_amount']:
         raise LightningError('The seller does not sell that quantity.')
@@ -177,7 +179,7 @@ def _while_locked(purchase):
         else:
             save(purchase, status=LightningPurchase.EXPIRED, error='The seller took the item back after the time limit.')
         return
-    if funding.confirmations < MIN_CONFIRMATIONS:
+    if funding.confirmations < chain.confirmations_needed(purchase.sats):
         return
     # Once the secret is out, collecting is the only way forward, however late it is.
     if not purchase.spend_tx and chain.height() > purchase.timelock - MIN_BLOCKS_TO_COLLECT:
@@ -187,7 +189,7 @@ def _while_locked(purchase):
         funding, purchase.asset_name, purchase.quantity, seller.script_of(purchase), purchase.lock_key,
         purchase.preimage, purchase.destination,
     )
-    assert_broadcast_allowed('sendrawtransaction', 'testnet')
+    assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     save(
         purchase, status=LightningPurchase.COLLECTING, funding_txid=funding.txid, spend_tx=built['signed'],
         spend_txid=built['txid'],
