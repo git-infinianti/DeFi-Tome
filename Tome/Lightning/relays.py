@@ -27,6 +27,9 @@ MAX_MESSAGE_BYTES = 64 * 1024
 # For one relay, for one exchange.
 MAX_TOTAL_BYTES = 8 * 1024 * 1024
 MAX_EVENTS = 1000
+# A relay that could not be used is left alone for a while when there are others. Each round would wait for it.
+REST_SECONDS = 120
+_resting = {}  # address: until when, by the clock of this process
 
 
 @dataclass
@@ -58,6 +61,11 @@ def _relays():
         if not _allowed(url):
             logger.warning('Skipping the relay %r: its address must start with wss://', url)
     return [url for url in urls if _allowed(url)]
+
+
+def _relays_to_ask():
+    now, urls = time.monotonic(), _relays()
+    return [url for url in urls if _resting.get(url, 0) <= now] or urls
 
 
 def is_configured():
@@ -142,6 +150,7 @@ class _Visit:
         self.unanswered = {event['id'] for event in outgoing}
         self.is_reading = bool(filters)
         self.has_answered = False
+        self.has_failed = False
 
     def run(self):
         connection = None
@@ -157,6 +166,7 @@ class _Visit:
                     break
                 self.read(data)
         except Exception as exc:  # whatever a relay does wrong must stay with that relay
+            self.has_failed = True
             logger.warning('Relay %s: %s', self.url, exc or type(exc).__name__)
         finally:
             if connection:
@@ -202,7 +212,7 @@ def exchange(events_to_publish, filters, timeout=8):
     if not (events_to_publish or filters):
         return Exchange()
     deadline = time.monotonic() + timeout
-    visits = [_Visit(url, list(events_to_publish), list(filters), deadline) for url in _relays()]
+    visits = [_Visit(url, list(events_to_publish), list(filters), deadline) for url in _relays_to_ask()]
     threads = [threading.Thread(target=visit.run, name='relay', daemon=True) for visit in visits]
     for thread in threads:
         thread.start()
@@ -211,7 +221,9 @@ def exchange(events_to_publish, filters, timeout=8):
         thread.join(max(deadline + 0.5 - time.monotonic(), 0))
     found = {}
     accepted = set()
-    for visit in visits:
+    for visit, thread in zip(visits, threads, strict=True):
+        if visit.has_failed or thread.is_alive():
+            _resting[visit.url] = time.monotonic() + REST_SECONDS
         found.update(visit.events.copy())
         accepted |= visit.accepted.copy()
     events = sorted(found.values(), key=lambda event: (-event['created_at'], event['id']))

@@ -22,7 +22,8 @@ and what others sent, also on the other network.
 Each database has its own identity on the relay. Don't start a second site from a copy of a database: the two
 would take each other for themselves and show nothing of each other.
 
-`EVRLIGHT_RELAYS=off` in `.env` turns sharing off. Use the same relay as the copies you want to reach.
+`EVRLIGHT_RELAYS=off` in `.env` turns sharing off. Two copies see each other
+while at least one relay that both use works. Without the setting, all use the same three.
 
 ## What is shared
 
