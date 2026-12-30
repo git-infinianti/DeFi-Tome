@@ -303,7 +303,7 @@
             </div>
             <div data-bitcoin-state aria-live="polite"><p class="muted">Looking up your balance...</p></div>
         </section>
-        {% elif request.user.is_staff %}
+        {% elif request.user.is_staff and features_open.bitcoin %}
         <section class="card" aria-labelledby="bitcoin-title">
             <h2 id="bitcoin-title">Test bitcoin</h2>
             <p>To have a bitcoin address in this wallet, run <code>python scripts/setup_lightning.py</code> in the project folder and restart the site. Only staff see this note.</p>
@@ -345,7 +345,7 @@
                         {% if asset.is_administrator %}
                         <a href="{% url 'announcement_create' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Post an update</a>
                         {% endif %}
-                        {% if user_network_mode == 'testnet' %}{% if asset.asset_type == 'main' or asset.asset_type == 'sub' or asset.asset_type == 'unique' %}
+                        {% if features_open.bitcoin %}{% if asset.asset_type == 'main' or asset.asset_type == 'sub' or asset.asset_type == 'unique' %}
                         <a href="{% url 'lightning_sell' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Sell for Bitcoin</a>
                         {% endif %}{% endif %}
                         {% if asset.is_messaging and request.user.is_staff %}

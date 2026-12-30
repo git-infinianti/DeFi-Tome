@@ -1,0 +1,20 @@
+{% extends "site/base.html" %}
+
+{% block title %}Closed on Mainnet{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="page-head"><div>
+        <h1>This is closed on Mainnet</h1>
+        <p class="lead">{{ part }} only uses test coins. This site is on Mainnet now, where coins are real, so it opens again when the site is back on Testnet. What you have there is kept.</p>
+    </div></div>
+    {% if unfinished %}
+    <section class="card" aria-labelledby="unfinished-title">
+        <h2 id="unfinished-title">Still open for you</h2>
+        <p>You can finish these with test coins.</p>
+        <ul>{% for name, page, argument in unfinished %}<li><a href="{% url page argument %}">{{ name }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    <p class="page-actions"><a class="btn" href="{% url 'home' %}">Home</a>{% if user.is_superuser %}<a class="btn" href="{% url 'settings' %}">Change the network</a>{% endif %}</p>
+</div>
+{% endblock %}

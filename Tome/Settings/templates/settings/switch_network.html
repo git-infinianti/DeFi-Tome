@@ -1,0 +1,32 @@
+{% extends "site/base.html" %}
+
+{% block title %}Switch to Mainnet{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="page-head"><div>
+        <h1>Switch the whole site to Mainnet?</h1>
+        <p class="lead">From then on, everyone here uses real coins. A payment or trade on Mainnet can't be undone.</p>
+    </div></div>
+    <div class="card">
+        <ul>
+            <li>It applies to all {{ account_count }} account{{ account_count|pluralize }} at once. Each sees the coins their wallet has on Mainnet.</li>
+            <li>This site holds everyone's wallet keys and has had no independent security review. Try your swaps on Testnet first.</li>
+            <li>The arcade, the practice area, creating coins and items, and bitcoin only use test coins, so they close. Games and bitcoin purchases that are under way can still be finished.</li>
+            <li>Offers and orders on Testnet wait until you switch back.</li>
+            {% if waiting.offers or waiting.orders %}<li><strong>{{ waiting.offers }} swap offer{{ waiting.offers|pluralize }} and {{ waiting.orders }} market order{{ waiting.orders|pluralize }} from an earlier time on Mainnet count again right away</strong>, with real coins.</li>{% endif %}
+            {% if is_sharing %}<li>Open swaps also show on other sites that run DeFi Tome, and people there can take them.</li>{% endif %}
+        </ul>
+        {% if is_blocked %}<p class="alert alert-warning">Sending real coins is switched off in the <code>.env</code> file of this site. People could look, but not send or trade. To allow it, remove the line <code>MAINNET_BROADCAST_ENABLED=False</code> and restart the site.</p>{% endif %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="network_mode" value="mainnet">
+            {% include "site/password_field.html" %}
+            <div class="form-actions">
+                <a class="btn btn-secondary" href="{% url 'settings' %}">Cancel</a>
+                <button type="submit" class="btn btn-primary">Switch to real coins</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -10,6 +10,8 @@ from datetime import timedelta
 from django.urls import reverse
 from django.utils import timezone
 
+from Settings.test_only import feature_available
+from Tome.rpc_client import get_active_network_mode
 from Wallet.asset_names import normalize_asset_name
 
 from . import offers, relays, seller
@@ -22,6 +24,11 @@ PAGE_SIZE = 60
 # Other apps repeat their offers. One that has gone quiet can't be bought any more.
 SHARED_OFFER_LIFETIME = timedelta(minutes=15)
 OFFER_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
+
+
+def is_available():
+    """Bitcoin here is test bitcoin, so it stays off the main network, which is for real coins."""
+    return feature_available('bitcoin', get_active_network_mode())
 
 
 # ---------- For sale ----------
@@ -74,6 +81,8 @@ def shared_cards(asset=None):
 
 def for_sale(user, asset=None, own=False):
     """Offers to buy with bitcoin, newest first. A person's own are left out unless asked for."""
+    if not is_available():
+        return []
     listings = LightningListing.objects.filter(status=LightningListing.STATUS_ACTIVE).select_related('seller').defer(
         'refund_key', 'nostr_key',
     )
@@ -117,7 +126,7 @@ def coins(user):
 def trade_context(user, asset):
     """How to buy and sell one coin or item for bitcoin, or None when it can't be traded that way."""
     name = normalize_asset_name(asset)
-    if not can_be_sold(name):
+    if not is_available() or not can_be_sold(name):
         return None
     cards = cheapest_first(for_sale(user, name))
     return {'asset': name, 'best': cards[0] if cards else None, 'count': len(cards)}
@@ -134,11 +143,15 @@ def with_swaps(swap_offers, cards, shared=()):
 
 
 def own_listings(user):
+    if not is_available():
+        return []
     return LightningListing.objects.filter(seller=user).defer('refund_key', 'nostr_key')[:PAGE_SIZE]
 
 
 def own_trades(user):
     """What someone bought and sold for bitcoin, also when it is still under way."""
+    if not is_available():
+        return []
     trades = [{'purchase': record, 'record': record, 'at': record.created_at} for record in (
         LightningPurchase.objects.filter(buyer=user)[:PAGE_SIZE]
     )]

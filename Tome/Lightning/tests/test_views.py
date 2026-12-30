@@ -20,7 +20,7 @@ from Lightning.models import LightningListing, LightningNode, LightningPurchase,
 from Listings.models import TradingPair
 from Practice.chain import NodeUnavailable
 from Quibloom.test_game import open_garden
-from Settings.models import UserProfile
+from Settings.networks import set_site_network
 from Tome.rpc_client import get_active_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import TrackedAsset, TrackedAssetHolding, UserWallet
@@ -185,7 +185,7 @@ class OfferTests(PageTestCase):
         self.buy.assert_called_once()
 
     def test_always_uses_the_test_network(self):
-        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+        set_site_network('mainnet')
         self.sign_in(self.ben)
         purchase, networks = self.make_purchase(), []
         self.buy.side_effect = lambda *args: networks.append(get_active_network_mode()) or purchase
@@ -549,7 +549,7 @@ class ElsewhereTests(PageTestCase):
         self.assertContains(self.asset_page('TIN'), reverse('lightning_sell') + '?asset=TIN')
 
     def test_asset_page_only_on_the_test_network(self):
-        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+        set_site_network('mainnet')
         self.sign_in(self.ben)
         self.assertNotContains(self.asset_page(), self.offer_url())
         self.assertContains(self.asset_page(network='testnet'), self.offer_url())
@@ -626,7 +626,7 @@ class ElsewhereTests(PageTestCase):
         self.assertContains(page, 'Yours')
         self.assertContains(page, reverse('lightning_sell') + '?asset=GOLD')
         # On the main network this is another coin.
-        UserProfile.objects.create(user=self.ben, network_mode='mainnet')
+        set_site_network('mainnet')
         pair = self.make_market('mainnet')
         self.sign_in(self.ben)
         page = self.client.get(reverse('dex_orderbook', args=[pair.pair_slug]))

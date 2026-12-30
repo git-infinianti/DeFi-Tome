@@ -18,6 +18,8 @@ from django.db import DatabaseError, close_old_connections
 from django.db.models import Q
 from django.utils import timezone
 
+from Settings.networks import site_network
+from Settings.test_only import feature_available
 from Tome.rpc_client import NETWORK_TESTNET, BroadcastBlockedError, using_network_mode
 
 from . import buyer, chain, earnings, nostr, offers, relays, seller
@@ -84,7 +86,9 @@ def _try(function, *args):
 def exchange_with_relays():
     now = timezone.now()
     shared = LightningListing.objects.filter(is_shared=True)
-    active = list(shared.filter(status=LightningListing.STATUS_ACTIVE)[:MAX_KEYS_PER_FILTER])
+    # On the main network nothing new is sold for test bitcoin. What was sold already goes on.
+    is_open = feature_available('bitcoin', site_network())
+    active = list(shared.filter(status=LightningListing.STATUS_ACTIVE)[:MAX_KEYS_PER_FILTER]) if is_open else []
     events, listings = [], {}
     for listing in active:
         if listing.published_at is None or listing.published_at < now - PUBLISH_AGAIN:
@@ -106,7 +110,7 @@ def exchange_with_relays():
             'kinds': [nostr.KIND_MESSAGE], '#p': list(keys), 'limit': 200,
             'since': int((now - ORDER_LIFETIME).timestamp()),
         })
-    if cache.add('lightning-read-offers', 1, READ_OFFERS_SECONDS):
+    if is_open and cache.add('lightning-read-offers', 1, READ_OFFERS_SECONDS):
         filters.append({
             'kinds': [nostr.KIND_OFFER, nostr.KIND_STATUS], 'limit': 300,
             'since': int((now - OFFER_LIFETIME).timestamp()),

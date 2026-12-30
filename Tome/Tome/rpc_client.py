@@ -58,8 +58,7 @@ def assert_broadcast_allowed(method_name, network_mode):
         )
     if network_mode == NETWORK_MAINNET and not getattr(django_settings, 'MAINNET_BROADCAST_ENABLED', False):
         raise BroadcastBlockedError(
-            'Mainnet transactions are disabled on this server. '
-            'An operator must set MAINNET_BROADCAST_ENABLED=True to allow them.'
+            'Sending real coins is switched off on this site (MAINNET_BROADCAST_ENABLED=False in .env).'
         )
 
 
@@ -75,9 +74,8 @@ def set_active_network_mode(network_mode):
 
 
 def get_active_network_mode():
-    configured_default = getattr(django_settings, 'DEFAULT_EVRMORE_NETWORK', NETWORK_TESTNET)
-    fallback_default = normalize_network_mode(configured_default)
-    return normalize_network_mode(getattr(_thread_local, 'network_mode', fallback_default))
+    """The network of this thread. Work that didn't choose one never touches real coins."""
+    return normalize_network_mode(getattr(_thread_local, 'network_mode', NETWORK_TESTNET))
 
 
 def clear_active_network_mode():

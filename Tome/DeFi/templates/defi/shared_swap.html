@@ -48,10 +48,10 @@
             {% if not is_open %}
             <p class="alert alert-warning">This offer has ended, or the site it is on has gone offline.</p>
             {% elif not can_take %}
-            <p class="alert alert-warning">You can only look at this one here. Swaps from other sites can be taken with test coins, not with real ones yet.</p>
+            <p class="alert alert-warning">You can only look at this one here, because sending is switched off on this site{% if shared.network_mode == 'mainnet' %} for real coins{% endif %}.</p>
             {% else %}
             <p class="help-text">You sign your half now, and the other site adds the seller's half. This usually takes less than a minute, and you can follow it under My swaps. If the other site doesn't answer, nothing is paid. A late answer can still finish the swap, on these same terms.</p>
-            <div class="warning-box">We don't know who the seller is. Take a moment to check both sides, because a finished swap can't be undone.</div>
+            <div class="warning-box">{% if shared.network_mode == 'mainnet' %}<strong>This is a swap with real coins.</strong> {% endif %}We don't know who the seller is. Take a moment to check both sides, because a finished swap can't be undone.</div>
             {% endif %}
             {% if is_open and can_take %}
             <form method="post">

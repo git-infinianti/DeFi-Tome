@@ -42,6 +42,7 @@
         </div>
         {% else %}
         <div class="site-tools">
+            <span class="network-chip{% if user_network_mode == 'mainnet' %} is-mainnet{% endif %}" title="{% if user_network_mode == 'mainnet' %}Coins here have real value{% else %}Coins here are for practice and have no value{% endif %}">{{ user_network_display }}</span>
             <a class="site-link" href="{% url 'learn' %}">How it works</a>
             <a class="site-link" href="{% url 'login' %}">Sign in</a>
             <a class="btn btn-primary" href="{% url 'register' %}">Create account</a>
@@ -49,6 +50,6 @@
         {% endif %}
     </div>
     {% if user_network_mode == 'mainnet' %}
-    <p class="site-notice">You are on Mainnet, where coins have real value. DeFi Tome is still a test version, so please <a href="{% url 'settings' %}">switch to Testnet</a> unless you know you need this.</p>
+    <p class="site-notice"><strong>This site is on Mainnet, so everything here uses real coins.</strong> What you send or trade can't be undone. DeFi Tome is still an early version.</p>
     {% endif %}
 </header>

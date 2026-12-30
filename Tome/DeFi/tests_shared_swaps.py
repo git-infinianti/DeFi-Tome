@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from Lightning import nostr
-from Settings.models import UserProfile
+from Settings.networks import set_site_network
 from User.testing import confirm_password_recently
 
 from . import shared_swaps
@@ -255,8 +255,6 @@ class SellerTests(SharedSwapCase):
 class PageTests(SharedSwapCase):
     def setUp(self):
         super().setUp()
-        for user in (self.ann, self.ben):
-            UserProfile.objects.update_or_create(user=user, defaults={'network_mode': 'testnet'})
         self.client.force_login(self.ben)
         confirm_password_recently(self.client)
         self.shared = SharedSwap.objects.create(
@@ -277,7 +275,7 @@ class PageTests(SharedSwapCase):
         SharedSwap.objects.update(is_open=False)
         self.assertContains(self.client.get(self.url), 'This offer has ended')
         SharedSwap.objects.update(is_open=True, network_mode='mainnet')
-        UserProfile.objects.filter(user=self.ben).update(network_mode='mainnet')
+        set_site_network('mainnet')
         page = self.client.get(self.url)
         self.assertContains(page, 'You can only look at this one here')
         self.assertNotContains(page, 'Agree and swap')

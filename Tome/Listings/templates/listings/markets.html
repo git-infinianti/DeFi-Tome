@@ -176,6 +176,7 @@
         </div>
         {% endif %}
 
+        {% if features_open.bitcoin %}
         <section id="bitcoin" class="bitcoin-market" aria-labelledby="bitcoin-title">
             <div class="section-heading">
                 <div>
@@ -207,5 +208,6 @@
             <div class="empty-state"><p>Nobody is selling a coin for Bitcoin right now.</p></div>
             {% endif %}
         </section>
+        {% endif %}
     </div>
 {% endblock %}

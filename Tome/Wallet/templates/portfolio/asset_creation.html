@@ -19,13 +19,7 @@
 
         {% if not is_testnet %}
         <div class="alert alert-warning">
-            <p><strong>Creating things only works on Testnet for now, and your account is on {{ active_network_mode|title }}.</strong></p>
-            <form method="post" action="{% url 'change_network_mode' %}">
-                {% csrf_token %}
-                <input type="hidden" name="network_mode" value="testnet">
-                <input type="hidden" name="next" value="{% url 'asset_creation_wizard' %}">
-                <button type="submit">Switch to Testnet</button>
-            </form>
+            <p><strong>Creating things only works on Testnet for now, and this site is on Mainnet.</strong></p>
         </div>
         {% elif not can_create %}
         <div class="alert alert-warning">

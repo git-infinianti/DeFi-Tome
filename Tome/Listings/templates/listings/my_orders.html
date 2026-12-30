@@ -32,7 +32,7 @@
             </div>
             <div class="page-actions"><a class="btn" href="{% url 'markets' %}">All markets</a></div>
         </div>
-        <p class="muted">Coins you sell for Bitcoin are under <a href="{% url 'my_swap_offers' %}">My offers</a>, and finished Bitcoin trades under <a href="{% url 'my_swap_history' %}">My swaps</a>.</p>
+        {% if features_open.bitcoin %}<p class="muted">Coins you sell for Bitcoin are under <a href="{% url 'my_swap_offers' %}">My offers</a>, and finished Bitcoin trades under <a href="{% url 'my_swap_history' %}">My swaps</a>.</p>{% endif %}
 
         <!-- Waiting at your price (limit orders) -->
         <div class="section">

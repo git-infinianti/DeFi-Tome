@@ -248,22 +248,19 @@
                 <div class="settings-item">
                     <div>
                         <label>Network</label>
-                        <div class="description">Testnet is for practice and its coins have no value. Mainnet uses real coins, and this test version is not ready for them.</div>
+                        <div class="description">{% if user_network_mode == 'mainnet' %}This site is on Mainnet, where coins are real.{% else %}This site is on Testnet, where coins are for practice and have no value.{% endif %} It is the same for everyone{% if not user.is_superuser %}, and an admin of the site chooses it{% endif %}.</div>
                     </div>
-                    <form method="post" action="{% url 'change_network_mode' %}" class="network-toggle-form">
+                    {% if not user.is_superuser %}
+                    <span class="network-label">{{ user_network_display }}</span>
+                    {% elif user_network_mode == 'mainnet' %}
+                    <form method="post" action="{% url 'change_network_mode' %}">
                         {% csrf_token %}
-                        <span class="network-label">Testnet</span>
-                        <label class="switch" aria-label="Toggle Evrmore network">
-                            <input
-                                type="checkbox"
-                                {% if user_profile.network_mode == 'mainnet' %}checked{% endif %}
-                                onchange="document.getElementById('network_mode_value').value = this.checked ? 'mainnet' : 'testnet'; this.form.submit();"
-                            >
-                            <span class="slider"></span>
-                        </label>
-                        <span class="network-label">Mainnet</span>
-                        <input type="hidden" id="network_mode_value" name="network_mode" value="{{ user_profile.network_mode|default:'testnet' }}">
+                        <input type="hidden" name="network_mode" value="testnet">
+                        <button type="submit" class="btn">Switch the site to Testnet</button>
                     </form>
+                    {% else %}
+                    <a class="btn" href="{% url 'change_network_mode' %}">Switch the site to Mainnet</a>
+                    {% endif %}
                 </div>
                 <div class="settings-item">
                     <div>

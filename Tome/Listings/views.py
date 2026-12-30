@@ -653,6 +653,7 @@ def _sync_markets_from_address(address):
 )
 def create_listing(request):
     """Create unique-asset-only atomic swap offers with chain-backed metadata."""
+    from DeFi import shared_swaps
     from DeFi.models import SwapOffer
     from django.utils import timezone
     from datetime import timedelta
@@ -721,7 +722,7 @@ def create_listing(request):
             'recent_mint_requests': recent_mint_requests,
             'media_upload_options': media_upload_options,
             'mint_detail_fields': _mint_detail_fields(request.POST),
-            'is_sharing': relays.is_configured(),
+            'is_sharing': relays.is_configured() and shared_swaps.can_send(current_network),
         }
         if extra_context:
             context.update(extra_context)
@@ -1270,11 +1271,10 @@ def dex_orderbook(request, pair_slug):
         'recent_trades': recent_trades,
         'chart_trades': chart_trades,
         'atomic_listings': atomic_listings,
-        # A coin with the same name on the main network is another coin, and bitcoin sales use test coins.
-        'has_bitcoin': current_network == 'testnet' and can_be_sold(selected_pair.base_token),
+        'has_bitcoin': bitcoin_market.is_available() and can_be_sold(selected_pair.base_token),
         'bitcoin_offers': bitcoin_market.cheapest_first(
             bitcoin_market.for_sale(request.user, selected_pair.base_token, own=True),
-        )[:20] if current_network == 'testnet' else [],
+        )[:20],
         'base_live_balance': _format_asset_amount(base_live_balance),
         'quote_live_balance': _format_asset_amount(quote_live_balance),
         'base_available_balance': _format_asset_amount(base_available_balance),
