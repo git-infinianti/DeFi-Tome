@@ -158,13 +158,40 @@
     </section>
     {% endif %}
 
+    {% if welcome_needs_filling %}
+    <section class="card" aria-labelledby="welcome-low-title">
+        <h2 id="welcome-low-title">New accounts are waiting for their EVR</h2>
+        <p>The pool for new accounts has too little in it.</p>
+        <a class="btn btn-primary" href="{% url 'welcome_pool' %}">Fill the pool</a>
+    </section>
+    {% endif %}
+
+    {% if has_wallet and welcome %}
+    <section class="card" aria-labelledby="welcome-title">
+        {% if welcome.state == 'had' %}
+        <h2 id="welcome-title">No gift for this account</h2>
+        <p>The {{ welcome.amount|amount }} {{ welcome.coin }} for new accounts went to another account with your email address already.</p>
+        {% elif welcome.state == 'email' %}
+        <h2 id="welcome-title">Confirm your email address to get {{ welcome.amount|amount }} {{ welcome.coin }}</h2>
+        <p>Open the link in the email we sent you. The EVR then arrives in your wallet by itself.</p>
+        <a class="btn" href="{% url 'settings' %}">Send the link again</a>
+        {% elif welcome.state == 'sent' %}
+        <h2 id="welcome-title">{{ welcome.amount|amount }} {{ welcome.coin }} are on their way to you</h2>
+        <p>A gift from this site for your new account. They are yours after the next block, in about a minute.</p>
+        {% else %}
+        <h2 id="welcome-title">You're in line for {{ welcome.amount|amount }} {{ welcome.coin }}</h2>
+        <p>A gift from this site for your new account. They arrive in your wallet by themselves, when it is your turn and there is enough in the site's pool.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+
     {% if not has_wallet %}
     <section class="card start">
         <h2>Get set up in three steps</h2>
         <ol>
             <li><h3>Create your wallet</h3><p>It holds your coins and items. You only need to choose a name.</p><a class="btn btn-primary" href="{% url 'portfolio' %}">Create wallet</a></li>
             <li><h3>Save your recovery words</h3><p>Twelve words that can restore your wallet. Write them on paper.</p></li>
-            {% if network_mode == 'mainnet' %}<li><h3>Get some EVR</h3><p>Send EVR to your address. It is real money here, so start small.</p></li>{% else %}<li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>{% endif %}
+            {% if welcome and welcome.state != 'sent' %}<li><h3>Get your {{ welcome.amount|amount }} {{ welcome.coin }}</h3><p>{% if welcome.state == 'email' %}Confirm your email address with the link we sent you. Once you also have a wallet, they arrive by themselves.{% else %}A gift from this site. They arrive by themselves once you have a wallet.{% endif %}</p>{% if welcome.state == 'email' %}<a class="btn" href="{% url 'settings' %}">Send the link again</a>{% endif %}</li>{% elif network_mode == 'mainnet' %}<li><h3>Get some EVR</h3><p>Send EVR to your address. It is real money here, so start small.</p></li>{% else %}<li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>{% endif %}
         </ol>
     </section>
     {% else %}

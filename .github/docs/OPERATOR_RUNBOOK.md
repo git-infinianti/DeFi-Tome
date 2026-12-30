@@ -122,6 +122,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `reconcile_swap_settlements` | 5 minutes |
 | `reconcile_market_fills` | 5 minutes |
 | `refresh_practice` | 5 minutes |
+| `pay_welcome_gifts` | 5 minutes |
 | `refresh_quibloom` | 5 minutes |
 | `refresh_lucky` | 5 minutes |
 | `reconcile_unique_mint_requests` | 5 minutes |

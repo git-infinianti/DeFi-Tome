@@ -63,6 +63,7 @@ from hdwallet.entropies import BIP39Entropy
 from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
 from Tome.rpc_client import get_current_network_mode
+from Welcome.gifts import pay_soon
 from User.password_check import password_required
 from Tome.qr import build_qr_data_uri
 from Media.kubo_api import storage_is_ready
@@ -1343,6 +1344,7 @@ def portfolio(request):
                 },
             )
             messages.success(request, f'Wallet "{wallet_name}" created successfully!')
+            pay_soon(request.user)
             return redirect('portfolio')
     
     network_mode = _active_network_mode()

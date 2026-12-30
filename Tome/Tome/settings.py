@@ -92,6 +92,7 @@ INSTALLED_APPS = [
     'Settings',
     'User',
     'Wallet',
+    'Welcome',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',

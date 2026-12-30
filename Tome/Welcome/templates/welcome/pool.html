@@ -1,0 +1,101 @@
+{% extends "site/base.html" %}
+{% load site_tags static %}
+{% block title %}EVR for new accounts{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/practice.css' %}">{% endblock %}
+{% block content %}
+<div class="container practice">
+    <div class="page-head">
+        <div>
+            <h1>{% if user_network_mode == 'mainnet' %}EVR{% else %}Test EVR{% endif %} for new accounts</h1>
+            <p class="lead">Every new account gets a little {{ pool.coin }} to start with, out of a pool that admins fill.</p>
+        </div>
+    </div>
+    <p class="practice-note">{% if user_network_mode == 'mainnet' %}This is the Mainnet pool. It gives away real EVR, which can't be taken back from people. Testnet has a pool and settings of its own.{% else %}This is the Testnet pool. Test EVR has no value. Mainnet has a pool and settings of its own.{% endif %}</p>
+    {% if node_problem %}
+    <div class="warning-box" role="alert"><h3>The network can't be reached</h3><p>{{ node_problem }}</p></div>
+    {% endif %}
+    <div class="practice-grid">
+        <section class="panel">
+            <h2>The pool</h2>
+            <dl>
+                <div><dt>Payments</dt><dd>{% if pool.is_on %}On{% else %}Off{% endif %}</dd></div>
+                <div><dt>In the pool</dt><dd>{% if held is None %}Unknown{% else %}{{ held|amount }} {{ pool.coin }}{% endif %}</dd></div>
+                {% if held is not None %}<div><dt>Enough for</dt><dd>{{ enough_for|amount }} new account{{ enough_for|pluralize }}</dd></div>{% endif %}
+                <div><dt>In line now</dt><dd>{{ ready|amount }}</dd></div>
+                <div><dt>Still need a wallet or a confirmed email</dt><dd>{{ not_ready|amount }}</dd></div>
+                <div><dt>Paid so far</dt><dd>{{ paid|amount }}</dd></div>
+                <div><dt>Gifts left today</dt><dd>{{ left_today|amount }}</dd></div>
+            </dl>
+        </section>
+        <section class="panel">
+            <h2>Fill the pool</h2>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="fill">
+                <div class="form-group">
+                    <label for="fill-amount">{{ pool.coin|capfirst }} from your wallet</label>
+                    <input type="number" id="fill-amount" name="amount" min="0.00000001" step="0.00000001" inputmode="decimal" required>
+                    {% if yours is not None %}<small>You have {{ yours|amount }}. A small network fee comes on top.</small>{% endif %}
+                </div>
+                <button type="submit" class="btn btn-primary">Fill the pool</button>
+            </form>
+            <p style="margin-top: 1.25rem">Or send {{ pool.coin }} to its address from anywhere:</p>
+            <p><span class="hash-value" id="pool-address">{{ pool.vault.address }}</span> <button type="button" class="btn btn-small" data-copy-from="#pool-address">Copy</button></p>
+        </section>
+        {% if user.is_superuser %}
+        <section class="panel">
+            <h2>Settings</h2>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="terms">
+                <div class="form-group">
+                    <label><input type="checkbox" name="is_on"{% if pool.is_on %} checked{% endif %}> Give {{ pool.coin }} to new accounts</label>
+                    <small>Only accounts made while this is on get in line. While it is off, nobody is paid, and those in line keep their place.</small>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="gift-amount">{{ pool.coin|capfirst }} for each</label>
+                        <input type="number" id="gift-amount" name="amount" value="{{ amount }}" min="{{ smallest }}" step="0.00000001" inputmode="decimal" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="gift-a-day">Most gifts in 24 hours</label>
+                        <input type="number" id="gift-a-day" name="a_day" value="{{ pool.a_day }}" min="1" max="{{ most_a_day }}" step="1" inputmode="numeric" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn">Save changes</button>
+            </form>
+        </section>
+        <section class="panel">
+            <h2>Take it back</h2>
+            <p>Moves what is in the pool to your own wallet. New accounts stay in line until it is filled again.</p>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="step" value="take_back">
+                <button type="submit" class="btn"{% if not held %} disabled{% endif %}>Take back {% if held %}{{ held|amount }} {{ pool.coin }}{% else %}everything{% endif %}</button>
+            </form>
+        </section>
+        {% endif %}
+        <section class="panel">
+            <h2>Who gets it</h2>
+            <p>New accounts are paid by themselves, the first to sign up first, once they have a wallet and a confirmed email address. The pool pays the network fee.</p>
+            <p>To keep one person from emptying it with many accounts, there is one gift for each email address, also when it is spelled in another way, and at most {{ per_domain }} in {{ domain_days }} days for addresses at the same small email domain. {% if user_network_mode == 'mainnet' %}Someone with many real email addresses can still get several, so keep only as much in the pool as you are ready to give away.{% endif %}</p>
+        </section>
+    </div>
+    {% if recent %}
+    <section class="panel">
+        <h2>Last gifts</h2>
+        <div style="overflow-x: auto">
+        <table>
+            <thead><tr><th>Account</th><th>Amount</th><th>When</th><th>Transaction</th></tr></thead>
+            <tbody>{% for gift in recent %}<tr>
+                <td>{{ gift.user.username|default:"Deleted account" }}</td>
+                <td>{{ gift.amount|amount }} {{ pool.coin }}</td>
+                <td>{{ gift.action.created_at|date:"M j, Y, H:i" }} UTC</td>
+                <td><a href="{% url 'transaction_detail' gift.action.txid %}">{{ gift.action.get_status_display }}</a></td>
+            </tr>{% endfor %}</tbody>
+        </table>
+        </div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
