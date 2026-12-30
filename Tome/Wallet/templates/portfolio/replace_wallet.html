@@ -24,7 +24,7 @@
             <ul>
                 {% if old_contents.coins %}<li>{{ old_contents.evr|amount }} EVR</li>{% endif %}
                 {% for name, quantity in old_contents.asset_totals.items %}
-                <li title="{{ name|asset_tooltip }}">{{ quantity|amount }} {{ name|market_symbol }}</li>
+                <li>{{ quantity|amount }} {{ name|asset_label }}</li>
                 {% endfor %}
             </ul>
             <p>{% if not words_locked %}First <a href="{% url 'backup_wallet' %}">write down your new recovery words</a>. {% endif %}A small network fee is taken from your EVR. If you own a lot, you may need to do this more than once.</p>

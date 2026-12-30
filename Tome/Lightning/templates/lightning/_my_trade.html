@@ -9,11 +9,11 @@
     <div class="swap-visual">
         <div class="token-box">
             {% if trade.purchase %}<div class="token-amount">{{ record.sats|amount }}</div><div class="token-symbol">sats of {% if record.network_mode != 'mainnet' %}test {% endif %}bitcoin</div>
-            {% else %}<div class="token-amount">{{ record.quantity|amount }}</div><div class="token-symbol" title="{{ record.asset_name|asset_tooltip }}">{{ record.asset_name|market_symbol }}</div>{% endif %}
+            {% else %}<div class="token-amount">{{ record.quantity|amount }}</div><div class="token-symbol">{{ record.asset_name|asset_label }}</div>{% endif %}
             <div class="role-label">{% if record.status == 'completed' %}You gave{% else %}You give{% endif %}</div>
         </div>
         <div class="token-box">
-            {% if trade.purchase %}<div class="token-amount">{{ record.quantity|amount }}</div><div class="token-symbol" title="{{ record.asset_name|asset_tooltip }}">{{ record.asset_name|market_symbol }}</div>
+            {% if trade.purchase %}<div class="token-amount">{{ record.quantity|amount }}</div><div class="token-symbol">{{ record.asset_name|asset_label }}</div>
             {% else %}<div class="token-amount">{{ record.sats|amount }}</div><div class="token-symbol">sats of {% if record.network_mode != 'mainnet' %}test {% endif %}bitcoin</div>{% endif %}
             <div class="role-label">{% if record.status == 'completed' %}You got{% else %}You get{% endif %}</div>
         </div>

@@ -38,7 +38,7 @@
                 <tr>
                     <td>{{ source.name }}</td>
                     <td>{{ source.reporter.username }}</td>
-                    <td><a class="hash-value" href="{% url 'explorer_asset_detail' source.channel_asset %}">{{ source.channel_asset }}</a></td>
+                    <td><a class="hash-value" href="{% url 'explorer_asset_detail' source.channel_asset %}">{{ source.channel_asset|asset_label }}</a></td>
                     <td>{% if not source.is_active %}Off{% elif source.open_action.is_open %}Waiting for the next block{% else %}On{% endif %}</td>
                     <td>
                         <form method="post">

@@ -78,7 +78,7 @@
     {% if trophy.status == 'made' %}
     <section class="lucky-card">
         <h2>Its asset</h2>
-        <p class="trophy-code"><a href="{% url 'explorer_asset_detail' trophy.asset %}?network={{ house.network_mode }}">{{ trophy.asset }}</a></p>
+        <p class="trophy-code"><a href="{% url 'explorer_asset_detail' trophy.asset %}?network={{ house.network_mode }}">{{ trophy.asset|asset_label }}</a></p>
         <p>Whoever holds the asset owns the trophy. It can be sold or swapped like any other item, and gives no better odds.</p>
         <div class="lucky-actions">
             {% if is_mine and is_here %}<a class="btn btn-primary" href="{% url 'create_listing' %}?asset={{ trophy.asset|urlencode }}">Sell or swap it</a>{% endif %}

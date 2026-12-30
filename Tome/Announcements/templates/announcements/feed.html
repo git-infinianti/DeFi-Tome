@@ -24,7 +24,7 @@
         <div class="card">
             <h2>What you follow</h2>
             {% if followed %}
-            <p>{% for name in followed %}<a href="{% url 'explorer_asset_detail' asset_name=name %}">{{ name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            <p>{% for name in followed %}<a href="{% url 'explorer_asset_detail' asset_name=name %}">{{ name|asset_label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
             {% else %}
             <p>Nothing yet. Open an item from your <a href="{% url 'portfolio' %}">wallet</a> and choose Follow.</p>
             {% endif %}

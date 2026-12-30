@@ -5,7 +5,7 @@
 {% block practice %}
 {% if issuer %}
 <section class="panel">
-    <h2>{{ issuer.root_name }}</h2>
+    <h2>{{ issuer.root_name|asset_label }}</h2>
     <p>Everything in the practice area is issued under <a href="{% url 'explorer_asset_detail' issuer.root_name %}">{{ issuer.root_name }}</a>.</p>
     <p>The site's own wallet holds its owner token at <span class="hash-value">{{ issuer.treasury.address }}</span>.</p>
 </section>

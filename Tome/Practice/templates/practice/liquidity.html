@@ -14,7 +14,7 @@
             <tbody>
             {% for state in positions %}
                 <tr>
-                    <td><strong>{{ state.pool.coin_a|market_symbol }} / {{ state.pool.coin_b|market_symbol }}</strong></td>
+                    <td><strong>{% pair_label state.pool.coin_a state.pool.coin_b %}</strong></td>
                     <td>{{ state.user_shares|amount }}</td>
                     <td>{{ state.user_percent }}%</td>
                     <td>{{ state.user_a|amount }} {{ state.pool.coin_a|market_symbol }}<br>{{ state.user_b|amount }} {{ state.pool.coin_b|market_symbol }}</td>
@@ -48,11 +48,11 @@
             <input type="hidden" name="pool" value="{{ pool.pk }}">
             <div class="form-row">
                 <div class="form-group">
-                    <label for="amount_a" title="{{ pool.coin_a|asset_tooltip }}">{{ pool.coin_a|market_symbol }}</label>
+                    <label for="amount_a">{{ pool.coin_a|asset_label }}</label>
                     <input type="number" name="amount_a" id="amount_a" step="any" min="0" inputmode="decimal" value="{{ form.amount_a }}" placeholder="0"{% if not selected.shares_out %} required{% endif %}>
                 </div>
                 <div class="form-group">
-                    <label for="amount_b" title="{{ pool.coin_b|asset_tooltip }}">{{ pool.coin_b|market_symbol }}</label>
+                    <label for="amount_b">{{ pool.coin_b|asset_label }}</label>
                     <input type="number" name="amount_b" id="amount_b" step="any" min="0" inputmode="decimal" value="{{ form.amount_b }}" placeholder="0"{% if not selected.shares_out %} required{% endif %}>
                 </div>
             </div>

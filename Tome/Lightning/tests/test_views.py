@@ -639,10 +639,10 @@ class ElsewhereTests(PageTestCase):
         self.make_market()
         self.sign_in(self.ben)
         page = self.client.get(reverse('markets'))
-        self.assertContains(page, 'GOLD/BTC', count=1)
+        self.assertContains(page, 'data-asset="GOLD"', count=2)  # Its market, and once for Bitcoin
         self.assertContains(page, self.offer_url(cheapest))
         self.assertNotContains(page, self.offer_url())
-        self.assertNotContains(page, 'ONE/BTC')
+        self.assertNotContains(page, 'data-asset="ONE"')
 
     def test_one_market(self):
         pair = self.make_market()

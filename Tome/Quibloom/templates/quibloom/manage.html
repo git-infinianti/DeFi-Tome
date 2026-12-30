@@ -22,7 +22,7 @@
                 <span class="status status-{% if game.status == 'open' %}active{% else %}pending{% endif %}">{{ game.get_status_display }}</span>
             </div>
             <dl class="quib-facts">
-                <div><dt>Coin</dt><dd>{{ game.coin }}</dd></div>
+                <div><dt>Coin</dt><dd>{{ game.coin|asset_label }}</dd></div>
                 <div><dt>Reward fund</dt><dd>{% if stats %}{{ stats.pot|amount }} {{ game.coin_name }}{% else %}–{% endif %}</dd></div>
                 <div><dt>Players</dt><dd>{% if stats %}{{ stats.players|amount }}{% else %}–{% endif %}</dd></div>
             </dl>

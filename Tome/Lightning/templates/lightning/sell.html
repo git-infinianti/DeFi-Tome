@@ -22,7 +22,7 @@
 <p class="alert alert-warning">Only staff accounts can sell right now. To let everyone sell, run <code>python scripts/setup_lightning.py{% if user_network_mode == 'mainnet' %} --network mainnet{% else %}{% endif %}</code> once more on the computer of this site, then restart the site.</p>
 {% endif %}
 {% if missing_asset %}
-<p class="alert alert-warning">{% if missing_is_special %}{{ missing_asset }} can't be sold here. Only ordinary coins and items can.{% else %}You don't have {{ missing_asset }} on this network, or less than one whole.{% endif %}</p>
+<p class="alert alert-warning">{% if missing_is_special %}{{ missing_asset|market_symbol }} can't be sold here. Only ordinary coins and items can.{% else %}You don't have {{ missing_asset|market_symbol }} on this network, or less than one whole.{% endif %}</p>
 {% endif %}
 {% if not is_live %}
 <p class="alert alert-warning">The Evrmore network can't be reached right now. This list shows what you had when we last looked, and selling may not work until it is back.</p>

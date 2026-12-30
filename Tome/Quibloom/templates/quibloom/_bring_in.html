@@ -9,7 +9,7 @@
         {% if one.rarity %}<small>{{ one.rarity }}{% if one.power %}, earns {{ one.power }} here{% endif %}</small>{% endif %}
         {% if one.comes_from %}<small>Last played in {{ one.comes_from }}</small>{% endif %}
         {% if one.arrival %}<small>Upkeep for the first {{ one.arrival.name|cut:"1 " }}: {{ one.arrival.price|amount }} {{ upkeep_coin }}</small>{% endif %}
-        <small>{{ one.quib.asset }}</small></p>
+        <small>{{ one.quib.asset|asset_label }}</small></p>
     <button type="submit"{% if not one.can_come or is_swap and why_not %} disabled{% endif %}>{% if is_swap %}Swap{% else %}Bring it in{% endif %}</button>
     {% if not one.can_come %}<p class="quib-error">You need about {{ one.needs|amount }} {% evr %} for this, and you have {{ fees.wallet_evr|amount }}. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
 </form>

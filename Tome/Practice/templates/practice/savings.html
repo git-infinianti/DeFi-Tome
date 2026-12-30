@@ -31,14 +31,14 @@
 <div class="practice-grid savings-mine">
     {% for item in certificates %}
     {% with bond=item.bond coin=item.bond.desk.coin %}
-    <section class="panel" aria-label="Savings certificate {{ bond.certificate_asset }}">
-        <h3>{{ bond.principal|amount }} <span title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</span> at a fixed rate</h3>
+    <section class="panel" aria-label="Savings certificate {{ bond.certificate_asset|market_symbol }}">
+        <h3>{{ bond.principal|amount }} {{ coin|asset_label }} at a fixed rate</h3>
         <dl>
             <div><dt>You get back</dt><dd>{{ bond.payout|amount }} {{ coin|market_symbol }}</dd></div>
             <div><dt>Interest in that</dt><dd>{{ bond.interest|amount }} {{ coin|market_symbol }}</dd></div>
             <div><dt>Rate</dt><dd>{{ bond.rate|amount }}% a year</dd></div>
             <div><dt>End date</dt><dd>{{ bond.matures_at|date:"M j, Y H:i" }} UTC</dd></div>
-            <div><dt>Certificate</dt><dd><a href="{% url 'explorer_asset_detail' bond.certificate_asset %}">{{ bond.certificate_asset }}</a></dd></div>
+            <div><dt>Certificate</dt><dd><a href="{% url 'explorer_asset_detail' bond.certificate_asset %}">{{ bond.certificate_asset|asset_label }}</a></dd></div>
         </dl>
         {% if item.is_due %}
         <form method="post" action="{% url 'redeem_bond' bond.id %}">
@@ -55,8 +55,8 @@
     {% endfor %}
     {% for state in my_markets %}
     {% with coin=state.market.coin %}
-    <section class="panel" aria-label="{{ coin }} at a changing rate">
-        <h3>{{ state.user_value|amount }} <span title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</span> at a changing rate</h3>
+    <section class="panel" aria-label="{{ coin|market_symbol }} at a changing rate">
+        <h3>{{ state.user_value|amount }} {{ coin|asset_label }} at a changing rate</h3>
         <dl>
             <div><dt>Worth now, with interest</dt><dd>{{ state.user_value|amount }} {{ coin|market_symbol }}</dd></div>
             <div><dt>Rate today</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
@@ -90,7 +90,7 @@
         {% for state in desks %}
         {% with desk=state.desk coin=state.desk.coin %}
         <div class="savings-desk">
-            <h3 title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</h3>
+            <h3>{{ coin|asset_label }}</h3>
             <dl>
                 {% for term in state.terms %}<div><dt>{{ term.label }}</dt><dd>{{ term.rate|amount }}% a year</dd></div>{% endfor %}
                 {% if not state.problem %}<div><dt>Interest still available</dt><dd>{{ state.interest_left|amount }} {{ coin|market_symbol }}</dd></div>{% endif %}
@@ -153,7 +153,7 @@
         {% for state in markets %}
         {% with market=state.market coin=state.market.coin %}
         <div class="savings-desk">
-            <h3 title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</h3>
+            <h3>{{ coin|asset_label }}</h3>
             <dl>
                 <div><dt>Rate today</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
                 <div><dt>Lent out now</dt><dd>{{ state.use_percent|floatformat:0 }}%</dd></div>

@@ -71,7 +71,7 @@
         <section class="panel">
             <h2>Proof of game</h2>
             <p>Every payout carries a proof. It holds each tap of each round and all care of the pet, so anyone can play it again and get the same amount. The site does that too, before it pays.</p>
-            <p>{% if is_evr %}<a href="{% url 'explorer' %}">Open the explorer</a>{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network={{ garden.network_mode }}">Look up {{ garden.coin }}</a>{% endif %}</p>
+            <p>{% if is_evr %}<a href="{% url 'explorer' %}">Open the explorer</a>{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network={{ garden.network_mode }}">Look up {{ garden.coin|market_symbol }}</a>{% endif %}</p>
         </section>
         <section class="panel">
             <h2>Use it outside the game</h2>

@@ -8,6 +8,83 @@
         return made;
     };
 
+    // ---------- Names of assets ----------
+    //
+    // TOME0808/SUB is shown as SUB, with a small mark that says what kind it is. The same rules as
+    // in Wallet/asset_display.py, for what is drawn here.
+
+    function readName(full) {
+        const isControl = full.endsWith('!');
+        const parts = full.replace(/!$/, '').split('/');
+        const last = parts.pop().replace(/^[$#]/, '');
+        const [, above, sign, tag] = last.match(/^([^#~]+)([#~])(.+)$/) || [];
+        const kind = full.toUpperCase() === 'EVR' ? '' : isControl ? 'Control' : full.startsWith('$') ? 'Restricted'
+            : full.startsWith('#') ? (parts.length ? 'Sub tag' : 'Tag')
+                : full.includes('~') ? 'Channel' : sign ? 'Unique' : parts.length ? 'Sub' : 'Main';
+        const name = !sign ? last : /\p{L}/u.test(tag) ? tag : `${above} #${tag}`;
+        const under = [...parts, ...(sign ? [above] : [])].map(part => part.replace(/^[$#]/, '')).join(' › ');
+        return {name, kind, under};
+    }
+
+    // Two assets can have the same short name. Where both are on one page, each also says what it
+    // belongs to. full: every name that is shown together.
+    function sameNames(full) {
+        const seen = new Map();
+        for (const each of new Set(full)) {
+            const {name} = readName(each);
+            seen.set(name, (seen.get(name) || 0) + 1);
+        }
+        return each => seen.get(readName(each).name) > 1 && readName(each).under ? `in ${readName(each).under}` : '';
+    }
+
+    function tellApart() {
+        // One note for a name or a pair. When the two sides differ, it says which side is which.
+        const note = (names, where) => {
+            const found = names.filter(where);
+            const places = new Set(found.map(where));
+            if (places.size < 2) return [...places].join('');
+            return found.map(name => `${readName(name).name} ${where(name)}`).join(', ');
+        };
+        const shown = [...document.querySelectorAll('.asset-name[data-asset]')];
+        const where = sameNames(shown.map(one => one.dataset.asset));
+        for (const start of new Set(shown.map(one => one.closest('.asset-pair') || one))) {
+            const names = start.matches('.asset-name') ? [start] : [...start.querySelectorAll('.asset-name[data-asset]')];
+            const text = note(names.map(one => one.dataset.asset), where);
+            if (start.dataset.told || !text) continue;
+            start.dataset.told = 'yes';
+            const after = start.nextElementSibling?.matches('.asset-mark') ? start.nextElementSibling : start;
+            after.after(' ', element('small', {className: 'asset-under', textContent: text}));
+        }
+        for (const list of document.querySelectorAll('select:has(option[data-asset])')) {
+            const options = [...list.querySelectorAll('option[data-asset]')];
+            const whereIn = sameNames(options.flatMap(option => option.dataset.asset.split(' ')));
+            for (const option of options) {
+                const text = option.dataset.told ? '' : note(option.dataset.asset.split(' '), whereIn);
+                if (!text) continue;
+                option.dataset.told = 'yes';
+                option.textContent = `${option.textContent.trim()} (${text})`;
+            }
+        }
+    }
+
+    // For pages that draw their own lists: safe HTML, the same as the asset_label filter gives.
+    window.assetLabel = full => {
+        const {name, kind} = readName(full);
+        const label = element('span', {className: 'asset-name', title: full, textContent: name});
+        label.dataset.asset = full;
+        return label.outerHTML + (kind ? ` <span class="asset-mark">${kind}</span>` : '');
+    };
+
+    tellApart();
+    // Some pages bring in fresh parts by themselves.
+    let isTelling = 0;
+    new MutationObserver(changes => {
+        const hasNames = changes.some(change => [...change.addedNodes].some(node => node.querySelector?.('.asset-name') || node.matches?.('.asset-name')));
+        if (!hasNames) return;
+        cancelAnimationFrame(isTelling);
+        isTelling = requestAnimationFrame(tellApart);
+    }).observe(document.body, {childList: true, subtree: true});
+
     // ---------- Pick a coin or item by tapping it ----------
     //
     // <select data-picks> becomes a list of cards. An <input list="..." data-picks> does too, with
@@ -39,12 +116,13 @@
 
         const options = () => [...source.querySelectorAll('option')].filter(option => option.value && !option.hidden);
 
-        function card(value, title, note, checked) {
+        function card(value, title, note, checked, kind) {
             const radio = element('input', {type: 'radio', name: groupName, checked});
             // Belongs to no form, so it is never submitted. The real field is.
             radio.setAttribute('form', '');
             radio.addEventListener('change', () => choose(value));
             const text = element('span', {className: 'pick-text'}, element('strong', {textContent: title}));
+            if (kind) text.firstChild.append(' ', element('span', {className: 'asset-mark', textContent: kind}));
             if (note) text.append(element('small', {textContent: note}));
             return element('label', {className: 'pick'}, radio, text);
         }
@@ -66,11 +144,16 @@
             // The chosen one stays in sight even when it is far down the list.
             const visible = showAll || wanted ? found
                 : found.filter((option, index) => index < SHOWN_AT_FIRST || option.value === field.value);
+            const where = sameNames(all.map(option => option.value));
             const cards = visible.map(option => {
+                const {name, kind} = readName(option.value);
                 const balance = option.dataset.balance;
                 const held = balance === undefined ? '' : `You have ${Number(balance).toLocaleString(undefined, {maximumFractionDigits: 8})}`;
-                const made = card(option.value, option.value, held, !typesOther && option.value === field.value);
-                made.title = option.title;
+                const made = card(
+                    option.value, name, [where(option.value), held].filter(Boolean).join('. ').replace(/^in/, 'In'),
+                    !typesOther && option.value === field.value, kind,
+                );
+                made.title = option.title || option.value;
                 return made;
             });
             if (!isSelect) cards.push(card(null, 'Another one', 'Type its name', typesOther));

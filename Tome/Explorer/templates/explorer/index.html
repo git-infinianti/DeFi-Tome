@@ -30,7 +30,7 @@
             <div class="section-head"><h2>Newest assets</h2><a href="{% look 'explorer_assets' %}">All{% if asset_count %} {{ asset_count|intcomma }}{% endif %} assets</a></div>
             <ul class="moves">
                 {% for asset in newest_assets %}
-                <li><span class="what"><a href="{% look 'explorer_asset_detail' asset.name %}">{{ asset.name }}</a></span><span class="when">{{ asset.sats|sats }} made</span><span class="who">{% with asset.name|kind as sort %}{{ sort.label }}{% endwith %}</span></li>
+                <li><span class="what"><a href="{% look 'explorer_asset_detail' asset.name %}">{{ asset.name|asset_name }}</a></span><span class="when">{{ asset.sats|sats }} made</span><span class="who">{% with asset.name|kind as sort %}{{ sort.label }}{% endwith %}</span></li>
                 {% empty %}<li class="muted">No assets to show yet.</li>{% endfor %}
             </ul>
         </section>

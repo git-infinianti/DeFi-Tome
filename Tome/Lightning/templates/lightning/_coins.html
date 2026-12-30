@@ -4,7 +4,7 @@
     <ul class="bitcoin-coins">
         {% for trade in trades %}
         <li>
-            <span><strong title="{{ trade.asset|asset_tooltip }}">{{ trade.asset|market_symbol }}</strong><br><span class="muted">{% if trade.best %}from {{ trade.best.each|floatformat:"-2g" }} sats each{% else %}Nobody is selling it right now{% endif %}</span></span>
+            <span><strong>{{ trade.asset|asset_label }}</strong><br><span class="muted">{% if trade.best %}from {{ trade.best.each|floatformat:"-2g" }} sats each{% else %}Nobody is selling it right now{% endif %}</span></span>
             <span class="page-actions">{% include "lightning/_trade_buttons.html" %}</span>
         </li>
         {% endfor %}

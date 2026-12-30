@@ -28,6 +28,7 @@ from Lightning import market as bitcoin_market, relays
 from Lightning.holdings import can_be_sold
 from User.password_check import password_required
 from Wallet.addresses import store_wallet_address
+from Wallet.asset_display import short_name
 from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type, sync_tracked_assets
 from Wallet.models import TrackedAsset
@@ -507,6 +508,11 @@ def _get_user_asset_balances(user):
     return asset_balances, None
 
 
+def _shown_pair(base, quote):
+    """A market in a notice. The spaces keep it from being read as one sub asset (see the shorten filter)."""
+    return f'{short_name(base)} / {short_name(quote)}'
+
+
 def _format_asset_amount(amount):
     """Format Decimal amounts by trimming trailing zeros or flooring to int if whole."""
     amount_str = format(amount, 'f')
@@ -956,7 +962,7 @@ def create_listing(request):
             return _render({'price': price, 'token_offered': token_offered, 'counterparty': counterparty_username, 'expiry_days': expiry_days, 'preferred_token': preferred_token})
 
         if not token_offered or not _is_unique_asset(token_offered):
-            messages.error(request, 'Atomic swap offers only support unique assets (ROOT#TAG).')
+            messages.error(request, 'Atomic swap offers only support unique assets, which have a # in their name.')
             return _render({'price': price, 'token_offered': token_offered, 'counterparty': counterparty_username, 'expiry_days': expiry_days, 'preferred_token': preferred_token})
 
         if preferred_token not in settlement_token_options:
@@ -2433,7 +2439,7 @@ def create_market(request):
             quote_token=quote_token,
             network_mode=current_network,
         ).exists():
-            messages.error(request, f'Trading pair {base_token}/{quote_token} already exists.')
+            messages.error(request, f'Trading pair {_shown_pair(base_token, quote_token)} already exists.')
             return render(request, 'listings/create_market.html', {
                 'base_token': base_token,
                 'quote_token': quote_token,
@@ -2449,7 +2455,7 @@ def create_market(request):
             quote_token=base_token,
             network_mode=current_network,
         ).exists():
-            messages.error(request, f'Redundant market rejected. {quote_token}/{base_token} already exists on this network.')
+            messages.error(request, f'Redundant market rejected. {_shown_pair(quote_token, base_token)} already exists on this network.')
             return render(request, 'listings/create_market.html', {
                 'base_token': base_token,
                 'quote_token': quote_token,
@@ -2471,7 +2477,7 @@ def create_market(request):
                     is_active=True
                 )
         except IntegrityError:
-            messages.error(request, f'Trading pair {base_token}/{quote_token} already exists in either orientation.')
+            messages.error(request, f'Trading pair {_shown_pair(base_token, quote_token)} already exists in either orientation.')
             return render(request, 'listings/create_market.html', {
                 'base_token': base_token,
                 'quote_token': quote_token,
@@ -2486,7 +2492,7 @@ def create_market(request):
             actor_user=request.user,
         )
         
-        messages.success(request, f'Market {base_token}/{quote_token} created successfully!')
+        messages.success(request, f'Market {_shown_pair(base_token, quote_token)} created successfully!')
         return redirect('markets')
     
     return render(request, 'listings/create_market.html', {
@@ -2514,7 +2520,7 @@ def toggle_market_status(request, market_id):
     market.save(update_fields=['is_active'])
 
     state = 'active' if market.is_active else 'paused'
-    messages.success(request, f'Market {market.base_token}/{market.quote_token} is now {state}.')
+    messages.success(request, f'Market {_shown_pair(market.base_token, market.quote_token)} is now {state}.')
     return redirect('markets')
 
 
@@ -2559,5 +2565,5 @@ def reverse_market_pair(request, market_id):
 
     market.base_token, market.quote_token = market.quote_token, market.base_token
     market.save()
-    messages.success(request, f'Market orientation changed to {market.base_token}/{market.quote_token}.')
+    messages.success(request, f'Market orientation changed to {_shown_pair(market.base_token, market.quote_token)}.')
     return redirect('markets')

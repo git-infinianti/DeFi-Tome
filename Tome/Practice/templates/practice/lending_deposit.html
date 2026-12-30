@@ -36,7 +36,7 @@
             <tbody>
             {% for state, held in markets %}
                 <tr>
-                    <td title="{{ state.market.coin|asset_tooltip }}">{{ state.market.coin|market_symbol }}</td>
+                    <td>{{ state.market.coin|asset_label }}</td>
                     <td>{{ state.savings_rate|floatformat:2 }}%</td>
                     <td>{{ state.cash|amount }}</td>
                     <td>{{ state.use_percent|floatformat:1 }}%</td>

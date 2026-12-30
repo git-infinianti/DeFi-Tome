@@ -23,9 +23,9 @@
 
 {% if rows %}
 <div class="table-wrap"><table>
-    <thead><tr><th>Name</th><th class="wide">Kind</th><th>How many exist</th><th class="wide">More can be made</th><th class="wide">Made</th></tr></thead>
+    <thead><tr><th>Name</th><th>How many exist</th><th class="wide">More can be made</th><th class="wide">Made</th></tr></thead>
     <tbody>{% for row in rows %}
-    <tr><td><a href="{% look 'explorer_asset_detail' row.name %}">{{ row.name }}</a></td><td class="wide">{{ row.kind_label }}</td><td>{{ row.sats|sats }}</td><td class="wide">{{ row.reissuable|yesno:"Yes,No" }}</td><td class="wide"{% if row.time %} title="{{ row.time|unix_time|date:'M j, Y, H:i' }} UTC"{% endif %}>{{ row.time|ago }}</td></tr>
+    <tr><td><a href="{% look 'explorer_asset_detail' row.name %}">{{ row.name|asset_label }}</a></td><td>{{ row.sats|sats }}</td><td class="wide">{{ row.reissuable|yesno:"Yes,No" }}</td><td class="wide"{% if row.time %} title="{{ row.time|unix_time|date:'M j, Y, H:i' }} UTC"{% endif %}>{{ row.time|ago }}</td></tr>
     {% endfor %}</tbody>
 </table></div>
 {% include "explorer/_pager.html" %}

@@ -82,7 +82,7 @@
                     <tbody>
                         {% for order in limit_orders %}
                         <tr>
-                            <td><span title="{{ order.trading_pair.base_token|asset_tooltip }}">{{ order.trading_pair.base_token|market_symbol }}</span>/<span title="{{ order.trading_pair.quote_token|asset_tooltip }}">{{ order.trading_pair.quote_token|market_symbol }}</span></td>
+                            <td>{% pair_label order.trading_pair.base_token order.trading_pair.quote_token %}</td>
                             <td><span class="side-{{ order.side }}">{{ order.side|upper }}</span></td>
                             <td>{{ order.price|amount }}</td>
                             <td>{{ order.quantity|amount }}</td>
@@ -130,7 +130,7 @@
                     <tbody>
                         {% for order in stop_loss_orders %}
                         <tr>
-                            <td><span title="{{ order.trading_pair.base_token|asset_tooltip }}">{{ order.trading_pair.base_token|market_symbol }}</span>/<span title="{{ order.trading_pair.quote_token|asset_tooltip }}">{{ order.trading_pair.quote_token|market_symbol }}</span></td>
+                            <td>{% pair_label order.trading_pair.base_token order.trading_pair.quote_token %}</td>
                             <td><span class="side-{{ order.side }}">{{ order.side|upper }}</span></td>
                             <td>{{ order.trigger_price|amount }}</td>
                             <td>{{ order.quantity|amount }}</td>
@@ -176,7 +176,7 @@
                     <tbody>
                         {% for order in market_orders %}
                         <tr>
-                            <td><span title="{{ order.trading_pair.base_token|asset_tooltip }}">{{ order.trading_pair.base_token|market_symbol }}</span>/<span title="{{ order.trading_pair.quote_token|asset_tooltip }}">{{ order.trading_pair.quote_token|market_symbol }}</span></td>
+                            <td>{% pair_label order.trading_pair.base_token order.trading_pair.quote_token %}</td>
                             <td><span class="side-{{ order.side }}">{{ order.side|upper }}</span></td>
                             <td>{{ order.quantity|amount }}</td>
                             <td>{{ order.executed_price|default:"-" }}</td>
@@ -201,11 +201,11 @@
             {% for trade in shared_trades %}
             <div class="shared-trade">
                 <div class="shared-trade-head">
-                    <strong>{% if trade.side == 'buy' %}Buy{% else %}Sell{% endif %} {{ trade.quantity|amount }} {{ trade.base_token }}</strong>
+                    <strong>{% if trade.side == 'buy' %}Buy{% else %}Sell{% endif %} {{ trade.quantity|amount }} {{ trade.base_token|asset_label }}</strong>
                     <span class="status-badge status-{% if trade.status == 'completed' %}completed{% elif trade.status == 'asked' %}pending{% elif trade.status == 'failed' %}failed{% endif %}">{{ trade.get_status_display }}</span>
                 </div>
-                <div class="detail-row"><span class="detail-label">Price for one</span><span class="detail-value">{{ trade.price|amount }} {{ trade.quote_token }}</span></div>
-                <div class="detail-row"><span class="detail-label">Total</span><span class="detail-value">{{ trade.total|amount }} {{ trade.quote_token }}</span></div>
+                <div class="detail-row"><span class="detail-label">Price for one</span><span class="detail-value">{{ trade.price|amount }} {{ trade.quote_token|market_symbol }}</span></div>
+                <div class="detail-row"><span class="detail-label">Total</span><span class="detail-value">{{ trade.total|amount }} {{ trade.quote_token|market_symbol }}</span></div>
                 <div class="detail-row"><span class="detail-label">Started</span><span class="detail-value">{{ trade.created_at|date:"M d, Y H:i" }}</span></div>
                 {% if trade.txid %}<div class="detail-row"><span class="detail-label">Transaction</span><span class="detail-value">{{ trade.txid }}</span></div>{% endif %}
                 {% if trade.error %}<p class="alert alert-warning">{{ trade.error }}</p>{% endif %}
@@ -239,7 +239,7 @@
                     <tbody>
                         {% for trade in trade_history %}
                         <tr>
-                            <td><span title="{{ trade.trading_pair.base_token|asset_tooltip }}">{{ trade.trading_pair.base_token|market_symbol }}</span>/<span title="{{ trade.trading_pair.quote_token|asset_tooltip }}">{{ trade.trading_pair.quote_token|market_symbol }}</span></td>
+                            <td>{% pair_label trade.trading_pair.base_token trade.trading_pair.quote_token %}</td>
                             <td>
                                 {% if trade.buyer == user %}
                                 <span class="side-buy">BUY</span>

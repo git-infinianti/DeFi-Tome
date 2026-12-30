@@ -283,7 +283,7 @@
                     <div class="asset-change-list">
                         {% if tx.asset_changes %}
                             {% for asset in tx.asset_changes %}
-                            <span class="asset-chip">{{ asset.amount_display }}</span>
+                            <span class="asset-chip">{{ asset.signed_amount }} {{ asset.asset_name|asset_label }}</span>
                             {% endfor %}
                         {% else %}
                             <span class="asset-chip">No items moved</span>

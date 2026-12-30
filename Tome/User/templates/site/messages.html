@@ -1,7 +1,7 @@
 {% if messages %}
 <div class="messages" role="status">
     {% for message in messages %}
-    <div class="message {{ message.tags }}">{{ message }}</div>
+    <div class="message {{ message.tags }}">{{ message|shorten }}</div>
     {% endfor %}
 </div>
 {% endif %}

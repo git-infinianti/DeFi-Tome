@@ -22,7 +22,7 @@
         <section class="panel">
             <h2>Coin and fund</h2>
             <dl class="quib-facts">
-                <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network={{ garden.network_mode }}">{{ garden.coin }}</a>{% endif %}</dd></div>
+                <div><dt>Coin</dt><dd>{% if is_evr %}EVR{% else %}<a href="{% url 'explorer_asset_detail' garden.coin %}?network={{ garden.network_mode }}">{{ garden.coin|asset_label }}</a>{% endif %}</dd></div>
                 {% if supply and supply.supply is not None %}
                 <div><dt>There are</dt><dd>{{ supply.supply|amount }} {{ coin }}</dd></div>
                 <div><dt>More of it later</dt><dd>{% if supply.reissuable %}Can be made{% else %}Can never be made{% endif %}</dd></div>

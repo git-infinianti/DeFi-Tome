@@ -7,12 +7,12 @@
     <div class="swap-visual">
         <div class="token-box">
             <div class="token-amount">{{ shared.price|amount }}</div>
-            <div class="token-symbol" title="{{ shared.want|asset_tooltip }}">{{ shared.want|market_symbol }}</div>
+            <div class="token-symbol">{{ shared.want|asset_label }}</div>
             <div class="detail-label">You give</div>
         </div>
         <div class="token-box">
             <div class="token-amount">1</div>
-            <div class="token-symbol" title="{{ shared.item|asset_tooltip }}">{{ shared.item|market_symbol }}</div>
+            <div class="token-symbol">{{ shared.item|asset_label }}</div>
             <div class="detail-label">You get</div>
         </div>
     </div>

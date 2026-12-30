@@ -22,7 +22,7 @@
 <div class="practice-grid">
     {% for item in prices %}
     <section class="panel">
-        <h3 title="{{ item.coin|asset_tooltip }}">{{ item.coin|market_symbol }}</h3>
+        <h3>{{ item.coin|asset_label }}</h3>
         {% if item.reports %}
         <p class="price-now">{{ item.price|amount }} EVR</p>
         <p>{{ item.confidence }}</p>
@@ -55,7 +55,7 @@
             {% for source in sources %}
                 <tr>
                     <td>{{ source.name }}</td>
-                    <td><a class="hash-value" href="{% url 'explorer_asset_detail' source.channel_asset %}">{{ source.channel_asset }}</a></td>
+                    <td><a class="hash-value" href="{% url 'explorer_asset_detail' source.channel_asset %}">{{ source.channel_asset|asset_label }}</a></td>
                     <td>{% if not source.is_active %}Off, its prices don't count{% elif source.open_action.is_open %}Waiting for the next block{% else %}On{% endif %}</td>
                 </tr>
             {% endfor %}

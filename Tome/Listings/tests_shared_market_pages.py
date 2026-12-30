@@ -162,8 +162,8 @@ class MarketsTests(SharedMarketPageCase):
         self.assertEqual([row['shared'] for row in response.context['sell_orders']], [cheap, dear])
         self.assertEqual([row['shared'] for row in response.context['buy_orders']], [buyer])
         self.assertTemplateUsed(response, 'listings/dex_orderbook.html')
-        self.assertContains(response, '<option value="/listings/shared/silver-evr/" selected>')
-        self.assertContains(response, '<option value="/listings/shared/tin-evr/" >')
+        self.assertContains(response, '<option value="/listings/shared/silver-evr/" selected data-asset="SILVER EVR">')
+        self.assertContains(response, '<option value="/listings/shared/tin-evr/"  data-asset="TIN EVR">')
         self.assertNotContains(response, 'Stop loss</button>')
         self.assertContains(response, self.url(cheap))
         self.assertNotContains(response, self.url(other))
@@ -347,7 +347,7 @@ class MyOrdersTests(SharedMarketPageCase):
         hers, real = self.trade(user=self.ann), self.trade(network='mainnet')
         response = self.client.get(reverse('my_orders'))
         self.assertEqual(list(response.context['shared_trades']), [done, loose])
-        for text in ('Buy 4 GOLD', '8 EVR', 'No answer came.', TXID, self.withdraw_url(loose)):
+        for text in ('Buy 4 <span', 'data-asset="GOLD"', '8 EVR', 'No answer came.', TXID, self.withdraw_url(loose)):
             self.assertContains(response, text)
         for trade in (done, hers, real):
             self.assertNotContains(response, self.withdraw_url(trade))

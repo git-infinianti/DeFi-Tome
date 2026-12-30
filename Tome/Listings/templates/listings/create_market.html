@@ -42,6 +42,10 @@
             const quoteToken = quoteOption?.dataset.display || 'QUOTE';
             const preview = document.getElementById('pair-display');
             preview.innerHTML = baseToken + '<span>/</span>' + quoteToken;
+            const fullNames = document.getElementById('pair-full-names');
+            const chosen = [baseOption, quoteOption].filter(option => option?.value && option.value !== option.dataset.display).map(option => option.value);
+            fullNames.hidden = !chosen.length;
+            fullNames.querySelectorAll('code').forEach((code, index) => { code.textContent = chosen[index] || ''; });
             preview.title = [baseOption?.dataset.tooltip, quoteOption?.dataset.tooltip].filter(Boolean).join(' / ');
         }
 
@@ -149,11 +153,12 @@
                 <div class="label">Your market</div>
                 <div class="pair-display" id="pair-display">
                     {% if base_token and quote_token %}
-                    <span title="{{ base_token|asset_tooltip }}">{{ base_token|market_symbol }}</span>/<span title="{{ quote_token|asset_tooltip }}">{{ quote_token|market_symbol }}</span>
+                    {% pair_label base_token quote_token %}
                     {% else %}
                     COIN<span>/</span>EVR
                     {% endif %}
                 </div>
+                <p class="full-names" id="pair-full-names" hidden><span>Full names</span> <code></code> <code></code></p>
             </div>
 
             <div class="form-group">
@@ -168,7 +173,7 @@
                 >
                     <option value="">Choose one of your coins</option>
                     {% for token in available_base_tokens %}
-                    <option value="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if base_token == token %}selected{% endif %}>
+                    <option value="{{ token }}" data-asset="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if base_token == token %}selected{% endif %}>
                         {{ token|market_symbol }} · {{ token|asset_type_label }}
                     </option>
                     {% endfor %}
@@ -199,7 +204,7 @@
                 >
                     <option value="">Choose a coin</option>
                     {% for token in available_quote_tokens %}
-                    <option value="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if quote_token == token or not quote_token and token == 'EVR' %}selected{% endif %}>
+                    <option value="{{ token }}" data-asset="{{ token }}" data-display="{{ token|market_symbol }}" data-tooltip="{{ token|asset_tooltip }}" title="{{ token|asset_tooltip }}" {% if quote_token == token or not quote_token and token == 'EVR' %}selected{% endif %}>
                         {{ token|market_symbol }} · {{ token|asset_type_label }}
                     </option>
                     {% endfor %}

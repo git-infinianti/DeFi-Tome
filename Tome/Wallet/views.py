@@ -1079,6 +1079,7 @@ def _build_wallet_transaction_rows(txids, tx_summaries):
             asset_changes.append({
                 'asset_name': asset_name,
                 'amount': amount,
+                'signed_amount': _format_signed_asset_delta(amount),
                 'amount_display': f'{_format_signed_asset_delta(amount)} {asset_name}',
             })
 
@@ -2134,7 +2135,9 @@ def send_funds(request):
     receive_address_qr_data_uri = build_qr_data_uri(receive_address)
     main_profile = _get_or_create_main_wallet_profile(request.user)
     wallet_profiles = _get_wallet_profiles(request.user)
-    default_send_currency = normalize_asset_name(preferences.default_send_currency if preferences else 'EVR')
+    default_send_currency = normalize_asset_name(
+        request.GET.get('currency') or (preferences.default_send_currency if preferences else 'EVR')
+    )
     default_home_tab = preferences.default_home_tab if preferences else 'send'
 
     if request.method == 'POST':

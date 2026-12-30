@@ -1,6 +1,8 @@
 from django import forms
 from django.core.validators import MaxValueValidator, MinValueValidator
 
+from Wallet.asset_display import short_name
+
 # The most one purchase can cost, a tenth of a bitcoin. Other EvrLight apps refuse more as well.
 MAX_SATS = 10_000_000
 MAX_FILE_BYTES = 20_000
@@ -84,7 +86,7 @@ class SellForm(forms.Form):
     def __init__(self, *args, held, can_share, **kwargs):
         super().__init__(*args, **kwargs)
         self.held = held
-        self.fields['asset'].choices = [(name, f'{name}, you have {count:,}') for name, count in held.items()]
+        self.fields['asset'].choices = [(name, f'{short_name(name)}, you have {count:,}') for name, count in held.items()]
         if not can_share:
             del self.fields['is_shared']
 

@@ -1,15 +1,15 @@
 {% extends "lightning/base.html" %}
 {% load market_tags site_tags %}
-{% block title %}Buy {{ asset_name }} with Bitcoin{% endblock %}
+{% block title %}Buy {{ asset_name|market_symbol }} with Bitcoin{% endblock %}
 {% block meta %}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="DeFi Tome">
 <meta property="og:url" content="{{ page_url }}">
-<meta property="og:title" content="{{ asset_name }}{% if form and listing %} for {{ price_sats|amount }} sats{% endif %}">
+<meta property="og:title" content="{{ asset_name|market_symbol }}{% if form and listing %} for {{ price_sats|amount }} sats{% endif %}">
 <meta property="og:description" content="{% if not form %}This item is not for sale any more.{% elif listing %}Buy it with Bitcoin over Lightning. Your payment only goes through when you get the item.{% if user_network_mode == 'mainnet' %}{% else %} Test networks only.{% endif %}{% else %}An offer from another EvrLight app. Your payment only goes through when you get the item.{% if user_network_mode == 'mainnet' %}{% else %} Test networks only.{% endif %}{% endif %}">
 <meta name="twitter:card" content="summary">
 {% endblock %}
-{% block heading %}<span title="{{ asset_name|asset_tooltip }}">{{ asset_name|market_symbol }}</span>{% endblock %}
+{% block heading %}{{ asset_name|asset_label }}{% endblock %}
 {% block lead %}{% if listing %}Sold by {{ listing.seller.username }}, paid with Bitcoin.{% else %}Offered from outside this site, paid with Bitcoin.{% endif %}{% endblock %}
 {% block lightning %}
 <div class="lightning-split">
@@ -66,7 +66,7 @@
             <dl class="lightning-facts">
                 {% if listing and left is not None and form %}<div><dt>Left to sell</dt><dd>{{ left|amount }}</dd></div>{% endif %}
                 {% if evr %}<div><dt>Comes with it</dt><dd>{{ evr|amount }}{% if user_network_mode == 'mainnet' %} EVR{% else %} test EVR{% endif %}. The fee for delivery to your wallet comes out of it</dd></div>{% endif %}
-                <div><dt>Asset</dt><dd><a href="{% url 'explorer_asset_detail' asset_name %}?network={{ user_network_mode }}">{{ asset_name }}</a></dd></div>
+                <div><dt>Full name</dt><dd><a href="{% url 'explorer_asset_detail' asset_name %}?network={{ user_network_mode }}">{{ asset_name }}</a></dd></div>
             </dl>
             {% if listing.note %}<p class="lightning-seller-note"><span>From the seller</span>{{ listing.note }}</p>{% endif %}
             {% if shared %}<p>This seller is not on DeFi Tome, so we can't check who they are. Your payment is still protected: it only goes through when you get the item.</p>{% endif %}

@@ -1,10 +1,10 @@
 {% extends "explorer/base.html" %}
 {% load explorer_tags humanize site_tags %}
-{% block title %}{{ transaction.title }}{% endblock %}
+{% block title %}{{ transaction.title|shorten }}{% endblock %}
 {% block page %}
 <div id="transaction"{% if transaction.confirmations < 6 %} data-live="15"{% endif %}>
 <div class="page-head"><div>
-    <h1>{{ transaction.title }}{% for part in transaction.amounts %}{% if not forloop.first %}{% if transaction.kind == 'trade' %} for{% else %},{% endif %}{% elif transaction.kind == 'create' %}:{% endif %} {% coins part.coin part.sats %}{% endfor %}{% if transaction.tail %} {{ transaction.tail }}{% endif %}</h1>
+    <h1>{{ transaction.title|shorten }}{% for part in transaction.amounts %}{% if not forloop.first %}{% if transaction.kind == 'trade' %} for{% else %},{% endif %}{% elif transaction.kind == 'create' %}:{% endif %} {% coins part.coin part.sats %}{% endfor %}{% if transaction.tail %} {{ transaction.tail }}{% endif %}</h1>
     <p class="lead">One transaction in the public record: who had less afterwards, and who had more.</p>
 </div></div>
 
@@ -16,7 +16,7 @@
 
 {% if transaction.inputs_known %}{% include "explorer/_sides.html" %}{% endif %}
 {% if transaction.may_hold_change %}<p class="muted">One of the receivers can be the sender's own new address. Many wallets send their change there, and the record doesn't say which it is.</p>{% endif %}
-{% for tag in transaction.tags %}<p>{% if tag.address %}This is about address {% address tag.address %} and {% else %}This is about {% endif %}<a href="{% look 'explorer_asset_detail' tag.asset %}">{{ tag.asset }}</a>.</p>{% endfor %}
+{% for tag in transaction.tags %}<p>{% if tag.address %}This is about address {% address tag.address %} and {% else %}This is about {% endif %}<a href="{% look 'explorer_asset_detail' tag.asset %}">{{ tag.asset|asset_label }}</a>.</p>{% endfor %}
 {% for note in transaction.notes %}<div class="card"><h2>Note in this transaction</h2><p>{{ note }}</p></div>{% endfor %}
 
 <div class="card"><dl class="facts">

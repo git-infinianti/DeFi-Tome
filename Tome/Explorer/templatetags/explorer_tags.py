@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from Explorer import chain, names
+from Listings.templatetags.market_tags import asset_label
 from User.templatetags.site_tags import amount
 
 register = template.Library()
@@ -43,7 +44,7 @@ def coins(context, coin, value, signed=False):
     if coin == 'EVR':
         return format_html('<span class="coins">{} EVR</span>', number)
     return format_html(
-        '<span class="coins">{} <a href="{}">{}</a></span>', number, look(context, 'explorer_asset_detail', coin), coin,
+        '<span class="coins">{} <a href="{}">{}</a></span>', number, look(context, 'explorer_asset_detail', coin), asset_label(coin),
     )
 
 

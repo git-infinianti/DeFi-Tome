@@ -66,7 +66,7 @@
                     <label class="pick" data-group="{{ parent.group }}">
                         <input type="radio" name="parent_asset" value="{{ parent.name }}"{% if parent.waiting %} disabled{% elif parent.name == form_values.parent_asset %} checked{% endif %}>
                         <span class="pick-text">
-                            <strong>{{ parent.name }}</strong>
+                            <strong>{{ parent.name|asset_label }}</strong>
                             {% if parent.waiting %}<small>Just created. You can use it once the network confirms it, usually within a few minutes. Reload the page to check.</small>
                             {% else %}<small>You hold {{ parent.held|amount }}{% if parent.under %}, with {{ parent.under }} of yours under it{% endif %}</small>{% endif %}
                         </span>
@@ -118,7 +118,7 @@
                     </div>
                     <div id="rule-labels" hidden>
                         <div class="button-row" id="own-labels" style="margin: 1rem 0">
-                            {% for parent in parents %}{% if parent.group == 'label' %}<button type="button" class="filter-btn" data-label="{{ parent.name }}">{{ parent.name }}</button>{% endif %}{% endfor %}
+                            {% for parent in parents %}{% if parent.group == 'label' %}<button type="button" class="filter-btn" data-label="{{ parent.name }}">{{ parent.name|market_symbol }}</button>{% endif %}{% endfor %}
                         </div>
                         <label for="verifier_string">Labels needed</label>
                         <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string|default:'true' }}" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -179,14 +179,14 @@
                 {% for item in recent_requests %}
                 <li>
                     {% if item.broadcast_txid %}
-                    <a href="{% url 'explorer_asset_detail' item.asset_name %}"><strong>{{ item.asset_name }}</strong></a>
+                    <a href="{% url 'explorer_asset_detail' item.asset_name %}"><strong>{{ item.asset_name|asset_label }}</strong></a>
                     <p class="muted">{{ item.get_asset_kind_display }}, sent {{ item.created_at|timesince }} ago</p>
                     <details><summary>Technical details</summary>
                         <p>Transaction: <code>{{ item.broadcast_txid }}</code></p>
                         {% if item.parameters.ipfs_hash %}<p>Details file: <code>{{ item.parameters.ipfs_hash }}</code></p>{% endif %}
                     </details>
                     {% else %}
-                    <strong>{{ item.asset_name }}</strong>
+                    <strong>{{ item.asset_name|asset_label }}</strong>
                     <p class="muted">Not created. {{ item.error_message }}</p>
                     {% endif %}
                 </li>
