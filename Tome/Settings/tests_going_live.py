@@ -27,7 +27,7 @@ class GoingLiveTests(TestCase):
     def test_the_confirmation_names_everything_that_goes_live(self):
         self.seat('testnet')
         self.client.force_login(self.admin)
-        page = self.client.get(reverse('change_network_mode'))
+        page = self.client.post(reverse('change_network_mode'), {'network_mode': 'mainnet'})
         for part in ('Swaps and markets', 'Creating coins and items', 'Token pools, lending, savings and price reports',
                      'The dealer game and Hold', 'Quibloom', 'real bitcoin', 'Switch to real coins'):
             self.assertContains(page, part)

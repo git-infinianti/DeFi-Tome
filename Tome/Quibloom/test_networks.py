@@ -153,13 +153,6 @@ class MoneyTests(QuibTestCase):
 
 
 class SeparatePagesTests(PageTestCase):
-    def setUp(self):
-        super().setUp()
-        # Until the games are let onto the main network, a middleware keeps them closed there.
-        gate = patch('Settings.middleware.closed_part', lambda *args: None, create=True)
-        gate.start()
-        self.addCleanup(gate.stop)
-
     def test_a_test_game_is_not_there_on_the_main_network(self):
         garden = self.garden()
         quib = self.quib(garden)

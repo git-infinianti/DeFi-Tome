@@ -156,11 +156,11 @@ def replacement_side_effects(user):
         authority_address__in=WalletAddress.objects.filter(wallet__user=user).values('address'),
     ).exists():
         effects.append('Your address checks the poker games. Set that up again with your new address.')
-    bitcoin = BitcoinAddress.objects.filter(user=user, sats__gt=0).first()
-    if bitcoin:
+    for bitcoin in BitcoinAddress.objects.filter(user=user, sats__gt=0).order_by('network_mode'):
+        kind = 'sats of real bitcoin' if bitcoin.network_mode == NETWORK_MAINNET else 'test sats'
         effects.append(
-            f'Your bitcoin address changes too. Send away the {bitcoin.sats:,} test sats on it first, '
-            'or you can only reach them with your old recovery words.'
+            f'Your bitcoin address on {bitcoin.network_mode.title()} changes too. Send away the {bitcoin.sats:,} {kind} '
+            'on it first, or you can only reach them with your old recovery words.'
         )
     return effects
 

@@ -238,7 +238,6 @@ class World:
         from Wallet.wallet import Wallet
 
         user = User.objects.create_user(name, password='e2e-only', is_staff=staff)
-        UserProfile.objects.get_or_create(user=user)
         stored = UserWallet.objects.create(
             user=user, name=name, entropy=BIP39Entropy.generate(128), passphrase='',
         )

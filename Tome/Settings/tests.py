@@ -7,9 +7,7 @@ from django.utils import timezone
 from unittest.mock import patch
 
 from DeFi.models import SwapOffer
-from Listings.models import DecPokerGameInstance, DecPokerHand
 from Poker.models import PokerSeat, PokerTable
-from Wallet.models import UserWallet, WalletAddress, WalletProfile
 
 from .networks import network_changed, set_site_network, site_network
 from Tome import rpc_client
@@ -72,67 +70,16 @@ class SiteNetworkTests(TestCase):
 		with self.settings(MAINNET_BROADCAST_ENABLED=False):
 			self.assertContains(self.switch('mainnet'), 'MAINNET_BROADCAST_ENABLED=False')
 
-	def test_test_only_parts_are_closed_on_mainnet(self):
-		pages = (
-			'testnet_home', 'lending_home', 'rates_marketplace', 'price_feeds', 'dec_poker_lobby', 'dec_poker_practice',
-			'poker_new', 'casino_stats', 'lightning_sell', 'lightning_home',
-		)
-		self.client.force_login(self.user)
-		for name in pages:
-			with self.subTest(name):
-				self.assertNotEqual(self.client.get(reverse(name)).status_code, 409)
-		set_site_network('mainnet')
-		for name in pages:
-			with self.subTest(name):
-				self.assertContains(self.client.get(reverse(name)), 'closed on Mainnet', status_code=409)
-		answer = self.client.get(reverse('lightning_home'), headers={'accept': 'application/json'})
-		self.assertIn('closed', answer.json()['error'])
-		for name in ('home', 'available_swap_offers', 'markets', 'my_swap_offers', 'my_swap_history', 'my_orders', 'learn'):
-			with self.subTest(name):
-				page = self.client.get(reverse(name))
-				self.assertEqual(page.status_code, 200)
-				self.assertNotContains(page, reverse('lightning_sell'))
-				self.assertNotContains(page, 'pay=bitcoin')
-
 	def test_a_started_game_can_be_finished(self):
 		table = PokerTable.objects.create(name='Friday', host=self.user, status=PokerTable.STATUS_WAITING)
 		PokerSeat.objects.create(table=table, player=self.user, position=0)
 		set_site_network('mainnet')
 		self.client.force_login(self.user)
-		self.assertContains(
-			self.client.get(reverse('dec_poker_lobby')), reverse('poker_table', args=[table.pk]), status_code=409,
-		)
-		self.assertNotEqual(self.client.get(reverse('poker_table', args=[table.pk])).status_code, 409)
-		self.assertEqual(self.client.post(reverse('poker_join', args=[table.pk])).status_code, 409)
-
-	def vault(self):
-		wallet = UserWallet.objects.create(user=self.admin, name='Main', entropy='11' * 16)
-		address = WalletAddress.objects.create(wallet=wallet, address='mVault', wif='w', network_mode='testnet', account=0, index=0,
-		)
-		return WalletProfile.objects.create(wallet=wallet, address=address, network_mode='testnet', name='Vault')
-
-	def test_a_dealt_hand_can_be_finished_and_seen(self):
-		hands = DecPokerHand.objects
-		game = DecPokerGameInstance.objects.create(
-			creator=self.admin, manager_account=self.admin, title='Emerald', reward_asset_name='CHIP',
-			system_fee_address='mFee', reward_supply=1000, reward_per_win=10, entry_fee_evr=1, vault_profile=self.vault(),
-		)
-		url = reverse('dec_poker_instance', args=[game.pk])
-		hand = hands.create(
-			game_instance=game, player=self.user, wager_evr=1, opening_wager_evr=1,
-			settlement_status=DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE, idempotency_key='k', result='lose',
-		)
-		set_site_network('mainnet')
-		self.client.force_login(self.user)
-		for action, is_open in (('play_hand', False), (' Play_Hand ', False), ('', False), ('CHOOSE', True)):
-			with self.subTest(action):
-				self.assertEqual(self.client.post(url, {'action': action}).status_code != 409, is_open)
-		self.assertContains(self.client.get(reverse('dec_poker_lobby')), 'waiting for your choice', status_code=409)
-		hands.update(settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED)
-		self.assertEqual(self.client.post(url, {'action': 'choose'}).status_code, 409)
-		self.assertNotEqual(self.client.get(url).status_code, 409)
-		hands.update(created_at=timezone.now() - timedelta(days=2))
-		self.assertEqual(self.client.get(url).status_code, 409)
+		self.assertContains(self.client.get(reverse('home')), reverse('poker_table', args=[table.pk]))
+		# A page from before the switch can still leave the table, and join no other.
+		for name, is_refused in (('poker_join', True), ('poker_leave', False)):
+			answer = self.client.post(reverse(name, args=[table.pk]), {'page_network': 'testnet'})
+			self.assertEqual(answer.status_code == 409, is_refused)
 
 	def test_a_form_from_before_the_switch_does_nothing(self):
 		set_site_network('mainnet')

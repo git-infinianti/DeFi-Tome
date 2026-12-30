@@ -54,8 +54,6 @@ class PageTestCase(TestCase):
             return_value=SimpleNamespace(name='my node', pubkey='02', network='testnet4', synced=True),
         )
         self.has_relays = self.stand_in('Lightning.views.relays.is_configured', return_value=False)
-        # Until Settings/test_only.py is gone.
-        self.stand_in('Settings.middleware.closed_part', return_value=None, create=True)
         self.held = self.stand_in('Lightning.views.held_assets', return_value=({'GOLD': 5}, True))
 
     def stand_in(self, target, **kwargs):

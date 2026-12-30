@@ -191,7 +191,7 @@
             <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">What other people want to trade, for coins or Bitcoin</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
             <div class="card list-panel">
                 {% for item in available_swaps %}{% if item.bitcoin %}<a class="swap-row" href="{{ item.bitcoin.url }}">
-                    <span><small>You give</small>{{ item.bitcoin.sats|amount }} sats of test bitcoin</span>
+                    <span><small>You give</small>{{ item.bitcoin.sats|amount }} sats of {% if network_mode == 'mainnet' %}bitcoin{% else %}test bitcoin{% endif %}</span>
                     <span><small>You get</small>{% if item.bitcoin.smallest > 1 %}{{ item.bitcoin.smallest|amount }} {% endif %}{{ item.bitcoin.asset|market_symbol }}</span>
                 </a>{% elif item.shared %}<a class="swap-row" href="{% url 'accept_shared_swap' item.shared.pk %}">
                     <span><small>You give</small>{{ item.shared.price|amount }} {{ item.shared.want|market_symbol }}</span>
