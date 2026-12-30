@@ -17,10 +17,13 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from Listings.models import DecPokerHand
+from Lucky.models import Transfer
 from Poker.models import PokerSeat
+from Practice.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
 
 from .models import PlayerSettings, SpendReservation
@@ -92,10 +95,24 @@ def _counted_payments(user, now):
     counted += PokerSeat.objects.filter(
         player=user, table__network_mode=network, joined_at__gt=since, table__entry_evr__gt=0, entry_status__in=PokerSeat.SPENT_STATUSES,
     ).values_list('joined_at', 'table__entry_evr')
+    # What went into a casino, not each bet there: chips are bet again and again.
+    counted += [
+        (created_at, evr or amount) for created_at, evr, amount in Transfer.objects.filter(
+            Q(kind=Transfer.KIND_BUY) | Q(kind=Transfer.KIND_BRING, house__coin='EVR'),
+            seat__user=user, house__network_mode=network, created_at__gt=since,
+        ).exclude(action__status=ChainAction.STATUS_FAILED).values_list('created_at', 'evr', 'amount')
+    ]
     counted += SpendReservation.objects.filter(
         user=user, created_at__gt=now - timedelta(seconds=RESERVATION_SECONDS),
     ).values_list('created_at', 'amount_evr')
     return sorted(counted)
+
+
+def check_break(user):
+    """Raise SpendingLimitReached while the player takes a break from betting."""
+    until = PlayerSettings.objects.filter(user=user).values_list('break_until', flat=True).first()
+    if until and until > timezone.now():
+        raise SpendingLimitReached(f'You are taking a break from betting until {format_time(until)}. Free games are still open.')
 
 
 def check_spend(user, amount_evr):
