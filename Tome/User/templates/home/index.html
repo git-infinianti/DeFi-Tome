@@ -234,7 +234,7 @@
             <div class="card list-panel">
                 {% if markets %}<table><thead><tr><th>Coin</th><th>Latest price</th><th>24 hours</th></tr></thead><tbody>
                 {% for market in markets %}<tr>
-                    <td><a href="{% url 'dex_orderbook' market.pair_slug %}" title="{{ market.base_token|asset_tooltip }}">{{ market.base_token|market_symbol }}</a></td>
+                    <td><a href="{% url 'dex_orderbook' market.pair_slug %}">{{ market.base_token|asset_label }}</a></td>
                     <td>{{ market.last_price|amount }} {{ market.quote_token|market_symbol }}</td>
                     <td class="{% if market.price_change_24h > 0 %}positive{% elif market.price_change_24h < 0 %}negative{% endif %}">{% if market.price_change_24h > 0 %}+{% endif %}{{ market.price_change_24h|floatformat:2 }}%</td>
                 </tr>{% endfor %}</tbody></table>{% else %}<div class="empty">No coins are being traded on this network yet.</div>{% endif %}

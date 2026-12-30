@@ -75,23 +75,23 @@
                             {% if swap.initiator == request.user %}
                                 <div class="token-box">
                                     <div class="token-amount">{{ swap.initiator_amount|amount }}</div>
-                                    <div class="token-symbol">{{ swap.initiator_token }}</div>
+                                    <div class="token-symbol">{{ swap.initiator_token|asset_label }}</div>
                                     <div class="role-label">You gave</div>
                                 </div>
                                 <div class="token-box">
                                     <div class="token-amount">{{ swap.counterparty_amount|amount }}</div>
-                                    <div class="token-symbol">{{ swap.counterparty_token }}</div>
+                                    <div class="token-symbol">{{ swap.counterparty_token|asset_label }}</div>
                                     <div class="role-label">You got</div>
                                 </div>
                             {% else %}
                                 <div class="token-box">
                                     <div class="token-amount">{{ swap.counterparty_amount|amount }}</div>
-                                    <div class="token-symbol">{{ swap.counterparty_token }}</div>
+                                    <div class="token-symbol">{{ swap.counterparty_token|asset_label }}</div>
                                     <div class="role-label">You gave</div>
                                 </div>
                                 <div class="token-box">
                                     <div class="token-amount">{{ swap.initiator_amount|amount }}</div>
-                                    <div class="token-symbol">{{ swap.initiator_token }}</div>
+                                    <div class="token-symbol">{{ swap.initiator_token|asset_label }}</div>
                                     <div class="role-label">You got</div>
                                 </div>
                             {% endif %}

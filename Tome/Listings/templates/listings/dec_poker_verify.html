@@ -31,7 +31,7 @@
                 {% if shown_hand.choice %}<div><dt>Choice</dt><dd>{{ shown_hand.choice }}</dd></div>{% endif %}
                 <div><dt>Bet</dt><dd>{{ hand.wager_evr|amount }} EVR</dd></div>
                 {% if shown_hand.won and shown_hand.bonus %}<div><dt>Bonus</dt><dd>{{ shown_hand.bonus }}</dd></div>{% endif %}
-                <div><dt>Prize</dt><dd>{% if shown_hand.settled and shown_hand.won %}{{ hand.reward_amount|amount }} {{ hand.reward_asset_name }}{% else %}None{% endif %}</dd></div>
+                <div><dt>Prize</dt><dd>{% if shown_hand.settled and shown_hand.won %}{{ hand.reward_amount|amount }} {{ hand.reward_asset_name|asset_label }}{% else %}None{% endif %}</dd></div>
             </dl>
         </div>
         {% if shown_hand.on_hold %}<p class="help-text">We couldn't confirm one of this hand's payments, so it is on hold until someone has checked it.</p>

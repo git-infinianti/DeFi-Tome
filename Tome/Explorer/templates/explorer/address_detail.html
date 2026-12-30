@@ -13,8 +13,8 @@
         <p class="big-amount">{{ evr.balance|sats }} EVR</p>
         <p><span class="ref" id="address">{{ shown_address }}</span> <button type="button" class="btn btn-small" data-copy-from="#address">Copy</button></p>
         <p class="muted">{{ evr.received|sats }} EVR came in and {{ evr.sent|sats }} EVR went out over time, counting its own change.</p>
-        {% if tags %}<p>Tags: {% for tag in tags %}<a href="{% look 'explorer_asset_detail' tag %}">{{ tag }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-        {% if frozen %}<p class="status-pending">Frozen here by the issuer: {% for name in frozen %}<a href="{% look 'explorer_asset_detail' name %}">{{ name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if tags %}<p>Tags: {% for tag in tags %}<a href="{% look 'explorer_asset_detail' tag %}">{{ tag|asset_label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if frozen %}<p class="status-pending">Frozen here by the issuer: {% for name in frozen %}<a href="{% look 'explorer_asset_detail' name %}">{{ name|asset_label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     </div>
     <img class="qr-image" src="{{ qr }}" alt="QR code of this address">
 </div>
@@ -22,8 +22,8 @@
 {% if held %}
 <div class="section-head"><h2>Assets it holds</h2><span class="muted">{{ held|length|intcomma }}</span></div>
 <div class="table-wrap"><table>
-    <thead><tr><th>Asset</th><th class="wide">Kind</th><th>Amount</th></tr></thead>
-    <tbody>{% for name, amounts in held|slice:":100" %}<tr><td><a href="{% look 'explorer_asset_detail' name %}">{{ name }}</a></td><td class="wide">{% with name|kind as sort %}{{ sort.label }}{% endwith %}</td><td>{{ amounts.balance|sats }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Asset</th><th>Amount</th></tr></thead>
+    <tbody>{% for name, amounts in held|slice:":100" %}<tr><td><a href="{% look 'explorer_asset_detail' name %}">{{ name|asset_label }}</a></td><td>{{ amounts.balance|sats }}</td></tr>{% endfor %}</tbody>
 </table></div>
 {% if held|length > 100 %}<p class="muted">Only the first 100 are listed.</p>{% endif %}
 {% endif %}
@@ -32,7 +32,7 @@
     {% if coins_seen|length > 1 %}<form method="get" class="actions">
         {% if network %}<input type="hidden" name="network" value="{{ network }}">{% endif %}
         <label for="coin" class="muted">Show</label>
-        <select id="coin" name="coin" style="width:auto;max-width:14rem" onchange="this.form.submit()"><option value="">Everything</option>{% for name in coins_seen %}<option value="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+        <select id="coin" name="coin" style="width:auto;max-width:14rem" onchange="this.form.submit()"><option value="">Everything</option>{% for name in coins_seen %}<option value="{{ name }}"{% if name == coin %} selected{% endif %} data-asset="{{ name }}">{{ name|market_symbol }}</option>{% endfor %}</select>
         <noscript><button type="submit">Show</button></noscript>
     </form>{% endif %}
 </div>

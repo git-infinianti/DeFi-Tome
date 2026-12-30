@@ -1,12 +1,13 @@
 {% load site_tags %}
 {# The numbers to agree to before anything is sent. quote.rows holds (label, value) pairs, quote.fields the hidden fields. #}
 <section class="panel practice-quote" id="quote" aria-label="Check before you confirm">
-    <h2>{{ quote.title }}</h2>
-    <dl>{% for label, value in quote.rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+    <h2>{{ quote.title|shorten }}</h2>
+    <dl>{% for label, value in quote.rows %}<div><dt>{{ label }}</dt><dd>{{ value|shorten }}</dd></div>{% endfor %}</dl>
+    {% if quote.assets %}{% full_names quote.assets.0 quote.assets.1 %}{% else %}{% full_names_in quote.title %}{% endif %}
     <form method="post" action="{{ quote.action }}">
         {% csrf_token %}
         {% for name, value in quote.fields.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
         <input type="hidden" name="step" value="confirm">
-        <button type="submit" class="btn">{{ quote.button }}</button>
+        <button type="submit" class="btn">{{ quote.button|shorten }}</button>
     </form>
 </section>

@@ -6,11 +6,11 @@
         <tbody>
         {% for state in pools %}{% with pool=state.pool %}
             <tr>
-                <td><strong><span title="{{ pool.coin_a|asset_tooltip }}">{{ pool.coin_a|market_symbol }}</span> / <span title="{{ pool.coin_b|asset_tooltip }}">{{ pool.coin_b|market_symbol }}</span></strong></td>
+                <td><strong>{% pair_label pool.coin_a pool.coin_b %}</strong></td>
                 <td>{% if state.shares_out %}{{ state.reserve_a|amount }} {{ pool.coin_a|market_symbol }}<br>{{ state.reserve_b|amount }} {{ pool.coin_b|market_symbol }}{% elif state.is_ready %}Empty{% else %}Being opened{% endif %}</td>
                 <td>{% if state.price %}1 {{ pool.coin_b|market_symbol }} = {{ state.price|amount }} {{ pool.coin_a|market_symbol }}<br>1 {{ pool.coin_a|market_symbol }} = {{ state.price_b|amount }} {{ pool.coin_b|market_symbol }}{% else %}Not set yet{% endif %}</td>
                 <td>{{ pool.fee_percent }}%</td>
-                <td>{% if state.is_ready %}<a href="{% url 'explorer_asset_detail' pool.share_asset %}" title="{{ pool.share_asset }}">{{ pool.share_asset|market_symbol }}</a>{% else %}<span title="{{ pool.share_asset }}">{{ pool.share_asset|market_symbol }}</span>{% endif %}</td>
+                <td>{% if state.is_ready %}<a href="{% url 'explorer_asset_detail' pool.share_asset %}" title="{{ pool.share_asset }}">{{ pool.share_asset|asset_label }}</a>{% else %}<span title="{{ pool.share_asset }}">{{ pool.share_asset|asset_label }}</span>{% endif %}</td>
                 <td>{% if state.has_coins and link == 'swap' %}<a href="{% url 'swap' %}?pool={{ pool.pk }}">Swap here</a>{% elif state.is_ready %}<a href="{% url 'liquidity' %}?pool={{ pool.pk }}">Put coins in</a>{% endif %}</td>
             </tr>
         {% endwith %}{% endfor %}

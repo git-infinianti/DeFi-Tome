@@ -9,7 +9,7 @@
 <div class="practice-grid">
     {% for item in fees %}{% with pool=item.state.pool %}
     <section class="panel">
-        <h2><span title="{{ pool.coin_a|asset_tooltip }}">{{ pool.coin_a|market_symbol }}</span> / <span title="{{ pool.coin_b|asset_tooltip }}">{{ pool.coin_b|market_symbol }}</span></h2>
+        <h2>{% pair_label pool.coin_a pool.coin_b %}</h2>
         <dl>
             <div><dt>Your shares</dt><dd>{{ item.state.user_shares|amount }} ({{ item.state.user_percent }}% of the pool)</dd></div>
             <div><dt>Earned in {{ pool.coin_a|market_symbol }}</dt><dd>{{ item.earned_a|amount }}</dd></div>

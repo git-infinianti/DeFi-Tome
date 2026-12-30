@@ -1110,6 +1110,41 @@ tbody tr:hover {
     background: #ffffff;
 }
 
+/* ---------- Names of assets ---------- */
+
+.asset-name { overflow-wrap: anywhere; }
+
+.asset-mark {
+    display: inline-block;
+    padding: 0.1em 0.5em;
+    border: 1px solid var(--app-line-strong);
+    border-radius: 999px;
+    color: var(--app-muted);
+    font: 500 0.72rem/1.4 var(--app-body, inherit);
+    letter-spacing: normal;
+    text-transform: none;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.asset-under {
+    color: var(--app-muted);
+    font-size: 0.8rem;
+    font-weight: 400;
+    letter-spacing: normal;
+}
+
+.full-names {
+    margin: 0.75rem 0;
+    color: var(--app-muted);
+    font-size: 0.875rem;
+}
+
+.full-names code {
+    margin-left: 0.4rem;
+    overflow-wrap: anywhere;
+}
+
 /* ---------- Status ---------- */
 
 .badge,

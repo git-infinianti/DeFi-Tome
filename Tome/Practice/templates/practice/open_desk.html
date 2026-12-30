@@ -9,7 +9,7 @@
     {% for state in desks %}
     {% with desk=state.desk coin=state.desk.coin %}
     <section class="panel">
-        <h2 title="{{ coin|asset_tooltip }}">{{ coin|market_symbol }}</h2>
+        <h2>{{ coin|asset_label }}</h2>
         {% if state.problem %}
         <p role="alert">{{ state.problem }}</p>
         {% else %}

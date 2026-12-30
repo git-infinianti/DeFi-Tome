@@ -43,7 +43,7 @@
             {% endfor %}
             {% if quib.left_at and quib.status == 'left' and not burn %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
         </ul>
-        <dl class="quib-facts"><div><dt>Asset</dt><dd class="hash-value">{% if is_egg %}{{ quib.asset|default:"Not made yet" }}{% else %}<a href="{% url 'explorer_asset_detail' quib.asset %}?network={{ quib.garden.network_mode }}">{{ quib.asset }}</a>{% endif %}</dd></div></dl>
+        <dl class="quib-facts"><div><dt>Asset</dt><dd class="hash-value">{% if is_egg %}{{ quib.asset|default:"Not made yet" }}{% else %}<a href="{% url 'explorer_asset_detail' quib.asset %}?network={{ quib.garden.network_mode }}">{{ quib.asset|asset_label }}</a>{% endif %}</dd></div></dl>
     </section>
 
     {% if saved %}

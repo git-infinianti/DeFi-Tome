@@ -97,6 +97,7 @@ def _deposit_quote(form):
     market = state.market
     least = lending.to_amount(int(lending.to_sats(receipts) * RECEIPT_TOLERANCE))
     return {
+        'assets': (market.coin, ''),
         'title': f'Lend {money(amount, market.coin)}',
         'rows': [
             ('You put in', money(amount, market.coin)),
@@ -174,6 +175,7 @@ def _borrow_quote(form):
     market = terms.market
     a_month = round(terms.amount * terms.rate / 100 * 30 / 365, 4)
     return {
+        'assets': (market.coin, terms.collateral_coin),
         'title': f'Borrow {money(terms.amount, market.coin)}',
         'rows': [
             ('You receive', money(terms.amount, market.coin)),
@@ -275,6 +277,7 @@ def _liquidation_quote(loan):
     if terms.receive_value <= terms.debt_value:
         rows.append(('Careful', 'You would get less than you pay'))
     return {
+        'assets': (loan_coin, terms.loan.collateral_coin),
         'title': 'Pay off an unsafe loan',
         'rows': rows,
         'action': reverse('liquidate_loan', args=[terms.loan.pk]),

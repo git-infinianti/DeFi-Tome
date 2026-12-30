@@ -153,7 +153,7 @@
             <div class="listing-details">
                 <div class="detail-box">
                     <div class="detail-label">Price</div>
-                    <div class="detail-value">{{ listing.price|amount }} {{ listing.preferred_token }}</div>
+                    <div class="detail-value">{{ listing.price|amount }} {{ listing.preferred_token|asset_label }}</div>
                 </div>
                 <div class="detail-box">
                     <div class="detail-label">Amount offered</div>
@@ -164,12 +164,12 @@
                     <div class="detail-value" style="font-size: 1rem">{{ listing.listing_date|date:"M d, Y" }}</div>
                 </div>
                 <div class="detail-box">
-                    <div class="detail-label">Item name on the blockchain</div>
-                    <div class="detail-value" style="font-size: 1rem" title="{{ listing.token_offered|asset_tooltip }}">{{ listing.token_offered|market_symbol }}</div>
+                    <div class="detail-label">Item</div>
+                    <div class="detail-value" style="font-size: 1rem">{{ listing.token_offered|asset_label }}</div>
                 </div>
                 <div class="detail-box">
                     <div class="detail-label">Paid in</div>
-                    <div class="detail-value" style="font-size: 1rem">{{ listing.preferred_token }}</div>
+                    <div class="detail-value" style="font-size: 1rem">{{ listing.preferred_token|asset_label }}</div>
                 </div>
                 {% if listing.item.is_nft %}
                 <div class="detail-box">
@@ -197,10 +197,11 @@
             </div>
             {% endif %}
 
+            {% full_names listing.token_offered listing.preferred_token %}
             <div class="swap-info">
                 <div class="swap-info-title">How this trade works</div>
                 <div class="swap-info-text">
-                    The payment and the item change hands in the same step. You give {{ listing.price|amount }} {{ listing.preferred_token|market_symbol }} and get <strong title="{{ listing.token_offered|asset_tooltip }}">{{ listing.token_offered|market_symbol }}</strong>. If either side can't go through, nothing moves.
+                    The payment and the item change hands in the same step. You give {{ listing.price|amount }} {{ listing.preferred_token|market_symbol }} and get <strong>{{ listing.token_offered|asset_label }}</strong>. If either side can't go through, nothing moves.
                 </div>
             </div>
 

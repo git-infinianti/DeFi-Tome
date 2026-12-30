@@ -1,19 +1,19 @@
 {% extends "explorer/base.html" %}
 {% load explorer_tags humanize site_tags %}
-{% block title %}{{ asset_name }}{% endblock %}
+{% block title %}{{ asset_name|market_symbol }}{% endblock %}
 {% block page %}
-<div class="breadcrumb"><a href="{% look 'explorer_assets' %}">Assets</a> / {{ asset_name }}</div>
+<div class="breadcrumb"><a href="{% look 'explorer_assets' %}">Assets</a> / {{ asset_name|market_symbol }}</div>
 <div class="page-head"><div>
-    <h1>{{ asset_name }}</h1>
+    <h1>{{ asset_name|asset_label }}</h1>
     <p class="lead">{{ asset_kind.label }}. {{ asset_kind.about }}</p>
 </div></div>
 
 {% if error_message %}
 <div class="error-message">{{ error_message }}</div>
-{% if similar %}<div class="card"><h2>Did you mean one of these?</h2><ul class="names">{% for name in similar %}<li><a href="{% look 'explorer_asset_detail' name %}">{{ name }}</a></li>{% endfor %}</ul></div>{% endif %}
+{% if similar %}<div class="card"><h2>Did you mean one of these?</h2><ul class="names">{% for name in similar %}<li><a href="{% look 'explorer_asset_detail' name %}">{{ name|asset_label }}</a></li>{% endfor %}</ul></div>{% endif %}
 {% else %}
 {% if is_frozen %}<p class="alert">Its issuer has frozen it. Nobody can send it until that is lifted.</p>{% endif %}
-{% if is_control %}<p class="alert">This is the key to <a href="{% look 'explorer_asset_detail' main_name %}">{{ main_name }}</a>, not the asset itself.</p>{% endif %}
+{% if is_control %}<p class="alert">This is the key to <a href="{% look 'explorer_asset_detail' main_name %}">{{ main_name|asset_label }}</a>, not the asset itself.</p>{% endif %}
 
 <div class="explorer-stats">
     <div class="stat-card"><div class="stat-label">How many exist</div><div class="stat-value">{{ supply|sats }}</div></div>
@@ -34,10 +34,11 @@
 <div class="card">
     <h2>What the blockchain records</h2>
     <dl class="facts">
+        <div><dt>Full name</dt><dd><span class="ref" id="full-name">{{ asset_name }}</span> <button type="button" class="btn btn-small" data-copy-from="#full-name">Copy</button></dd></div>
         {% if born_txid %}<div><dt>Made in</dt><dd><a class="ref" href="{% look 'transaction_detail' born_txid %}">{{ born_txid|short }}</a>, block <a href="{% look 'block_detail' born_height %}">{{ born_height|intcomma }}</a></dd></div>
         {% elif born_height is not None %}<div><dt>Made in</dt><dd>Block <a href="{% look 'block_detail' born_height %}">{{ born_height|intcomma }}</a></dd></div>{% endif %}
-        {% if parent %}<div><dt>Belongs to</dt><dd><a href="{% look 'explorer_asset_detail' parent %}">{{ parent }}</a></dd></div>{% endif %}
-        {% if controller %}<div><dt>Run by</dt><dd>{% address controller %}<small class="muted">Holds the control token <a href="{% look 'explorer_asset_detail' main_name|add:'!' %}">{{ main_name }}!</a></small></dd></div>{% endif %}
+        {% if parent %}<div><dt>Belongs to</dt><dd><a href="{% look 'explorer_asset_detail' parent %}">{{ parent|asset_label }}</a></dd></div>{% endif %}
+        {% if controller %}<div><dt>Run by</dt><dd>{% address controller %}<small class="muted">Holds the control token <a href="{% look 'explorer_asset_detail' main_name|add:'!' %}">{{ main_name|add:'!'|asset_label }}</a></small></dd></div>{% endif %}
         {% if not is_control %}<div><dt>Decimal places</dt><dd>{{ asset.units }}<small class="muted">{% if asset.units %}One can be split into smaller parts.{% else %}Only whole ones can be sent.{% endif %}</small></dd></div>{% endif %}
         {% if verifier %}<div><dt>Who can hold it</dt><dd class="ref">{{ verifier }}<small class="muted">{% if verifier == 'true' %}Anyone.{% else %}Only addresses with these tags.{% endif %}</small></dd></div>{% endif %}
         {% if metadata_cid %}<div><dt>Details file (IPFS)</dt><dd class="ref">{{ metadata_cid }}</dd></div>{% endif %}
@@ -67,7 +68,7 @@
 
 {% if family %}
 <div class="card"><h2>Also made under this name</h2>
-    <ul class="names">{% for each in family %}<li><a href="{% look 'explorer_asset_detail' each.name %}">{{ each.name }}</a></li>{% endfor %}</ul>
+    <ul class="names">{% for each in family %}<li><a href="{% look 'explorer_asset_detail' each.name %}">{{ each.name|asset_label }}</a></li>{% endfor %}</ul>
     {% if family_count > family|length %}<p><a href="{% look 'explorer_assets' sort='name' q=main_name %}">See all {{ family_count|intcomma }}</a></p>{% endif %}
 </div>
 {% endif %}

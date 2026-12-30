@@ -347,7 +347,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		)
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, 'Atomic swap offers only support unique assets (ROOT#TAG).')
+		self.assertContains(response, 'Atomic swap offers only support unique assets, which have a # in their name.')
 		self.assertFalse(Listing.objects.exists())
 
 	@patch(
@@ -916,7 +916,7 @@ class MarketAuthorizationAndNetworkIsolationTests(TestCase):
 		)
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, 'Redundant market rejected. TOKENB/TOKENA already exists on this network.')
+		self.assertContains(response, 'Redundant market rejected. TOKENB / TOKENA already exists on this network.')
 		self.assertEqual(TradingPair.objects.count(), 1)
 
 	@patch('Listings.views._get_user_asset_balances', return_value=({'TOKENA': Decimal('5')}, None))
@@ -955,7 +955,7 @@ class MarketAuthorizationAndNetworkIsolationTests(TestCase):
 		)
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, 'Trading pair TOKENA/EVR already exists.')
+		self.assertContains(response, 'Trading pair TOKENA / EVR already exists.')
 		self.assertEqual(TradingPair.objects.count(), 1)
 
 	def test_database_rejects_reversed_pair_on_same_network(self):
@@ -1339,11 +1339,11 @@ class MarketSettlementRoutingTests(TestCase):
 	def test_market_symbols_truncate_sub_asset_for_display_only(self):
 		self.assertEqual(market_symbol('ROOT/SUB'), 'SUB')
 		self.assertEqual(market_symbol('ROOT/PARENT/CHILD'), 'CHILD')
-		self.assertEqual(market_symbol('#ROOT/SUB'), 'SUB')
+		self.assertEqual(market_symbol('#ROOT/SUB'), 'SUB (sub tag)')
 		self.assertEqual(asset_type_label('ROOT/SUB'), 'Sub asset')
 		self.assertEqual(asset_tooltip('ROOT/SUB'), 'Sub asset: ROOT/SUB')
 		self.assertEqual(asset_tooltip('#ROOT/SUB'), 'Sub-qualifier asset: #ROOT/SUB')
-		self.assertEqual(market_symbol('$EQUITY'), '$EQUITY')
+		self.assertEqual(market_symbol('$EQUITY'), 'EQUITY (restricted)')
 		self.assertEqual(asset_type_label('$EQUITY'), 'Restricted asset')
 		self.assertEqual(asset_type_label('EVR'), 'Native coin')
 

@@ -30,16 +30,17 @@
                 <div class="swap-visual">
                     <div class="token-box">
                         <div class="token-amount">{{ shared.price|amount }}</div>
-                        <div class="token-symbol" title="{{ shared.want|asset_tooltip }}">{{ shared.want|market_symbol }}</div>
+                        <div class="token-symbol">{{ shared.want|asset_label }}</div>
                         <div class="detail-label">You give</div>
                     </div>
                     <div class="token-box">
                         <div class="token-amount">1</div>
-                        <div class="token-symbol" title="{{ shared.item|asset_tooltip }}">{{ shared.item|market_symbol }}</div>
+                        <div class="token-symbol">{{ shared.item|asset_label }}</div>
                         <div class="detail-label">You get</div>
                     </div>
                 </div>
-                <div class="detail-row"><span class="detail-label">Item</span><span class="detail-value"><a href="{% url 'explorer_asset_detail' shared.item %}">{{ shared.item }}</a></span></div>
+                <div class="detail-row"><span class="detail-label">Full name</span><span class="detail-value"><a href="{% url 'explorer_asset_detail' shared.item %}">{{ shared.item }}</a></span></div>
+                {% if shared.want != "EVR" %}<div class="detail-row"><span class="detail-label">Paid in, full name</span><span class="detail-value"><a href="{% url 'explorer_asset_detail' shared.want %}">{{ shared.want }}</a></span></div>{% endif %}
                 <div class="detail-row"><span class="detail-label">Seller's address</span><span class="detail-value">{{ shared.address }}</span></div>
                 <div class="detail-row"><span class="detail-label">Offer ends</span><span class="detail-value">{% if shared.expires_at %}{{ shared.expires_at|date:"M d, Y H:i" }}{% else %}When the seller takes it down{% endif %}</span></div>
                 {% if can_take %}<div class="detail-row"><span class="detail-label">Network fee, paid by you</span><span class="detail-value">Usually under 0.02 EVR</span></div>{% endif %}

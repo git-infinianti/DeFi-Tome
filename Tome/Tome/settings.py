@@ -134,6 +134,8 @@ TEMPLATES = [
                 'Settings.context_processors.theme_context',
                 'Wallet.context_processors.wallet_balance',
             ],
+            # Asset names look the same on every page.
+            'builtins': ['Listings.templatetags.market_tags'],
         },
     },
 ]

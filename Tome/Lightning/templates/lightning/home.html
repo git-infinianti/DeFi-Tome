@@ -27,7 +27,7 @@
     <div class="lightning-grid">
         {% for item in listings %}
         <a class="action-card lightning-card" href="{% url 'lightning_offer' item.listing.token %}">
-            <h3 title="{{ item.listing.asset_name|asset_tooltip }}">{{ item.listing.asset_name|market_symbol }}</h3>
+            <h3>{{ item.listing.asset_name|asset_label }}</h3>
             <p class="lightning-price"><strong>{{ item.listing.price_sats|amount }}</strong> sats{% if item.largest > 1 %} each{% endif %}</p>
             <p>{% if item.smallest == item.largest %}Sold {{ item.smallest|amount }} at a time{% else %}Buy {{ item.smallest|amount }} to {{ item.largest|amount }}{% endif %}</p>
             <p>Sold by {{ item.listing.seller.username }}</p>
@@ -53,7 +53,7 @@
         {% for item in shared_offers %}
         <a class="action-card lightning-card" href="{% url 'lightning_shared_offer' item.offer.offer_id %}">
             <span class="badge">Outside this site</span>
-            <h3 title="{{ item.offer.asset_name|asset_tooltip }}">{{ item.offer.asset_name|market_symbol }}</h3>
+            <h3>{{ item.offer.asset_name|asset_label }}</h3>
             <p class="lightning-price"><strong>{{ item.sats|amount }}</strong> sats for {{ item.smallest|amount }}</p>
             <p>{% if item.smallest == item.largest %}Sold {{ item.smallest|amount }} at a time{% else %}Buy {{ item.smallest|amount }} to {{ item.largest|amount }}{% endif %}</p>
         </a>

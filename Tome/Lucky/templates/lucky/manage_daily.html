@@ -14,7 +14,7 @@
     </div></div>
     {% if problem %}<p class="lucky-note is-warning">{{ problem }} You can still change prizes in {{ coin }}.</p>{% endif %}
     {% if not sends_email %}<p class="lucky-note is-warning">This site doesn't send emails yet, so new players can't confirm their address. Only those who sign up with Google or Discord can spin. Set EMAIL_BACKEND and the EMAIL settings on the server to change that.</p>{% endif %}
-    {% if open_actions %}<section class="lucky-card" aria-label="Waiting for the network"><h2>Waiting for the next block</h2><ul>{% for action in open_actions %}<li>{{ action.summary }}</li>{% endfor %}</ul></section>{% endif %}
+    {% if open_actions %}<section class="lucky-card" aria-label="Waiting for the network"><h2>Waiting for the next block</h2><ul>{% for action in open_actions %}<li>{{ action.summary|shorten }}</li>{% endfor %}</ul></section>{% endif %}
 
     <section class="lucky-card">
         <h2>On the wheel</h2>
@@ -46,8 +46,8 @@
                     <option value="{{ house.coin }}" data-kind="chips">{{ house.coin_name }}, the chips of this casino</option>
                     <option value="nothing" data-kind="nothing">Nothing</option>
                     <optgroup label="Quibs">{% for value, name in levels %}<option value="{{ value }}" data-kind="quib">{{ name }}</option>{% endfor %}</optgroup>
-                    {% if coins %}<optgroup label="Coins in your wallet">{% for name, held in coins %}<option value="{{ name }}" data-kind="coin">{{ name }}, you have {{ held|amount }}</option>{% endfor %}</optgroup>{% endif %}
-                    {% if collectibles %}<optgroup label="Collectibles in your wallet">{% for name, held in collectibles %}<option value="{{ name }}" data-kind="single">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+                    {% if coins %}<optgroup label="Coins in your wallet">{% for name, held in coins %}<option value="{{ name }}" data-kind="coin" data-asset="{{ name }}">{{ name|market_symbol }}, you have {{ held|amount }}</option>{% endfor %}</optgroup>{% endif %}
+                    {% if collectibles %}<optgroup label="Collectibles in your wallet">{% for name, held in collectibles %}<option value="{{ name }}" data-kind="single" data-asset="{{ name }}">{{ name|market_symbol }}</option>{% endfor %}</optgroup>{% endif %}
                 </select></label>
             <label data-for="chips coin">Amount of one prize<input type="text" name="amount" inputmode="decimal" autocomplete="off"></label>
             <label data-for="coin">How much to put in from your wallet<input type="text" name="pool" inputmode="decimal" autocomplete="off"><small>As much as you want to give away in all. Leave it empty if the wheel already has some.</small></label>

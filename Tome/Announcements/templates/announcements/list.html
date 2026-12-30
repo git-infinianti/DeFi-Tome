@@ -2,7 +2,7 @@
 <article class="announcement">
     <h3>{{ item.title }}</h3>
     <p class="muted">
-        {% if show_asset %}<a href="{% url 'explorer_asset_detail' asset_name=item.asset_name %}">{{ item.asset_name }}</a> &middot; {% endif %}{{ item.created_at|date:"M j, Y, H:i" }} UTC &middot;
+        {% if show_asset %}<a href="{% url 'explorer_asset_detail' asset_name=item.asset_name %}">{{ item.asset_name|asset_label }}</a> &middot; {% endif %}{{ item.created_at|date:"M j, Y, H:i" }} UTC &middot;
         {% if item.status == 'confirmed' %}<a href="{% url 'transaction_detail' txid=item.txid %}">On the blockchain</a>{% else %}Waiting to be added to the blockchain{% endif %}
     </p>
     <div class="announcement-body">{{ item.body|linebreaks }}</div>

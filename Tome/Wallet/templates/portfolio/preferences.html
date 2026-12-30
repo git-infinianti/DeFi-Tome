@@ -179,7 +179,7 @@
                     <div class="form-group">
                         <label for="default_send_currency">Coin to send by default</label>
                         <select id="default_send_currency" name="default_send_currency">
-                            {% for symbol in send_currency_options %}<option value="{{ symbol }}"{% if symbol == preferences.default_send_currency %} selected{% endif %}>{{ symbol }}</option>{% endfor %}
+                            {% for symbol in send_currency_options %}<option value="{{ symbol }}"{% if symbol == preferences.default_send_currency %} selected{% endif %}>{{ symbol|market_symbol }}</option>{% endfor %}
                         </select>
                     </div>
                     <div class="form-group">

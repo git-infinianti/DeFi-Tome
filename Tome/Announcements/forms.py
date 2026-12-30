@@ -2,6 +2,8 @@ import uuid
 
 from django import forms
 
+from Wallet.asset_display import short_name
+
 from .models import Announcement
 
 
@@ -27,7 +29,7 @@ class AnnouncementForm(forms.Form):
 
     def __init__(self, *args, assets, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['asset'].choices = [(name, name) for name in assets]
+        self.fields['asset'].choices = [(name, short_name(name)) for name in assets]
 
     def clean_link(self):
         link = self.cleaned_data['link']

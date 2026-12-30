@@ -10,7 +10,7 @@
 <div class="practice-grid">
     {% for state in deposits %}
     <section class="panel">
-        <h3 title="{{ state.market.coin|asset_tooltip }}">{{ state.market.coin|market_symbol }}</h3>
+        <h3>{{ state.market.coin|asset_label }}</h3>
         <dl>
             <div><dt>Worth now, with interest</dt><dd>{{ state.user_value|amount }}</dd></div>
             <div><dt>Receipt coins</dt><dd>{{ state.user_receipts|amount }}</dd></div>
@@ -40,7 +40,7 @@
 <div class="practice-grid">
     {% for state in loans %}
     <section class="panel">
-        <h3>{{ state.loan.principal|amount }} <span title="{{ state.loan.market.coin|asset_tooltip }}">{{ state.loan.market.coin|market_symbol }}</span></h3>
+        <h3>{{ state.loan.principal|amount }} {{ state.loan.market.coin|asset_label }}</h3>
         {% if state.is_unsafe %}
         <div class="warning-box"><h3>Unsafe</h3><p>Anyone can pay off this loan now and take locked coins as a reward. Pay some of it back to keep them.</p></div>
         {% endif %}
@@ -48,9 +48,9 @@
             <div><dt>To pay back now</dt><dd>{{ state.debt|amount }}</dd></div>
             <div><dt>Of that, interest</dt><dd>{{ state.interest|amount }}</dd></div>
             <div><dt>Yearly rate</dt><dd>{{ state.loan.rate }}%</dd></div>
-            <div><dt>You get back</dt><dd>{{ state.loan.collateral_amount|amount }} <span title="{{ state.loan.collateral_coin|asset_tooltip }}">{{ state.loan.collateral_coin|market_symbol }}</span></dd></div>
+            <div><dt>You get back</dt><dd>{{ state.loan.collateral_amount|amount }} {{ state.loan.collateral_coin|asset_label }}</dd></div>
             <div><dt>Safety, unsafe below 1</dt><dd>{% if state.health is None %}No current price{% else %}{{ state.health|floatformat:2 }}{% endif %}</dd></div>
-            <div><dt>Loan ticket</dt><dd><a href="{% url 'explorer_asset_detail' state.loan.ticket_asset %}">{{ state.loan.ticket_asset }}</a></dd></div>
+            <div><dt>Loan ticket</dt><dd><a href="{% url 'explorer_asset_detail' state.loan.ticket_asset %}">{{ state.loan.ticket_asset|asset_label }}</a></dd></div>
         </dl>
         <form method="post" action="{% url 'repay_loan' %}">
             {% csrf_token %}
@@ -79,7 +79,7 @@
             <tbody>
             {% for loan in ended_loans %}
                 <tr>
-                    <td><a href="{% url 'transaction_detail' loan.close_action.txid %}">{{ loan.ticket_asset }}</a></td>
+                    <td><a href="{% url 'transaction_detail' loan.close_action.txid %}">{{ loan.ticket_asset|asset_label }}</a></td>
                     <td>{{ loan.collateral_amount|amount }} {{ loan.collateral_coin|market_symbol }}</td>
                     <td>{% if loan.status == 'liquidated' %}Unsafe, paid off by someone else{% else %}Paid back{% endif %}</td>
                 </tr>

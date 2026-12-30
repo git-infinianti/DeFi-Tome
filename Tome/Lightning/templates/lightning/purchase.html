@@ -1,7 +1,7 @@
 {% extends "lightning/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}Your purchase{% endblock %}
-{% block heading %}{{ purchase.quantity|amount }} <span title="{{ purchase.asset_name|asset_tooltip }}">{{ purchase.asset_name|market_symbol }}</span>{% endblock %}
+{% block heading %}{{ purchase.quantity|amount }} {{ purchase.asset_name|asset_label }}{% endblock %}
 {% block lead %}The price is {{ purchase.sats|amount }} sats, a tiny part of a bitcoin.{% endblock %}
 {% block lightning %}
 <section class="card lightning-purchase" id="purchase"
@@ -11,6 +11,7 @@
     <p class="muted" data-problem role="status" hidden></p>
     <noscript><p class="muted">Reload this page to see whether anything has changed.</p></noscript>
 </section>
+{% full_names purchase.asset_name %}
 <div class="lightning-under">
     <p class="muted"><span data-while-open{% if not purchase.is_open %} hidden{% endif %}>You can close this page. Your purchase goes on without it. </span>You find it again under <a href="{% url 'my_swap_history' %}">My swaps</a>.</p>
     <form method="post" action="{% url 'lightning_purchase_cancel' purchase.token %}" data-cancel{% if not state.can_cancel %} hidden{% endif %}>

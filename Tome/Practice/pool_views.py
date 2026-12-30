@@ -99,7 +99,7 @@ def _preview_swap(request, state):
         raise PracticeError('Choose one of the two coins in this pool.')
     quote = pools.quote_swap(state, coin, parse_amount(request.POST.get('amount'), coin))
     return {
-        'title': 'Check your swap',
+        'title': 'Check your swap', 'assets': (quote.coin_in, quote.coin_out),
         'rows': [
             ('You give', _coins(quote.amount, quote.coin_in)),
             ('You get about', _coins(quote.receive, quote.coin_out)),
@@ -165,7 +165,7 @@ def _confirm_liquidity(request):
 
 def _preview_liquidity(request, state):
     preview = _preview_remove if request.POST.get('action') == 'remove' else _preview_deposit
-    return {'action': reverse('liquidity'), **preview(request.POST, state)}
+    return {'action': reverse('liquidity'), 'assets': (state.pool.coin_a, state.pool.coin_b), **preview(request.POST, state)}
 
 
 def _preview_deposit(form, state):
@@ -264,6 +264,7 @@ def _preview_claim(request, fees):
     kept = chosen.state.user_shares - quote.shares
     return {
         'title': f'Collect fees from {market_symbol(pool.coin_a)} / {market_symbol(pool.coin_b)}',
+        'assets': (pool.coin_a, pool.coin_b),
         'rows': [*_payout_rows(quote, pool), ('You keep', f'{show_amount(kept)} shares')],
         'action': reverse('claim_fees'),
         'fields': {'pool': pool.pk, 'min_a': quote.min_a, 'min_b': quote.min_b},

@@ -16,7 +16,7 @@
         <h2>{{ quote.title }}</h2>
         <dl class="quib-facts">
             <div><dt>You pay</dt><dd>{{ quote.cost }}</dd></div>
-            <div><dt>The chips are</dt><dd>{{ quote.coin }}</dd></div>
+            <div><dt>The chips are</dt><dd>{{ quote.coin|shorten }}{% full_names_in quote.coin %}</dd></div>
             <div><dt>It starts with</dt><dd>{{ quote.fund }}</dd></div>
             <div><dt>Which come from</dt><dd>{{ quote.from }}</dd></div>
             {% if quote.machines %}<div><dt>In {{ quote.machines }} slot machines</dt><dd>{{ quote.pool }} each</dd></div>{% endif %}

@@ -6,6 +6,7 @@ from django import forms
 from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin, parse_amount, to_amount, user_addresses
 from User.templatetags.site_tags import amount as shown_amount
 from Wallet.asset_details import AssetDetailsForm
+from Wallet.asset_display import short_name
 
 from . import coin as money, options, proof, rewards, rules, upkeep
 from .models import Garden
@@ -44,7 +45,7 @@ class HeldCoins(forms.Select):
     """Coins with how much of each someone has, which site.js shows on the cards."""
 
     def __init__(self, held):
-        super().__init__(choices=[(name, f'{name}, you have {shown_amount(amount)}') for name, amount in held], attrs={'data-picks': ''})
+        super().__init__(choices=[(name, f'{short_name(name)}, you have {shown_amount(amount)}') for name, amount in held], attrs={'data-picks': ''})
         self.held, self.reissuable = dict(held), {}
 
     def create_option(self, name, value, *args, **kwargs):

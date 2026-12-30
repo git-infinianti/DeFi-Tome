@@ -49,7 +49,7 @@
         </div>
 
         {% for hold in returning %}
-            <p class="alert alert-info">What is left from your offer of {{ hold.asset_name }} is on its way back to your wallet.{% if hold.error %} It did not work yet, and the site keeps trying. {{ hold.error }}{% endif %}</p>
+            <p class="alert alert-info">What is left from your offer of {{ hold.asset_name|market_symbol }} is on its way back to your wallet.{% if hold.error %} It did not work yet, and the site keeps trying. {{ hold.error }}{% endif %}</p>
         {% endfor %}
         {% if offers or bitcoin_listings %}
             <div class="offers-grid">
@@ -62,7 +62,7 @@
                         <div class="swap-visual">
                             <div class="token-box">
                                 <div class="token-amount">1</div>
-                                <div class="token-symbol" title="{{ listing.asset_name|asset_tooltip }}">{{ listing.asset_name|market_symbol }}</div>
+                                <div class="token-symbol">{{ listing.asset_name|asset_label }}</div>
                                 <div class="detail-label">You offer</div>
                             </div>
                             <div class="token-box">
@@ -96,12 +96,12 @@
                         <div class="swap-visual">
                             <div class="token-box">
                                 <div class="token-amount">{{ offer.offer_amount|amount }}</div>
-                                <div class="token-symbol" title="{{ offer.offer_token|asset_tooltip }}">{{ offer.offer_token|market_symbol }}</div>
+                                <div class="token-symbol">{{ offer.offer_token|asset_label }}</div>
                                 <div class="detail-label">You offer</div>
                             </div>
                             <div class="token-box">
                                 <div class="token-amount">{{ offer.request_amount|amount }}</div>
-                                <div class="token-symbol" title="{{ offer.request_token|asset_tooltip }}">{{ offer.request_token|market_symbol }}</div>
+                                <div class="token-symbol">{{ offer.request_token|asset_label }}</div>
                                 <div class="detail-label">You want</div>
                             </div>
                         </div>

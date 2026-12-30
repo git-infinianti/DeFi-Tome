@@ -13,7 +13,7 @@
             {% for action in actions %}
                 <tr>
                     <td>{{ action.created_at|date:"M j, Y H:i" }}</td>
-                    <td>{{ action.summary }}</td>
+                    <td>{{ action.summary|shorten }}</td>
                     <td>{{ action.fee_evr|amount }} EVR</td>
                     <td>{{ action.get_status_display }}</td>
                     <td>{% if action.status == 'failed' %}None{% else %}<a class="hash-value" href="{% url 'transaction_detail' action.txid %}">{{ action.txid|slice:":12" }}…</a>{% endif %}</td>

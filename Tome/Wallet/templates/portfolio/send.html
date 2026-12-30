@@ -104,7 +104,7 @@
                         <select id="currency" name="currency" data-picks required>
                             <option value="EVR" data-balance="{{ evr_balance|default:'0' }}" data-units="8" data-step="0.00000001" data-min="{{ smallest_withdrawal }}" {% if default_send_currency|default:'EVR' == 'EVR' %}selected{% endif %}>EVR</option>
                             {% for asset in asset_options %}
-                                <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-balance="{{ asset.balance_value }}" data-units="{{ asset.units }}" data-step="{{ asset.step }}" data-min="{{ asset.min_value }}" {% if default_send_currency == asset.symbol %}selected{% endif %}>{{ asset.symbol|market_symbol }}</option>
+                                <option value="{{ asset.symbol }}" data-asset="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-balance="{{ asset.balance_value }}" data-units="{{ asset.units }}" data-step="{{ asset.step }}" data-min="{{ asset.min_value }}" {% if default_send_currency == asset.symbol %}selected{% endif %}>{{ asset.symbol|market_symbol }}</option>
                             {% endfor %}
                         </select>
                         {% if wallet_preferences.auto_sync_balance %}<small role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"></small>{% endif %}
@@ -121,6 +121,7 @@
                         <small>The smallest amount of EVR you can send is {{ smallest_withdrawal }}.</small>
                         <input type="number" id="amount" name="amount" step="0.00000001" min="0.00000001" required placeholder="0.00">
                         <small id="balance-hint"></small>
+                        <p class="full-names" id="sent-full-name" hidden><span>Full name</span> <code></code></p>
                         <button type="button" class="btn btn-small" id="send-all" hidden>Send all of it</button>
                     </div>
 
@@ -322,7 +323,11 @@
             const precisionHint = units === 0
                 ? 'Whole units only'
                 : `Up to ${units} decimal place${units === 1 ? '' : 's'}`;
-            balanceHint.textContent = `You have ${Number(balance).toLocaleString(undefined, {maximumFractionDigits: 8})} ${symbol}. ${precisionHint}.`;
+            balanceHint.textContent = `You have ${Number(balance).toLocaleString(undefined, {maximumFractionDigits: 8})} ${selectedOption.textContent.trim()}. ${precisionHint}.`;
+            // Two different assets can have the same short name, so say exactly which one this is.
+            const fullName = document.getElementById('sent-full-name');
+            fullName.hidden = selectedOption.textContent.trim() === symbol;
+            fullName.querySelector('code').textContent = symbol;
             // Sending every EVR would leave nothing for the network fee.
             sendAll.hidden = symbol === 'EVR' || Number(balance) <= 0;
         }

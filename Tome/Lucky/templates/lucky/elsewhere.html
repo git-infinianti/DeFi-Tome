@@ -27,7 +27,7 @@
     {% if payments %}
     <section class="lucky-card">
         <h2>What you paid there</h2>
-        <ul class="money-list">{% for one in payments %}<li><div><strong>{{ one.action.summary }}</strong><small>{{ one.action.created_at|date:"M j, H:i" }} UTC, {{ one.action.get_status_display|lower }}</small></div>
+        <ul class="money-list">{% for one in payments %}<li><div><strong>{{ one.action.summary|shorten }}</strong><small>{{ one.action.created_at|date:"M j, H:i" }} UTC, {{ one.action.get_status_display|lower }}</small></div>
             <span class="money-links">{% if one.action.status != 'failed' %}<a href="{{ one.back }}">Tell the casino again</a>{% endif %}<a href="{% url 'transaction_detail' one.action.txid %}?network={{ one.action.network_mode }}">On the network</a></span></li>{% endfor %}</ul>
         <p class="lucky-note">If a payment doesn't show up at the casino, tell it again. It never counts twice.</p>
     </section>

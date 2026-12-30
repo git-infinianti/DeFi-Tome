@@ -1370,7 +1370,7 @@ class MessagingChannelManagementViewTests(TestCase):
         }, follow=True)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Created channel ROOT~OPS with policy version 1')
+        self.assertContains(response, 'Created channel OPS (channel) with policy version 1')
         self.assertContains(response, 'name="channel_version" type="number" min="1" step="1" placeholder="auto" value="5"', html=False)
         mock_create_channel.assert_called_once()
         sent_payload = mock_create_channel.call_args.args[1]
@@ -1409,9 +1409,9 @@ class MessagingChannelManagementViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(
             response,
-            'Channel asset TOME0808~SWAPFLOWV5 already has an issuance transaction and is awaiting on-chain metadata verification.',
+            'Channel asset SWAPFLOWV5 (channel) already has an issuance transaction and is awaiting on-chain metadata verification.',
         )
-        self.assertNotContains(response, 'Created channel TOME0808~SWAPFLOWV5 with policy version 5')
+        self.assertNotContains(response, 'Created channel SWAPFLOWV5 (channel) with policy version 5')
 
     @patch('Wallet.views._get_stored_admin_assets', return_value=['ROOT!'])
     @patch('Wallet.views.scan_channel_console_assets', return_value={'valid_channels': [], 'invalid_channels': []})

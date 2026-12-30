@@ -30,7 +30,7 @@
                 {% if house.sells_chips %}<div><dt>Jackpot</dt><dd>{{ jackpot|amount }} {% evr %}</dd></div>{% endif %}
                 {% if money %}<div><dt>Players have here</dt><dd>{{ money.players|amount }} {{ coin }}</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{{ players|amount }}</dd></div>
-                <div><dt>Coin</dt><dd><a href="{% url 'explorer_asset_detail' house.coin %}?network={{ house.network_mode }}">{{ house.coin }}</a></dd></div>
+                <div><dt>Coin</dt><dd><a href="{% url 'explorer_asset_detail' house.coin %}?network={{ house.network_mode }}">{{ house.coin|asset_label }}</a></dd></div>
                 {% if house.garden %}<div><dt>Shared with</dt><dd><a href="{% url 'quibloom_manage_garden' house.garden.pk %}">{{ house.garden.title }}</a></dd></div>{% endif %}
             </dl>
             {% if house.sells_chips %}<p class="lucky-note">{% if jackpot < jackpot_least %}The jackpot can be won once it holds {{ jackpot_least|amount }} {% evr %}. {% endif %}80% of what is paid for chips goes into the jackpot. The other 20% goes to all admins of this site in equal parts, right with each purchase.</p>{% endif %}
@@ -49,7 +49,7 @@
             {% else %}<div class="lucky-note is-problem" role="alert"><strong>No, something is missing.</strong> <p>The addresses hold less than what players, the bank and the machines have together, and no payment is on its way. Pause the casino and find out why before you go on.</p></div>{% endif %}
             <div class="lucky-table is-stacked"><table>
                 <thead><tr><th scope="col">Coin</th><th scope="col" class="is-number">Should be there</th><th scope="col" class="is-number">Is there</th></tr></thead>
-                <tbody>{% for one in money.rows %}<tr{% if one.gap < 0 and money.state == 'missing' %} class="is-missing"{% endif %}><th scope="row">{% if one.coin == 'EVR' %}{% evr %}{% else %}{{ one.coin }}{% endif %}</th><td class="is-number" data-label="Should be there">{{ one.should|amount }}</td><td class="is-number" data-label="Is there">{{ one.pot|amount }}</td></tr>{% endfor %}</tbody>
+                <tbody>{% for one in money.rows %}<tr{% if one.gap < 0 and money.state == 'missing' %} class="is-missing"{% endif %}><th scope="row">{% if one.coin == 'EVR' %}{% evr %}{% else %}{{ one.coin|asset_label }}{% endif %}</th><td class="is-number" data-label="Should be there">{{ one.should|amount }}</td><td class="is-number" data-label="Is there">{{ one.pot|amount }}</td></tr>{% endfor %}</tbody>
             </table></div>
             {% endif %}
             <details class="lucky-more"><summary>Addresses</summary>

@@ -7,12 +7,12 @@
     <div class="swap-visual">
         <div class="token-box">
             <div class="token-amount">{{ trade.price|amount }}</div>
-            <div class="token-symbol">{{ trade.want }}</div>
+            <div class="token-symbol">{{ trade.want|asset_label }}</div>
             <div class="role-label">You {% if trade.status == "completed" %}gave{% else %}give{% endif %}</div>
         </div>
         <div class="token-box">
             <div class="token-amount">1</div>
-            <div class="token-symbol">{{ trade.item }}</div>
+            <div class="token-symbol">{{ trade.item|asset_label }}</div>
             <div class="role-label">You {% if trade.status == "completed" %}got{% else %}get{% endif %}</div>
         </div>
     </div>

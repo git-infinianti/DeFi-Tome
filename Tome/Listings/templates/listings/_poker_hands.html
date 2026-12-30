@@ -25,7 +25,7 @@
             <td><div class="card-row is-small">{% for item in row.dealer.cards %}{% playing_card item.card item.unused %}{% endfor %}</div></td>
             <td>{{ row.hand.wager_evr|amount }} EVR</td>
             <td><span class="result result-{{ row.result_class }}">{{ row.result_label }}</span></td>
-            <td>{% if row.settled and row.won %}{{ row.hand.reward_amount|amount }} {{ row.hand.reward_asset_name }}{% else %}None{% endif %}</td>
+            <td>{% if row.settled and row.won %}{{ row.hand.reward_amount|amount }} {{ row.hand.reward_asset_name|asset_label }}{% else %}None{% endif %}</td>
             <td><a href="{% url 'dec_poker_hand_verify' row.hand.id %}" aria-label="Check hand {{ row.hand.id }}">Check</a></td>
         </tr>
         {% endfor %}

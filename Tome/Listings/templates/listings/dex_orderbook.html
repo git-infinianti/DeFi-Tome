@@ -237,7 +237,7 @@
 {% block content %}
     <div class="page-head">
         <div>
-            <h1>{% if selected_pair %}{{ selected_pair.base_token|market_symbol }}/{{ selected_pair.quote_token|market_symbol }}{% else %}Trade{% endif %}</h1>
+            <h1>{% if selected_pair %}{% pair_label selected_pair.base_token selected_pair.quote_token %}{% else %}Trade{% endif %}</h1>
             <p class="lead">{% if selected_pair %}Buy or sell {{ selected_pair.base_token|market_symbol }}. Prices are in {{ selected_pair.quote_token|market_symbol }}.{% if not is_here %} This market is on other DeFi Tome sites, and you trade there with your wallet from here.{% endif %}{% else %}Pick a market to see its price and place an order.{% endif %}</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'markets' %}">All markets</a><a class="btn" href="{% url 'my_orders' %}">My orders</a></div>
@@ -307,9 +307,9 @@
             <div class="price-ladder">
                 {% for offer in atomic_listings %}
                 <a class="price-level" href="{% url 'listing_detail' offer.listing_id %}" style="text-decoration: none">
-                    <div class="price-buy" title="{{ offer.offer_token|asset_tooltip }}">{{ offer.offer_token|market_symbol }}</div>
+                    <div class="price-buy">{{ offer.offer_token|asset_label }}</div>
                     <div class="price-amount">
-                        {{ offer.request_amount|floatformat:8 }} <span title="{{ offer.request_token|asset_tooltip }}">{{ offer.request_token|market_symbol }}</span>
+                        {{ offer.request_amount|floatformat:8 }} {{ offer.request_token|asset_label }}
                         {% if offer.initiator_id == request.user.id %} · Yours{% endif %}
                     </div>
                 </a>
@@ -325,11 +325,11 @@
                 <div class="pair-selector">
                     <select aria-label="Select market" onchange="if (this.value) window.location.assign(this.value)">
                         {% for pair in trading_pairs %}
-                        <option value="{% url 'dex_orderbook' pair.pair_slug %}" {% if pair.id == selected_pair.id %}selected{% endif %}>{{ pair.base_token|market_symbol }}/{{ pair.quote_token|market_symbol }}</option>
+                        <option value="{% url 'dex_orderbook' pair.pair_slug %}" {% if pair.id == selected_pair.id %}selected{% endif %} data-asset="{{ pair.base_token }} {{ pair.quote_token }}">{{ pair.base_token|market_symbol }}/{{ pair.quote_token|market_symbol }}</option>
                         {% endfor %}
                         {% if other_pairs %}<optgroup label="On other sites">
                         {% for pair in other_pairs %}
-                        <option value="{% url 'shared_market' pair.slug %}" {% if not is_here and pair.slug == selected_pair.pair_slug %}selected{% endif %}>{{ pair.base_token|market_symbol }}/{{ pair.quote_token|market_symbol }}</option>
+                        <option value="{% url 'shared_market' pair.slug %}" {% if not is_here and pair.slug == selected_pair.pair_slug %}selected{% endif %} data-asset="{{ pair.base_token }} {{ pair.quote_token }}">{{ pair.base_token|market_symbol }}/{{ pair.quote_token|market_symbol }}</option>
                         {% endfor %}
                         </optgroup>{% endif %}
                     </select>
@@ -365,6 +365,7 @@
                 </div>
             </div>
             <div id="balance-status" class="form-label">Checking your balance...</div>
+            {% full_names selected_pair.base_token selected_pair.quote_token %}
             {% endif %}
             <div class="tab-buttons">
                 {% if can_name_price %}<button class="tab-btn active" data-tab="limit" onclick="switchTab('limit')">Limit</button>{% endif %}
@@ -387,17 +388,17 @@
                     <input type="hidden" name="side" id="order-side" value="buy">
 
                     <div class="form-group">
-                        <label class="form-label">Price ({% if selected_pair %}<span title="{{ selected_pair.quote_token|asset_tooltip }}">{{ selected_pair.quote_token|market_symbol }}</span>{% else %}EVR{% endif %})</label>
+                        <label class="form-label">Price ({% if selected_pair %}{{ selected_pair.quote_token|market_symbol }}{% else %}EVR{% endif %})</label>
                         <input type="number" name="price" class="form-input" placeholder="0.00" step="{{ quote_amount_step }}" required>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Amount ({% if selected_pair %}<span title="{{ selected_pair.base_token|asset_tooltip }}">{{ selected_pair.base_token|market_symbol }}</span>{% else %}TOKEN{% endif %})</label>
+                        <label class="form-label">Amount ({% if selected_pair %}{{ selected_pair.base_token|market_symbol }}{% else %}TOKEN{% endif %})</label>
                         <input type="number" name="quantity" class="form-input" placeholder="0.00" step="{{ base_amount_step }}" required>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Total ({% if selected_pair %}<span title="{{ selected_pair.quote_token|asset_tooltip }}">{{ selected_pair.quote_token|market_symbol }}</span>{% else %}EVR{% endif %})</label>
+                        <label class="form-label">Total ({% if selected_pair %}{{ selected_pair.quote_token|market_symbol }}{% else %}EVR{% endif %})</label>
                         <input type="number" class="form-input" id="total-cost" placeholder="0.00" readonly>
                     </div>
 
@@ -426,7 +427,7 @@
                     <input type="hidden" name="side" id="market-side" value="buy">
 
                     <div class="form-group">
-                        <label class="form-label">Amount ({% if selected_pair %}<span title="{{ selected_pair.base_token|asset_tooltip }}">{{ selected_pair.base_token|market_symbol }}</span>{% else %}TOKEN{% endif %})</label>
+                        <label class="form-label">Amount ({% if selected_pair %}{{ selected_pair.base_token|market_symbol }}{% else %}TOKEN{% endif %})</label>
                         <input type="number" name="quantity" class="form-input" placeholder="0.00" step="{{ base_amount_step }}" max="{{ market_buy_capacity }}" required>
                     </div>
 
@@ -455,12 +456,12 @@
                     <input type="hidden" name="side" id="stop-side" value="sell">
 
                     <div class="form-group">
-                        <label class="form-label">Trigger Price ({% if selected_pair %}<span title="{{ selected_pair.quote_token|asset_tooltip }}">{{ selected_pair.quote_token|market_symbol }}</span>{% else %}EVR{% endif %})</label>
+                        <label class="form-label">Trigger Price ({% if selected_pair %}{{ selected_pair.quote_token|market_symbol }}{% else %}EVR{% endif %})</label>
                         <input type="number" name="trigger_price" class="form-input" placeholder="0.00" step="{{ quote_amount_step }}" required>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Amount ({% if selected_pair %}<span title="{{ selected_pair.base_token|asset_tooltip }}">{{ selected_pair.base_token|market_symbol }}</span>{% else %}TOKEN{% endif %})</label>
+                        <label class="form-label">Amount ({% if selected_pair %}{{ selected_pair.base_token|market_symbol }}{% else %}TOKEN{% endif %})</label>
                         <input type="number" name="quantity" class="form-input" placeholder="0.00" step="{{ base_amount_step }}" required>
                     </div>
 
