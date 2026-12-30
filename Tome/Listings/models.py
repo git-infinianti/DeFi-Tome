@@ -390,10 +390,19 @@ class BalanceLock(models.Model):
     def __str__(self):
         return f"BalanceLock({self.user.username}, {self.amount} {self.asset_symbol}, {self.status})"
     
-    def get_total_locked(user, asset_symbol='EVR'):
-        """Get the reserved amount of one asset for a user."""
-        from django.db.models import Sum
+    def get_total_locked(user, asset_symbol='EVR', *, network_mode):
+        """Get the reserved amount of one asset for a user on one network."""
+        from django.db.models import Q, Sum
+        of_network = BalanceLock.objects.filter(
+            Q(limit_order__trading_pair__network_mode=network_mode)
+            | Q(market_order__trading_pair__network_mode=network_mode)
+            | Q(settlements__trading_pair__network_mode=network_mode)
+            # Not tied to anything yet, so count it to be safe.
+            | Q(limit_order=None, market_order=None, settlements=None),
+            user=user,
+        )
         total = BalanceLock.objects.filter(
+            pk__in=of_network.values('pk'),
             user=user,
             asset_symbol=normalize_asset_name(asset_symbol),
             status='locked'

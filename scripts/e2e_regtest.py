@@ -11,7 +11,10 @@ is touched, and everything is removed on exit.
     python scripts/e2e_regtest.py --evrmored /path/to/evrmored --only transfer,expired
 
 Evrmore regtest uses the same address and key prefixes as testnet, so the
-application runs in its normal testnet mode.
+application runs in its normal testnet mode. The real-coin path is the same
+apart from the network's name and address prefixes; try it on the private node:
+
+    python scripts/e2e_regtest.py --evrmored /path/to/evrmored --mainnet --only other-sites
 """
 
 import argparse
@@ -43,6 +46,9 @@ ROOT = 'TOMEE2E'
 COIN = 'TOMECOIN'
 CHANNEL = f'{ROOT}~SWAPS'
 REAL_POST = requests.post
+# In the environment, so that the second site of "other-sites" gets it too.
+MODE = 'mainnet' if '--mainnet' in sys.argv else os.environ.get('E2E_MODE', 'testnet')
+os.environ['E2E_MODE'] = MODE
 class CheckFailed(Exception):
     """A scenario's expected outcome was not met."""
 
@@ -169,7 +175,6 @@ def configure_django(node, workdir):
         'DJANGO_SETTINGS_MODULE': 'Tome.settings',
         'DJANGO_SECRET_KEY': secrets.token_hex(32),
         'DJANGO_DEBUG': 'True',
-        'DEFAULT_EVRMORE_NETWORK': MODE,
         # Both names lead to the same private node.
         **{f'RPC_{name}_{key}': value for name in ('TESTNET', 'MAINNET') for key, value in (
             ('URL', node.url), ('USER', node.user), ('PASSWORD', node.password),
@@ -192,6 +197,8 @@ def configure_django(node, workdir):
 
     from django.core.management import call_command
     call_command('migrate', verbosity=0)
+    from Settings.networks import set_site_network
+    set_site_network(MODE)
     if MODE == 'mainnet':
         # The private node only knows test addresses.
         from hdwallet import HDWallet
@@ -214,14 +221,10 @@ class World:
     def make_user(self, name, staff=False):
         from django.contrib.auth.models import User
         from hdwallet.entropies import BIP39Entropy
-        from Settings.models import UserProfile
         from Wallet.models import UserWallet, WalletAddress
         from Wallet.wallet import Wallet
 
         user = User.objects.create_user(name, password='e2e-only', is_staff=staff)
-        UserProfile.objects.update_or_create(
-            user=user, defaults={'network_mode': MODE},
-        )
         stored = UserWallet.objects.create(
             user=user, name=name, entropy=BIP39Entropy.generate(128), passphrase='',
         )
@@ -361,7 +364,7 @@ def setup_chain(world):
     check(world.node.asset(world.operator.address, CHANNEL) == 1, 'channel asset is not held by the operator')
     # Chain metadata verification reads IPFS, so the verified state is set here.
     MessageChannelPolicy.objects.create(
-        channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY, channel_name=CHANNEL, network_mode='testnet',
+        channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY, channel_name=CHANNEL, network_mode=MODE,
         version=UNIFIED_WORKFLOW_POLICY_VERSION, status='active',
         owner_account=world.operator.user, manager_account=world.operator.user,
         allowed_stages=list(DEFAULT_ALLOWED_STAGES),
@@ -621,10 +624,10 @@ def scenario_replace_wallet(world):
 
     node, account, url = world.node, world.make_user('mover'), reverse('replace_wallet')
     stored = UserWallet.objects.get(user=account.user)
-    second = Wallet(stored.entropy, '', network_mode='testnet')
+    second = Wallet(stored.entropy, '', network_mode=MODE)
     second_address = second.get_address(1)
     WalletAddress.objects.create(
-        wallet=stored, network_mode='testnet', address=second_address, wif=second.get_wif(1),
+        wallet=stored, network_mode=MODE, address=second_address, wif=second.get_wif(1),
         account=0, index=1, is_change=False,
     )
     item = f'{ROOT}#moved'
@@ -1155,6 +1158,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--evrmored', default=shutil.which('evrmored'), help='Path to the evrmored binary.')
     parser.add_argument('--only', help=f'Comma-separated scenarios from: {", ".join(SCENARIOS)}')
+    parser.add_argument('--mainnet', action='store_true', help='Put the site on Mainnet, on the same private node.')
     options = parser.parse_args()
     if not options.evrmored or not os.access(options.evrmored, os.X_OK):
         parser.error('evrmored was not found; pass --evrmored /path/to/evrmored')

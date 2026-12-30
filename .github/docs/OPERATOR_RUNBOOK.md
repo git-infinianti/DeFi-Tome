@@ -30,10 +30,9 @@ Do not expose `manage.py runserver`. Use a WSGI server behind an HTTPS proxy.
 | `DJANGO_ALLOWED_HOSTS` | Exact host names, never `*` |
 | `WALLET_ENCRYPTION_KEYS` | Comma-separated Fernet keys, newest first |
 | `EVRMORE_AUTH_JWT_SECRET` | Random, different from `DJANGO_SECRET_KEY` |
-| `DEFAULT_EVRMORE_NETWORK` | `testnet` |
-| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node |
+| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node. `RPC_MAINNET_...` for Mainnet |
 | `CHAIN_BROADCAST_PAUSED` | `False` in normal running |
-| `MAINNET_BROADCAST_ENABLED` | `False` until a mainnet pilot is approved |
+| `MAINNET_BROADCAST_ENABLED` | `False` keeps real coins from being sent, whatever the site is on |
 
 Generate a Django or JWT secret, then a wallet encryption key:
 
@@ -151,8 +150,19 @@ job. Reading, browsing and login keep working; nothing new is sent to the chain.
 Transactions sent before the pause can still confirm. Set it back to `False` and
 restart to resume, after reconciling.
 
-Mainnet has its own switch: `MAINNET_BROADCAST_ENABLED` must be `True` before
-anything is sent there.
+`MAINNET_BROADCAST_ENABLED=False` does the same for real coins only.
+
+## Testnet and Mainnet
+
+The whole site is on one network, for everyone at once. It starts on Testnet. A superuser changes it in
+Settings: going to Mainnet shows what that means and asks for the password, and it needs a Mainnet node
+that answers. Going back always works.
+
+- Offers, orders and balances of the other network are kept, and count again after switching back.
+- Pools, lending, savings, the paid arcade games, creating coins and bitcoin only use test coins, so they
+  close on Mainnet. What was going on can be finished. `Tome/Settings/test_only.py` lists them.
+- Swaps are recorded in a message channel, and each network needs its own. After the first switch to
+  Mainnet, make one under Wallet, message channels. Until then nobody can offer or accept a swap here.
 
 ## Stuck swaps
 

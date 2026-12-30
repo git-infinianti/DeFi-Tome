@@ -15,9 +15,8 @@ Anyone can run DeFi Tome from this repository. Open swaps on one copy show up on
 
 | Kind of swap | Seen on other copies | Can be taken there |
 |---|---|---|
-| Item for EVR or a coin, test network | Yes | Yes |
-| Item for EVR or a coin, main network | Yes | No, only looked at |
-| Anything for test bitcoin, if the seller allows it | Yes | Yes, see [LIGHTNING.md](LIGHTNING.md) |
+| Item for EVR or a coin | Yes, on copies that are on the same network | Yes |
+| Anything for test bitcoin, if the seller allows it | Yes, on Testnet | Yes, see [LIGHTNING.md](LIGHTNING.md) |
 | Offers to one person | No | No |
 
 Market orders are not shared. They are filled by the site they are on.
@@ -37,8 +36,10 @@ username. The relay is public, and anyone can keep a copy.
 - The buyer pays the network fee. A copy that has been silent for 15 minutes disappears from the list,
   because it could not answer.
 
-On the main network, a site would be signing away real items without its owner watching. That is why
-taking swaps there is off (`TAKE_NETWORKS` in `Tome/DeFi/shared_swaps.py`).
+A copy is on Testnet or on Mainnet, as its admin chose in Settings. It shows, shares and settles swaps
+of that network only, so test coins and real coins never meet. On Mainnet, it signs away a seller's real
+item by itself once another copy sends a valid payment. `MAINNET_BROADCAST_ENABLED=False` in `.env` and
+a restart stop everything that sends real coins; offers can then only be looked at.
 
 ## Test
 
@@ -46,4 +47,5 @@ taking swaps there is off (`TAKE_NETWORKS` in `Tome/DeFi/shared_swaps.py`).
 python scripts/e2e_regtest.py --evrmored PATH --only other-sites
 ```
 
-This runs two copies with their own databases on a private network, with a relay on this computer.
+This runs two copies with their own databases on a private network, with a relay on this computer. Add `--mainnet` to
+put both copies on Mainnet, still on that private network with worthless coins.

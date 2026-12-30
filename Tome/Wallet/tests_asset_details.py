@@ -157,7 +157,7 @@ class AssetWizardDetailsTests(TestCase):
         with patch('Wallet.views.RPC.getaddressbalance', side_effect=requests.ConnectionError('http://node')):
             self.assertContains(self.client.get(self.url), 'node is not answering')
         with patch('Wallet.views._active_network_mode', return_value='mainnet'):
-            self.assertContains(self.client.get(self.url), 'Switch to Testnet')
+            self.assertContains(self.client.get(self.url), 'this site is on Mainnet')
 
     def test_failures_are_explained_without_server_details(self):
         node_error = "Failed to create raw transaction: {'code': -8, 'message': %r}"

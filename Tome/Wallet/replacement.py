@@ -13,7 +13,10 @@ from API.models import MessageChannelPolicy
 from DeFi.models import SwapOffer
 from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, StopLossOrder
 from Lightning.models import BitcoinAddress, LightningListing, LightningPurchase, LightningSale, Payout
+from Listings.fills import sync_order_balance_lock
 from Poker.services import wallet_commitments as poker_commitments
+from Settings.networks import site_network
+from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET
 from User.models import EvrmoreAuthenticationAddress
 
 from .addresses import key_matches_address
@@ -68,10 +71,54 @@ def wallet_predates_key_protection(wallet):
     return protected_since is not None and wallet.created_at < protected_since
 
 
+def other_network(network):
+    return NETWORK_TESTNET if network == NETWORK_MAINNET else NETWORK_MAINNET
+
+
+def _waiting(user, network):
+    """The offers and orders that someone can cancel themselves."""
+    return (
+        SwapOffer.objects.filter(initiator=user, status='pending', network_mode=network),
+        LimitOrder.objects.filter(user=user, status__in=('pending', 'partial'), trading_pair__network_mode=network),
+        StopLossOrder.objects.filter(user=user, status__in=('pending', 'triggered'), trading_pair__network_mode=network),
+    )
+
+
+def is_waiting(user, network):
+    return any(found.exists() for found in _waiting(user, network))
+
+
+def cancel_waiting(user, network):
+    """Cancel offers and orders on a network the site is not on, whose pages can't be opened.
+
+    Nothing goes to that network, so this works without its node and costs nothing.
+    """
+    from DeFi.message_channels import record_atomic_swap_stage_event
+    with transaction.atomic():
+        offers, orders, stops = (found.select_for_update() for found in _waiting(user, network))
+        for offer in offers:
+            offer.status = 'cancelled'
+            offer.save(update_fields=['status', 'updated_at'])
+            offer.funding_locks.filter(status='locked').update(status='released', released_at=timezone.now())
+            record_atomic_swap_stage_event(
+                offer, stage='swap_cancelled', actor_username=user.username, actor_user=user,
+                details={'reason': 'initiator_cancelled_swap'}, should_broadcast=False,
+            )
+        for order in orders:
+            order.status = 'cancelled'
+            order.save(update_fields=['status', 'updated_at'])
+            sync_order_balance_lock(order)
+        stops.update(status='cancelled')
+
+
 def wallet_commitments(user):
     """Describe what still relies on the user's current wallet, in plain words."""
     commitments = []
-    if SwapOffer.objects.filter(initiator=user, status='pending').exists():
+    network = site_network()
+    offers, orders, stops = _waiting(user, network)
+    if is_waiting(user, other_network(network)):
+        commitments.append(f'Cancel your offers and orders that wait on {other_network(network).title()}.')
+    if offers.exists():
         commitments.append('Cancel your open swap offers.')
     if SwapOffer.objects.filter(
         Q(initiator=user) | Q(counterparty=user), status__in=('settling', 'accepted'),
@@ -87,10 +134,7 @@ def wallet_commitments(user):
         commitments.append('Wait until the bitcoin from your sales has been sent to your address.')
     if LightningListing.objects.filter(seller=user, status=LightningListing.STATUS_ACTIVE).exists():
         commitments.append('End what you have for sale for bitcoin.')
-    if (
-        LimitOrder.objects.filter(user=user, status__in=('pending', 'partial')).exists()
-        or StopLossOrder.objects.filter(user=user, status__in=('pending', 'triggered')).exists()
-    ):
+    if orders.exists() or stops.exists():
         commitments.append('Cancel your open market orders.')
     if DecPokerGameInstance.objects.filter(vault_profile__wallet__user=user).exists():
         commitments.append('This wallet pays out poker games, so it cannot be replaced here.')

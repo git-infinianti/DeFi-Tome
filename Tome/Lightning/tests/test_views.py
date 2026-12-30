@@ -184,13 +184,17 @@ class OfferTests(PageTestCase):
         self.client.post(self.offer_url(), {'quantity': 2})
         self.buy.assert_called_once()
 
-    def test_always_uses_the_test_network(self):
+    def test_nothing_new_is_bought_on_the_main_network(self):
+        purchase = self.make_purchase()
         set_site_network('mainnet')
         self.sign_in(self.ben)
-        purchase, networks = self.make_purchase(), []
-        self.buy.side_effect = lambda *args: networks.append(get_active_network_mode()) or purchase
-        self.client.post(self.offer_url(), {'quantity': 1})
-        self.assertEqual(networks, ['testnet'])
+        page = self.client.post(self.offer_url(), {'quantity': 1})
+        self.assertContains(page, 'closed on Mainnet', status_code=409)
+        self.buy.assert_not_called()
+        # What was under way is listed there, and can be finished.
+        url = reverse('lightning_purchase', args=[purchase.token])
+        self.assertContains(page, url, status_code=409)
+        self.assertEqual(self.client.get(url).status_code, 200)
 
     def test_quantity_has_to_fit(self):
         self.sign_in(self.ben)

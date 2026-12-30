@@ -21,7 +21,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from Lightning import chain, nostr, relays
@@ -468,10 +468,15 @@ def _follow_trades(now):
         status=SharedSwapTrade.STATUS_UNANSWERED, updated_at=now,
         error='The other site did not confirm the swap. It can still go through if that site sends it later.',
     )
-    # An answer can get lost after the swap was made. Then the item is simply there.
+    # An answer can get lost after the swap was made, and a site that refused still has the signed
+    # half. Then the item is simply there.
     silent = SharedSwapTrade.objects.filter(
-        status=SharedSwapTrade.STATUS_UNANSWERED, created_at__gte=now - WATCH_UNANSWERED,
-    )
+        status__in=(SharedSwapTrade.STATUS_UNANSWERED, SharedSwapTrade.STATUS_FAILED),
+        created_at__gte=now - WATCH_UNANSWERED,
+    ).exclude(Exists(SharedSwapTrade.objects.filter(  # it came with another try
+        user=OuterRef('user'), item=OuterRef('item'), network_mode=OuterRef('network_mode'),
+        status=SharedSwapTrade.STATUS_COMPLETED, created_at__gt=OuterRef('created_at'),
+    )))
     for trade in silent[:50]:
         if _is_resting(trade.network_mode) or not cache.add(f'shared-swap-look-{trade.pk}', 1, 60):
             continue
@@ -540,7 +545,9 @@ def _read_answer(site, message):
                     is_read = False
         elif isinstance(message.get('error'), str):
             reason = ''.join(char for char in message['error'] if char.isprintable())[:200]
-            trade.status, trade.error = SharedSwapTrade.STATUS_FAILED, f'The other site said: {reason}'
+            trade.status, trade.error = SharedSwapTrade.STATUS_FAILED, (
+                f'The other site said: {reason} If it was sent after all, that shows here.'
+            )
             trade.save()
     return is_read
 

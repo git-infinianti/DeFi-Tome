@@ -351,7 +351,7 @@ def address_metadata_tag_verify(request, pk):
 
 def _address_metadata_context(request, *, lookup_address='', lookup_results=None):
     return {
-        'tags': AddressMetadataTag.objects.filter(user=request.user),
+        'tags': AddressMetadataTag.objects.filter(user=request.user, network_mode=get_current_network_mode()),
         'lookup_address': lookup_address,
         'lookup_results': lookup_results,
     }

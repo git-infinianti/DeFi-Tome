@@ -125,7 +125,7 @@
                 <h2>Parts of the app</h2>
                 <dl>
                     <dt>Wallet</dt><dd>Your coins and items, your address, and a history of what came in and went out.</dd>
-                    <dt>Swaps</dt><dd>One-to-one trades for one-of-a-kind items. One person makes an offer and another accepts it. You can also pay or be paid in Bitcoin, for now with test coins only.</dd>
+                    <dt>Swaps</dt><dd>One-to-one trades for one-of-a-kind items. One person makes an offer and another accepts it.{% if features_open.bitcoin %} You can also pay or be paid in Bitcoin, for now with test coins only.{% endif %}</dd>
                     <dt>Markets</dt><dd>For coins where every unit is the same. Buyers and sellers post prices, and the app matches them when they agree.</dd>
                     <dt>Updates</dt><dd>News from the creators of what you own, such as a new release or a warning about a fake copy. Only the person who controls an item can post about it, so you know who it is from.</dd>
                     <dt>Explorer</dt><dd>A search tool for the public record. Use it to check that a payment really happened.</dd>
@@ -147,7 +147,7 @@
                     <dt>Order book</dt><dd>The list of prices people are currently willing to buy or sell at.</dd>
                     <dt>Limit order and market order</dt><dd>A limit order waits for the price you choose. A market order trades right away at the best price available.</dd>
                     <dt>Transaction</dt><dd>One entry in the public record, such as a payment or a swap. Once it is confirmed it can't be undone.</dd>
-                    <dt>Testnet and Mainnet</dt><dd>Testnet is for practice, and its coins have no value. Mainnet is the real network, where coins can be worth money.</dd>
+                    <dt>Testnet and Mainnet</dt><dd>Testnet is for practice, and its coins have no value. Mainnet is the real network, where coins can be worth money. The whole site is on one of them, chosen by the people who run it.</dd>
                     <dt>IPFS</dt><dd>A way to store files across many computers. Files put there are public.</dd>
                 </dl>
             </section>
@@ -156,7 +156,7 @@
                 <h2>Staying safe</h2>
                 <p>DeFi Tome is an early test version and has not had an independent security review. When you create a wallet here, the app also stores the information needed to open it. That is convenient for testing and wrong for savings.</p>
                 <ol>
-                    <li>Stay on Testnet. You can check which network you are on at the top of every page.</li>
+                    <li>{% if user_network_mode == 'mainnet' %}Coins here are real now, so start small.{% else %}Coins here are for practice now.{% endif %} The top of every page shows which network the site is on.</li>
                     <li>Don't type in recovery words from a wallet you use elsewhere.</li>
                     <li>Check the address before you send. A payment to the wrong address can't be called back.</li>
                     <li>Don't share your recovery words with anyone, including people who say they work on DeFi Tome.</li>

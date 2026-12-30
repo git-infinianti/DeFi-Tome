@@ -252,14 +252,22 @@
                     </div>
                     {% if not user.is_superuser %}
                     <span class="network-label">{{ user_network_display }}</span>
-                    {% elif user_network_mode == 'mainnet' %}
-                    <form method="post" action="{% url 'change_network_mode' %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="network_mode" value="testnet">
-                        <button type="submit" class="btn">Switch the site to Testnet</button>
-                    </form>
                     {% else %}
-                    <a class="btn" href="{% url 'change_network_mode' %}">Switch the site to Mainnet</a>
+                    <form method="post" action="{% url 'change_network_mode' %}" class="network-toggle-form">
+                        {% csrf_token %}
+                        <span class="network-label">Testnet</span>
+                        <label class="switch" aria-label="Real coins for the whole site">
+                            <input
+                                type="checkbox"
+                                autocomplete="off"
+                                {% if user_network_mode == 'mainnet' %}checked{% endif %}
+                                onchange="document.getElementById('network_mode_value').value = this.checked ? 'mainnet' : 'testnet'; this.form.submit();"
+                            >
+                            <span class="slider"></span>
+                        </label>
+                        <span class="network-label">Mainnet</span>
+                        <input type="hidden" id="network_mode_value" name="network_mode" value="{{ user_network_mode }}">
+                    </form>
                     {% endif %}
                 </div>
                 <div class="settings-item">

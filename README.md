@@ -200,11 +200,8 @@ DJANGO_DEBUG=True
 # Encrypts stored wallet secrets. Back it up: without it, wallets are lost.
 WALLET_ENCRYPTION_KEYS=replace-with-a-fernet-key
 
-# Emergency stop, and the separate switch for sending on mainnet
+# Emergency stop. The site starts on Testnet; an admin switches it to Mainnet in Settings
 CHAIN_BROADCAST_PAUSED=False
-MAINNET_BROADCAST_ENABLED=False
-
-DEFAULT_EVRMORE_NETWORK=testnet
 
 # Your own testnet node; RPC_MAINNET_... does the same for mainnet
 RPC_TESTNET_HOST=127.0.0.1

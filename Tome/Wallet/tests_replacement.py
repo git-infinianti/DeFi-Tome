@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from DeFi.models import SwapOffer
+from Listings.models import BalanceLock, LimitOrder, TradingPair
 from User.models import EvrmoreAuthenticationAddress
 from Wallet.addresses import WalletReplaced, store_wallet_address
 from Wallet.asset_creation import _normalized_asset_name
@@ -52,6 +53,28 @@ class ReplaceWalletTests(TestCase):
             wallet=self.wallet, network_mode='testnet', address=self.old_address,
             wif=keys.get_wif(0), account=0, index=0,
         )
+
+    def test_what_waits_on_the_other_network_can_be_cancelled(self):
+        pair = TradingPair.objects.create(base_token='GOLD', quote_token='EVR', network_mode='mainnet')
+        order = LimitOrder.objects.create(user=self.user, trading_pair=pair, side='sell', price=1, quantity=3)
+        lock = BalanceLock.objects.create(user=self.user, asset_symbol='GOLD', amount=3, limit_order=order)
+        offer = SwapOffer.objects.create(
+            initiator=self.user, offer_token='ART#ONE', offer_amount=1, request_token='EVR', request_amount=7,
+            network_mode='mainnet', expires_at=timezone.now() + timedelta(days=1),
+        )
+        self.assertEqual(BalanceLock.get_total_locked(self.user, 'GOLD', network_mode='mainnet'), 3)
+        self.assertEqual(BalanceLock.get_total_locked(self.user, 'GOLD', network_mode='testnet'), 0)
+        with self.assertRaisesMessage(WalletBusy, 'wait on Mainnet'):
+            replace_wallet(self.user)
+        self.client.force_login(self.user)
+        url = reverse('replace_wallet')
+        self.assertContains(self.client.get(url), 'Cancel what waits on Mainnet')
+        with patch('Tome.rpc_client.requests.post', side_effect=AssertionError('no node is needed')):
+            self.client.post(url, {'action': 'cancel_waiting', 'confirm_password': 'pw'})
+        for record in (order, lock, offer):
+            record.refresh_from_db()
+        self.assertEqual((order.status, lock.status, offer.status), ('cancelled', 'released', 'cancelled'))
+        replace_wallet(self.user)
 
     def test_new_keys_are_used_and_old_keys_are_kept(self):
         mainnet_address = Wallet(OLD_ENTROPY).get_address(0)

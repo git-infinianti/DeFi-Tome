@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
+from Settings.networks import site_network
 from Tome.rpc_client import get_current_network_mode, using_network_mode
 from Wallet.asset_names import normalize_asset_name
 from Wallet.models import WalletAddress
@@ -324,6 +325,8 @@ def create_channel_console_asset_for_user(user, data):
     network_mode = str(data.get('network_mode') or get_current_network_mode()).strip().lower()
     if network_mode not in {'mainnet', 'testnet'}:
         raise ValueError('network_mode must be mainnet or testnet.')
+    if network_mode != site_network():
+        raise ValueError(f'This site is on {site_network().title()} now, so nothing is made on {network_mode.title()}.')
     with using_network_mode(network_mode):
         return _create_channel_console_asset_for_user(user, data, network_mode)
 

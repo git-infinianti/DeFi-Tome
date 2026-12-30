@@ -2,6 +2,10 @@
 
 Every such check asks feature_available(). Someone can still finish what was going on before.
 """
+from datetime import timedelta
+
+from django.utils import timezone
+
 from Tome.rpc_client import NETWORK_TESTNET
 
 FEATURES = {
@@ -41,10 +45,28 @@ VIEWS = {
 VIEWS_BY_NAME = {'dec_poker_lobby': ('dealer', 'holdem', 'quibloom')}
 
 
-def _is_choosing(request, instance_id):
-    """A dealer hand that was dealt can still be played out."""
-    from Listings.dec_hands import open_hand_for
-    return request.POST.get('action') != 'play_hand' and open_hand_for(request.user, instance_id) is not None
+def _open_hands(user):
+    """Dealer hands that wait for a choice or for their prize."""
+    from Listings.models import DecPokerHand
+    return DecPokerHand.objects.exclude(opening_wager_evr=0).filter(player=user, settlement_status__in=(
+        DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE,
+        DecPokerHand.SETTLEMENT_STATUS_ACCEPTED,
+        DecPokerHand.SETTLEMENT_STATUS_SETTLING,
+    ))
+
+
+def _is_finishing_hand(request, instance_id):
+    """A dealer hand that was dealt can still be played out, and its result seen for a day."""
+    from Listings.models import DecPokerHand
+    if request.method == 'POST':
+        # Read the way the view reads it.
+        return (
+            str(request.POST.get('action') or '').strip().lower() == 'choose'
+            and _open_hands(request.user).filter(game_instance=instance_id).exists()
+        )
+    return _open_hands(request.user).filter(game_instance=instance_id).exists() or DecPokerHand.objects.filter(
+        player=request.user, game_instance=instance_id, created_at__gt=timezone.now() - timedelta(days=1),
+    ).exists()
 
 
 # Finishing, getting out, proof of what happened, and pictures that items link to.
@@ -55,7 +77,7 @@ STILL_OPEN = {
         'lightning_payout', 'lightning_mine', 'dec_poker_hand_verify', 'quibloom_proof', 'quibloom_quib',
         'quibloom_picture', 'quibloom_example',
     )),
-    'dec_poker_instance': _is_choosing,
+    'dec_poker_instance': _is_finishing_hand,
 }
 
 
@@ -83,12 +105,13 @@ def unfinished(user):
         player=user, left_at=None,
         table__status__in=(PokerTable.STATUS_WAITING, PokerTable.STATUS_CONFIRMING, PokerTable.STATUS_PLAYING),
     ).select_related('table')
-    hands = DecPokerHand.objects.filter(
-        player=user, settlement_status=DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE,
-    ).select_related('game_instance')
     purchases = LightningPurchase.objects.filter(buyer=user, status__in=LightningPurchase.OPEN_STATUSES)
     return [
         *((f'Your seat at {seat.table.name}', 'poker_table', seat.table_id) for seat in seats),
-        *(('A hand waiting for your choice', 'dec_poker_instance', hand.game_instance_id) for hand in hands),
+        *((
+            'A hand waiting for your choice'
+            if hand.settlement_status == DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE else 'A hand being paid out',
+            'dec_poker_instance', hand.game_instance_id,
+        ) for hand in _open_hands(user)),
         *((f'Your purchase of {purchase.asset_name}', 'lightning_purchase', purchase.token) for purchase in purchases),
     ]

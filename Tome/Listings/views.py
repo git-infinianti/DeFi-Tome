@@ -282,7 +282,9 @@ def _fetch_user_token_balance(user, token_symbol):
 def _get_user_available_token_balance(user, token_symbol, live_balance=None):
     if live_balance is None:
         live_balance = _get_user_token_balance(user, token_symbol)
-    reserved_balance = Decimal(str(BalanceLock.get_total_locked(user, token_symbol)))
+    reserved_balance = Decimal(str(BalanceLock.get_total_locked(
+        user, token_symbol, network_mode=get_current_network_mode(),
+    )))
     return max(Decimal('0'), live_balance - reserved_balance)
 
 

@@ -19,7 +19,7 @@
             {% if old_contents_error %}
             <p>We could not check your old wallet just now. Reload this page to try again.</p>
             {% elif old_contents.is_empty %}
-            <p>{% if old_contents.waiting %}Your things are on their way. This usually takes a few minutes.{% else %}Nothing is left on {{ network_mode|title }}. If you also used the other network, switch to it in Settings and check here again.{% endif %}</p>
+            <p>{% if old_contents.waiting %}Your things are on their way. This usually takes a few minutes.{% else %}Nothing is left on {{ network_mode|title }}. What you have on {{ other_network|title }} shows here while the site is on {{ other_network|title }}.{% endif %}</p>
             {% else %}
             <ul>
                 {% if old_contents.coins %}<li>{{ old_contents.evr|amount }} EVR</li>{% endif %}
@@ -49,6 +49,14 @@
             {% if commitments %}
             <p>Before you can replace this wallet:</p>
             <ul>{% for commitment in commitments %}<li>{{ commitment }}</li>{% endfor %}</ul>
+            {% if waits_on_other_network %}
+            <form method="post" action="{% url 'replace_wallet' %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="cancel_waiting">
+                {% include "site/password_field.html" %}
+                <button type="submit" class="btn">Cancel what waits on {{ other_network|title }}</button>
+            </form>
+            {% endif %}
             {% else %}
             <ul>
                 <li>Your address and your recovery words change. Tell anyone who sends you things.</li>

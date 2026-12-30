@@ -4,6 +4,8 @@ from unittest.mock import patch
 from django.db import transaction
 from django.test import TestCase, TransactionTestCase
 
+from Settings.networks import set_site_network
+
 from . import game, proof, uptime
 from .care import GONE
 from .models import Garden, Heartbeat, Outage, Quib
@@ -48,6 +50,14 @@ class OutageTests(UptimeMixin, TestCase):
         self.assertIsNone(self.beat())
         self.run_for(minutes=60)
         self.assertAlmostEqual(self.state()['pet']['food'], 72)
+
+    def test_no_pet_is_neglected_while_the_game_is_closed(self):
+        self.hatch()
+        set_site_network('mainnet')
+        self.run_for(minutes=60 * 24)
+        set_site_network('testnet')
+        self.assertIsNotNone(self.beat())
+        self.assertAlmostEqual(self.state()['pet']['food'], 100)
 
     def test_the_care_is_proved_with_a_gap(self):
         self.hatch()
