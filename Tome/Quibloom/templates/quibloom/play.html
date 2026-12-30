@@ -104,7 +104,7 @@
         </section>
     </div>
 
-    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. Feeding your quib and playing rounds need no payment. Collecting, buying, moving a quib, and paying upkeep from your wallet have a network fee, which you pay in test EVR. If you run out of it, your {{ coin }} waits for you.</p>
+    <p class="quib-note">Everything here is on the Evrmore test network and has no money value. Feeding your quib and playing rounds need no payment. Collecting, buying, moving a quib, and paying upkeep from your wallet have a network fee, which you pay in test EVR. If you run out of it, your {{ coin }} waits for you{% if upkeep_in_evr %}, but upkeep is paid in test EVR too, so your quib can leave{% endif %}.</p>
 </div>
 {% endwith %}
 <script src="{% static 'js/quibloom-page.js' %}"></script>

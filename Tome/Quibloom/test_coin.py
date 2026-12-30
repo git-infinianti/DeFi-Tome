@@ -1,6 +1,7 @@
 """Collecting coins with a proof of game, and paying with them. The network is replaced by a small ledger."""
 from datetime import timedelta
 from decimal import Decimal
+from itertools import cycle
 from io import StringIO
 from unittest.mock import patch
 
@@ -30,6 +31,7 @@ AHEAD = TransactionRejected('txn-mempool-conflict')
 
 class CoinTestCase(TestCase):
     def setUp(self):
+        self.kinds = cycle(('pot', 'upkeep'))  # the two addresses of a new game
         self.anna = User.objects.create_user('anna')
         self.ben = User.objects.create_user('ben')
         self.staff = User.objects.create_user('staff', is_staff=True)
@@ -68,7 +70,7 @@ class CoinTestCase(TestCase):
             'Quibloom.coin.spendable_outputs': self.outputs,
             'Quibloom.coin.user_party': lambda user: Party({user.username: 'key'}, user.username),
             'Quibloom.coin.user_addresses': lambda user: [user.username],
-            'Quibloom.coin.new_vault': lambda: self.address(f'pot{Garden.objects.count() + 1}'),
+            'Quibloom.coin.new_vault': lambda: self.address(f'{next(self.kinds)}{Garden.objects.count() + 1}'),
             'Quibloom.coin.store_asset_metadata': self.store,
             'Quibloom.coin._resolve_fee_satoshis': lambda *args, **kwargs: to_sats(FEE),
             'Quibloom.coin.fetch_metadata_json': lambda cid: self.published[cid],
@@ -299,7 +301,7 @@ class CreateTests(CoinTestCase):
         self.confirm()
         self.assertEqual(coin.garden_stats(garden), {
             'supply': 1000, 'pot': Decimal('493.5'), 'burned': 6, 'paid_out': Decimal('12.5'),
-            'upkeep': 0, 'players': 2,
+            'upkeep': 0, 'upkeep_held': 0, 'players': 2,
         })
         self.assertEqual(self.payers, ['anna', 'ben'])
         self.assertEqual(coin.wallet_amount(garden, self.anna), 88)

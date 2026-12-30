@@ -36,7 +36,7 @@ from Practice.page import announce, attempt, practice_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import art, coin, draw, game, proof as proofs, quibs, rules, upkeep, uptime
+from . import art, coin, dividends, draw, game, proof as proofs, quibs, rules, upkeep, uptime
 from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
@@ -121,7 +121,7 @@ def play(request, garden_id):
                                  .select_related('action')[:PAYOUTS_SHOWN],
         'open_actions': _open_actions(request.user),
         'can_manage': _can_manage_dec_admin(request.user),
-        **_card(keeper),
+        **_card(keeper), **_upkeep_terms(garden),
         'upkeep': _upkeep(keeper),
     })
 
@@ -209,6 +209,7 @@ def _tidy(garden):
         quibs.leave_unpaid_quibs(garden, limit=VISITED_AT_ONCE)
         quibs.burn_departed(garden, limit=BURNED_AT_ONCE)
     _now_and_then(garden, 'tidy', tidy)
+    _now_and_then(garden, 'dividends', lambda: dividends.pay_due(garden))
 
 
 def _try(request, function, *args):
@@ -357,6 +358,13 @@ def _offers(garden):
     ]
 
 
+def _upkeep_terms(garden):
+    return {
+        'upkeep_coin': upkeep.coin_name(garden), 'upkeep_in_evr': upkeep.is_in_evr(garden.rules),
+        'upkeep_from_earned': upkeep.can_use_earned(garden), 'upkeep_to_fund': upkeep.goes_to_fund(garden),
+    }
+
+
 def _upkeep(keeper):
     """How far a player's quib is paid, and what more time costs. None when there is nothing to pay."""
     quib = game.current_quib(keeper)
@@ -370,6 +378,8 @@ def _upkeep(keeper):
     return {
         **paid, 'until': _moment(paid['paid_until']), 'leaves': _moment(paid['leaves_at']),
         'is_soon': 0 < left < DAY, 'days_left': int(max(left, 0) // DAY),
+        'coin': upkeep.coin_name(keeper.garden), 'is_evr': upkeep.coin_of(keeper.garden) == EVR,
+        'can_use_earned': upkeep.can_use_earned(keeper.garden), 'to_fund': upkeep.goes_to_fund(keeper.garden),
         'offers': offers, 'count': min(needed, upkeep.MOST_AT_ONCE), 'most': upkeep.MOST_AT_ONCE,
     }
 
@@ -417,7 +427,7 @@ def new_quib(request, garden_id):
         'garden': garden, 'offer': quib, 'word': quib.word or word, 'has_forgotten': has_forgotten,
         'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(movable, fees),
         'missing': cost and max(cost['total'] - cost['wallet'], 0),
-        'levels': _levels(garden), 'offers': _offers(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
+        'levels': _levels(garden), 'offers': _offers(garden), **_upkeep_terms(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
     })
 
 
@@ -439,7 +449,7 @@ def _paying(request):
     days = upkeep.PERIODS[period] * count
     return (
         f'{days} more day{"" if days == 1 else "s"} for your quib: '
-        f'{_amount(garden, upkeep.price(garden.rules, period) * count)} plus a small network fee.'
+        f'{shown_amount(upkeep.price(garden.rules, period) * count)} {upkeep.coin_name(garden)} plus a small network fee.'
     )
 
 
@@ -452,7 +462,7 @@ def pay_upkeep(request, garden_id):
     pay = quibs.pay_upkeep if _is_from_wallet(request) else upkeep.pay_from_earned
     payment = _try(request, pay, garden, request.user, *_wanted(request))
     if payment:
-        text = f'You paid {_amount(garden, payment.amount)}.'
+        text = f'You paid {shown_amount(payment.amount)} {upkeep.coin_name(garden)}.'
         if payment.settled_at:
             payment.quib.refresh_from_db()
             text += f' Your quib is paid until {_moment(payment.quib.paid_until):%B %-d, %Y}.'
@@ -630,8 +640,8 @@ def coin_page(request, garden_id):
     garden = _game(garden_id)
     context = {
         'garden': garden, 'rules': garden.rules, 'is_evr': garden.coin == EVR, 'is_ready': _is_ready(garden),
-        'quib_cost': QUIB_COST, 'offers': _offers(garden), 'can_manage': _can_manage_dec_admin(request.user),
-        **_places(garden),
+        'quib_cost': QUIB_COST, 'offers': _offers(garden), **_upkeep_terms(garden), 'can_manage': _can_manage_dec_admin(request.user),
+        'dividends': dividends.summary(garden, request.user), **_places(garden),
     }
     if context['is_ready']:
         try:
@@ -791,6 +801,8 @@ def manage_garden(request, garden_id):
             attempt(request, _pause, request, garden, step == 'pause')
         return redirect('quibloom_manage_garden', garden.pk)
     _settle(garden)
+    if _is_ready(garden):
+        _tidy(garden)
     [(_garden, stats)], is_down = _stats([garden])
     supply = None
     if stats:
@@ -801,7 +813,8 @@ def manage_garden(request, garden_id):
     return render(request, 'quibloom/manage_garden.html', {
         'supply': supply,
         'garden': garden, 'stats': stats, 'is_down': is_down, 'is_evr': garden.coin == EVR,
-        'is_ready': _is_ready(garden), 'groups': described(garden.rules, garden.coin_name),
+        'is_ready': _is_ready(garden), 'groups': described(garden.rules, garden.coin_name), **_upkeep_terms(garden),
+        'dividends': dividends.summary(garden),
         'most_per_day': most_per_day(garden.rules), 'open_actions': _open_actions(request.user),
     })
 

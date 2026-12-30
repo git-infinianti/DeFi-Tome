@@ -5,7 +5,7 @@ quib plays, its asset is at an address of its own, its vault, with a little EVR 
 set aside for the day it leaves. When it leaves for good the asset is burned, together with the
 proof of how that came. That EVR pays the network fee, and the rest of it goes back to the
 player. Taking a quib out to a wallet, which carries a record of its stats, and bringing one in
-are separate from both. So is paying its upkeep from a wallet, which goes to the fund of the game.
+are separate from both. So is paying its upkeep from a wallet, which goes to the holders of the game's coin (see dividends.py).
 
 Every transaction is a QuibMove or an Upkeep, saved before it is sent. settle() puts it into effect
 in the game once the network has it, and the undo functions take it back when it never happened.
@@ -315,7 +315,7 @@ def _settle(move):
 
 @practice_network()
 def pay_upkeep(garden, user, period, count):
-    """Pay from a wallet to keep a quib. All of it goes to the fund. Returns the Upkeep.
+    """Pay from a wallet to keep a quib. Returns the Upkeep.
 
     settled_at is empty while nobody knows yet whether the payment went through.
     """
@@ -330,10 +330,11 @@ def pay_upkeep(garden, user, period, count):
 
 def _pay_upkeep(garden, user, quib, period, count):
     amount = _quote(game.keeper_for(garden, user), quib, period, count)
-    player = coin._payer_of(garden, user, amount)
+    player = coin._payer_of(garden, user, amount, upkeep.coin_of(garden), upkeep.coin_name(garden))
 
     def prepare(build, pot):
-        build.move(player, pot.change, garden.coin, amount)
+        target = garden.pot if upkeep.goes_to_fund(garden) else garden.upkeep_vault
+        build.move(player, target.address, upkeep.coin_of(garden), amount)
 
     def record(action):
         keeper = game.locked_keeper(garden, user)
@@ -344,7 +345,7 @@ def _pay_upkeep(garden, user, quib, period, count):
         Upkeep.objects.create(quib=quib, keeper=keeper, period=period, count=count, amount=amount, action=action)
     action = coin._send(
         garden, user, player, 'quibloom_upkeep',
-        f'Paid {proof.plain(amount)} {garden.coin_name} to keep {quib.asset} in {garden.title}', prepare, record,
+        f'Paid {proof.plain(amount)} {upkeep.coin_name(garden)} to keep {quib.asset} in {garden.title}', prepare, record,
     )
     return Upkeep.objects.select_related('action').get(action=action)
 

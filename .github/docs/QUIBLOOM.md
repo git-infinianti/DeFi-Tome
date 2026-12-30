@@ -88,28 +88,34 @@ them. Back in the game, it goes on from exactly these. If IPFS is off, nothing i
 
 ## What it costs a player from day to day
 
-Hatching, care, rounds and growing up are kept by the site and need no payment. Upkeep does, in the
-coin of the game. Collecting, buying, moving a quib and paying upkeep from a wallet also have a
+Hatching, care, rounds and growing up are kept by the site and need no payment. Upkeep does, in
+test EVR. Collecting, buying, moving a quib and paying upkeep from a wallet also have a
 network fee in test EVR. The player pays it.
 
-A player without EVR can still pay upkeep from what they earned, and the rest waits until they can
-pay the fee for collecting it. The daily gift is free where the game has it. A quib that is about to leave gets
+What a player earned waits until they can pay the fee for collecting it. Upkeep doesn't wait: a player
+who has no EVR when the warning days are over loses their quib. The daily gift is free where the game has it. A quib that is about to leave gets
 one free helping when its player has nothing for the need that is empty.
 
 ### Upkeep
 
 | Time | Default price |
 |---|---|
-| 1 day | 10 |
-| 1 week | 60 |
-| 30 days | 220 |
-| 365 days | 2,400 |
+| 1 day | 0.1 EVR |
+| 1 week | 0.6 EVR |
+| 30 days | 2.2 EVR |
+| 365 days | 24 EVR |
 
 These are options of a game. A price of 0 means that this time is not offered, and one of them has to
 be above 0. Games opened before there was upkeep have none.
 
+- **Always EVR:** whatever the coin of the game is. It goes to an EVR address of the game that is only
+  for this, apart from the reward fund, and pays [dividends](#dividends).
+- **Older games:** the rules of a game never change once it is open. A game opened when upkeep was in its
+  own coin keeps that, and its upkeep goes to the reward fund. Open a new game to have upkeep in EVR.
+
 - **Paying:** players choose a time, 1 to 12 of it at once, up to 2 years ahead. They pay from their
-  wallet, or from coins they earned and did not collect. Nothing is ever taken by itself.
+  wallet. Where the coin of the game is EVR, or in an older game, they can also use what they earned and
+  did not collect. Nothing is ever taken by itself.
 - **When:** the first 3 days after hatching are included (an option). Time doesn't count for an egg,
   in a wallet, in a paused game or during an outage.
 - **Not paid in time:** the player has 3 more days (an option), with a warning and the date in the
@@ -117,15 +123,32 @@ be above 0. Games opened before there was upkeep have none.
 - **It doesn't leave** while the fund holds less than its player has earned, while a payment is on
   its way, or while the node can't be asked.
 
+### Dividends
+
+The EVR from upkeep goes to everyone who holds the coin of the game, each by how much they hold. Whoever
+opens the game chooses how often: daily, weekly, monthly (every 30 days, the default) or annually.
+
+- **Who:** what counts is the coins at an address when the dividend is divided. A person with a wallet on
+  this site counts once, with all their addresses. Coins in reward funds, pools and other addresses of the
+  site get nothing, and neither do destroyed coins. Earned coins count once they are collected.
+- **Fee:** the network fee comes out of the dividend. Neither the site nor an admin pays it.
+- **Too small:** a share below 0.001 EVR stays owed, and is sent once the same address is owed enough. With
+  less than 0.01 EVR to divide, everything waits for the next date.
+- **When exactly:** at the first visit to the game after the date, or when `refresh_quibloom` runs.
+  Nothing on the site runs by the clock without that. After a long break there is one dividend, not several.
+- **How:** raw transactions from the upkeep address, each to at most 500 holders. The page of the coin links them.
+- **A game with EVR as its coin** has no dividends, because the network can't list who holds EVR. Its
+  upkeep goes to the reward fund.
+
 ## When a coin runs out
 
-All of a new coin starts in the fund. Purchases and upkeep return to it. If the game destroys a part of
+All of a new coin starts in the fund. Purchases return to it. Upkeep doesn't, except in
+older games and in games with EVR as their coin. If the game destroys a part of
 each purchase, that part doesn't come back. If more is earned than
 comes back, the fund can still run empty. Then nothing is lost:
 
 - Collecting waits. Earned coins stay counted, and are paid once the fund has enough again. That
-  takes upkeep from wallets, purchases, a deposit by an admin, or [making more](#making-more-of-a-coin).
-- Earned coins can still pay upkeep. That needs no coins from the fund.
+  takes purchases, a deposit by an admin, or [making more](#making-more-of-a-coin).
 - No quib leaves for unpaid upkeep while the fund owes its player more than it holds. It gets 24 more
   hours each time.
 
@@ -153,8 +176,9 @@ and when it was.
   the player pays the fee.
 - **Buying** is one transaction from the player: the chosen part to the network's burn address,
   the rest to the fund.
-- **Upkeep** from a wallet is one transaction from the player to the fund. From earned coins nothing
-  is sent: they stay in the fund, and the next payout is that much smaller.
+- **Upkeep** from a wallet is one transaction from the player to the upkeep address of the game. From
+  earned coins, where that is possible, nothing is sent: they stay in the fund, and the next payout is
+  that much smaller.
 - The site's database holds the pets, the bags and what was earned but not collected.
   Balances are read from the network.
 

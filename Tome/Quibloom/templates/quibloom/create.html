@@ -114,7 +114,7 @@
             <p class="muted">{{ group.text }}</p>
             {% if group.name == 'Rewards' %}
             <div class="quib-scale" hidden>
-                <span>Is your coin worth more or less? Change all rewards and prices at once:</span>
+                <span>Is your coin worth more or less? Change all rewards and shop prices at once:</span>
                 <button type="button" class="btn-small" data-scale="-1">10 times smaller</button>
                 <button type="button" class="btn-small" data-scale="1">10 times larger</button>
             </div>
@@ -124,6 +124,8 @@
                 {% if option.kind == 'yes_no' %}
                 <div class="quib-field quib-check"><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>
                 {% elif option.kind == 'coin' %}{% include "quibloom/_field.html" with unit="coin" %}
+                {% elif option.kind == 'choice' %}{% include "quibloom/_field.html" with unit="" %}
+                {% elif option.kind == 'evr' %}{% include "quibloom/_field.html" with unit="test EVR" %}
                 {% elif option.kind == 'percent' %}{% include "quibloom/_field.html" with unit="%" %}
                 {% else %}{% include "quibloom/_field.html" with unit="" %}{% endif %}
                 {% endfor %}

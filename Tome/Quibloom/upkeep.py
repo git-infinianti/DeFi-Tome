@@ -1,7 +1,8 @@
 """What it costs to keep a quib: a price for each day, week, month or year that it lives in the game.
 
-Players pay it themselves, from their wallet (see quibs.py) or from coins they earned and did not
-collect yet. Nothing is ever taken by itself. This is only the bookkeeping, without the network:
+Players pay it themselves in EVR, from their wallet (see quibs.py). Where the coin of the game is what
+upkeep is paid in, they can also use what they earned and did not collect yet: in a game with EVR, and in
+games from before upkeep was in EVR. Nothing is ever taken by itself. This is only the bookkeeping, without the network:
 Quib.upkeep_log has a line for all that decides until when a quib is paid, and paid_until is
 their sum, so that a proof can show it.
 
@@ -17,7 +18,7 @@ from datetime import datetime, timezone as datetime_timezone
 
 from django.db import transaction
 
-from . import game, proof, uptime
+from . import game, options, proof, uptime
 from .care import DAY, Pet
 from .models import ProofEntry, Quib, Upkeep
 
@@ -36,6 +37,29 @@ def applies(values):
 
 def price(values, period):
     return values[f'upkeep_{period}']
+
+
+def is_in_evr(values):
+    return values[options.UPKEEP_IN] == 'EVR'
+
+
+def coin_of(garden):
+    """The coin that upkeep is paid in."""
+    return 'EVR' if is_in_evr(garden.rules) else garden.coin
+
+
+def goes_to_fund(garden):
+    """Otherwise it goes to an address of its own, for dividends."""
+    return coin_of(garden) == garden.coin
+
+
+def coin_name(garden):
+    return 'test EVR' if coin_of(garden) == 'EVR' else garden.coin_name
+
+
+def can_use_earned(garden):
+    """Whether what a player earned is of the coin that upkeep is paid in."""
+    return coin_of(garden) == garden.coin
 
 
 def offered(values):
@@ -146,6 +170,8 @@ def quote(keeper, quib, period, count):
 
 def pay_from_earned(garden, user, period, count):
     """Pay with coins that were earned and not collected yet. Nothing is sent. Returns the Upkeep."""
+    if not can_use_earned(garden):
+        raise game.GameError('Upkeep is paid in test EVR, from your wallet.')
     uptime.ensure()
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)

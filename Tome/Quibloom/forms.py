@@ -17,11 +17,11 @@ GROUP_TEXTS = {
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
     options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 test EVR for one, which the network destroys. Here you choose how rare the special looks are.',
-    options.UPKEEP: 'What players pay in the coin of the game to keep their quib, for as long as they choose. All of it goes back to the reward fund. Set 0 for a time that you don\'t want to offer.',
+    options.UPKEEP: 'What players pay in test EVR to keep their quib, for as long as they choose. It goes to an EVR address of the game, apart from the reward fund, and is paid out as dividends to the holders of the game\'s coin. Set 0 for a time that you don\'t want to offer.',
 }
 
 CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
-UPKEEP_PRICES = [option.key for option in options.OPTIONS if option.group == options.UPKEEP and option.kind == options.COIN]
+UPKEEP_PRICES = [option.key for option in options.OPTIONS if option.group == options.UPKEEP and option.kind == options.EVR]
 
 
 def held_coins(user):
@@ -59,6 +59,11 @@ def _text(label, initial='', **options):
 def _option_field(option):
     if option.kind == options.YES_NO:
         return forms.BooleanField(label=option.label, help_text=option.help, initial=option.default, required=False)
+    if option.kind == options.CHOICE:
+        return forms.ChoiceField(
+            label=option.label, help_text=option.help, initial=option.default, choices=option.choices,
+            error_messages={'required': 'Choose one of these.', 'invalid_choice': 'Choose one of these.'},
+        )
     widget = forms.TextInput(attrs={'inputmode': 'decimal' if option.is_decimal else 'numeric', 'autocomplete': 'off'})
     if option.places:
         step = Decimal(1).scaleb(-option.places)
@@ -157,7 +162,7 @@ class GameForm(forms.Form):
             units = self._clean_new_coin(data)
         elif data.get('coin_choice') == EXISTING:
             units = self._clean_existing_coin(data)
-        self.values = {}
+        self.values = {options.UPKEEP_IN: 'EVR'}
         # The chances are only too much together, which is checked after each of them.
         fitting = {**options.defaults(), **dict.fromkeys(CHANCES, 0)}
         for option in options.OPTIONS:
@@ -260,12 +265,18 @@ def described(values, coin_name):
         value = values[option.key]
         if option.kind == options.YES_NO:
             return 'Yes' if value else 'No'
+        if option.kind == options.CHOICE:
+            return dict(option.choices)[value]
         if option.key in UPKEEP_PRICES and not value:
             return 'Not offered'
+        if option.key in UPKEEP_PRICES:
+            return f'{shown_amount(value)} {"test EVR" if upkeep.is_in_evr(values) else coin_name}'
         return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
             f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
+    def is_shown(option):
+        return option.key != 'dividend_every' or upkeep.is_in_evr(values) and coin_name != money.EVR
     groups = [
-        (group, [(option.label, shown(option)) for option in options.OPTIONS if option.group == group])
+        (group, [(option.label, shown(option)) for option in options.OPTIONS if option.group == group and is_shown(option)])
         for group in GROUP_TEXTS
     ]
     dict(groups)[options.QUIBS].insert(0, ('Chance of a common quib', f'{100 - sum(values[key] for key in CHANCES)}%'))
