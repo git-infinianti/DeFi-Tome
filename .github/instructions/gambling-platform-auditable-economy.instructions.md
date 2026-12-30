@@ -10,7 +10,7 @@ applyTo:
 
 ## Scope And Product Language
 
-- Treat casino features as age-restricted, regulated gambling surfaces. Use accurate terms such as `bet`, `wager`, `stake`, `odds`, `payout`, `RTP`, and `house edge` in game logic, player-facing records, and policy documentation.
+- The casino is now called the arcade. The name changes nothing here: treat its betting games as age-restricted, regulated gambling surfaces. Use accurate terms such as `bet`, `wager`, `stake`, `odds`, `payout`, `RTP`, and `house edge` in game logic, player-facing records, and policy documentation.
 - Keep adult-only presentation age-gated and non-explicit. Do not design for or market to minors.
 - Do not describe testnet, demo, or non-redeemable assets as real-money or cash-redeemable currency.
 - This file supplements, and does not replace, existing EVRMore, raw-transaction, security, and Django project standards.

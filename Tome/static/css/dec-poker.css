@@ -1,5 +1,4 @@
-/* Casino pages: lobby, table and hand check. Colours come from app-theme.css;
-   the felt stays dark green in both themes. */
+/* Dealer game: lobby, table and hand check. Colours come from app-theme.css and arcade.css. */
 
 .site-main {
     --felt: #12402c;
@@ -345,23 +344,6 @@
 }
 
 /* ---------- Lobby ---------- */
-
-.practice-invite {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem 2rem;
-}
-
-.practice-invite h2,
-.practice-invite p {
-    margin: 0;
-}
-
-.practice-invite h2 {
-    margin-bottom: 0.25rem;
-}
 
 .open-tables {
     margin-bottom: 1.5rem;

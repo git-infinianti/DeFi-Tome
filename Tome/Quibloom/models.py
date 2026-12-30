@@ -1,4 +1,4 @@
-"""Quibloom, the pet game of the casino.
+"""Quibloom, the pet game of the arcade.
 
 An admin can open several games. Each has its own coin, options, reward fund and pets. The
 site keeps the pets and the bags. Coins are Evrmore assets: who holds how many is always read

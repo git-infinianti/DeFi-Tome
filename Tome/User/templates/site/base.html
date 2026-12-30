@@ -1,5 +1,6 @@
 {% load static %}<!DOCTYPE html>
 <html lang="en" data-network="{{ user_network_mode }}">
+{% with in_arcade=request.path|default:""|slice:":8" %}
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,8 +13,12 @@
     <script src="{% static 'js/site.js' %}" defer></script>
 {% block head %}{% endblock %}
 {% block styles %}{% endblock %}
+{% if in_arcade == '/arcade/' %}
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+    <link rel="stylesheet" href="{% static 'css/arcade.css' %}">
+{% endif %}
 </head>
-<body class="theme-{{ user_theme|default:'default' }}">
+<body class="theme-{{ user_theme|default:'default' }}{% if in_arcade == '/arcade/' %} in-arcade{% endif %}">
 <a class="skip-link" href="#content">Skip to content</a>
 {% include "site/header.html" %}
 <main id="content" class="site-main">
@@ -33,4 +38,5 @@
     })();
 </script>
 </body>
+{% endwith %}
 </html>

@@ -1,6 +1,6 @@
 # Quibloom
 
-Quibloom is the pet game of the casino. Players pay for a pet of their own, a **quib**, earn a
+Quibloom is the pet game of the arcade. Players pay for a pet of their own, a **quib**, earn a
 coin by looking after it, and pay for items in the game with that coin. There is no betting. Admins can open as many games as they
 like, each with its own coin, rules, reward fund and pets. Like the
 [practice area](PRACTICE_AREA.md) it is built on, it always uses the **test network**, and
@@ -8,7 +8,7 @@ nothing in it has money value.
 
 ## Opening a game
 
-Go to Casino admin, Quibloom games, Open a new game (`/casino/quibloom/manage/new/`). You need
+Go to Arcade admin, Quibloom games, Open a new game (`/arcade/quibloom/manage/new/`). You need
 a testnet node that this site can reach, IPFS running, and test EVR in an admin's wallet.
 
 | Coin | What it costs |
@@ -37,7 +37,7 @@ collect. Coins put in a fund can't be taken out again through the site.
 Each pet is a one-of-a-kind asset, `ROOT#QUIB-XXXXXXXX`, with a look that no other quib has. A
 player has one at a time in a game, and can't play without.
 
-- **Paying:** `/casino/quibloom/<game>/new/` shows the full cost first. The network destroys the
+- **Paying:** `/arcade/quibloom/<game>/new/` shows the full cost first. The network destroys the
   5 test EVR for making the asset. The player also pays the network fee, and sets
   `quibs.BURN_RESERVE` (0.04 test EVR) aside for the day the quib leaves. Change goes back. IPFS must be running, because it
   keeps the picture and the description. If it is off, nothing is paid.
@@ -45,7 +45,7 @@ player has one at a time in a game, and can't play without.
   chances. The level changes the look only, not what a quib earns.
 - **A fair draw:** the site shows the fingerprint of a secret, then the player adds a word, and both
   decide the look. The asset holds all of it, so `Quibloom.draw.check_draw` can repeat the draw. The
-  page of each quib (`/casino/quibloom/quib/<number>/`) does that.
+  page of each quib (`/arcade/quibloom/quib/<number>/`) does that.
 - **The egg is only a surprise on this site.** What is inside is in the public description of the
   asset from the start, so somebody who looks there can read it before hatching.
 
@@ -137,12 +137,12 @@ This works only when the coin is **reissuable** on the network. For a new coin, 
 later" when you open the game. Without it the number is fixed for good. A coin that already existed
 keeps what its maker chose, and the form shows which it is. EVR can't be made here.
 
-On the page of the game in Casino admin, type how much to make and check it. It costs 100 test EVR,
+On the page of the game in Arcade admin, type how much to make and check it. It costs 100 test EVR,
 which the network destroys, and a network fee. The admin pays both. All that is made goes in the
 reward fund, up to 21,000,000,000 in all. The page of the coin shows players that more can be made,
 and when it was.
 
-- The owner token of a coin made for a game stays in the fund of that game, so any casino admin can
+- The owner token of a coin made for a game stays in the fund of that game, so any arcade admin can
   make more there. For any other coin, the admin needs `NAME!` in their own wallet.
 - "Never again after this" fixes the number for good. It can't be undone, and works without making more.
 - What people read about a coin made here is stored again with the new number. That of other coins stays.
@@ -169,7 +169,7 @@ Nothing is paid that the site has not played again itself.
 
 A payout holds all of this in one JSON file on IPFS. The payment carries the file's hash: in the
 asset transfer, or for EVR in a data output. Anyone can read it at
-`/casino/quibloom/proof/<number>/`, which names no player, and replay it with
+`/arcade/quibloom/proof/<number>/`, which names no player, and replay it with
 `Quibloom.proof.check_proof`. While IPFS is off nothing is paid, and the coins stay earned.
 
 What it shows: the game was played by its rules, and no faster than time passes.

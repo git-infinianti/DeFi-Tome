@@ -278,7 +278,7 @@
 .quib-stats-saved { columns: 2 260px; column-gap: 2.5rem; }
 .quib-stats-saved > div { break-inside: avoid; }
 
-/* ---------- Casino lobby ---------- */
+/* ---------- Arcade lobby ---------- */
 
 .quib-invite { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: center; gap: 1.25rem 2rem; }
 .quib-invite img { display: block; width: 100%; height: auto; border-radius: var(--app-radius-sm); image-rendering: pixelated; }

@@ -15,7 +15,7 @@
             <h1>{{ table.name }}</h1>
             {% if table.status != 'playing' %}<p class="lead">{% if table.is_free %}A free game of Texas Hold'em. The last player with chips wins.{% else %}Texas Hold'em. Each player pays {{ table.entry_evr|amount }} test EVR, and the last one with chips wins it all.{% endif %}</p>{% endif %}
         </div>
-        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the casino</a></div>
+        <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the arcade</a></div>
     </div>
 
     {% for seat in my_left_seats %}

@@ -1,6 +1,6 @@
 # Quibloom, the game
 
-The pet game of the casino, made with Godot 4.7.2. The site keeps the pets, the bags and the coins
+The pet game of the arcade, made with Godot 4.7.2. The site keeps the pets, the bags and the coins
 (`Tome/Quibloom`); the game shows them and sends what the player does.
 
 - `scripts/pet.gd` holds the rules of one pet. `Tome/Quibloom/care.py` is the same in Python, so change both.
