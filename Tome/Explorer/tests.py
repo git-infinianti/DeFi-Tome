@@ -5,7 +5,7 @@ from django.urls import reverse
 from unittest.mock import patch
 
 from Explorer import views
-from Settings.models import UserProfile
+from Settings.networks import set_site_network
 from Tome.rpc_client import get_active_network_mode
 
 
@@ -64,7 +64,6 @@ class ExplorerViewTests(TestCase):
         cache.clear()
         self.addCleanup(cache.clear)
         user = User.objects.create_user('switcher', password='pw')
-        profile = UserProfile.objects.create(user=user)
         self.client.force_login(user)
 
         def load(page, network_mode, blocks_per_page):
@@ -73,8 +72,7 @@ class ExplorerViewTests(TestCase):
         with patch('Explorer.views._load_live_explorer_data', side_effect=load) as loader:
             for network_mode in ('testnet', 'mainnet'):
                 with self.subTest(network_mode=network_mode):
-                    profile.network_mode = network_mode
-                    profile.save()
+                    set_site_network(network_mode)
                     before = self.client.get(reverse('explorer'))
                     self.assertFalse(before.context['is_live'])
                     self.assertContains(before, f'explorer-reload:{network_mode}:1')
@@ -143,6 +141,12 @@ class TransactionOutputNormalizationTests(TestCase):
         self.assertFalse(response.context['is_sample'])
         self.assertContains(response, 'testnet network does not know this transaction')
         self.assertTrue(self.client.get(url).context['is_sample'])
+
+    @patch('Explorer.views._rpc_call', return_value={'name': 'GOLD', 'amount': 5, 'units': 0, 'reissuable': 0})
+    def test_an_item_on_the_other_network_is_labelled(self, _rpc_call):
+        url = reverse('explorer_asset_detail', args=['GOLD'])
+        self.assertContains(self.client.get(url, {'network': 'mainnet'}), 'This is what Mainnet records')
+        self.assertNotContains(self.client.get(url), 'This is what')
 
     @patch('Explorer.views._rpc_call')
     def test_transaction_detail_context_uses_normalized_outputs(self, mock_rpc_call):

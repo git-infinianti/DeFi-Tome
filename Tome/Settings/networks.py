@@ -3,9 +3,15 @@
 The whole site is on one network at a time, chosen by an admin in Settings. Every part works the same
 on both. A record stays on the network it was made on, and is finished there.
 """
+from django.db import transaction
+from django.dispatch import Signal
+
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, RPC, using_network_mode
 
 from .models import SiteNetwork
+
+# Sent inside the transaction that moves the site, with previous and network.
+network_changed = Signal()
 
 CHAIN_NAMES = {NETWORK_MAINNET: 'main', NETWORK_TESTNET: 'test'}
 
@@ -15,7 +21,15 @@ def site_network():
 
 
 def set_site_network(network, user=None):
-    SiteNetwork.objects.update_or_create(pk=1, defaults={'network': network, 'changed_by': user})
+    """Move the whole site, and tell the parts that have to know (network_changed)."""
+    with transaction.atomic():
+        # The row is locked, so that two switches at once can't both see the old network.
+        record, _created = SiteNetwork.objects.get_or_create(pk=1)
+        previous = SiteNetwork.objects.select_for_update().get(pk=1).network
+        record.network, record.changed_by = network, user
+        record.save()
+        if previous != network:
+            network_changed.send(SiteNetwork, previous=previous, network=network)
 
 
 def node_problem(network):

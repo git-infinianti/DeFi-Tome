@@ -34,6 +34,9 @@ from .replacement import (
     read_old_wallets,
     replace_wallet,
     replacement_side_effects,
+    cancel_waiting,
+    is_waiting,
+    other_network,
     wallet_commitments,
     wallet_predates_key_protection,
 )
@@ -1433,6 +1436,7 @@ def messaging_channel_management(request):
             policy = MessageChannelPolicy.objects.filter(
                 id=policy_id,
                 manager_account=request.user,
+                network_mode=current_network_mode,
             ).first()
             if not policy:
                 messages.error(request, 'Policy not found or not managed by your account.')
@@ -1532,7 +1536,7 @@ def messaging_channel_management(request):
             'channel_tag': request.POST.get('channel_tag'),
             'channel_key': request.POST.get('channel_key'),
             'channel_name': request.POST.get('channel_name'),
-            'network_mode': request.POST.get('network_mode') or current_network_mode,
+            'network_mode': current_network_mode,
             'metadata': {
                 'description': request.POST.get('description') or '',
                 'allowed_stages': allowed_stages,
@@ -1677,6 +1681,7 @@ def messaging_channel_management(request):
 
     managed_policies = MessageChannelPolicy.objects.filter(
         manager_account=request.user,
+        network_mode=current_network_mode,
     ).order_by('channel_key', '-version')
     event_rows, event_filters = _channel_event_console(current_network_mode, request.GET)
     event_channels = MessageChannelPolicy.objects.filter(
@@ -1907,6 +1912,9 @@ def replace_wallet_view(request):
     if request.method == 'POST':
         if request.POST.get('action') == 'move':
             _move_old_wallets(request, network_mode)
+        elif request.POST.get('action') == 'cancel_waiting':
+            cancel_waiting(request.user, other_network(network_mode))
+            messages.success(request, f'Your offers and orders on {other_network(network_mode).title()} are cancelled.')
         elif request.POST.get('action') == 'replace':
             try:
                 replace_wallet(request.user, passphrase=request.POST.get('passphrase', '').strip())
@@ -1930,6 +1938,8 @@ def replace_wallet_view(request):
     return render(request, 'portfolio/replace_wallet.html', {
         'user_wallet': user_wallet,
         'commitments': wallet_commitments(request.user),
+        'other_network': other_network(network_mode),
+        'waits_on_other_network': is_waiting(request.user, other_network(network_mode)),
         'side_effects': replacement_side_effects(request.user),
         'has_old_wallets': has_old_wallets,
         'old_contents': old_contents,

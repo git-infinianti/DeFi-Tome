@@ -30,10 +30,9 @@ Do not expose `manage.py runserver`. Use a WSGI server behind an HTTPS proxy.
 | `DJANGO_ALLOWED_HOSTS` | Exact host names, never `*` |
 | `WALLET_ENCRYPTION_KEYS` | Comma-separated Fernet keys, newest first |
 | `EVRMORE_AUTH_JWT_SECRET` | Random, different from `DJANGO_SECRET_KEY` |
-| `DEFAULT_EVRMORE_NETWORK` | `testnet` |
-| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node |
+| `RPC_TESTNET_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Your own node. `RPC_MAINNET_...` for Mainnet |
 | `CHAIN_BROADCAST_PAUSED` | `False` in normal running |
-| `MAINNET_BROADCAST_ENABLED` | `False` until a mainnet pilot is approved |
+| `MAINNET_BROADCAST_ENABLED` | `False` keeps real coins from being sent, whatever the site is on |
 
 Generate a Django or JWT secret, then a wallet encryption key:
 
@@ -171,6 +170,9 @@ confirms it lists this and what people still have open.
   keep both nodes running until nothing is open there.
 - What people have in pools, loans, savings and Quibloom on Mainnet is out of their reach
   while the site is on Testnet. Don't switch back for longer than you need to.
+- Going to Mainnet asks for the password and needs a Mainnet node that answers. Going back always works.
+- Swaps are recorded in a message channel, and each network needs its own. After the first switch to Mainnet, make one
+  under Wallet, message channels. Until then nobody can offer or accept a swap here.
 - Back up the database and `.env` first.
 
 ## Stuck swaps

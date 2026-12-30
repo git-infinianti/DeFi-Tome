@@ -168,6 +168,9 @@ class SummaryTests(CompanionTestCase):
         self.assertEqual((data['open_offers'], data['open_orders']), (1, 1))
         self.assertNotIn('secret', response.content.decode())
 
+        self.assertEqual(self.account(network='mainnet').json()['code'], 'other_network')
+        set_site_network('mainnet')
+        self.assertEqual(self.account().status_code, 409)
         mainnet = self.account(network='mainnet').json()
         self.assertEqual(mainnet['wallet']['evr_balance'], '99')
         self.assertIsNone(mainnet['wallet']['address'])

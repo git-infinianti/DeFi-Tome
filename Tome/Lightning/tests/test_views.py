@@ -579,7 +579,7 @@ class ElsewhereTests(PageTestCase):
         set_site_network('mainnet')
         self.sign_in(self.ben)
         self.assertNotContains(self.asset_page(), self.offer_url())
-        self.assertContains(self.asset_page(network='testnet'), self.offer_url())
+        self.assertNotContains(self.asset_page(network='testnet'), self.offer_url())
 
     def test_wallet_and_menu(self):
         self.hold(self.ben, 'GOLD', 'GOLD!')

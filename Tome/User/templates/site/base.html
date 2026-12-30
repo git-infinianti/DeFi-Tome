@@ -1,5 +1,5 @@
 {% load static %}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-network="{{ user_network_mode }}">
 {% with in_arcade=request.path|default:""|slice:":8" %}
 <head>
     <meta charset="UTF-8">

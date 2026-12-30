@@ -360,7 +360,8 @@ def _announcement_context(request, asset_name):
 def asset_detail(request, asset_name):
     """Show an asset's settings, recognized metadata and creator announcements.
 
-    ?network=testnet looks there, whatever network the visitor has selected.
+    ?network=testnet looks there, whatever network the site is on. What is recorded there is all
+    that shows then: trading and announcements belong to the site's own network.
     """
     network = request.GET.get('network')
     if network not in (NETWORK_MAINNET, NETWORK_TESTNET):
@@ -370,7 +371,9 @@ def asset_detail(request, asset_name):
 
 
 def _asset_detail(request, asset_name):
-    context = {'asset_name': asset_name}
+    network = get_current_network_mode()
+    is_elsewhere = network != request.site_network
+    context = {'asset_name': asset_name, 'shown_network': network.title() if is_elsewhere else ''}
     status = 200
     try:
         asset = _rpc_call('getassetdata', asset_name)
@@ -392,9 +395,9 @@ def _asset_detail(request, asset_name):
                 context['asset_metadata'] = read_asset_metadata(fetch_metadata_json(cid), asset_name)
             except ValueError as exc:
                 context['metadata_error'] = str(exc)
-    if status != 404:
+    if status != 404 and not is_elsewhere:
         context.update(_announcement_context(request, asset_name))
-        if get_current_network_mode() == NETWORK_TESTNET:
+        if network == NETWORK_TESTNET:
             context.update(asset_page_context(request.user, asset_name))
     return render(request, 'explorer/asset_detail.html', context, status=status)
 

@@ -10,8 +10,9 @@ from django.conf import settings as django_settings
 from django.urls import reverse
 from django.http import JsonResponse
 from User.models import EmailVerification, TwoStepSignIn
-from User.password_check import password_required
+from User.password_check import PASSWORD_FIELD, password_required
 from User.social_auth import PROVIDERS
+from DeFi.message_channels import get_active_atomic_swap_policy
 from Lightning import relays
 
 from .models import UserProfile
@@ -140,27 +141,27 @@ def change_theme(request):
 
 @login_required
 @user_passes_test(lambda user: user.is_superuser, login_url='settings', redirect_field_name=None)
-@require_http_methods(['GET', 'POST'])
+@require_http_methods(['POST'])
 @password_required(
     'switch the whole site to Mainnet, where coins are real',
-    when=lambda request: request.POST.get('network_mode') == 'mainnet',
+    # Without a password, the page below says first what the switch does.
+    when=lambda request: request.POST.get('network_mode') == 'mainnet' and request.POST.get(PASSWORD_FIELD),
 )
 def change_network_mode(request):
     """Move the whole site to the other network. Going to real coins shows what that means first."""
-    if request.method == 'GET':
-        if request.site_network == 'mainnet':
-            return redirect('settings')
+    network = request.POST.get('network_mode')
+    if network not in ('testnet', 'mainnet'):
+        messages.error(request, 'Choose Testnet or Mainnet.')
+        return redirect('settings')
+    if network == 'mainnet' and not request.POST.get(PASSWORD_FIELD):
         return render(request, 'settings/switch_network.html', {
             'account_count': User.objects.filter(is_active=True).count(),
             'waiting': waiting_on('mainnet'),
             'left_open': left_open('testnet'),
             'is_blocked': not django_settings.MAINNET_BROADCAST_ENABLED,
             'is_sharing': relays.is_configured(),
+            'needs_channel': get_active_atomic_swap_policy('mainnet') is None,
         })
-    network = request.POST.get('network_mode')
-    if network not in ('testnet', 'mainnet'):
-        messages.error(request, 'Choose Testnet or Mainnet.')
-        return redirect('settings')
     # Going back to test coins always works, also when a node is down.
     problem = node_problem(network) if network == 'mainnet' else ''
     if problem:

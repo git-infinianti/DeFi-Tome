@@ -128,6 +128,16 @@
         setTimeout(() => { button.textContent = before; }, 2500);
     });
 
+    // ---------- The network a page was opened on ----------
+    //
+    // An admin can move the site to the other network while a form is open. The server compares.
+
+    document.addEventListener('submit', ({target: form}) => {
+        const network = document.documentElement.dataset.network;
+        if (!network || form.method !== 'post' || form.querySelector('[name="page_network"]')) return;
+        form.append(element('input', {type: 'hidden', name: 'page_network', value: network}));
+    }, true);
+
     // ---------- Balances ----------
 
     // <p data-refresh-balances="url"> asks the network what the wallet holds now, and shows the

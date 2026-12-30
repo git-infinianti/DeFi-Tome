@@ -60,6 +60,7 @@ class AddressMetadataTag(models.Model):
         BROADCAST_UNKNOWN = 'broadcast_unknown', 'Broadcast outcome unknown'
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='address_metadata_tags')
+    network_mode = models.CharField(max_length=10, default='testnet')
     target_address = models.CharField(max_length=128)
     funding_address = models.CharField(max_length=128, blank=True)
     main_asset = models.CharField(max_length=10)

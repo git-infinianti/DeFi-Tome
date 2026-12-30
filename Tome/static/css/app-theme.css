@@ -1421,8 +1421,13 @@ tbody tr:hover {
     }
 
     .balance-chip,
-    .site-tools .site-link:first-child {
+    .site-tools > span.network-chip,
+    .site-tools > span.network-chip + .site-link {
         display: none;
+    }
+
+    .site-tools .site-link {
+        padding-inline: 0.35rem;
     }
 
     .site-tools .btn {

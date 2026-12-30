@@ -234,7 +234,6 @@ class World:
     def make_user(self, name, staff=False):
         from django.contrib.auth.models import User
         from hdwallet.entropies import BIP39Entropy
-        from Settings.models import UserProfile
         from Wallet.models import UserWallet, WalletAddress
         from Wallet.wallet import Wallet
 

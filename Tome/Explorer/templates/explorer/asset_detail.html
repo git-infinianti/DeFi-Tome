@@ -76,6 +76,10 @@
             </div>
         </div>
 
+        {% if shown_network %}
+        <p class="alert">This is what {{ shown_network }} records. The site itself is on {{ user_network_display }}.</p>
+        {% endif %}
+
         {% if error_message %}
         <div class="error-message">{{ error_message }}</div>
         {% else %}
