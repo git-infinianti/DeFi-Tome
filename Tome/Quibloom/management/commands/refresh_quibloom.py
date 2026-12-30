@@ -2,7 +2,8 @@
 from django.core.management.base import BaseCommand
 
 from Practice.actions import refresh_actions
-from Quibloom import uptime
+from Practice.chain import PracticeError
+from Quibloom import fund, uptime
 from Quibloom.coin import deliver_paid, refresh_garden
 from Quibloom.dividends import pay_due
 from Quibloom.models import Garden, Order, Quib
@@ -29,6 +30,10 @@ class Command(BaseCommand):
         uptime.ensure()
         for garden in Garden.objects.filter(network_mode=site_network(), status=Garden.STATUS_OPEN):
             visit_absent(garden)
+            try:
+                fund.look(garden)
+            except PracticeError as exc:
+                self.stderr.write(f'The fund of {garden.title} could not be read: {exc}')
         leave_unpaid_quibs(limit=500)
         burned = burn_departed(limit=500)
         pay_due()

@@ -23,11 +23,12 @@
             <p>What is inside was fixed when it was paid for. Hatching shows it.</p>
             {% else %}
             <p>{% include "quibloom/_level.html" with name=rarity %}</p>
+            {% if power %}<p>Earns <strong>{{ power }}</strong> of the rewards in {{ garden.title }}. This follows from its draw, and it keeps its luck for life.</p>{% endif %}
             <dl class="quib-facts">{% for label, thing, its_level, its_rarity in traits %}
                 <div><dt>{{ label }}</dt><dd>{{ thing }} <small class="quib-level level-{{ its_level }}">{{ its_rarity }}</small></dd></div>
             {% endfor %}</dl>
             {% endif %}
-            {% if quib.status == 'out' %}<p class="muted">Whoever holds its asset can bring it back into {{ garden.title }}.</p>
+            {% if quib.status == 'out' %}<p class="muted">Whoever holds its asset can bring it into any Quibloom game on this site.</p>
             {% if user.is_authenticated and garden.network_mode == user_network_mode %}<p>Is it in your wallet? You can sell it or swap it for something else, such as a casino trophy.</p>
             <a class="btn" href="{% url 'create_listing' %}?asset={{ quib.asset|urlencode }}">Sell or swap it</a>{% endif %}{% endif %}
         </section>
@@ -38,7 +39,7 @@
         <ul class="quib-history">
             {% for move in history %}
             {% if move.kind == 'burn' and quib.left_at %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
-            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% elif move.kind == 'take_out' %}Taken out to a wallet{% else %}Brought into the game{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network={{ quib.garden.network_mode }}">See it on the network</a></li>
+            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% elif move.kind == 'take_out' %}Taken out of {{ move.keeper.garden.title }} to a wallet{% else %}Brought into {{ move.keeper.garden.title }}{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network={{ quib.garden.network_mode }}">See it on the network</a></li>
             {% endfor %}
             {% if quib.left_at and quib.status == 'left' and not burn %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
         </ul>

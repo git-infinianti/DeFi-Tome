@@ -26,7 +26,7 @@ type and a description. The rules of the game are added. All of it is on IPFS, s
 coin can't be made. A picture is stored as soon as you choose it, everything else when you confirm.
 
 Rewards, limits, prices, the part of each purchase that is destroyed (0% unless you change it, with
-up to 2 decimal places), how much care a pet needs and how rare the special looks are all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
+up to 2 decimal places), how much care a pet needs, how rare the special looks are, what each level earns and how rewards are damped all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
 form checks everything and shows it once more before it sends anything. **The rules are fixed
 from then on**, so that nobody's rewards change halfway. The game opens after the next block.
 
@@ -46,7 +46,7 @@ player has one at a time in a game, and can't play without.
   `quibs.BURN_RESERVE` (0.04 EVR) aside for the day the quib leaves. Change goes back. IPFS must be running, because it
   keeps the picture and the description. If it is off, nothing is paid.
 - **Look:** drawn at one of five levels, from common to ultra rare. The game's options set the
-  chances. The level changes the look only, not what a quib earns.
+  chances. The level also decides the range of what a quib earns, see [Rewards](#rewards).
 - **A fair draw:** the site shows the fingerprint of a secret, then the player adds a word, and both
   decide the look. The asset holds all of it, so `Quibloom.draw.check_draw` can repeat the draw. The
   page of each quib (`/arcade/quibloom/quib/<number>/`) does that.
@@ -85,12 +85,61 @@ While a quib plays, the game holds its asset, at an address of its own together 
 set aside. That way the site can burn it. The player can take a quib or an egg out to their own
 wallet, **except while it is about to leave**: with two or more empty needs, or with unpaid upkeep. The EVR set aside pays that fee, and the rest of it comes along. In a wallet
 time stands still for the quib: it earns nothing and can't be burned. Whoever holds it can bring it
-back into the same game, if they have no quib there. They pay the network fee and set 0.04 EVR
-aside again.
+into a game again, see below. They pay the network fee and set 0.04 EVR aside again.
 
 The stats go along: age, stage, needs, food eaten, average care and the upkeep that is still paid.
 They are stored on IPFS, the transfer to the wallet carries the hash, and the page of the quib shows
-them. Back in the game, it goes on from exactly these. If IPFS is off, nothing is moved.
+them. Back in a game, it goes on from exactly these. If IPFS is off, nothing is moved.
+
+### Other games, and swapping
+
+A quib plays in one game at a time, and can move to **any Quibloom game on the same site and network**: take it
+out of one, bring it into another. Its look, level, luck and stats stay the same.
+
+- **Upkeep** that is paid in a game stays with that game. It waits there, and goes on when the quib comes back. In a
+  game where it has not played before, the player pays the shortest time that the game offers in the same
+  transaction, so nobody gets free days by moving around. An egg has nothing to pay before it hatches.
+- **Growing up** earns no bonus for a baby that moved to another game, not even after it moved back.
+- **Swapping:** with a quib in the game and another in the wallet, a player can change them in one transaction. Both
+  move, or neither does. What was set aside for the one that goes out comes back.
+- **Not possible** for quibs of another copy of DeFi-Tome: this site can't check their stats, and doesn't hold the
+  address that they would play at.
+
+Each game sets its own chances. A quib from a game where ultra rare ones are common earns the same elsewhere as any
+other ultra rare one, so keep that in mind before you open such a game.
+
+## Rewards
+
+A reward is what the options say, times the power of the quib, less two kinds of damping. All of it can be changed
+when a game is opened. Games from before have none of this and keep their rules. The code is in
+`Tome/Quibloom/rewards.py` and `fund.py`.
+
+**When a quib earns.** Only in a game, with its upkeep paid, fewer than two needs empty, and an average need of
+at least 40. Care earns for 4 hours (an option, 1 to 24) after the player last fed, cleaned or played
+with it. Time in which it earns nothing is not made up for later.
+
+**Earning power.** Each quib has its own for life. Its luck follows from the secret, the word and the asset name of its
+draw, so nobody can change it and anyone can work it out again. The options say how much that is:
+
+| Level | Chance | Earns | On average |
+|---|---|---|---|
+| Common | 55% | 50% to 70% | 60% |
+| Uncommon | 25% | 60% to 110% | 93% |
+| Rare | 13% | 100% to 200% | 175% |
+| Epic | 6% | 150% to 300% | 270% |
+| Ultra rare | 1% | 250% to 500% | 458% |
+
+The luck of a common quib is one even roll, that of an ultra rare one the best of five. So the rarer it is, the more it
+leans to the top, and the best quib earns 10 times as much as the most basic one. Over all eggs the average is 100%.
+
+**Damping per player.** Each time that a player earned 50 coins on a day (UTC), counted before the power of the
+quib, the rest of the day pays 20% less: 100%, 80%, 64%, and so on. All quibs of a player in one game count together, and
+so do accounts that share a wallet address. The bonus for growing up is not damped. A full day of 248 coins pays 167.
+
+**Damping for the whole game.** When the fund, less what players have earned already, could not pay everyone at most
+for 7 more days, all rewards shrink by the same part. The site looks at the fund during visits, at most
+once a minute, and after a quib comes in. If it can't look for those 7 days, nothing more is earned. So a fund never owes more than
+it holds, also when most quibs are top ones. When coins come back, rewards grow again. Coins that were earned never change.
 
 ## What it costs a player from day to day
 
@@ -152,7 +201,8 @@ opens the game chooses how often: daily, weekly, monthly (every 30 days, the def
 All of a new coin starts in the fund. Purchases return to it. Upkeep doesn't, except in
 older games and in games with EVR as their coin. If the game destroys a part of
 each purchase, that part doesn't come back. If more is earned than
-comes back, the fund can still run empty. Then nothing is lost:
+comes back, rewards shrink for everyone before the fund is empty, see [Rewards](#rewards). A game from before that
+can still owe more than it holds. Then nothing is lost:
 
 - Collecting waits. Earned coins stay counted, and are paid once the fund has enough again. That
   takes purchases, a deposit by an admin, or [making more](#making-more-of-a-coin).
@@ -197,6 +247,8 @@ Nothing is paid that the site has not played again itself.
   it. The browser sends the taps, and the site replays them and uses its own score.
 - **Care:** the pet at the start and the time of each thing done with it. Living it again gives
   the same reward.
+- **Power and damping:** the draw of each quib, what was earned earlier that day, and how far the fund was slowing
+  rewards. The check works out the power and every amount again.
 
 A payout holds all of this in one JSON file on IPFS. The payment carries the file's hash: in the
 asset transfer, or for EVR in a data output. Anyone can read it at
@@ -207,7 +259,8 @@ What it shows: the game was played by its rules, and no faster than time passes.
 What it does **not** show:
 
 - That a person played, rather than a program. The limit of lights per day is there for that.
-- That one person has only one account.
+- That one person has only one account. Damping per player can't see that either, when the wallets differ.
+- How full the fund was. The proof holds the pace that the site worked out, which can only make a reward smaller.
 - That the site recorded honestly. It draws the seeds and keeps the clock and the bags.
 
 ## Limits to know about

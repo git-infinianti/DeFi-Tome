@@ -1,13 +1,17 @@
 {% load site_tags quibloom_tags %}
-{# Quibs in the player's wallet that can come into this game. Needs movable and garden. #}
+{# Quibs in the player's wallet that can come into this game. Needs what _bringing_in in views.py gives, and garden. #}
 {% for one in movable %}
-<form method="post" action="{% url 'quibloom_bring_in' garden.pk %}" class="quib-row">
+<form method="post" action="{% if is_swap %}{% url 'quibloom_swap' garden.pk %}{% else %}{% url 'quibloom_bring_in' garden.pk %}{% endif %}" class="quib-row">
     {% csrf_token %}
     <input type="hidden" name="asset" value="{{ one.quib.asset }}">
     <img src="{% url 'quibloom_picture' one.quib.pk %}?form={{ one.form }}" alt="" width="64" height="64">
-    <p><a href="{% url 'quibloom_quib' one.quib.pk %}">{{ one.name }}</a><small>{{ one.quib.asset }}</small></p>
-    <button type="submit"{% if not can_bring_in %} disabled{% endif %}>Bring it in</button>
+    <p><a href="{% url 'quibloom_quib' one.quib.pk %}">{{ one.name }}</a>
+        {% if one.rarity %}<small>{{ one.rarity }}{% if one.power %}, earns {{ one.power }} here{% endif %}</small>{% endif %}
+        {% if one.comes_from %}<small>Last played in {{ one.comes_from }}</small>{% endif %}
+        {% if one.arrival %}<small>Upkeep for the first {{ one.arrival.name|cut:"1 " }}: {{ one.arrival.price|amount }} {{ upkeep_coin }}</small>{% endif %}
+        <small>{{ one.quib.asset }}</small></p>
+    <button type="submit"{% if not one.can_come or is_swap and why_not %} disabled{% endif %}>{% if is_swap %}Swap{% else %}Bring it in{% endif %}</button>
+    {% if not one.can_come %}<p class="quib-error">You need about {{ one.needs|amount }} {% evr %} for this, and you have {{ fees.wallet_evr|amount }}. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
 </form>
 {% endfor %}
-<small>Its asset moves from your wallet to the game, and it lives on from where it was. From then on it needs you again.{% if fees %} You pay a network fee of about {{ fees.bring_in|amount }} {% evr %} and set {{ reserve|amount }} aside for the day it leaves. What that doesn't use comes back to you.{% endif %}</small>
-{% if not can_bring_in %}<p class="quib-error">You need about {{ bring_in_needs|amount }} {% evr %} for this, and you have {{ fees.wallet_evr|amount }}. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
+<small>{% if is_swap %}Both move in one transaction, or neither does. Your quib goes to your wallet with its stats, and the other lives on here from where it was.{% else %}Its asset moves from your wallet to the game, and it lives on from where it was. From then on it needs you.{% endif %}{% if fees %} You pay a network fee of about {% if is_swap %}{{ fees.swap|amount }}{% else %}{{ fees.bring_in|amount }}{% endif %} {% evr %} and set {{ reserve|amount }} aside for the day it leaves. What that doesn't use comes back to you.{% endif %} Upkeep that is paid in another game stays there and waits.</small>

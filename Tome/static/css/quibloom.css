@@ -217,9 +217,13 @@
 .quib-card .explain { margin: 1rem 0 0; }
 .quib-card h3 { margin-top: 1.25rem; }
 .quib-own h3 { margin-top: 0; }
+.quib-ways + p { margin-top: 1rem; }
+.quib-span { white-space: nowrap; }
+.quib-grid.is-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 40rem; }
 .quib-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; margin: 0.75rem 0; }
 .quib-row p { margin: 0; }
 .quib-row small { display: block; overflow-wrap: anywhere; }
+.quib-row .quib-error { grid-column: 1 / -1; }
 
 .quibloom .panel .quib-odds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; padding: 0; list-style: none; }
 .quibloom .panel .quib-odds li { display: grid; align-content: start; gap: 0.15rem; margin: 0; }
@@ -308,7 +312,7 @@
     .quib-history li > span:empty { display: none; }
     .quib-rarity :is(th, td) { padding-inline: 0.4rem; }
     /* These numbers are too long for a phone. The page for a new quib has them too. */
-    .quib-rarity :is(th, td):nth-child(3) { display: none; }
+    .quib-looks { display: none; }
     .quib-invite { grid-template-columns: minmax(0, 1fr); }
     .quib-lines :is(th, td) { padding-inline: 0.4rem; }
     .quib-ways li { grid-template-columns: minmax(0, 1fr); }

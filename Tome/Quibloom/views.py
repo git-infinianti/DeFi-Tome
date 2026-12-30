@@ -36,7 +36,7 @@ from Practice.page import announce, attempt, practice_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import art, coin, dividends, draw, game, proof as proofs, quibs, rules, upkeep, uptime
+from . import art, coin, dividends, draw, fund, game, proof as proofs, quibs, rewards, rules, upkeep, uptime
 from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
@@ -160,9 +160,9 @@ def wallet(request, garden_id):
             coin.deliver_paid(garden, request.user)
             quibs.settle(garden, request.user)
             answer['amount'] = proofs.plain(coin.wallet_amount(garden, request.user))
+            _look_at_fund(garden)
             fees = _fees(garden, request.user)
-            if game.needs_quib(game.keeper_for(garden, request.user)):
-                movable = quibs.movable(garden, request.user)
+            movable = quibs.movable(garden, request.user)
             _tidy(garden)
     except PracticeError as exc:
         answer['problem'] = str(exc)
@@ -204,6 +204,15 @@ def _notice_absent(garden):
     """Find quibs that left while their player was away. This does not ask the network anything."""
     if garden.status == Garden.STATUS_OPEN:
         _now_and_then(garden, 'absent', lambda: quibs.visit_absent(garden, limit=VISITED_AT_ONCE))
+
+
+def _look_at_fund(garden):
+    def look():
+        try:
+            fund.look(garden)
+        except PracticeError as exc:
+            logger.info('The fund of Quibloom game %s could not be read: %s', garden.pk, exc)
+    _now_and_then(garden, 'fund', look)
 
 
 def _tidy(garden):
@@ -315,16 +324,35 @@ def _shown(quib):
         'name': 'An egg' if is_egg else art.title(quib.traits),
         'level': None if is_egg else quib.rarity,
         'rarity': '' if is_egg else rules.RARITIES[quib.rarity],
+        'power': '' if is_egg else _power(quib, quib.garden.rules),
     }
 
 
-def _bringing_in(movable, fees):
-    """Quibs in a wallet that can come in, and what that takes. fees: from _fees, or None while unknown."""
-    needed = fees and fees['bring_in'] + quibs.BURN_RESERVE
+def _bringing_in(garden, movable, fees, is_swap=False):
+    """Quibs in a wallet that can come into a game, and what that takes. fees: from _fees, or None while unknown.
+
+    is_swap: they take the place of the one that plays.
+    """
+    def row(quib):
+        arrival = upkeep.on_arrival(quib, garden)
+        needed = fees and fees['swap' if is_swap else 'bring_in'] + quibs.BURN_RESERVE + (
+            arrival['price'] if arrival and upkeep.coin_of(garden) == EVR else 0)
+        shown = _shown(quib)
+        return {
+            **shown, 'arrival': arrival and {**arrival, 'name': UPKEEP_NAMES[arrival['period']]},
+            'comes_from': quib.garden.title if quib.garden_id != garden.pk else '',
+            'power': '' if shown['is_egg'] else _power(quib, garden.rules),
+            'needs': needed, 'can_come': not fees or fees['wallet_evr'] >= needed,
+        }
     return {
-        'movable': [_shown(one) for one in movable], 'fees': fees, 'reserve': quibs.BURN_RESERVE,
-        'bring_in_needs': needed, 'can_bring_in': not fees or fees['wallet_evr'] >= needed,
+        'movable': [row(one) for one in movable], 'fees': fees, 'reserve': quibs.BURN_RESERVE, 'is_swap': is_swap,
+        'upkeep_coin': upkeep.coin_name(garden),
     }
+
+
+def _power(quib, values):
+    """What a quib earns in a game, to read, or '' where all earn the same."""
+    return proofs.percent(rewards.power_of(quib, values)) if rewards.has_power(values) else ''
 
 
 def _card(keeper, movable=(), fees=None):
@@ -335,10 +363,13 @@ def _card(keeper, movable=(), fees=None):
         quib = keeper.quibs.filter(
             status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED),
         ).order_by('-left_at').first() if keeper.pet['stage'] == GONE else None
+    is_playing = bool(quib and not needs_quib)
+    why_not_earning, rates = game.earning_now(keeper) if is_playing else ('', None)
     return {
-        **_bringing_in(movable, fees), 'needs_quib': needs_quib, 'shown': quib and _shown(quib),
+        **_bringing_in(keeper.garden, movable, fees, is_swap=is_playing), 'needs_quib': needs_quib, 'shown': quib and _shown(quib),
         'quib_cost': QUIB_COST, 'burn_rule': game.burn_rule(keeper.garden),
-        'why_not': game.why_not_out(_as_of_now(keeper), quib) if quib and not needs_quib else '',
+        'why_not_earning': why_not_earning, 'rates': rates,
+        'why_not': game.why_not_out(_as_of_now(keeper), quib) if is_playing else '',
     }
 
 
@@ -388,9 +419,17 @@ def _upkeep(keeper):
 
 
 def _levels(garden, quib=None):
-    """How rare each level is: (number, name, percent, how many different looks)."""
-    chances = quibs.chances_of(quib) if quib else draw.chances(garden.rules)
-    return [(level, name, chances[level], draw.count(level)) for level, name in enumerate(rules.RARITIES)]
+    """How rare each level is and what it earns, all in percent. quib: one on offer, whose level may be won already."""
+    values = garden.rules
+    chances = draw.chances_of(quib) if quib else draw.chances(values)
+    return [
+        {
+            'level': level, 'name': name, 'chance': chances[level], 'looks': draw.count(level),
+            'low': rewards.span(values, level)[0], 'high': rewards.span(values, level)[1],
+            'average': round(rewards.average(values, level)),
+        }
+        for level, name in enumerate(rules.RARITIES)
+    ]
 
 
 def _has_agreed(request):
@@ -428,7 +467,8 @@ def new_quib(request, garden_id):
         problem = str(exc)
     return render(request, 'quibloom/new_quib.html', {
         'garden': garden, 'offer': quib, 'word': quib.word or word, 'has_forgotten': has_forgotten,
-        'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(movable, fees),
+        'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(garden, movable, fees),
+        'has_power': rewards.has_power(garden.rules), 'average_quib': round(rewards.average_quib(garden.rules)),
         'missing': cost and max(cost['total'] - cost['wallet'], 0),
         'levels': _levels(garden, quib), 'offers': _offers(garden), **_upkeep_terms(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
     })
@@ -501,13 +541,25 @@ def bring_in(request, garden_id):
     garden = _game(garden_id)
     quib = _try(request, quibs.bring_in, garden, request.user, request.POST.get('asset', ''))
     if quib:
-        announce(request, quib.moves.last().action, 'Your quib is back in the game, just as it was. It needs you again from now on.')
+        announce(request, quib.moves.last().action, 'Your quib is in the game, just as it was. It needs you from now on.')
+    return redirect('quibloom', garden.pk)
+
+
+@login_required
+@require_POST
+@password_required('swap your quib', recent_ok=True, summarize=lambda request: SAVED_WITH_IT)
+@practice_view
+def swap(request, garden_id):
+    garden = _game(garden_id)
+    quib = _try(request, quibs.swap, garden, request.user, request.POST.get('asset', ''))
+    if quib:
+        announce(request, quib.moves.last().action, 'Your quibs changed places. The new one needs you from now on, and time stands still for the other in your wallet.')
     return redirect('quibloom', garden.pk)
 
 
 def _public_quib(quib_id):
     """A quib that somebody paid for."""
-    found = Quib.objects.select_related('garden', 'keeper', 'left_entry').exclude(status=Quib.STATUS_OFFERED)
+    found = Quib.objects.select_related('garden', 'origin', 'keeper', 'left_entry').exclude(status=Quib.STATUS_OFFERED)
     return get_object_or_404(found, pk=quib_id)
 
 
@@ -519,7 +571,7 @@ def quib_page(request, quib_id):
     context = {
         **shown, 'garden': quib.garden,
         'is_mine': request.user.is_authenticated and quib.keeper.user_id == request.user.pk,
-        'history': quib.moves.exclude(action__status=ChainAction.STATUS_FAILED).select_related('action'),
+        'history': quib.moves.exclude(action__status=ChainAction.STATUS_FAILED).select_related('action', 'keeper__garden'),
         'burn': quib.moves.filter(
             kind=QuibMove.KIND_BURN, action__status__in=(ChainAction.STATUS_SENT, ChainAction.STATUS_CONFIRMED),
         ).first(),
@@ -612,12 +664,13 @@ def gallery(request, garden_id):
     # Which eggs are of a level stays a surprise, so they are only among all.
     listed = made if chosen is None else hatched.filter(rarity=chosen)
     page = Paginator(
-        listed.select_related('keeper', 'left_entry').order_by('-pk'), QUIBS_ON_A_PAGE,
+        listed.select_related('garden', 'keeper', 'left_entry').order_by('-pk'), QUIBS_ON_A_PAGE,
     ).get_page(request.GET.get('page'))
     return render(request, 'quibloom/quibs.html', {
         'garden': garden, 'page': page, 'quibs': [_shown(quib) for quib in page], 'chosen': chosen,
         'chosen_name': '' if chosen is None else rules.RARITIES[chosen],
-        'levels': [(*level, count.get(level[0], 0)) for level in _levels(garden)],
+        'levels': [{**level, 'count': count.get(level['level'], 0)} for level in _levels(garden)],
+        'has_power': rewards.has_power(garden.rules),
         'made': made.count(), 'eggs': made.count() - hatched.count(),
         'gone': made.filter(status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED)).count(),
     })
@@ -806,6 +859,7 @@ def manage_garden(request, garden_id):
     _settle(garden)
     if _is_ready(garden):
         _tidy(garden)
+        _look_at_fund(garden)
     [(_garden, stats)], is_down = _stats([garden])
     supply = None
     if stats:
@@ -818,7 +872,7 @@ def manage_garden(request, garden_id):
         'garden': garden, 'stats': stats, 'is_down': is_down, 'is_evr': garden.coin == EVR,
         'is_ready': _is_ready(garden), 'groups': described(garden.rules, garden.coin_name), **_upkeep_terms(garden),
         'dividends': dividends.summary(garden),
-        'most_per_day': most_per_day(garden.rules), 'open_actions': _open_actions(request.user),
+        'most_per_day': most_per_day(garden.rules), 'pace': proofs.percent(fund.pace_now(garden, uptime.now(garden.network_mode).timestamp())), 'open_actions': _open_actions(request.user),
     })
 
 
@@ -893,14 +947,15 @@ def _quote(form):
     """What the admin agrees to."""
     is_new, name = form.cleaned_data['coin_choice'] == NEW, form.coin_label()
     fund = f'{shown_amount(form.fund)} {name}'
-    most = most_per_day(form.values)
+    average, best = most_per_day(form.values)
     return {
         'title': form.cleaned_data['title'],
         'cost': f'100 {evr_name()}, plus a small network fee' if is_new else f'{fund}, plus a small network fee in EVR',
         'coin': f'{form.coin}, a new coin' if is_new else form.coin,
         'fund': fund,
-        'most': f'{shown_amount(most)} {name}',
-        'lasts': f'{int(form.fund / most):,}' if most else '',
+        'most': f'{shown_amount(average)} {name}', 'best': f'{shown_amount(best)} {name}',
+        'lasts': f'{int(form.fund / average):,}' if average else '',
+        'is_short': form.fund < average * form.values['fund_days'], 'slow_days': form.values['fund_days'],
         'groups': described(form.values, name),
         'more': _more_text(form, is_new),
         'coin_name': name,

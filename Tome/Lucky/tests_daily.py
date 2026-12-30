@@ -103,7 +103,7 @@ class SpinTests(DailyCase):
         self.assertFalse(self.wheel.is_open)
         self.assertEqual(sum(one['weight'] for one in self.wheel.places), 1000)
         self.assertEqual(self.wheel.chips_a_day_sats, to_sats(bank.SUPPLY) // 10_000)
-        self.assertEqual(daily.costs(self.house, self.wheel)['average'], Decimal('8.92'))
+        self.assertEqual(daily.costs(self.house, self.wheel)['average'], Decimal('8.60'))
 
     def test_chips_come_from_the_bank(self):
         self.places((0, 1), (50, 1))
@@ -545,7 +545,7 @@ class QuibTests(DailyCase):
         with patch('Quibloom.quibs.movable', return_value=[]):
             page = self.client.get(answer.url)
         self.assertContains(page, 'You won the level of this one')
-        self.assertEqual([chance for _level, _name, chance, _looks in page.context['levels']], [0, 0, 100, 0, 0])
+        self.assertEqual([one['chance'] for one in page.context['levels']], [0, 0, 100, 0, 0])
         self.client.force_login(self.ben)
         self.assertEqual(self.client.post(reverse('lucky_daily_collect', args=[self.house.pk]), {'claim': claim.pk}).status_code, 404)
 

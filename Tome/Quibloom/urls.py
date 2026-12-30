@@ -20,6 +20,7 @@ urlpatterns = [
     path('<int:garden_id>/upkeep/', views.pay_upkeep, name='quibloom_upkeep'),
     path('<int:garden_id>/take-out/', views.take_out, name='quibloom_take_out'),
     path('<int:garden_id>/bring-in/', views.bring_in, name='quibloom_bring_in'),
+    path('<int:garden_id>/swap/', views.swap, name='quibloom_swap'),
     path('<int:garden_id>/coin/', views.coin_page, name='quibloom_coin'),
     path('<int:garden_id>/api/state/', api.state, name='quibloom_state'),
     path('<int:garden_id>/api/act/', api.act, name='quibloom_act'),

@@ -10,6 +10,7 @@
             <button type="submit" class="btn-primary"{% if open_round or is_leaving or not can_pay_out or not is_ready %} disabled{% endif %}>Move to my wallet</button>
         </div>
         <p class="money-short" data-note role="status"></p>
+        {% if row.is_evr %}<p class="lucky-note">A jackpot is put together from many small payments. A big one costs more network fee than shown below, up to about 0.5 EVR, and may leave in more than one payment. What doesn't fit stays here for the next one.</p>{% endif %}
     </form>
     {% if row.stays %}<p class="lucky-note">{{ row.stays|amount }} stays here for now, because a wallet can't hold parts of {{ row.name }} that small.</p>{% endif %}
     {% elif row.held %}<p class="lucky-note">This is too little to be sent to a wallet. It stays here until there is more.</p>

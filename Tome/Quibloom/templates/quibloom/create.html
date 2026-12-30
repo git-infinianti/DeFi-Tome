@@ -17,10 +17,10 @@
             <div><dt>More of it later</dt><dd>{{ quote.more }}</dd></div>
             <div><dt>You pay</dt><dd>{{ quote.cost }}</dd></div>
             <div><dt>The reward fund starts with</dt><dd>{{ quote.fund }}</dd></div>
-            <div><dt>One player earns at most</dt><dd>{{ quote.most }} a day</dd></div>
+            <div><dt>One player earns at most</dt><dd>{{ quote.most }} a day with an average quib, {{ quote.best }} with the best</dd></div>
             {% if quote.lasts and quote.lasts != '0' %}<div><dt>So the fund is enough for</dt><dd>{{ quote.lasts }} days of one such player</dd></div>{% endif %}
         </dl>
-        {% if quote.lasts == '0' %}<p class="quib-error">The fund is smaller than what one player can earn in a day. Players may have to wait for you to add more.</p>{% endif %}
+        {% if quote.is_short %}<p class="quib-error">The fund is too small to pay one such player in full for {{ quote.slow_days }} days, so rewards will be smaller from the start. Put more in the fund, or make the rewards smaller.</p>{% endif %}
     </section>
     {% if quote.details %}
     <section class="panel">
@@ -119,7 +119,7 @@
                 <button type="button" class="btn-small" data-scale="1">10 times larger</button>
             </div>
             {% endif %}
-            <div class="quib-grid">
+            <div class="quib-grid{% if group.name == 'Earning power' %} is-pairs{% endif %}">
                 {% for option, field in group.fields %}
                 {% if option.kind == 'yes_no' %}
                 <div class="quib-field quib-check"><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>

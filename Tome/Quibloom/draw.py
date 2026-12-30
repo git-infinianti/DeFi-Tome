@@ -46,6 +46,13 @@ def chances(values):
     return [100 - sum(rarer), *rarer]
 
 
+def chances_of(quib):
+    """What a quib is drawn with, in percent for each level: that of its game, or its level for certain when it was won."""
+    if quib.won_level is None:
+        return chances(quib.home.rules)
+    return [100 if level == quib.won_level else 0 for level in range(len(RARITIES))]
+
+
 def draw(secret, word, asset, chances, turn=0):
     """Returns (rarity, traits). turn: how many times before the drawn look was already taken."""
     chance = _Chance(f'{secret}:{word}:{asset}:{turn}')

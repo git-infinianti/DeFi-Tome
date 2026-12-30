@@ -12,7 +12,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("Practice", "0002_own_network"),
-        ("Quibloom", "0005_won_level"),
+        ("Quibloom", "0006_won_level"),
         ("Wallet", "0022_retired_wallets"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

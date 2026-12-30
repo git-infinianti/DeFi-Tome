@@ -70,10 +70,12 @@
             <section class="panel">
                 <h2>How you earn</h2>
                 <ul class="quib-ways">
-                    {% if rules.care_per_hour %}<li><strong>Care</strong><span>Up to {{ rules.care_per_hour|amount }} {{ coin }} an hour, day and night. The happier your pet, the more. Below {{ good_care }} out of 100, it earns nothing. Skipped time doesn't count.</span></li>{% endif %}
+                    {% if rules.care_per_hour %}<li><strong>Care</strong><span>Up to {{ rules.care_per_hour|amount }} {{ coin }} an hour. The happier your pet, the more. Below {{ good_care }} out of 100, it earns nothing. {% if rules.care_hours %}It earns for {{ rules.care_hours }} hour{{ rules.care_hours|pluralize }} after you last fed it, cleaned it or played with it. {% endif %}Skipped time doesn't count.</span></li>{% endif %}
                     {% if rules.per_catch and rules.catches_per_day %}<li><strong>Play</strong><span>{{ rules.per_catch|amount }} {{ coin }} for each light you catch, and three times that for a golden one. Up to {{ rules.catches_per_day|amount }} lights a day.</span></li>{% endif %}
                     {% if rules.grown_bonus %}<li><strong>Growing up</strong><span>{{ rules.grown_bonus|amount }} {{ coin }} when a baby you cared for well grows up.</span></li>{% endif %}
                 </ul>
+                {% if rules.damp_percent or rules.fund_days %}<p>These are the full rewards. {% if rules.damp_percent %}Your quib earns its own percentage of them. Each time you earned {{ rules.damp_after|amount }} {{ coin }} on a day, before that percentage, the rest of the day pays {{ rules.damp_percent }}% less. {% endif %}{% if rules.fund_days %}When the reward fund runs low, rewards shrink for everyone until it fills up.{% endif %}</p>{% endif %}
+                {% if rules.care_hours %}<p>Your quib earns only in the game and while you look after it. It earns nothing in your wallet, while its upkeep is overdue, or while its needs are too low. Paying or caring later doesn't make up for that time.</p>{% endif %}
             </section>
         </div>
 

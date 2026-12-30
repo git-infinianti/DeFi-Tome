@@ -17,21 +17,40 @@
     <div>
         <h3>{{ shown.name }}</h3>
         {% if shown.is_egg %}<p class="muted">{% if shown.quib.status == 'making' %}It is being made and arrives in about a minute.{% else %}Hatch it in the game to see who is inside.{% endif %}</p>
-        {% else %}<p>{% include "quibloom/_level.html" with level=shown.level name=shown.rarity %}</p>{% endif %}
+        {% else %}<p>{% include "quibloom/_level.html" with level=shown.level name=shown.rarity %}{% if shown.power %} Earns {{ shown.power }}{% endif %}</p>{% endif %}
         <a href="{% url 'quibloom_quib' shown.quib.pk %}">See its page</a>
     </div>
 </div>
+{% if why_not_earning %}<p class="quib-error">{{ why_not_earning }}</p>
+{% elif rates %}
+<h3>What you earn now</h3>
+<dl class="quib-facts">
+    <div><dt>An hour of the best care</dt><dd>{{ rates.care_per_hour|amount }} {{ garden.coin_name }}</dd></div>
+    <div><dt>Each light you catch</dt><dd>{{ rates.per_catch|amount }} {{ garden.coin_name }}</dd></div>
+</dl>
+{% if rates.is_damped %}<p class="quib-note">You earned a lot today, so rewards pay {{ rates.damping }} for now. They start over at midnight UTC.</p>{% endif %}
+{% if rates.is_slow %}<p class="quib-note">The reward fund is low, so rewards pay {{ rates.pace }} for everyone until it fills up.</p>{% endif %}
+{% endif %}
 <p class="quib-rule">{{ burn_rule }}</p>
 {% if shown.quib.status == 'playing' %}
 <details class="explain">
     <summary>Take it out of the game</summary>
     <div>
-        <p>Its asset goes to your own wallet. Time stands still for it there: it needs nothing, earns nothing and can't leave. You can keep it, give it to someone, or bring it back here later.</p>
-        <p>Its stats are saved with it: age, needs, how it grew and what is paid for it. Whoever brings it back goes on from there.</p>
+        <p>Its asset goes to your own wallet. Time stands still for it there: it needs nothing, earns nothing and can't leave. You can keep it, give it to someone, or bring it into any Quibloom game on this site later.</p>
+        <p>Its stats are saved with it: age, needs, how it grew and what is paid for it. Whoever brings it in goes on from there. What is paid for it here waits for it here.</p>
         {% if why_not %}<p class="quib-error">{{ why_not }}</p>{% endif %}
         <p>The network fee{% if fees %}, about {{ fees.take_out|amount }} {% evr %},{% endif %} is paid from the {% evr %} you set aside for it. The rest of that goes to your wallet too.</p>
         <form method="post" action="{% url 'quibloom_take_out' garden.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary"{% if why_not %} disabled{% endif %}>Take it out to my wallet</button></form>
     </div>
 </details>
+{% if movable and garden.status == 'open' %}
+<details class="explain">
+    <summary>Swap it for one in your wallet ({{ movable|length }})</summary>
+    <div>
+        {% if why_not %}<p class="quib-error">{{ why_not }}</p>{% endif %}
+        {% include "quibloom/_bring_in.html" %}
+    </div>
+</details>
+{% endif %}
 {% endif %}
 {% endif %}

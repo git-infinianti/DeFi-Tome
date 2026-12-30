@@ -7,6 +7,7 @@ Quib.upkeep_log has a line for all that decides until when a quib is paid, and p
 their sum, so that a proof can show it.
 
     [time, 'hatched', seconds]                             the days that come with a new quib
+    [time, 'arrived', 0]                                   it came from another game, where nothing is paid here yet
     [time, 'paid', seconds, period, count, amount, txid]   txid is '' for a payment from earned coins
     [time, 'still', seconds, why]                          time stood still: 'pause', 'outage' or 'out'
     [time, 'held', seconds]                                more time, because the fund owes the player or nobody could pay
@@ -19,7 +20,7 @@ from datetime import datetime, timezone as datetime_timezone
 from django.db import transaction
 
 from . import game, options, proof, uptime
-from .care import DAY, Pet
+from .care import DAY, EGG, Pet
 from .models import ProofEntry, Quib, Upkeep
 from .network import evr_name
 
@@ -87,6 +88,30 @@ def start(quib, now):
 def forget(quib):
     """An egg has nothing to pay."""
     _keep_log(quib, [])
+
+
+def move(quib, garden, stopped_at, now):
+    """Let a quib play in another game. What is paid in the old one waits there. The caller saves the quib.
+
+    now: empty for an egg, which has nothing to pay. Returns the time since which its upkeep here stands still.
+    """
+    kept = dict(quib.upkeep_kept)
+    if quib.upkeep_log:
+        kept[str(quib.garden_id)] = {'log': quib.upkeep_log, 'since': stopped_at}
+    back = kept.pop(str(garden.pk), None)
+    quib.origin, quib.garden, quib.upkeep_kept = quib.home, garden, kept
+    quib.upkeep_log = back['log'] if back else [[now, 'arrived', 0]] if now is not None and applies(garden.rules) else []
+    quib.paid_until = paid_until(quib.upkeep_log)
+    return back['since'] if back else now or stopped_at
+
+
+def on_arrival(quib, garden):
+    """What has to be paid to bring a quib that is out into a game: an offer as in offered(), or None.
+
+    Nothing where it played before, because what was paid there waited, and nothing for an egg.
+    """
+    is_new = quib.garden_id != garden.pk and str(garden.pk) not in quib.upkeep_kept
+    return offered(garden.rules)[0] if is_new and quib.pet['stage'] != EGG and applies(garden.rules) else None
 
 
 def add_time(quib, line):

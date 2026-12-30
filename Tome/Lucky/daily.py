@@ -54,8 +54,8 @@ MOST_SPINS = 100_000
 USUAL_PART, MOST_PART = Fraction(1, 10_000), Fraction(1, 100)
 # What a new wheel starts with, in smallest bets, and how likely each is out of STARTER_WEIGHT. The rest is nothing.
 STARTER = ((5, 250), (10, 170), (20, 80), (50, 30), (100, 10))
-# The same for the quibs of each level.
-STARTER_QUIBS = (100, 60, 30, 15, 5)
+# The same for the quibs of each level. No common ones: an ordinary egg costs the same and can hold more than that.
+STARTER_QUIBS = (0, 100, 50, 25, 5)
 STARTER_WEIGHT = 1000
 CLAIM_DAYS, MOST_QUIBS = 30, 1000
 # How long a claim still holds after a payment for it failed, however late that was.
@@ -99,8 +99,9 @@ def wheel_of(house):
             places.append(_place(places, house.coin, house.coin_name, sats, weight))
             nothing -= weight
     for level, weight in enumerate(STARTER_QUIBS):
-        places.append(_quib_place(places, level, weight))
-        nothing -= weight
+        if weight:
+            places.append(_quib_place(places, level, weight))
+            nothing -= weight
     places.append(_place(places, '', '', 0, nothing))
     return DailyWheel.objects.get_or_create(house=house, defaults={'chips_a_day_sats': chips_a_day, 'places': places})[0]
 

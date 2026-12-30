@@ -14,6 +14,7 @@
     const wasSettingUp = root.dataset.status === 'setting_up';
     const isOpen = root.dataset.status === 'open';
     const RETRY_MS = 20000;
+    const REFRESH_MS = 60000;
 
     // Amounts are counted in hundred-millionths, so that nothing is rounded.
     const PLACES = 8;
@@ -36,6 +37,7 @@
     const isEvr = 'isEvr' in root.dataset;
     let asked = false;
     let retry = 0;
+    let loadedAt = 0;
 
     const inputOf = (row) => row.querySelector('input');
     const tell = (message) => frame.contentWindow.postMessage(message, location.origin);
@@ -105,10 +107,9 @@
     function showPart(part, html) {
         if (shown.get(part) === drawn(html)) return;
         shown.set(part, drawn(html));
-        const isOpened = Boolean(part.querySelector('details[open]'));
+        const opened = [...part.querySelectorAll('details')].map((details) => details.open);
         part.innerHTML = html;
-        const details = part.querySelector('details');
-        if (details) details.open = isOpened;
+        part.querySelectorAll('details').forEach((details, n) => { details.open = Boolean(opened[n]); });
     }
 
     // What the chosen time costs, until when it reaches, and which ways there are to pay it.
@@ -145,6 +146,7 @@
 
     async function loadWallet() {
         clearTimeout(retry);
+        loadedAt = Date.now();
         let answer;
         try {
             const response = await fetch(root.dataset.wallet, { headers: { Accept: 'application/json' } });
@@ -209,8 +211,11 @@
         if (quibloom === 'upkeep') (upkeep.querySelector('form') ? upkeep : card).scrollIntoView({ block: 'start' });
         if (quibloom === 'adopt') location.href = root.dataset.new;
         if (quibloom === 'earned' && /^\d+(\.\d{1,8})?$/.test(event.data.earned)) {
+            const isMore = read(event.data.earned) > earned;
             earned = read(event.data.earned);
             update();
+            // What the next reward pays may have changed.
+            if (isMore && Date.now() - loadedAt > REFRESH_MS) loadWallet();
             // Something is earned only after hatching, so the egg on the card is out of date.
             if (earned && card.querySelector('[data-form="egg"]')) loadWallet();
         }

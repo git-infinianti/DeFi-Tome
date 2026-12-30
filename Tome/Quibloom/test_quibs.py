@@ -38,6 +38,7 @@ class QuibTestCase(CoinTestCase):
             'Quibloom.game.timezone.now': lambda: self.moment,
             'Quibloom.quibs.spendable_outputs': self.outputs,
             'Quibloom.quibs.balance': self.held,
+            'Quibloom.fund.balance': self.held,
             'Quibloom.quibs.holds': lambda addresses, asset: any(self.held(address, asset) for address in addresses),
             'Quibloom.quibs.user_party': lambda user: coin.user_party(user),
             'Quibloom.quibs.user_addresses': lambda user: [user.username],
@@ -366,9 +367,6 @@ class MoveTests(QuibTestCase):
         self.confirm()
         self.adopt()
         self.refuses('only have one', quibs.bring_in, self.garden, self.anna, quib.asset)
-        self.wait(days=10)
-        other = self.create(title='Other', coin_choice='existing', coin='APPLES', deposit='5')
-        self.refuses('not a quib', quibs.bring_in, other, self.anna, quib.asset)
 
     def test_a_quib_that_left_cannot_be_taken_out(self):
         quib = self.hatched()
@@ -398,7 +396,7 @@ class MoveTests(QuibTestCase):
 
     def test_the_care_around_a_stay_in_a_wallet_is_proved(self):
         self.garden = self.create(
-            title='Small', coin_choice='existing', coin='APPLES', deposit='50', options={'min_collect': '1'},
+            title='Small', coin_choice='existing', coin='APPLES', deposit='900', options={'min_collect': '1'},
         )
         self.hatched()
         self.wait(hours=6)

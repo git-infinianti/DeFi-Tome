@@ -16,16 +16,18 @@
 
     <section class="panel">
         <h2>What can be in the egg</h2>
-        {% if offer.won_level is not None %}<p><strong>You won the level of this one on the daily wheel.</strong> Only its look is still drawn.</p>{% endif %}
-        <ul class="quib-odds">{% for level, name, chance, looks in levels %}
-            <li{% if not chance %} class="is-never"{% endif %}>
+        {% if offer.won_level is not None %}<p><strong>You won the level of this one on the daily wheel.</strong> Only its look and its earning power are still drawn.</p>{% endif %}
+        <ul class="quib-odds">{% for one in levels %}{% with level=one.level name=one.name %}
+            <li{% if not one.chance %} class="is-never"{% endif %}>
                 <img src="{% url 'quibloom_example' level %}" alt="An example of {{ name|lower }}" width="160" height="160">
                 {% include "quibloom/_level.html" %}
-                <strong>{{ chance }}%</strong>
-                <small>{{ looks|amount }} looks</small>
+                <strong>{{ one.chance }}%</strong>
+                {% if has_power %}<span>Earns {{ one.low }}% to {{ one.high }}%</span>
+                <small>{{ one.average }}% on average</small>{% endif %}
+                <small>{{ one.looks|amount }} looks</small>
             </li>
-        {% endfor %}</ul>
-        <p class="muted">The pictures are examples. How rare a quib is changes only its look. They all earn the same.</p>
+        {% endwith %}{% endfor %}</ul>
+        <p class="muted">The pictures are examples. {% if has_power %}Each quib has its own earning power, a random part of the rewards of this game, and keeps it for life. The rarer the quib, the more likely near the top of its range. Over all eggs the average is {{ average_quib }}%.{% else %}In this game all quibs earn the same.{% endif %}</p>
     </section>
 
     <div class="quib-columns">
@@ -61,7 +63,7 @@
             <p><strong>{{ burn_rule }} You get no refund.</strong></p>
             {% if offers %}<p>When upkeep is not paid in time, you have {{ rules.upkeep_grace_days }} more day{{ rules.upkeep_grace_days|pluralize }}. In that time you can't take your quib out. Days that are late are paid too.{% if upkeep_in_evr %} So keep some {% evr %} in your wallet: without it you can't pay, and you can lose your quib.{% endif %}</p>{% endif %}
             <p>Time when this site is down doesn't count against your quib.</p>
-            <p>While it plays, the game holds its asset. You can take it out to your own wallet, unless it is about to leave, and time stands still for it there.</p>
+            <p>While it plays, the game holds its asset. You can take it out to your own wallet, unless it is about to leave, and time stands still for it there. Later it can play here again or in another Quibloom game.</p>
         </section>
     </div>
 
@@ -91,6 +93,7 @@
     {% if movable %}
     <section class="panel">
         <h2>Or bring one in from your wallet</h2>
+        <p>A quib from any Quibloom game on this site can play here.</p>
         {% include "quibloom/_bring_in.html" %}
     </section>
     {% endif %}

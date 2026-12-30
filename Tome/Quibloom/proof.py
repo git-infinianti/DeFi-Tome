@@ -13,9 +13,11 @@ import json
 from datetime import datetime, timezone as datetime_timezone
 from decimal import Decimal
 
-from . import options, upkeep
+from Wallet.models import WalletAddress
+
+from . import draw, options, rewards, upkeep
 from .care import BABY, DAY, GONE, HOUR, NEEDS, WIPE, Pet, as_number
-from .models import ProofEntry
+from .models import Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MAX_TAPS, MAX_TICKS, MIN_SIDE, TICKS, RoundError, replay
 from .rules import RARITIES, SKIP_HOURS
 
@@ -49,6 +51,11 @@ def care_worth(points, values):
     return int(Decimal(points) * values['care_per_hour'] * SATS / Decimal(HOUR))
 
 
+def percent(hundredths):
+    """Power or pace, to read."""
+    return f'{plain(Decimal(hundredths) / 100)}%'
+
+
 def rules_hash(options_json, coin):
     """What decides rewards, as one fingerprint."""
     text = json.dumps({'version': VERSION, 'coin': coin, 'options': options_json}, sort_keys=True, separators=(',', ':'))
@@ -60,6 +67,7 @@ def rules_hash(options_json, coin):
 def pet_rules(values):
     return {
         'speed_percent': values['needs_speed'], 'grow_hours': values['grow_hours'], 'leave_hours': values['leave_hours'],
+        'care_hours': values['care_hours'],
     }
 
 
@@ -69,6 +77,18 @@ def do(pet, action, arg):
         changed = pet.is_alive() and pet.light_on != arg
         pet.set_light(arg)
         return changed, []
+    if action == 'paid' and pet.care_seconds and pet.is_alive():
+        # Upkeep was paid, or a payment turned out not to have happened. arg: seconds that are paid from now on.
+        if as_number(arg) is None:
+            raise ValueError('This is not a number of seconds.')
+        pet.set_paid(arg)
+        return True, []
+    if action == 'pace' and pet.care_seconds and pet.is_alive():
+        # How much of its rewards the fund can pay from now on, in hundredths of a percent.
+        if type(arg) is not int or not 0 <= arg <= rewards.FULL:
+            raise ValueError('This is not a pace.')
+        pet.pace = arg
+        return True, []
     if action == 'play':
         return pet.play(), []
     if action == 'use' and arg in SKIP_HOURS:
@@ -109,20 +129,27 @@ def seal_care(keeper):
     if not keeper.care_from:
         return None
     entry = None
+    start = day_before(keeper, keeper.care_from['last_time'])
     values, until = keeper.garden.rules, keeper.pet['last_time']
     pet = play_care(keeper.care_from, keeper.care_log, until, values)
     if until > keeper.care_from['last_time'] or keeper.care_log:
-        amount = care_worth(pet.care_points, values)
+        quib = keeper.quibs.filter(status='playing').first()
+        power = rewards.power_of(quib, values) if quib else rewards.FULL
+        amount, after = care_pays(pet, values, start, power)
         entry = ProofEntry.objects.create(
             keeper=keeper, kind=ProofEntry.KIND_CARE, amount_sats=amount,
-            data=_care_data(keeper, until),
+            data=_care_data(keeper, quib, until, {'before': start, 'after': after} if values['care_hours'] else {}),
         )
+        count_day(keeper, start, after)
         keeper.earned_sats += amount
-        bonus = sats(values['grown_bonus'])
-        if pet.grew_well and bonus:
+        bonus = grown_pays(values, power, pet.bonus_pace)
+        if pet.earned_bonus and bonus:
             ProofEntry.objects.create(
                 keeper=keeper, kind=ProofEntry.KIND_GROWN, amount_sats=bonus,
-                data={'form': pet.form, 'care_until': until},
+                data={
+                    'form': pet.form, 'care_until': until,
+                    **({'quib': quib and quib.asset, 'pace': pet.bonus_pace} if values['care_hours'] else {}),
+                },
             )
             keeper.earned_sats += bonus
     keeper.pet = pet.to_dict()
@@ -133,13 +160,59 @@ def seal_care(keeper):
     return entry
 
 
-def _care_data(keeper, until):
+def care_pays(pet, values, before, power):
+    """What the care of a pet since it was made pays. Returns (satoshis, the day after it).
+
+    A day is [its number since 1970, the satoshis earned on it before power and pace].
+    """
+    if not pet.care_seconds:
+        return care_worth(pet.care_points, values), before
+    (day, used), total = before, 0
+    for (its_day, pace), points in pet.care_parts.items():
+        if its_day > day:
+            day, used = its_day, 0
+        base = care_worth(points, values)
+        total += rewards.worth(values, used, base, power, pace)
+        used += base
+    return total, [day, used]
+
+
+def grown_pays(values, power, pace):
+    """The bonus for growing up. It comes once for each quib, so no other rewards of the day make it less."""
+    return sats(values['grown_bonus']) * power * pace // (rewards.FULL * rewards.FULL)
+
+
+def day_before(keeper, time):
+    """[UTC day, satoshis earned on it so far before power and pace], for a reward that begins at `time`.
+
+    Accounts that share an address of a wallet are one player here.
+    """
+    day = int(time // DAY)
+    if not keeper.garden.rules['damp_percent']:
+        return [day, 0]
+    others = Keeper.objects.filter(
+        garden=keeper.garden_id, earned_day=day,
+        user__user_wallet__addresses__address__in=WalletAddress.objects.filter(
+            wallet__user=keeper.user_id, network_mode=keeper.garden.network_mode,
+        ).values('address'),
+    ).exclude(pk=keeper.pk).distinct()
+    used = keeper.earned_today if keeper.earned_day == day else 0
+    return [day, used + sum(other.earned_today for other in others)]
+
+
+def count_day(keeper, before, after):
+    """Add a reward to the day of a locked keeper, who has to be saved next."""
+    added = after[1] - before[1] if after[0] == before[0] else after[1]
+    keeper.earned_today = added + (keeper.earned_today if keeper.earned_day == after[0] else 0)
+    keeper.earned_day = after[0]
+
+
+def _care_data(keeper, quib, until, day):
     start = dict(keeper.care_from)
     brought_in = start.pop(BROUGHT_IN, '')
-    data = {'pet': start, 'until': until, 'log': keeper.care_log}
+    data = {'pet': start, 'until': until, 'log': keeper.care_log, **day}
     if brought_in:
         data[BROUGHT_IN] = brought_in
-    quib = keeper.quibs.filter(status='playing').first()
     if quib:
         data['quib'] = quib.asset
     return data
@@ -179,7 +252,17 @@ def build_proof(keeper, amount, to_address):
         'carried_out': plain(coins(keeper.earned_sats) - amount),
         'amount': plain(amount),
         'previous': before.proof_cid if before else '',
+        **_quibs_of(garden, entries),
     }
+
+
+def _quibs_of(garden, entries):
+    """What the power of each quib in a proof follows from."""
+    if not rewards.has_power(garden.rules):
+        return {}
+    names = {entry.data.get('quib') for entry in entries if entry.kind != ProofEntry.KIND_UPKEEP}
+    found = Quib.objects.filter(asset__in=names - {None}).select_related('garden', 'origin')
+    return {'quibs': {quib.asset: rewards.record(quib, draw.chances_of(quib)) for quib in found}}
 
 
 def check_proof(proof):
@@ -187,7 +270,8 @@ def check_proof(proof):
     findings = []
     for label, check in (
         ('Rules', _check_rules), ('Rounds', _check_rounds), ('Care', _check_care),
-        ('Growing up', _check_grown), ('Upkeep', _check_upkeep), ('Total', _check_total),
+        ('Growing up', _check_grown), ('Earning power', _check_power), ('Damping', _check_damping),
+        ('Upkeep', _check_upkeep), ('Total', _check_total),
     ):
         try:
             detail, ok = check(proof), True
@@ -235,6 +319,50 @@ def _check_rules(proof):
     return 'The rules match their fingerprint.'
 
 
+def _power(proof, values, asset):
+    """The power of a quib in a proof, worked out from its draw."""
+    if not rewards.has_power(values):
+        return rewards.FULL
+    try:
+        return rewards.power(values, *rewards.check_record(proof['quibs'][asset], asset))
+    except ValueError as error:
+        raise Wrong(f'{asset}: {error}.') from None
+
+
+def _day(value):
+    _need(isinstance(value, list) and len(value) == 2 and all(type(number) is int and number >= 0 for number in value),
+          'A day cannot be read.')
+    return value
+
+
+def _pace(value):
+    _need(type(value) is int and 0 <= value <= rewards.FULL, 'A pace cannot be read.')
+    return value
+
+
+def _check_power(proof):
+    values, quibs = options.from_json(proof['rules']), proof.get('quibs') or {}
+    parts = [f'{asset} earns {percent(_power(proof, values, asset))}' for asset in quibs]
+    return f'Worked out again from its draw: {", ".join(parts)}.' if parts else ''
+
+
+def _check_damping(proof):
+    """Each reward goes on from what the ones before it had earned that day. More is fine: it only makes a reward less."""
+    values, last = options.from_json(proof['rules']), None
+    if not values['damp_percent']:
+        return ''
+    for entry in proof['entries']:
+        if entry['kind'] not in ('care', 'round'):
+            continue
+        before, after = _day(entry['data']['before']), _day(entry['data']['after'])
+        if last:
+            _need(before[0] >= last[0], 'A reward counts for an earlier day than the one before it.')
+            _need(before[0] > last[0] or before[1] >= last[1], 'A reward leaves out what was earned earlier that day.')
+        last = after
+    if last:
+        return f'Each reward counts all that came before it on the same day. Every step down pays {values["damp_percent"]}% less.'
+
+
 def _check_rounds(proof):
     values, rounds = options.from_json(proof['rules']), _entries(proof, 'round')
     total, per_day, seeds, last_end = 0, {}, set(), 0
@@ -249,7 +377,14 @@ def _check_rounds(proof):
         counted = data['counted']
         _need(score == data['score'], f'{name}: played again, it gives {_count(score, "light")} and not {data["score"]}.')
         _need(type(counted) is int and 0 <= counted <= score, f'{name}: more lights were counted than caught.')
-        _need(_amount(entry['amount']) == counted * values['per_catch'], f'{name}: the amount does not fit the lights.')
+        if values['care_hours']:
+            base, before, after = sats(counted * values['per_catch']), _day(data['before']), _day(data['after'])
+            _need(before[0] == int(data['ended'] // DAY) and after == [before[0], before[1] + base],
+                  f'{name}: it counts for the wrong day.')
+            amount = coins(rewards.worth(values, before[1], base, _power(proof, values, data['quib']), _pace(data['pace'])))
+        else:
+            amount = counted * values['per_catch']
+        _need(_amount(entry['amount']) == amount, f'{name}: the amount does not fit the lights.')
         _need(ticks_allowed(data['started'], data['ended']) >= data['end'], f'{name}: it was played faster than time passes.')
         _need(last_end <= data['started'] <= data['ended'], f'{name}: it began before the one before had ended.')
         _need(data['seed'] not in seeds, f'{name}: it is in the proof twice.')
@@ -296,7 +431,7 @@ def _check_care(proof):
         if data.get(BROUGHT_IN):
             _need(isinstance(data[BROUGHT_IN], str) and quib, f'{name}: it does not say which quib was brought in.')
             brought_in += 1
-        elif not _is_newborn(start):
+        elif not _is_newborn(start, values):
             # A pet that was there before must be the one that the last care ended with.
             _need(before_quib == quib and _same_pet(before, start) if before else earlier,
                   f'{name}: the pet does not come from the care before.')
@@ -305,7 +440,14 @@ def _check_care(proof):
             pet = play_care(start, log, until, values)
         except ValueError:
             raise Wrong(f'{name}: something was done that the pet would have refused.') from None
-        _need(sats(_amount(entry['amount'])) == care_worth(pet.care_points, values), f'{name}: lived again, it is worth another amount.')
+        if values['care_hours']:
+            day = _day(data['before'])
+            _need(day[0] == int(start['last_time'] // DAY), f'{name}: it counts for the wrong day.')
+            amount, after = care_pays(pet, values, day, _power(proof, values, quib))
+            _need(after == data['after'], f'{name}: it counts another amount for its day.')
+        else:
+            amount = care_worth(pet.care_points, values)
+        _need(sats(_amount(entry['amount'])) == amount, f'{name}: lived again, it is worth another amount.')
         before, before_quib = pet.to_dict(), quib
         seconds += until - start['last_time']
         actions += len(log)
@@ -320,7 +462,11 @@ def _need_in_order(start, log, until, name):
     _need(all(as_number(time) is not None for time in times) and times == sorted(times), f'{name}: the times are not in order.')
 
 
-def _is_newborn(pet):
+def _is_newborn(pet, values):
+    if values['care_hours']:
+        paid = values['upkeep_first_days'] * DAY if upkeep.applies(values) else None
+        if pet.get('care_left') != values['care_hours'] * HOUR or pet.get('paid_left') != paid:
+            return False
     return pet['stage'] == BABY and pet['age_seconds'] == 0 and pet['care_sum'] == 0 and all(pet[need] == 100 for need in NEEDS)
 
 
@@ -335,8 +481,9 @@ def _check_grown(proof):
         if entry['kind'] == 'grown':
             _need(last is not None, 'A bonus is not for a baby that grew up in the care before it.')
             pet = play_care(last['pet'], last['log'], last['until'], values)
-            _need(pet.grew_well and pet.form == entry['data']['form'], 'A bonus is not for a baby that grew up after good care.')
-            _need(_amount(entry['amount']) == values['grown_bonus'], 'A bonus has the wrong amount.')
+            _need(pet.earned_bonus and pet.form == entry['data']['form'], 'A bonus is not for a baby that grew up after good care.')
+            power = _power(proof, values, last.get('quib'))
+            _need(sats(_amount(entry['amount'])) == grown_pays(values, power, pet.bonus_pace), 'A bonus has the wrong amount.')
             grown.append(pet.form)
             last = None
         elif entry['kind'] == 'care':
@@ -453,7 +600,7 @@ def _check_left_unpaid(document):
     values, log, left_at = options.from_json(document['rules']), document['upkeep_log'], document['left_at']
     _need(isinstance(document['asset'], str) and document['asset'], 'It does not say which quib left.')
     _need(as_number(left_at) is not None and upkeep.applies(values), 'In this game a quib does not leave for upkeep.')
-    _need(log[0][1] == 'hatched' and log[0][2] == values['upkeep_first_days'] * DAY,
+    _need([log[0][1], log[0][2]] in (['hatched', values['upkeep_first_days'] * DAY], ['arrived', 0]),
           'The first days do not fit the rules.')
     for number, line in enumerate(log[1:], 2):
         _need(as_number(line[0]) is not None and line[0] <= left_at + CLOCK_SLACK, f'Line {number} has an impossible time.')
@@ -495,7 +642,7 @@ def stats_record(quib, pet, time):
         'average_care': round(pet['care_sum'] / childhood, 1) if childhood else None,
         'upkeep': {'seconds_left': quib.paid_until - time, 'log': quib.upkeep_log} if quib.upkeep_log else None,
         # Exactly what it goes on from. Which quibs a player has met is about the player.
-        'pet': {key: value for key, value in pet.items() if key not in ('collection', 'babies')},
+        'pet': {key: value for key, value in pet.items() if key not in ('collection', 'babies', 'pace')},
     }
 
 
