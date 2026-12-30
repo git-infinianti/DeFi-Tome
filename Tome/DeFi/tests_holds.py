@@ -14,6 +14,7 @@ from DeFi import holds
 from DeFi.models import OfferHold, SwapOffer
 from Lightning import chain, nostr
 from Lightning.models import LightningListing, LightningSale
+from Listings.models import BalanceLock, Listing, ListingItem
 from Practice.chain import Output, Party, PracticeError, to_sats
 from Practice.models import ChainAction
 from User.testing import confirm_password_recently
@@ -166,6 +167,16 @@ class DepositTests(HoldCase):
         self.coins['home of ann']['EVR'] = Decimal('1.1')
         holds.check(self.ann, ITEM, 1)
 
+    def test_what_market_orders_promise_stays_for_them(self):
+        self.coins['home of ann'] = {'GOLD': Decimal(10), 'EVR': Decimal(5)}
+        lock = BalanceLock.objects.create(user=self.ann, asset_symbol='GOLD', amount=8)
+        with self.assertRaisesMessage(PracticeError, 'You have 2 GOLD ready to offer'):
+            holds.check(self.ann, 'GOLD', 3)
+        holds.check(self.ann, 'GOLD', 2)
+        BalanceLock.objects.filter(pk=lock.pk).update(asset_symbol='EVR', amount=4)
+        with self.assertRaisesMessage(PracticeError, 'You need 1.1 EVR for this and have 1 EVR'):
+            holds.check(self.ann, 'GOLD', 3)
+
 
 class ReturnTests(HoldCase):
     def assert_returned(self, hold):
@@ -307,6 +318,13 @@ class PageTests(HoldCase):
         self.assertContains(self.client.get(reverse('my_swap_offers')), 'When you take it down')
         self.client.force_login(User.objects.create_user('ben'))
         self.assertContains(self.client.get(reverse('available_swap_offers')), 'When the seller takes it down')
+
+    def test_the_page_of_an_item_shows_an_offer_without_an_end(self):
+        item = ListingItem.objects.create(title=ITEM, description='', individual_price=5, total_price=5)
+        listing = Listing.objects.create(item=item, seller=self.ann, price=5)
+        offer = self.offer(listing=listing)
+        page = self.client.get(reverse('listing_detail', args=[listing.pk]))
+        self.assertEqual(page.context['swap_offer'], offer)
 
     def test_who_pays_for_records(self):
         hold = self.hold()

@@ -16,10 +16,11 @@ from django.utils.text import get_valid_filename
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 from urllib.parse import urlencode
+from . import shared_markets
 from .models import (
     Listing, ListingItem, TradingPair, LimitOrder,
     MarketFavorite, MarketOrder, StopLossOrder, OrderExecution, BalanceLock,
-    UniqueAssetMintRequest,
+    SharedMarketTrade, SharedOrder, UniqueAssetMintRequest,
 )
 from Wallet.models import TrackedAssetHolding, WalletAddress
 from Wallet.wallet import Wallet
@@ -1154,11 +1155,7 @@ def listing_detail(request, listing_id):
         except:
             nft = None
 
-    swap_offer = listing.swap_offers.filter(
-        network_mode=get_current_network_mode(),
-        status='pending',
-        expires_at__gt=timezone.now(),
-    ).first()
+    swap_offer = listing.swap_offers.open().filter(network_mode=get_current_network_mode()).first()
     
     context = {
         'listing': listing,
@@ -1173,9 +1170,28 @@ def listing_detail(request, listing_id):
     return render(request, 'listings/listing_detail.html', context)
 
 # Order Book DEX Views
+ORDER_BOOK_ROWS = 20
+
+
+def _with_shared_orders(orders, shared_orders, side):
+    """The first rows of one side of the order book, with orders on other sites sorted in by price."""
+    rows = [
+        {'price': order.price, 'quantity': order.remaining_quantity, 'user_id': order.user_id, 'shared': None}
+        for order in orders
+    ]
+    # At the same price, an order on this site comes first: the sort keeps this order.
+    rows += [
+        {'price': order.price, 'quantity': order.quantity, 'user_id': None, 'shared': order}
+        for order in shared_orders if order.side == side
+    ]
+    rows.sort(key=lambda row: row['price'], reverse=side == 'buy')
+    return rows[:ORDER_BOOK_ROWS]
+
+
 @login_required
 def dex_orderbook(request, pair_slug):
     """Main DEX order book interface"""
+    from DeFi import shared_swaps
     from DeFi.models import SwapOffer
 
     current_network = get_current_network_mode()
@@ -1201,10 +1217,8 @@ def dex_orderbook(request, pair_slug):
     market_buy_capacity = Decimal('0')
     base_balance_error = 'no_selected_pair'
     quote_balance_error = 'no_selected_pair'
-    atomic_listings = SwapOffer.objects.filter(
+    atomic_listings = SwapOffer.objects.open().filter(
         network_mode=current_network,
-        status='pending',
-        expires_at__gt=timezone.now(),
         listing__isnull=False,
     ).select_related('listing', 'listing__item', 'initiator').order_by('-created_at')[:10]
     
@@ -1214,14 +1228,19 @@ def dex_orderbook(request, pair_slug):
             trading_pair=selected_pair,
             side='buy',
             status__in=['pending', 'partial']
-        ).order_by('-price')[:20]
+        ).order_by('-price')[:ORDER_BOOK_ROWS]
         
-        # Get active sell orders (sorted by price descending - highest first)
+        # Get active sell orders (sorted by price ascending - cheapest first)
         sell_orders = LimitOrder.objects.filter(
             trading_pair=selected_pair,
             side='sell',
             status__in=['pending', 'partial']
-        ).order_by('price', 'created_at')[:20]
+        ).order_by('price', 'created_at')[:ORDER_BOOK_ROWS]
+        shared_orders = list(shared_markets.current_orders(
+            current_network, selected_pair.base_token, selected_pair.quote_token,
+        ))
+        buy_orders = _with_shared_orders(buy_orders, shared_orders, 'buy')
+        sell_orders = _with_shared_orders(sell_orders, shared_orders, 'sell')
         base_live_balance = _get_stored_user_token_balance(
             request.user,
             selected_pair.base_token,
@@ -1293,6 +1312,8 @@ def dex_orderbook(request, pair_slug):
         ) if selected_pair else '0.00000001',
         'buy_orders': buy_orders,
         'sell_orders': sell_orders,
+        'has_shared_orders': any(row['shared'] for row in [*buy_orders, *sell_orders]),
+        'is_sharing': relays.is_configured() and shared_swaps.can_send(current_network),
         'recent_trades': recent_trades,
         'chart_trades': chart_trades,
         'atomic_listings': atomic_listings,
@@ -1665,8 +1686,128 @@ def my_orders(request):
         'market_orders': market_orders,
         'stop_loss_orders': stop_loss_orders,
         'trade_history': trade_history,
+        'shared_trades': SharedMarketTrade.objects.filter(
+            user=request.user, network_mode=current_network,
+        ).order_by('-created_at')[:50],
     }
     return render(request, 'listings/my_orders.html', context)
+
+
+def _local_market(network_mode, base_token, quote_token):
+    return TradingPair.objects.filter(
+        network_mode=network_mode, base_token=base_token, quote_token=quote_token, is_active=True,
+    ).first()
+
+
+def _market_url(network_mode, base_token, quote_token):
+    """Where people here see a market: its order book if this site has it, otherwise the page for other sites' orders."""
+    market = _local_market(network_mode, base_token, quote_token)
+    if market:
+        return reverse('dex_orderbook', args=[market.pair_slug])
+    return reverse('shared_market', args=[TradingPair.build_pair_slug(base_token, quote_token)])
+
+
+@login_required
+def shared_market(request, slug):
+    """A market that only exists on other copies of DeFi Tome."""
+    network_mode = get_current_network_mode()
+    market = next((market for market in shared_markets.markets(network_mode) if market.slug == slug), None)
+    if market is None:
+        messages.info(request, 'Nobody on another site is trading this coin right now.')
+        return redirect('markets')
+    local = _local_market(network_mode, market.base_token, market.quote_token)
+    if local:
+        return redirect('dex_orderbook', pair_slug=local.pair_slug)
+    orders = list(shared_markets.current_orders(network_mode, market.base_token, market.quote_token))
+    return render(request, 'listings/shared_market.html', {
+        'market': market,
+        'sell_orders': sorted((order for order in orders if order.side == 'sell'), key=lambda order: order.price),
+        'buy_orders': sorted(
+            (order for order in orders if order.side == 'buy'), key=lambda order: order.price, reverse=True,
+        ),
+    })
+
+
+def _shared_order_terms(order):
+    """What the person saw. The other site could change its order between the page and the click."""
+    return f'{order.side} {order.base_token} {order.quote_token} {order.price:.8f}'
+
+
+def _shared_order_quantity(order, raw_quantity):
+    try:
+        quantity = normalize_amount_for_asset(
+            raw_quantity, order.base_token, order.network_mode, field_label='amount', strict=True,
+        )
+    except InvalidOperation:
+        raise ValueError('Invalid amount specified.')
+    if quantity > order.quantity:
+        raise ValueError(f'Only {_format_asset_amount(order.quantity)} {order.base_token} of this order is still open.')
+    return quantity
+
+
+@login_required
+@password_required('place this order', recent_ok=True, when=lambda request: 'update' not in request.POST)
+def take_shared_order(request, order_id):
+    """Look at an open order on another copy of DeFi Tome, and fill all or part of it."""
+    from DeFi import shared_swaps
+
+    network_mode = get_current_network_mode()
+    order = get_object_or_404(SharedOrder, pk=order_id, network_mode=network_mode)
+    quantity = order.quantity
+    if request.method == 'POST':
+        try:
+            quantity = _shared_order_quantity(order, request.POST.get('quantity', ''))
+            if 'update' not in request.POST:  # that button only works out the totals again
+                if request.POST.get('terms') != _shared_order_terms(order):
+                    raise ValueError('This order has changed since you opened it. Nothing was sent. Please check it again.')
+                shared_markets.take(request.user, order, quantity)
+                messages.success(request, 'Your half of the trade is signed and on its way to the other site.')
+                return redirect('my_orders')
+        except (ValueError, shared_swaps.SharedSwapError) as exc:
+            messages.error(request, str(exc))
+    return render(request, 'listings/shared_order.html', {
+        'order': order,
+        'terms': _shared_order_terms(order),
+        'quantity': quantity,
+        'quantity_value': _format_asset_amount(quantity),
+        'quantity_max': _format_asset_amount(order.quantity),
+        'quantity_step': format(
+            amount_quantum_for_units(_get_stored_asset_units(order.base_token, network_mode)), 'f',
+        ),
+        'price_value': _format_asset_amount(order.price),
+        'total': order.price * quantity,
+        'market_url': _market_url(network_mode, order.base_token, order.quote_token),
+        'is_open': shared_markets.current_orders(
+            network_mode, order.base_token, order.quote_token,
+        ).filter(pk=order.pk).exists(),
+        'can_take': shared_swaps.can_send(network_mode),
+    })
+
+
+@login_required
+@require_POST
+@password_required('withdraw this trade', recent_ok=True)
+def withdraw_shared_trade(request, trade_id):
+    """Make sure that a trade the other site didn't finish can't be finished later."""
+    from DeFi import shared_swaps
+
+    trade = get_object_or_404(
+        SharedMarketTrade, pk=trade_id, user=request.user, network_mode=get_current_network_mode(),
+    )
+    if not trade.can_withdraw:
+        messages.info(request, 'This trade can no longer be withdrawn.')
+        return redirect('my_orders')
+    try:
+        shared_markets.withdraw(request.user, trade)
+    except shared_swaps.SharedSwapError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, (
+            'The trade is withdrawn. Your coins are on their way back to your own wallet.'
+            if trade.status == SharedMarketTrade.STATUS_WITHDRAWN
+            else 'This trade could no longer happen, so there was nothing to withdraw. Nothing was paid.'
+        ))
+    return redirect('my_orders')
 
 FILL_SETTLED = 'settled'
 FILL_SKIPPED = 'skipped'
@@ -1896,7 +2037,10 @@ def _next_triggered_stop_loss(trading_pair, attempted):
     """Return the next stop-loss order that is due at the latest traded price."""
     orders = StopLossOrder.objects.filter(trading_pair=trading_pair).exclude(pk__in=attempted)
     due = Q(status='triggered')
-    latest = OrderExecution.objects.filter(trading_pair=trading_pair).order_by('-created_at', '-id').first()
+    # People on other sites can pick any order, however far from the market. That says little about the price.
+    latest = OrderExecution.objects.filter(
+        trading_pair=trading_pair, buyer__isnull=False, seller__isnull=False,
+    ).order_by('-created_at', '-id').first()
     if latest is not None:
         due |= Q(status='pending', side='sell', trigger_price__gte=latest.price)
         due |= Q(status='pending', side='buy', trigger_price__lte=latest.price)
@@ -2000,6 +2144,25 @@ def markets_view(request):
         quote_tokens.add(market.quote_token)
         quote_tokens.add(market.base_token)
     quote_tokens = sorted(list(quote_tokens))
+
+    # Markets on other copies of DeFi Tome
+    local_markets = {
+        (market.base_token, market.quote_token): market for market in all_markets if market.is_active
+    }
+    other_markets = []
+    for market in shared_markets.markets(current_network):
+        local = local_markets.get((market.base_token, market.quote_token))
+        if filter_token == 'FAVORITES':
+            is_wanted = local is not None and local.pk in favorite_market_ids
+        else:
+            is_wanted = filter_token in ('ALL', market.base_token, market.quote_token)
+        if is_wanted:
+            other_markets.append({
+                'market': market,
+                'order_count': market.sell_count + market.buy_count,
+                'url': reverse('dex_orderbook', args=[local.pair_slug]) if local
+                else reverse('shared_market', args=[market.slug]),
+            })
     
     context = {
         'markets': markets.order_by('-volume_24h'),
@@ -2009,6 +2172,7 @@ def markets_view(request):
         'current_network': current_network,
         'favorite_market_ids': favorite_market_ids,
         'bitcoin_coins': bitcoin_market.coins(request.user),
+        'other_markets': other_markets,
     }
     return render(request, 'listings/markets.html', context)
 

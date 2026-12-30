@@ -57,6 +57,21 @@
         cursor: pointer;
     }
 
+    a.price-level {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    .other-site {
+        display: inline-block;
+        padding: 0 0.35rem;
+        border: 1px solid var(--app-line-strong);
+        border-radius: var(--app-radius-sm);
+        color: var(--app-text-secondary);
+        font-size: 0.75rem;
+        white-space: nowrap;
+    }
+
     .price-sell {
         color: var(--app-danger);
     }
@@ -238,10 +253,17 @@
             <div class="price-ladder" id="sell-orders">
                 <div class="muted">People selling</div>
                 {% for order in sell_orders %}
+                {% if order.shared %}
+                <a class="price-level" href="{% url 'take_shared_order' order.shared.id %}">
+                    <div class="price-sell">{{ order.price|floatformat:8 }}</div>
+                    <div class="price-amount">{{ order.quantity|floatformat:4 }} <span class="other-site">Other site</span></div>
+                </a>
+                {% else %}
                 <div class="price-level" data-price="{{ order.price }}" onclick="fillPrice({{ order.price }})">
                     <div class="price-sell">{{ order.price|floatformat:8 }}</div>
-                    <div class="price-amount">{{ order.remaining_quantity|floatformat:4 }}{% if order.user_id == request.user.id %} · Yours{% endif %}</div>
+                    <div class="price-amount">{{ order.quantity|floatformat:4 }}{% if order.user_id == request.user.id %} · Yours{% endif %}</div>
                 </div>
+                {% endif %}
                 {% empty %}
                 <div class="price-level"><div class="price-amount">No open sell orders</div></div>
                 {% endfor %}
@@ -249,14 +271,24 @@
             <div class="price-ladder" id="buy-orders">
                 <div class="muted">People buying</div>
                 {% for order in buy_orders %}
+                {% if order.shared %}
+                <a class="price-level" href="{% url 'take_shared_order' order.shared.id %}">
+                    <div class="price-buy">{{ order.price|floatformat:8 }}</div>
+                    <div class="price-amount">{{ order.quantity|floatformat:4 }} <span class="other-site">Other site</span></div>
+                </a>
+                {% else %}
                 <div class="price-level" data-price="{{ order.price }}" onclick="fillPrice({{ order.price }})">
                     <div class="price-buy">{{ order.price|floatformat:8 }}</div>
-                    <div class="price-amount">{{ order.remaining_quantity|floatformat:4 }}{% if order.user_id == request.user.id %} · Yours{% endif %}</div>
+                    <div class="price-amount">{{ order.quantity|floatformat:4 }}{% if order.user_id == request.user.id %} · Yours{% endif %}</div>
                 </div>
+                {% endif %}
                 {% empty %}
                 <div class="price-level"><div class="price-amount">No open buy orders</div></div>
                 {% endfor %}
             </div>
+            {% if has_shared_orders %}
+            <p class="help-text">Orders marked "Other site" were placed on other DeFi Tome sites. You fill those one at a time, by picking them here. Market and limit orders you place only match orders on this site.</p>
+            {% endif %}
             {% if has_bitcoin %}
             <div class="price-ladder" id="bitcoin-offers">
                 <div class="muted">Selling for Bitcoin, each</div>
@@ -366,7 +398,7 @@
                         <span id="limit-available-value">{{ quote_available_balance }}</span>
                     </div>
 
-                    <p class="muted">Placing an order is recorded publicly. You pay the network fee for that, usually about 0.01 EVR. When an order is filled, the buyer pays the fee for the trade.</p>
+                    <p class="muted">Placing an order is recorded publicly. You pay the network fee for that, usually about 0.01 EVR. When an order is filled, the buyer pays the fee for the trade{% if is_sharing %}, or whoever fills it from another site{% endif %}.{% if is_sharing %} Open orders are also shown on other DeFi Tome sites, with your wallet address but not your username.{% endif %}</p>
                     <button type="submit" class="order-btn buy" id="limit-btn">Buy</button>
                 </form>
             </div>

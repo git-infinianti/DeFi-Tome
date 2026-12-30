@@ -34,7 +34,7 @@ from Practice.chain import (
     vault_party,
 )
 from Practice.models import ChainAction
-from Tome.rpc_client import using_network_mode
+from Tome.rpc_client import get_current_network_mode, using_network_mode
 from Wallet.rpc import _spendable_evr_utxos
 
 from .models import OfferHold, SwapOffer
@@ -59,15 +59,24 @@ LIVE_OFFERS = ('pending', 'settling', 'accepted')
 # ---------- Putting something up ----------
 
 def check(user, asset, quantity):
-    """Refuse early when the wallet lacks what an offer needs. Raises PracticeError."""
+    """Refuse early when the wallet lacks what an offer needs. Raises PracticeError.
+
+    What open market orders have promised stays in the wallet for them.
+    """
+    from Listings.models import BalanceLock
     addresses = user_addresses(user)
-    held = balance(addresses, asset)
+
+    def free(coin):
+        promised = BalanceLock.get_total_locked(user, coin, network_mode=get_current_network_mode())
+        return max(Decimal(0), balance(addresses, coin) - (promised or 0))
+
+    held = free(asset)
     if held < quantity:
         raise PracticeError(
-            f'You have {held.normalize():f} {asset} ready to offer. If it just arrived or was just offered, '
-            'wait for the next block, about a minute.'
+            f'You have {held.normalize():f} {asset} ready to offer. What your market orders need is not counted. If it '
+            'just arrived or was just offered, wait for the next block, about a minute.'
         )
-    evr, needed = balance(addresses, EVR), HELD_EVR + FEE_ALLOWANCE
+    evr, needed = free(EVR), HELD_EVR + FEE_ALLOWANCE
     if evr < needed:
         raise PracticeError(
             f'You need {needed} EVR for this and have {evr.normalize():f} EVR. {HELD_EVR} EVR is held with your offer '

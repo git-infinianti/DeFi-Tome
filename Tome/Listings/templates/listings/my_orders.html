@@ -15,6 +15,34 @@
         border-collapse: collapse;
     }
 
+    .shared-trade {
+        padding: 1.25rem 0;
+        border-bottom: 1px solid var(--app-line-strong);
+    }
+
+    .shared-trade:last-child {
+        padding-bottom: 0;
+        border-bottom: 0;
+    }
+
+    .shared-trade-head {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+
+    .shared-trade-head strong {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .shared-trade .alert,
+    .shared-trade form {
+        margin: 0.75rem 0 0;
+    }
+
     @media (max-width: 768px) {
         .order-table {
             font-size: 0.85rem;
@@ -166,6 +194,33 @@
             {% endif %}
         </div>
 
+        {% if shared_trades %}
+        <!-- Orders filled on other copies of DeFi Tome -->
+        <div class="section">
+            <h2 class="section-title">Trades with other DeFi Tome sites</h2>
+            {% for trade in shared_trades %}
+            <div class="shared-trade">
+                <div class="shared-trade-head">
+                    <strong>{% if trade.side == 'buy' %}Buy{% else %}Sell{% endif %} {{ trade.quantity|amount }} {{ trade.base_token }}</strong>
+                    <span class="status-badge status-{% if trade.status == 'completed' %}completed{% elif trade.status == 'asked' %}pending{% elif trade.status == 'failed' %}failed{% endif %}">{{ trade.get_status_display }}</span>
+                </div>
+                <div class="detail-row"><span class="detail-label">Price for one</span><span class="detail-value">{{ trade.price|amount }} {{ trade.quote_token }}</span></div>
+                <div class="detail-row"><span class="detail-label">Total</span><span class="detail-value">{{ trade.total|amount }} {{ trade.quote_token }}</span></div>
+                <div class="detail-row"><span class="detail-label">Started</span><span class="detail-value">{{ trade.created_at|date:"M d, Y H:i" }}</span></div>
+                {% if trade.txid %}<div class="detail-row"><span class="detail-label">Transaction</span><span class="detail-value">{{ trade.txid }}</span></div>{% endif %}
+                {% if trade.error %}<p class="alert alert-warning">{{ trade.error }}</p>{% endif %}
+                {% if trade.can_withdraw %}
+                <form method="post" action="{% url 'withdraw_shared_trade' trade.id %}">
+                    {% csrf_token %}
+                    <p class="help-text">The other site still has your signed half and could finish this trade. Withdrawing sends your own coins back to yourself so that it can't, and costs a network fee.</p>
+                    <button type="submit" class="btn btn-secondary">Withdraw</button>
+                </form>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
         <!-- Past trades -->
         <div class="section">
             <h2 class="section-title">Past trades</h2>
@@ -196,9 +251,9 @@
                             <td>{{ trade.quantity|amount }}</td>
                             <td>
                                 {% if trade.buyer == user %}
-                                {{ trade.seller.username }}
+                                {% if trade.seller %}{{ trade.seller.username }}{% else %}Someone on another DeFi Tome site{% endif %}
                                 {% else %}
-                                {{ trade.buyer.username }}
+                                {% if trade.buyer %}{{ trade.buyer.username }}{% else %}Someone on another DeFi Tome site{% endif %}
                                 {% endif %}
                             </td>
                             <td>{{ trade.created_at|date:"M d, H:i" }}</td>
