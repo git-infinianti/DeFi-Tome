@@ -58,13 +58,30 @@ docker compose -f deploy/compose.yaml exec node-mainnet evrmore-cli -datadir=/da
 ```
 
 Both nodes must sync before their balances and sends are available. Initial mainnet sync
-can take a long time and use much more disk than testnet. If a node stays "connected to no
-other node", check its logs and make sure outbound TCP connections to peers are allowed
-(mainnet port 8820; testnet port 18820); no router port-forwarding is needed for outbound
-sync. Compare the testnet block number with the
-[testnet explorer](https://evr-rpc-testnet.evrmorecoin.org/explorer).
+can take a long time and use much more disk than testnet. To see how far each one is:
 
-The nodes look up peers by themselves, so nothing has to be opened in your router.
+```bash
+docker compose -f deploy/compose.yaml exec site python manage.py site_status --network mainnet
+docker compose -f deploy/compose.yaml exec site python manage.py site_status --network testnet
+```
+
+The nodes connect to public Evrmore nodes by themselves and try again every minute until that
+works, so nothing has to be opened in your router. The addresses they start with are in
+`deploy/node/entrypoint.sh`: Evrmore's own seed servers did not answer on 30 December 2026, so
+it also lists nodes that did. For testnet only one was found. The nodes also use an Evrmore node
+that runs on the same computer outside Docker, if there is one, but do not need it.
+
+If a node stays "connected to no other node", Docker shows it as `unhealthy`. Check its logs and
+make sure outgoing TCP connections are allowed (mainnet port 8820, testnet port 18820). You can
+also name other nodes yourself in `deploy/.env`, separated by commas, and start the site again:
+
+```ini
+MAINNET_PEERS=
+TESTNET_PEERS=
+```
+
+Compare the testnet block number with the
+[testnet explorer](https://evr-rpc-testnet.evrmorecoin.org/explorer).
 
 ## 4. Get test coins
 
