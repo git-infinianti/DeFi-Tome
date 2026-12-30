@@ -1,300 +1,40 @@
-{% extends "site/base.html" %}
-{% load site_tags %}
-{% load market_tags %}
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize site_tags %}
+{% block title %}{{ transaction.title }}{% endblock %}
+{% block page %}
+<div id="transaction"{% if transaction.confirmations < 6 %} data-live="15"{% endif %}>
+<div class="page-head"><div>
+    <h1>{{ transaction.title }}{% for part in transaction.amounts %}{% if not forloop.first %}{% if transaction.kind == 'trade' %} for{% else %},{% endif %}{% elif transaction.kind == 'create' %}:{% endif %} {% coins part.coin part.sats %}{% endfor %}{% if transaction.tail %} {{ transaction.tail }}{% endif %}</h1>
+    <p class="lead">One transaction in the public record: who had less afterwards, and who had more.</p>
+</div></div>
 
-{% block title %}Transaction {{ transaction.txid|default:"Unknown"|slice:":8" }}...{% endblock %}
+{% if transaction.confirmations %}
+<div class="verdict"><strong>It went through {{ transaction.time|ago }}</strong><span>{% if transaction.height is not None %}In <a href="{% look 'block_detail' transaction.height %}">block {{ transaction.height|intcomma }}</a>, {% endif %}{{ transaction.time|unix_time|date:"F j, Y, H:i" }} UTC. {% if transaction.confirmations < 6 %}It has {{ transaction.confirmations }} confirmation{{ transaction.confirmations|pluralize }}. Each new block adds one and makes it harder to undo.{% else %}{{ transaction.confirmations|intcomma }} confirmations, so it is settled.{% endif %}</span></div>
+{% else %}
+<div class="verdict is-waiting"><strong>On its way</strong><span>It was sent, but is not in a block yet. That usually takes about a minute. This page updates by itself.</span></div>
+{% endif %}
 
-{% block styles %}
-<style>
-    .card {
-        padding: 2rem;
-        margin-bottom: 2rem;
-    }
+{% if transaction.inputs_known %}{% include "explorer/_sides.html" %}{% endif %}
+{% if transaction.may_hold_change %}<p class="muted">One of the receivers can be the sender's own new address. Many wallets send their change there, and the record doesn't say which it is.</p>{% endif %}
+{% for tag in transaction.tags %}<p>{% if tag.address %}This is about address {% address tag.address %} and {% else %}This is about {% endif %}<a href="{% look 'explorer_asset_detail' tag.asset %}">{{ tag.asset }}</a>.</p>{% endfor %}
+{% for note in transaction.notes %}<div class="card"><h2>Note in this transaction</h2><p>{{ note }}</p></div>{% endfor %}
 
-    .card-title {
-        font-size: 1.25rem;
-        font-weight: 600;
-        color: var(--app-text);
-        margin-bottom: 1.5rem;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid var(--app-line);
-    }
+<div class="card"><dl class="facts">
+    <div><dt>Network fee</dt><dd>{% if transaction.fee is not None %}{% coins 'EVR' transaction.fee %}{% elif transaction.is_coinbase %}None{% else %}Not known{% endif %}</dd></div>
+    <div><dt>Transaction ID</dt><dd><span class="ref" id="txid">{{ transaction.txid }}</span> <button type="button" class="btn btn-small" data-copy-from="#txid">Copy</button></dd></div>
+</dl></div>
 
-    .detail-grid {
-        display: grid;
-        gap: 1.5rem;
-    }
-
-    .detail-item {
-        display: grid;
-        grid-template-columns: 200px 1fr;
-        gap: 1rem;
-        align-items: start;
-    }
-
-    .detail-label {
-        font-weight: 600;
-        color: var(--app-muted);
-    }
-
-    .detail-value {
-        color: var(--app-text-secondary);
-        word-break: break-all;
-    }
-
-    .detail-value.mono {
-        font-family: var(--app-mono);
-        font-size: 0.9rem;
-        background: var(--app-input);
-        padding: 0.5rem;
-        border-radius: var(--app-radius-sm);
-    }
-
-    .detail-value a {
-        color: var(--app-accent);
-        text-decoration: none;
-    }
-
-    .io-section {
-        margin-top: 1rem;
-    }
-
-    .io-item {
-        padding: 1rem;
-        background: var(--app-input);
-        border: 1px solid var(--app-line);
-        border-radius: var(--app-radius-sm);
-        margin-bottom: 0.75rem;
-    }
-
-    .io-item-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 0.5rem;
-    }
-
-    .io-index {
-        font-weight: 600;
-        color: var(--app-accent);
-    }
-
-    .io-amount {
-        font-weight: 600;
-        color: var(--app-accent);
-    }
-
-    .io-address {
-        font-family: var(--app-mono);
-        font-size: 0.875rem;
-        color: var(--app-muted);
-        margin-top: 0.5rem;
-    }
-
-    .io-scriptpubkey {
-        font-family: var(--app-mono);
-        font-size: 0.75rem;
-        color: var(--app-muted);
-        margin-top: 0.5rem;
-        overflow-x: auto;
-    }
-
-    @media (max-width: 768px) {
-        .detail-item {
-            grid-template-columns: 1fr;
-        }
-    }
-</style>
-{% endblock %}
-
-{% block content %}
-    <div class="container">
-        <div class="breadcrumb">
-            <a href="{% url 'explorer' %}">Explorer</a> / Transaction
-        </div>
-
-        {% if error_message %}
-        <div class="error-message">
-            {{ error_message }}
-        </div>
-        {% else %}
-
-        <div class="page-head">
-            <div>
-                <h1>Transaction</h1>
-                <p class="lead">One entry in the public record, showing where the coins came from and where they went.</p>
-            </div>
-        </div>
-
-        {% if is_sample %}
-        <div class="alert alert-warning"><strong>Sample data.</strong> We couldn't reach the {{ user_network_display }} network, so the numbers below are made up to show what this page looks like. </div>
-        {% endif %}
-
-        <!-- Transaction Details -->
-        <div class="card">
-            <h2 class="card-title">Transaction information</h2>
-            <div class="detail-grid">
-                <div class="detail-item">
-                    <div class="detail-label">Transaction ID</div>
-                    <div class="detail-value mono">{{ transaction.txid }}</div>
-                </div>
-                {% if transaction.hash %}
-                <div class="detail-item">
-                    <div class="detail-label">Hash</div>
-                    <div class="detail-value mono">{{ transaction.hash }}</div>
-                </div>
-                {% endif %}
-                <div class="detail-item">
-                    <div class="detail-label">Confirmations</div>
-                    <div class="detail-value">
-                        <span class="badge">{{ transaction.confirmations }}</span>
-                    </div>
-                </div>
-                {% if transaction.block_height %}
-                <div class="detail-item">
-                    <div class="detail-label">Block height</div>
-                    <div class="detail-value">
-                        <a href="{% url 'block_detail' transaction.block_height %}">
-                            #{{ transaction.block_height }}
-                        </a>
-                    </div>
-                </div>
-                {% endif %}
-                {% if transaction.blockhash %}
-                <div class="detail-item">
-                    <div class="detail-label">Block hash</div>
-                    <div class="detail-value mono">{{ transaction.blockhash }}</div>
-                </div>
-                {% endif %}
-                {% if transaction.time %}
-                <div class="detail-item">
-                    <div class="detail-label">Timestamp</div>
-                    <div class="detail-value">{{ transaction.time|unix_time|date:"M d, Y H:i:s" }}</div>
-                </div>
-                {% endif %}
-                <div class="detail-item">
-                    <div class="detail-label">Size</div>
-                    <div class="detail-value">{{ transaction.size }} bytes</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Version</div>
-                    <div class="detail-value">{{ transaction.version }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Lock time</div>
-                    <div class="detail-value">{{ transaction.locktime }}</div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Inputs -->
-        <div class="card">
-            <h2 class="card-title">Inputs ({{ transaction.vin|length }})</h2>
-            {% if transaction.vin %}
-            <div class="io-section">
-                {% for vin in transaction.vin %}
-                <div class="io-item">
-                    <div class="io-item-header">
-                        <span class="io-index">Input #{{ forloop.counter0 }}</span>
-                    </div>
-                    {% if vin.coinbase %}
-                        <div style="color: var(--app-muted); font-style: italic">Coinbase (Newly Generated Coins)</div>
-                        <div class="io-scriptpubkey">{{ vin.coinbase }}</div>
-                    {% else %}
-                        {% if vin.txid %}
-                        <div style="margin-top: 0.5rem">
-                            <span style="color: var(--app-muted)">Previous TX:</span> 
-                            <a href="{% url 'transaction_detail' vin.txid %}{% if network %}?network={{ network }}{% endif %}" style="font-family: var(--app-mono); font-size: 0.875rem">
-                                {{ vin.txid }}
-                            </a>
-                        </div>
-                        {% endif %}
-                        {% if vin.vout is not None %}
-                        <div style="margin-top: 0.5rem; color: var(--app-muted)">
-                            Output Index: {{ vin.vout }}
-                        </div>
-                        {% endif %}
-                        {% if vin.scriptSig %}
-                        <div class="io-scriptpubkey">
-                            <div style="color: var(--app-muted); margin-bottom: 0.25rem">Script Sig:</div>
-                            {{ vin.scriptSig.hex|default:"N/A" }}
-                        </div>
-                        {% endif %}
-                    {% endif %}
-                    {% if vin.sequence %}
-                    <div style="margin-top: 0.5rem; color: var(--app-muted); font-size: 0.875rem">
-                        Sequence: {{ vin.sequence }}
-                    </div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            </div>
-            {% else %}
-            <p style="color: var(--app-muted)">No inputs</p>
-            {% endif %}
-        </div>
-
-        <!-- Outputs -->
-        <div class="card">
-            <h2 class="card-title">Outputs ({{ transaction.vout|length }})</h2>
-            {% if transaction.output_summary %}
-            <div style="margin-bottom: 1rem; display: grid; gap: 0.5rem; color: var(--app-text-secondary)">
-                <div><strong>Total EVR out:</strong> {{ transaction.output_summary.evr_total_display }} EVR</div>
-                <div><strong>Asset outputs:</strong> {{ transaction.output_summary.asset_output_count }}{% if transaction.output_summary.asset_name_count %} across {{ transaction.output_summary.asset_name_count }} asset{{ transaction.output_summary.asset_name_count|pluralize }}{% endif %}</div>
-            </div>
-            {% endif %}
-            {% if transaction.vout_display %}
-            <div class="io-section">
-                {% for vout in transaction.vout_display %}
-                <div class="io-item">
-                    <div class="io-item-header">
-                        <span class="io-index">Output #{{ vout.index }}</span>
-                        <span class="io-amount">{{ vout.evr_value_display|default:"0.00000000" }} EVR</span>
-                    </div>
-                    {% if vout.primary_address %}
-                    <div class="io-address">
-                        Address: {{ vout.primary_address }}
-                    </div>
-                    {% else %}
-                    <div class="io-address">
-                        Address: N/A
-                    </div>
-                    {% endif %}
-
-                    {% if vout.addresses|length > 1 %}
-                    <div class="io-address">Additional addresses: {{ vout.addresses|slice:"1:"|join:", " }}</div>
-                    {% endif %}
-
-                    <div style="margin-top: 0.5rem; color: var(--app-muted); font-size: 0.875rem">
-                        Type: {{ vout.output_type }}
-                    </div>
-
-                    {% if vout.asset_name %}
-                    <div style="margin-top: 0.5rem; font-size: 0.9rem">
-                        Asset: <a href="{% url 'explorer_asset_detail' vout.asset_name %}" title="{{ vout.asset_name|asset_tooltip }}">{{ vout.asset_name|market_symbol }}</a>{% if vout.asset_amount_display %} ({{ vout.asset_amount_display }}){% endif %}
-                    </div>
-                    {% if vout.asset_message %}
-                    <div class="io-scriptpubkey">
-                        <div style="color: var(--app-muted); margin-bottom: 0.25rem">Asset Message:</div>
-                        {{ vout.asset_message }}
-                    </div>
-                    {% endif %}
-                    {% endif %}
-
-                    {% if vout.script_hex %}
-                    <div class="io-scriptpubkey">
-                        <div style="color: var(--app-muted); margin-bottom: 0.25rem">Script Pub Key:</div>
-                        {{ vout.script_hex }}
-                    </div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            </div>
-            {% else %}
-            <p style="color: var(--app-muted)">No outputs</p>
-            {% endif %}
-        </div>
-
-        {% endif %}
-    </div>
+<details class="explain"><summary>Technical details</summary><div>
+    {% include "explorer/_parts.html" %}
+    <dl class="facts">
+        <div><dt>Confirmations</dt><dd>{{ transaction.confirmations|intcomma }}</dd></div>
+        {% if transaction.block_hash %}<div><dt>Block fingerprint</dt><dd class="ref">{{ transaction.block_hash }}</dd></div>{% endif %}
+        <div><dt>Size</dt><dd>{{ transaction.size|intcomma }} bytes</dd></div>
+        {% if transaction.fee_rate %}<div><dt>Fee per byte</dt><dd>{{ transaction.fee_rate|floatformat:0|intcomma }} hundred-millionths of an EVR</dd></div>{% endif %}
+        <div><dt>Version</dt><dd>{{ transaction.version }}</dd></div>
+        <div><dt>Lock time</dt><dd>{{ transaction.locktime }}</dd></div>
+    </dl>
+    <p><a href="{% look 'explorer_api_transaction' transaction.txid %}">These details as data (JSON)</a></p>
+</div></details>
+</div>
 {% endblock %}

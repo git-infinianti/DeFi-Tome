@@ -1,242 +1,33 @@
-{% extends "site/base.html" %}
-{% load site_tags %}
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize site_tags %}
+{% block title %}Block {{ block_info.height|intcomma }}{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Block {{ block_info.height|intcomma }}</h1>
+    <p class="lead">Added {{ block_info.time|ago }}, on {{ block_info.time|unix_time|date:"F j, Y" }} at {{ block_info.time|unix_time|date:"H:i:s" }} UTC, with {{ block_info.tx_count|intcomma }} transaction{{ block_info.tx_count|pluralize }}.</p>
+</div><div class="actions">
+    {% if block_info.height > 0 %}<a class="btn" href="{% look 'block_detail' block_info.height|add:'-1' %}">Older block</a>{% endif %}
+    {% if has_next_block %}<a class="btn" href="{% look 'block_detail' block_info.height|add:'1' %}">Newer block</a>{% endif %}
+</div></div>
 
-{% block title %}Block #{{ block_info.height|default:"Unknown" }}{% endblock %}
+<h2>Transactions in this block</h2>
+{% include "explorer/_transactions.html" %}
+{% include "explorer/_pager.html" %}
 
-{% block styles %}
-<style>
-    .block-navigation {
-        display: flex;
-        gap: 1rem;
-        margin-bottom: 2rem;
-    }
-
-    .card {
-        padding: 2rem;
-        margin-bottom: 2rem;
-    }
-
-    .card-title {
-        font-size: 1.25rem;
-        font-weight: 600;
-        color: var(--app-text);
-        margin-bottom: 1.5rem;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid var(--app-line);
-    }
-
-    .detail-grid {
-        display: grid;
-        gap: 1.5rem;
-    }
-
-    .detail-item {
-        display: grid;
-        grid-template-columns: 200px 1fr;
-        gap: 1rem;
-        align-items: start;
-    }
-
-    .detail-label {
-        font-weight: 600;
-        color: var(--app-muted);
-    }
-
-    .detail-value {
-        color: var(--app-text-secondary);
-        word-break: break-all;
-    }
-
-    .detail-value.mono {
-        font-family: var(--app-mono);
-        font-size: 0.9rem;
-        background: var(--app-input);
-        padding: 0.5rem;
-        border-radius: var(--app-radius-sm);
-    }
-
-    .detail-value a {
-        color: var(--app-accent);
-        text-decoration: none;
-    }
-
-    .transactions-list {
-        margin-top: 1rem;
-    }
-
-    .transaction-item {
-        padding: 1rem;
-        border: 1px solid var(--app-line);
-        border-radius: var(--app-radius-sm);
-        margin-bottom: 0.75rem;
-    }
-
-    .tx-hash {
-        font-family: var(--app-mono);
-        font-size: 0.9rem;
-        color: var(--app-accent);
-        word-break: break-all;
-        text-decoration: none;
-    }
-
-    .tx-meta {
-        display: flex;
-        gap: 1rem;
-        margin-top: 0.5rem;
-        font-size: 0.875rem;
-        color: var(--app-muted);
-    }
-
-    @media (max-width: 768px) {
-        .detail-item {
-            grid-template-columns: 1fr;
-        }
-    }
-</style>
-{% endblock %}
-
-{% block content %}
-    <div class="container">
-        <div class="breadcrumb">
-            <a href="{% url 'explorer' %}">Explorer</a> / Block #{{ block_info.height|default:"Unknown" }}
-        </div>
-
-        {% if error_message %}
-        <div class="error-message">
-            {{ error_message }}
-        </div>
-        {% else %}
-
-        <div class="page-head">
-            <div>
-                <h1>Block #{{ block_info.height }}</h1>
-                <p class="lead">A block is one page of the public record. It holds a batch of transactions that were confirmed together.</p>
-            </div>
-        </div>
-
-        {% if is_sample %}
-        <div class="alert alert-warning"><strong>Sample data.</strong> We couldn't reach the {{ user_network_display }} network, so the numbers below are made up to show what this page looks like. </div>
-        {% endif %}
-
-        <!-- Block Navigation -->
-        <div class="block-navigation">
-            {% if block_info.previousblockhash %}
-                <a href="{% url 'block_detail' height=block_info.height|add:'-1' %}" class="nav-button">
-                    ← Previous block
-                </a>
-            {% else %}
-                <span class="nav-button disabled">← Previous block</span>
-            {% endif %}
-
-            {% if block_info.nextblockhash %}
-                <a href="{% url 'block_detail' height=block_info.height|add:'1' %}" class="nav-button">
-                    Next block →
-                </a>
-            {% else %}
-                <span class="nav-button disabled">Next block →</span>
-            {% endif %}
-        </div>
-
-        <!-- Block Details -->
-        <div class="card">
-            <h2 class="card-title">Block information</h2>
-            <div class="detail-grid">
-                <div class="detail-item">
-                    <div class="detail-label">Height</div>
-                    <div class="detail-value">{{ block_info.height }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Hash</div>
-                    <div class="detail-value mono">{{ block_info.hash }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Confirmations</div>
-                    <div class="detail-value">
-                        <span class="badge">{{ block_info.confirmations }}</span>
-                    </div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Timestamp</div>
-                    <div class="detail-value">{{ block_info.time|unix_time|date:"M d, Y H:i:s" }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Size</div>
-                    <div class="detail-value">{{ block_info.size|filesizeformat }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Version</div>
-                    <div class="detail-value">{{ block_info.version }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Merkle root</div>
-                    <div class="detail-value mono">{{ block_info.merkleroot }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Nonce</div>
-                    <div class="detail-value">{{ block_info.nonce }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Bits</div>
-                    <div class="detail-value mono">{{ block_info.bits }}</div>
-                </div>
-                <div class="detail-item">
-                    <div class="detail-label">Difficulty</div>
-                    <div class="detail-value">{{ block_info.difficulty|floatformat:8 }}</div>
-                </div>
-                {% if block_info.previousblockhash %}
-                <div class="detail-item">
-                    <div class="detail-label">Previous block</div>
-                    <div class="detail-value">
-                        <a href="{% url 'block_detail' height=block_info.height|add:'-1' %}">
-                            {{ block_info.previousblockhash }}
-                        </a>
-                    </div>
-                </div>
-                {% endif %}
-                {% if block_info.nextblockhash %}
-                <div class="detail-item">
-                    <div class="detail-label">Next block</div>
-                    <div class="detail-value">
-                        <a href="{% url 'block_detail' height=block_info.height|add:'1' %}">
-                            {{ block_info.nextblockhash }}
-                        </a>
-                    </div>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-
-        <!-- Transactions -->
-        <div class="card">
-            <h2 class="card-title">Transactions ({{ block_info.tx_count }})</h2>
-            {% if transactions %}
-            <div class="transactions-list">
-                {% for tx in transactions %}
-                <div class="transaction-item">
-                    <a href="{% url 'transaction_detail' tx.txid %}" class="tx-hash">
-                        {{ tx.txid }}
-                    </a>
-                    {% if tx.size %}
-                    <div class="tx-meta">
-                        <span>Size: {{ tx.size }} bytes</span>
-                        {% if tx.vin_count %}<span>Inputs: {{ tx.vin_count }}</span>{% endif %}
-                        {% if tx.vout_count %}<span>Outputs: {{ tx.vout_count }}</span>{% endif %}
-                    </div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-
-                {% if block_info.tx_count > 20 %}
-                <p style="text-align: center; color: var(--app-muted); margin-top: 1rem">
-                    Showing first 20 of {{ block_info.tx_count }} transactions
-                </p>
-                {% endif %}
-            </div>
-            {% else %}
-            <p style="color: var(--app-muted)">No transaction details available</p>
-            {% endif %}
-        </div>
-
-        {% endif %}
-    </div>
+<details class="explain"><summary>Technical details</summary><div>
+    <dl class="facts">
+        <div><dt>Fingerprint (hash)</dt><dd class="ref">{{ block_info.hash }}</dd></div>
+        <div><dt>Confirmations</dt><dd>{{ block_info.confirmations|intcomma }}<small class="muted">This block and those added after it.</small></dd></div>
+        <div><dt>Size</dt><dd>{{ block_info.size|intcomma }} bytes</dd></div>
+        <div><dt>Difficulty</dt><dd>{{ block_info.difficulty|difficulty }}</dd></div>
+        <div><dt>Bits</dt><dd class="ref">{{ block_info.bits }}</dd></div>
+        <div><dt>Nonce</dt><dd>{% if block_info.nonce64 %}{{ block_info.nonce64 }}{% else %}{{ block_info.nonce }}{% endif %}</dd></div>
+        {% if block_info.mixhash %}<div><dt>Mix hash</dt><dd class="ref">{{ block_info.mixhash }}</dd></div>{% endif %}
+        <div><dt>Merkle root</dt><dd class="ref">{{ block_info.merkleroot }}</dd></div>
+        <div><dt>Version</dt><dd>{{ block_info.version }}</dd></div>
+        {% if block_info.previousblockhash %}<div><dt>Block before</dt><dd class="ref">{{ block_info.previousblockhash }}</dd></div>{% endif %}
+        {% if block_info.nextblockhash %}<div><dt>Block after</dt><dd class="ref">{{ block_info.nextblockhash }}</dd></div>{% endif %}
+    </dl>
+    <p><a href="{% look 'explorer_api_block' block_info.height %}">These details as data (JSON)</a></p>
+</div></details>
 {% endblock %}

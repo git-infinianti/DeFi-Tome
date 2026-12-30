@@ -54,7 +54,7 @@ class AnnouncementTestCase(TestCase):
         patch.object(services, 'signed_transaction_id', return_value=TXID).start()
         self.submit = patch.object(services, 'submit_signed_transaction', return_value=TXID).start()
         self.asset_data = patch(
-            'Explorer.views._rpc_call', return_value={'amount': 1, 'units': 0, 'reissuable': 0},
+            'Explorer.chain.rpc_call', return_value={'amount': 1, 'units': 0, 'reissuable': 0},
         ).start()
         patch('Tome.rpc_client.get_current_network_mode', return_value='testnet').start()
         self.addCleanup(patch.stopall)

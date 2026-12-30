@@ -1,234 +1,57 @@
-{% extends "site/base.html" %}
-{% load site_tags %}
-
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize %}
 {% block title %}Blockchain Explorer{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Blockchain Explorer</h1>
+    <p class="lead">Every payment and every asset on Evrmore is written down in one public record. Here you can look anything up in it.</p>
+</div></div>
+{% include "explorer/_search.html" %}
 
-{% block styles %}
-<style>
-    .search-container {
-        margin-bottom: 1.5rem;
-    }
-
-    .search-form {
-        display: flex;
-        gap: 0.6rem;
-    }
-
-    .search-input {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .stats-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-        gap: 1.5rem;
-        margin-bottom: 3rem;
-    }
-
-    .stat-card {
-        padding: 1.5rem;
-    }
-
-    .stat-label {
-        font-size: 0.875rem;
-        color: var(--app-muted);
-        margin-bottom: 0.5rem;
-    }
-
-    .stat-value {
-        font-size: 1.5rem;
-        font-weight: 600;
-    }
-
-    .stat-value.large {
-        font-size: 1.25rem;
-        word-break: break-all;
-        font-family: var(--app-mono);
-    }
-
-    .blocks-table {
-        overflow: hidden;
-        margin-bottom: 2rem;
-    }
-
-    .block-link {
-        color: var(--app-accent);
-        text-decoration: none;
-        font-weight: 600;
-    }
-
-    .hash-value {
-        font-family: var(--app-mono);
-        font-size: 0.875rem;
-        color: var(--app-muted);
-        max-width: 200px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    @media (max-width: 768px) {
-        .stats-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .blocks-table {
-            overflow-x: auto;
-        }
-
-        .hash-value {
-            max-width: 100px;
-        }
-    }
-</style>
-{% endblock %}
-
-{% block content %}
-    <div class="container">
-        <div class="page-head">
-            <div>
-                <h1>Blockchain Explorer</h1>
-                <p class="lead">View recent blocks on the blockchain, or look up a payment to check that it went through.</p>
-            </div>
-        </div>
-        <details class="explain">
-            <summary>What am I looking at?</summary>
-            <div><p>The blockchain is a public record of every payment and trade on the {{ user_network_display }} network. New entries are grouped into blocks, and a new block is added about once a minute. The more confirmations a block has, the more blocks have been added after it, and the harder it is to change.</p></div>
-        </details>
-
-        {% if not is_live %}
-        <div class="alert alert-warning"><strong>Sample data.</strong> The blocks and numbers below are made up to show what this page looks like. <span id="live-status" role="status">Loading live data from {{ user_network_display }}. The page updates by itself when it arrives.</span></div>
-        {% endif %}
-
-        <!-- Search Bar -->
-        <div class="search-container">
-            <form class="search-form" method="get" action="{% url 'explorer' %}">
-                <input 
-                    type="text" 
-                    name="search" 
-                    class="search-input" 
-                    placeholder="Block number or transaction ID" aria-label="Search by block number or transaction ID"
-                    autocomplete="off"
-                />
-                <button type="submit" class="search-button">Search</button>
-            </form>
-        </div>
-
-        {% if error_message %}
-        <div class="error-message">
-            {{ error_message }}
-        </div>
-        {% endif %}
-
-        {% if network_stats %}
-        <!-- Network Statistics -->
-        <div class="stats-grid">
-            <div class="stat-card">
-                <div class="stat-label">Blocks so far</div>
-                <div class="stat-value">{{ network_stats.block_height|default:"N/A" }}</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Network computing power</div>
-                <div class="stat-value">{{ network_stats.hashrate|floatformat:2|default:"N/A" }} H/s</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Mining difficulty</div>
-                <div class="stat-value">{{ network_stats.difficulty|floatformat:2|default:"N/A" }}</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Network</div>
-                <div class="stat-value">{{ user_network_display }}</div>
-            </div>
-        </div>
-        {% endif %}
-
-        <!-- Recent Blocks -->
-        {% if blocks %}
-        <div class="section-header">
-            <h2 class="section-title">Recent blocks</h2>
-            <span class="badge badge-primary">Page {{ page }}</span>
-        </div>
-
-        <div class="blocks-table">
-            <table>
-                <thead>
-                    <tr>
-                        <th>Height</th>
-                        <th>Fingerprint (hash)</th>
-                        <th>Time (UTC)</th>
-                        <th>Transactions</th>
-                        <th>Size</th>
-                        <th>Confirmations</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for block in blocks %}
-                    <tr>
-                        <td>
-                            <a href="{% url 'block_detail' block.height %}" class="block-link">
-                                #{{ block.height }}
-                            </a>
-                        </td>
-                        <td>
-                            <a href="{% url 'block_detail' block.height %}" class="hash-value" title="{{ block.hash }}">
-                                {{ block.hash }}
-                            </a>
-                        </td>
-                        <td>{{ block.time|unix_time|date:"M j, Y H:i" }}</td>
-                        <td>
-                            <span class="badge badge-success">{{ block.tx_count }}</span>
-                        </td>
-                        <td>{{ block.size|filesizeformat }}</td>
-                        <td>{{ block.confirmations|default:"0" }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-
-        <!-- Pagination Controls -->
-        <div class="pagination-controls">
-            {% if has_prev %}
-                <a href="?page={{ page|add:'-1' }}" class="pagination-arrow" title="Previous Page (Newer Blocks)" aria-label="Go to previous page with newer blocks">↑</a>
-            {% else %}
-                <span class="pagination-arrow disabled" role="button" aria-disabled="true" aria-label="No previous page available">↑</span>
-            {% endif %}
-
-            <span class="pagination-info">Page {{ page }}</span>
-
-            {% if has_next %}
-                <a href="?page={{ page|add:'1' }}" class="pagination-arrow" title="Next Page (Older Blocks)" aria-label="Go to next page with older blocks">↓</a>
-            {% else %}
-                <span class="pagination-arrow disabled" role="button" aria-disabled="true" aria-label="No more blocks available">↓</span>
-            {% endif %}
-        </div>
-        {% else %}
-        <div class="no-blocks">
-            <p>No blocks available</p>
-        </div>
-        {% endif %}
-    </div>
-    {% if not is_live %}
-    <script>
-        (() => {
-            // A reload normally finds the data that was just loaded. If it does not, wait
-            // before the next reload, so that the page never reloads in a loop.
-            const reloadKey = 'explorer-reload:{{ user_network_mode }}:{{ page }}';
-            const wait = Number(sessionStorage.getItem(reloadKey)) + 15000 - Date.now();
-            const load = () => fetch('{{ refresh_url|escapejs }}', {headers: {'Accept': 'application/json'}})
-                .then((response) => response.ok ? response.json() : Promise.reject())
-                .then((data) => {
-                    if (!data.success) return Promise.reject();
-                    sessionStorage.setItem(reloadKey, Date.now());
-                    location.reload();
-                })
-                .catch(() => {
-                    document.getElementById('live-status').textContent =
-                        "This site's {{ user_network_display }} node did not answer. Reload the page to try again.";
-                });
-            setTimeout(load, Math.max(0, wait));
-        })();
-    </script>
+<div id="overview" data-live="20">
+    {% if status.behind > 5 %}
+    <div class="verdict is-waiting"><strong>This site's node is still catching up</strong><span>It has {{ status.behind|intcomma }} blocks to go, so the newest payments don't show yet.</span></div>
+    {% elif is_quiet %}
+    <div class="verdict is-waiting"><strong>No new block for a while</strong><span>The last one was added {{ blocks.0.time|ago }}. This site's node may have lost its connection, so the newest payments may not show.</span></div>
+    {% else %}
+    <div class="verdict"><strong>{{ shown_network }} is up to date</strong><span>The last block was added {{ blocks.0.time|ago }}.{% if waiting_count %} <a href="{% look 'explorer_waiting' %}">{{ waiting_count|intcomma }} payment{{ waiting_count|pluralize }}</a> waiting for the next one.{% endif %}</span></div>
     {% endif %}
+
+    {% if own_rows %}
+    <div class="section-head"><h2>Your latest payments</h2><a href="{% url 'wallet_transactions' %}">All of yours</a></div>
+    {% include "explorer/_changes.html" with rows=own_rows %}
+    {% endif %}
+
+    <div class="section-head"><h2>Latest payments by everyone</h2></div>
+    {% if transactions %}{% include "explorer/_transactions.html" %}{% else %}<p class="muted">Nobody has paid anyone in the last blocks.</p>{% endif %}
+
+    <div class="explorer-columns">
+        <section>
+            <div class="section-head"><h2>Newest assets</h2><a href="{% look 'explorer_assets' %}">All{% if asset_count %} {{ asset_count|intcomma }}{% endif %} assets</a></div>
+            <ul class="moves">
+                {% for asset in newest_assets %}
+                <li><span class="what"><a href="{% look 'explorer_asset_detail' asset.name %}">{{ asset.name }}</a></span><span class="when">{{ asset.sats|sats }} made</span><span class="who">{% with asset.name|kind as sort %}{{ sort.label }}{% endwith %}</span></li>
+                {% empty %}<li class="muted">No assets to show yet.</li>{% endfor %}
+            </ul>
+        </section>
+        <section>
+            <div class="section-head"><h2>Newest blocks</h2><a href="{% look 'explorer_blocks' %}">All blocks</a></div>
+            <ul class="moves">
+                {% for item in blocks %}
+                <li><span class="what"><a href="{% look 'block_detail' item.height %}">Block {{ item.height|intcomma }}</a></span><span class="when">{{ item.time|ago }}</span><span class="who">{{ item.tx_count }} transaction{{ item.tx_count|pluralize }}</span></li>
+                {% endfor %}
+            </ul>
+        </section>
+    </div>
+</div>
+
+<details class="explain">
+    <summary>What do these words mean?</summary>
+    <div>
+        <p><strong>Transaction:</strong> one payment or change, such as sending coins or making an asset.</p>
+        <p><strong>Block:</strong> a page of the record. About once a minute a new one is added with the latest transactions. Once a payment is in a block, it went through.</p>
+        <p><strong>Address:</strong> where coins are held, like an account number. Addresses are public, but not who they belong to.</p>
+        <p><strong>Asset:</strong> a coin or an item that someone made on Evrmore. EVR is the coin of the network itself.</p>
+    </div>
+</details>
 {% endblock %}

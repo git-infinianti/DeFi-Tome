@@ -15,7 +15,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from DeFi.models import SwapFundingLock
+from DeFi import holds
+from DeFi.models import OfferHold, SwapFundingLock
 from Practice.chain import PracticeError, balance, user_addresses, user_party
 from Tome.rpc_client import NETWORK_MAINNET, BroadcastBlockedError, assert_broadcast_allowed, get_current_network_mode
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
@@ -28,8 +29,10 @@ from .steps import FREE, advance, new_lease, save
 logger = logging.getLogger(__name__)
 
 EVR_BUNDLE = Decimal('1')
+# Between two people on this site. It pays for collecting, and what is left returns to the held offer.
+LOCAL_BUNDLE = Decimal('0.5')
 # What sending the asset costs at most, on top of the EVR that goes along.
-FEE_ALLOWANCE = Decimal('0.2')
+FEE_ALLOWANCE = chain.FEE_ALLOWANCE
 INVOICE_SECONDS = 300
 # Bitcoin blocks for which the payment can be held. About ten hours.
 HOLD_BLOCKS = 60
@@ -68,7 +71,7 @@ def _holding(user, asset):
     except PracticeError as exc:
         raise LightningError(str(exc)) from exc
     promised = LightningSale.objects.here().filter(
-        listing__seller=user, asset_name=asset, status=LightningSale.WAITING,
+        listing__seller=user, listing__hold=None, asset_name=asset, status=LightningSale.WAITING,
     ).aggregate(total=Sum('quantity'))['total'] or 0
     locked = SwapFundingLock.objects.filter(
         user=user, token_symbol=asset, status='locked', swap_offer__network_mode=get_current_network_mode(),
@@ -76,19 +79,36 @@ def _holding(user, asset):
     return max(0, int(held - promised - locked))
 
 
-def _check_evr(user):
-    unpaid = LightningSale.objects.here().filter(listing__seller=user, status=LightningSale.WAITING).count()
-    needed = (EVR_BUNDLE + FEE_ALLOWANCE) * (unpaid + 1)
+def _left(listing):
+    """What a listing can still sell: what waits at its address, without what unpaid orders already need."""
+    if listing.hold is None:
+        return _holding(listing.seller, listing.asset_name)
+    if listing.hold.status != OfferHold.OPEN:
+        return 0
     try:
-        held = balance(user_addresses(user), 'EVR')
+        held = holds.held(listing.hold, listing.asset_name)
     except PracticeError as exc:
         raise LightningError(str(exc)) from exc
-    if held < needed:
-        raise LightningError(f'The seller needs {needed} EVR to send this and has {held.normalize():f} EVR.')
+    promised = listing.sales.filter(status=LightningSale.WAITING).aggregate(total=Sum('quantity'))['total'] or 0
+    return max(0, int(held - promised))
+
+
+def _check_evr(listing, bundle):
+    """Each sale takes some EVR along: first what is held with the offer, then from the seller's wallet."""
+    unpaid = LightningSale.objects.here().filter(listing__seller=listing.seller, status=LightningSale.WAITING)
+    needed = sum((sale.evr_bundle + FEE_ALLOWANCE for sale in unpaid), bundle + FEE_ALLOWANCE)
+    try:
+        ready = balance(user_addresses(listing.seller), 'EVR')
+        if listing.hold:
+            ready += holds.held(listing.hold, 'EVR')
+    except PracticeError as exc:
+        raise LightningError(str(exc)) from exc
+    if ready < needed:
+        raise LightningError(f'The seller needs {needed} EVR to send this and has {ready.normalize():f} EVR.')
 
 
 def _left_key(listing):
-    return f'lightning-left-{listing.network_mode}-{listing.seller_id}-{listing.asset_name.encode().hex()}'
+    return f'lightning-left-{listing.pk}'
 
 
 def known_left(listing):
@@ -103,7 +123,7 @@ def sellable(listing):
     key = _left_key(listing)
     left = cache.get(key)
     if left is None:
-        left = _holding(listing.seller, listing.asset_name)
+        left = _left(listing)
         cache.set(key, left, BALANCE_CACHE_SECONDS)
     return left
 
@@ -139,22 +159,25 @@ def _check_room(node, sats):
         raise LightningError('This site cannot receive that much bitcoin right now. Try a smaller number, or later.')
 
 
-def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, note='', is_shared=False):
+def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, note='', is_shared=False, total=None):
+    """Put total of an asset up for sale. They and some EVR move from the seller's wallet to an address of the site."""
+    total = max_quantity if total is None else total
     asset = chain.check_asset_name(asset_name, shared=is_shared)
     _whole(price_sats, 'The price')
     _whole(min_quantity, 'The smallest quantity')
     _whole(max_quantity, 'The largest quantity')
     if min_quantity > max_quantity:
         raise LightningError('The smallest quantity cannot be more than the largest.')
-    if '#' in asset and max_quantity != 1:
+    if _whole(total, 'The number for sale') < max_quantity:
+        raise LightningError('One sale cannot be larger than the number you put up for sale.')
+    if '#' in asset and total != 1:
         raise LightningError('There is only one of this item, so the quantity must be 1.')
     assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     chain.asset_units(asset)
     chain.check_spent_index(user_addresses(user), asset)
     held = _holding(user, asset)
-    if held < max_quantity:
-        raise LightningError(f'You have {held} {asset} to sell. Choose a largest quantity up to that.')
-    _check_evr(user)
+    if held < total:
+        raise LightningError(f'You have {held} {asset} to sell. Choose a number up to that.')
     node = _sellers_node(user)
     lnd.check_node(node)
     listing = LightningListing(
@@ -162,7 +185,19 @@ def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, not
         evr_bundle=EVR_BUNDLE, upkeep_percent=earnings.upkeep_percent(user, node), note=note.strip()[:280], is_shared=is_shared, nostr_key=nostr.new_key(), **_new_offer(),
     )
     price(listing, max_quantity)  # refuses a total that is too large
-    listing.save()
+    try:
+        holds.check(user, asset, total)
+        with transaction.atomic():
+            listing.hold = holds.new_hold(user, asset, Decimal(total))
+            listing.save()
+        try:
+            holds.deposit(listing.hold)
+        except PracticeError:
+            # Nothing was sent, and nobody has seen this listing yet.
+            listing.delete()
+            raise
+    except PracticeError as exc:
+        raise LightningError(str(exc)) from exc
     return listing
 
 
@@ -178,11 +213,12 @@ def _end_if_sold_out(listing):
     if not listing.is_active or listing.sales.filter(status__in=LightningSale.OPEN_STATUSES).exists():
         return
     try:
-        left = _holding(listing.seller, listing.asset_name)
+        left = _left(listing)
     except LightningError:
         return
     if left < listing.min_quantity:
         end_listing(listing, 'Sold out')
+        holds.try_step(listing.hold)
 
 
 # ---------- Taking an order ----------
@@ -192,7 +228,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
 
     order: what offers.parse_request returns. It may come from a stranger.
     """
-    listing = LightningListing.objects.select_related('seller').get(pk=listing.pk)
+    listing = LightningListing.objects.select_related('seller', 'hold__vault').get(pk=listing.pk)
     known = LightningSale.objects.filter(payment_hash=order['hash']).first()
     if known:
         # The same order again, because the answer got lost. It must not become a second sale.
@@ -226,9 +262,11 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
         raise LightningError('Pay for your other orders first.')
     if unpaid.count() >= MAX_UNPAID_PER_LISTING:
         raise LightningError('Several people are buying this right now. Try again in a few minutes.')
-    if _holding(listing.seller, listing.asset_name) < quantity:
+    if _left(listing) < quantity:
         raise LightningError('There are not that many left right now.')
-    _check_evr(listing.seller)
+    # A buyer from another app keeps the EVR that comes along, as that offer says. Here it returns to the offer.
+    bundle = LOCAL_BUNDLE if listing.hold and not buyer_nostr_pubkey else listing.evr_bundle
+    _check_evr(listing, bundle)
     sats = price(listing, quantity)
     node = _sellers_node(listing.seller)
     lnd.check_node(node)
@@ -243,7 +281,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
             ).update(**_new_offer(), published_at=None, updated_at=timezone.now()):
                 raise LightningError('Someone else was just ahead of you. Look again and retry.')
             sale = LightningSale.objects.create(
-                network_mode=listing.network_mode, listing=listing, quantity=quantity, sats=sats, evr_bundle=listing.evr_bundle,
+                network_mode=listing.network_mode, listing=listing, quantity=quantity, sats=sats, evr_bundle=bundle,
                 asset_name=listing.asset_name, offer_id=order['offer_id'], payment_hash=order['hash'],
                 buyer_pubkey=order['pubkey'], refund_pubkey=refund_pubkey, refund_key=listing.refund_key,
                 timelock=order['timelock'], lock_address=address, buyer_nostr_pubkey=buyer_nostr_pubkey,
@@ -402,6 +440,7 @@ def _lock_asset(sale, invoice):
         assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
         built = chain.build_funding(
             sale.listing.seller, sale.lock_address, sale.asset_name, sale.quantity, sale.evr_bundle,
+            hold=sale.listing.hold,
         )
     except (LightningError, BroadcastBlockedError) as exc:
         if timezone.now() > sale.invoice_expires_at + LOCK_PATIENCE:
@@ -465,7 +504,9 @@ def _while_locked(sale):
     elif spend:
         save(sale, status=LightningSale.REFUNDING, spend_txid=spend.txid)
     elif chain.height() >= sale.timelock + REFUND_DELAY_BLOCKS:
-        home = user_party(sale.listing.seller).change
+        # Back to where it was sold from. If the offer has ended by then, it goes on to the seller's wallet.
+        hold = sale.listing.hold
+        home = hold.vault.address if hold else user_party(sale.listing.seller).change
         built = chain.build_refund(
             funding, sale.asset_name, sale.quantity, script_of(sale), sale.refund_key, sale.timelock, home,
         )

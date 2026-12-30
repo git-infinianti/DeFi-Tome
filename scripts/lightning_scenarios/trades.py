@@ -15,31 +15,42 @@ ASSET = 'APPLES'
 
 def run(world):
     for scenario in (
-        bought_through_the_pages, never_paid, cancelled, seller_ran_out, never_collected, site_was_off,
-        lost_answer, site_changed_network, bought_over_a_relay, wrong_orders,
+        bought_through_the_pages, never_paid, cancelled, seller_spent_the_rest, seller_ran_out, never_collected,
+        site_was_off, lost_answer, site_changed_network, bought_over_a_relay, taken_down, wrong_orders,
     ):
         started = time.monotonic()
         scenario(world)
         print(f'      {scenario.__name__} ({time.monotonic() - started:.0f}s)', flush=True)
-    return 'ten whole trades'
+    return 'twelve whole trades'
 
 
 # ---------- Helpers ----------
 
 def listing_for(world, **options):
     from Lightning import seller
-    return seller.create_listing(world.operator.user, ASSET, 1000, 1, 50, **options)
+    listing = seller.create_listing(world.operator.user, ASSET, 1000, 1, 50, **options)
+    world.mine()  # it can be sold once it has arrived at the address of the offer
+    return listing
+
+
+def owned(world, account, asset=ASSET):
+    """What someone has in their wallet, and what the site holds for their offers."""
+    from DeFi.models import OfferHold
+    addresses = [hold.vault.address for hold in OfferHold.objects.filter(user=account.user).select_related('vault')]
+    return sum(world.node.asset(address, asset) for address in (account.address, *addresses))
 
 
 def amounts(world):
-    return world.node.asset(world.operator.address, ASSET), world.node.asset(world.buyer.address, ASSET)
+    return owned(world, world.operator), owned(world, world.buyer)
 
 
 def work():
     from django.core.cache import cache
 
+    from DeFi.models import OfferHold
     from Lightning import worker
     cache.delete('lightning-read-offers')
+    cache.delete_many([f'offer-hold-{pk}' for pk in OfferHold.objects.values_list('pk', flat=True)])
     worker.run_once()
 
 
@@ -79,11 +90,15 @@ def bought_through_the_pages(world):
     from django.urls import reverse
     from Lightning.models import LightningListing, LightningPurchase
     form = {
-        'asset': ASSET, 'price_sats': '1000', 'min_quantity': '1', 'max_quantity': '50', 'note': 'Fresh',
+        'asset': ASSET, 'price_sats': '1000', 'total': '50', 'min_quantity': '1', 'max_quantity': '50',
+        'note': 'Fresh',
     }
     response = world.client(world.operator).post(reverse('lightning_sell'), form)
     listing = LightningListing.objects.first()
     check(response.status_code == 302 and listing, f'the listing was not made: {response.status_code}')
+    world.mine()
+    vault = listing.hold.vault.address
+    check((world.node.asset(vault, ASSET), world.node.evr(vault)) == (50, 1), 'the site does not hold the offer')
     client, before = world.client(world.buyer), amounts(world)
     page = reverse('lightning_offer', args=[listing.token])
     check('1,002 sats' in client.get(page).content.decode(), 'the page shows another price')
@@ -115,7 +130,9 @@ def bought_through_the_pages(world):
     after = amounts(world)
     check((before[0] - after[0], after[1] - before[1]) == (7, 7), f'the asset went from {before} to {after}')
     gained = world.node.evr(world.buyer.address) - evr_before
-    check(Decimal('0.9') < gained < 1, f'{gained} EVR came along')
+    check(gained == 0, f'{gained} EVR came along')
+    left = world.node.evr(vault)
+    check(Decimal('0.9') < left < 1, f'{left} EVR is held for the next sale')
     listing.refresh_from_db()
     check(listing.is_active and listing.offer_id != purchase.offer_id, 'the listing did not get a new offer')
     check(not re.search(purchase.preimage, client.get(response.url).content.decode()), 'the page shows the secret')
@@ -154,13 +171,86 @@ def cancelled(world):
     check(payment.result()['status'] == 'SUCCEEDED', 'the payment was not kept')
 
 
+def seller_spent_the_rest(world):
+    """The seller sends everything in their wallet elsewhere. What is up for sale is still delivered."""
+    purchase = buy(world, listing_for(world), 5)
+    everything = world.node.asset(world.operator.address, ASSET)
+    world.send_asset(world.operator, world.other, ASSET, everything)
+    world.mine()
+    payment = world.lightning.pay(purchase.invoice)
+    held(world, purchase.sale)
+    until(purchase, 'completed', world)
+    until(purchase.sale, 'completed')
+    check(payment.result()['status'] == 'SUCCEEDED', 'the payment was not kept')
+    world.send_evr(world.operator, world.other, Decimal(5))
+    world.mine()
+    world.send_asset(world.other, world.operator, ASSET, everything)
+    world.mine()
+
+
+def taken_down(world):
+    """One is sold, another is on its way when the offer ends. What is left comes back, less only the fees."""
+    from DeFi.models import OfferHold
+    from Lightning import buyer, seller
+    from Lightning.models import LightningListing
+
+    def cleared(holds):
+        deadline = time.monotonic() + 30
+        while holds.exclude(status='closed').exists():
+            check(time.monotonic() < deadline, 'an offer was not cleared')
+            work()
+            world.mine()
+
+    LightningListing.objects.update(status='ended')
+    cleared(OfferHold.objects.all())
+    node, home = world.node, world.operator.address
+    start = node.asset(home, ASSET), node.evr(home), node.evr(world.buyer.address)
+    listing = listing_for(world, total=60)
+    sold = buy(world, listing, 3)
+    payments = [world.lightning.pay(sold.invoice)]
+    held(world, sold.sale)
+    until(sold, 'completed', world)
+    until(sold.sale, 'completed')
+    world.mine()
+    listing.refresh_from_db()
+    late = buy(world, listing, 2)
+    payments.append(world.lightning.pay(late.invoice))
+    held(world, late.sale)
+    listing.refresh_from_db()
+    with patch.object(buyer, 'step_purchase'):
+        until(late.sale, 'locked')
+        seller.end_listing(listing)
+        work()
+        check(OfferHold.objects.get(pk=listing.hold_id).status == 'open', 'taken down in the middle of a sale')
+        world.mine(112)
+        until(late.sale, 'refunding')
+        world.mine(3)
+        until(late.sale, 'refunded')
+    check([payment.result()['status'] for payment in payments] == ['SUCCEEDED', 'FAILED'], 'wrong payments were kept')
+    until(late, 'expired')
+    cleared(OfferHold.objects.filter(pk=listing.hold_id))
+    vault = listing.hold.vault.address
+    check(node.asset(vault, ASSET) == node.evr(vault) == 0, 'something was left at the address of the offer')
+    check(start[0] - node.asset(home, ASSET) == 3, 'the rest did not come back')
+    paid = start[1] - node.evr(home)
+    check(0 < paid < Decimal('0.3'), f'the offer cost the seller {paid} EVR')
+    check(node.evr(world.buyer.address) == start[2], 'the EVR went to the buyer')
+    print(f'      selling once, a refund and taking it down cost {paid} EVR', flush=True)
+
+
 def seller_ran_out(world):
-    """The seller sends the asset elsewhere between the order and the payment."""
+    """An offer from before the site held them: the seller sends the asset elsewhere before the payment."""
     from datetime import timedelta
 
     from django.utils import timezone
-    from Lightning.models import LightningSale
-    purchase = buy(world, listing_for(world), 5)
+    from Lightning.models import LightningListing, LightningSale
+    listing = listing_for(world)
+    LightningListing.objects.filter(pk=listing.pk).update(hold=None)
+    for _round in range(2):
+        work()
+        world.mine()
+    listing.refresh_from_db()
+    purchase = buy(world, listing, 5)
     everything = world.node.asset(world.operator.address, ASSET)
     world.send_asset(world.operator, world.other, ASSET, everything)
     world.mine()

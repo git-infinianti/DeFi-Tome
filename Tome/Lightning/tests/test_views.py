@@ -383,7 +383,7 @@ class SellTests(PageTestCase):
     def setUp(self):
         super().setUp()
         self.sign_in(self.anna)
-        self.form = {'asset': 'GOLD', 'price_sats': 500, 'min_quantity': 1, 'max_quantity': 5, 'note': 'Shiny'}
+        self.form = {'asset': 'GOLD', 'price_sats': 500, 'total': 5, 'min_quantity': 1, 'max_quantity': 5, 'note': 'Shiny'}
 
     def test_explains_that_a_node_is_needed(self):
         self.node_for.return_value = None
@@ -394,7 +394,7 @@ class SellTests(PageTestCase):
     def test_puts_something_up_for_sale(self):
         response = self.client.post(reverse('lightning_sell'), self.form)
         self.assertRedirects(response, self.offer_url())
-        self.create.assert_called_once_with(self.anna, 'GOLD', 500, 1, 5, note='Shiny', is_shared=False)
+        self.create.assert_called_once_with(self.anna, 'GOLD', 500, 1, 5, total=5, note='Shiny', is_shared=False)
 
     def test_sharing_is_only_offered_with_relays(self):
         self.assertNotContains(self.client.get(reverse('lightning_sell')), 'is_shared')
@@ -408,7 +408,7 @@ class SellTests(PageTestCase):
 
     def test_refuses_what_makes_no_sense(self):
         for changes in (
-            {'asset': 'SILVER'}, {'price_sats': 0}, {'min_quantity': 6}, {'max_quantity': 6}, {'min_quantity': 0},
+            {'asset': 'SILVER'}, {'price_sats': 0}, {'total': 4}, {'total': 1000}, {'min_quantity': 6}, {'max_quantity': 6}, {'min_quantity': 0},
             {'price_sats': 6_000_000, 'min_quantity': 2}, {'note': 'x' * 281},
         ):
             with self.subTest(changes):
@@ -548,7 +548,7 @@ class ElsewhereTests(PageTestCase):
     """The links from pages that were already there."""
 
     def asset_page(self, name='GOLD', **query):
-        with patch('Explorer.views._rpc_call', return_value={'amount': 1, 'units': 0, 'reissuable': 0}):
+        with patch('Explorer.chain.rpc_call', return_value={'amount': 1, 'units': 0, 'reissuable': 0}):
             return self.client.get(reverse('explorer_asset_detail', args=[name]), query)
 
     def hold(self, user, *names):

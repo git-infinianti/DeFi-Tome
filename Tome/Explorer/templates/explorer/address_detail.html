@@ -1,0 +1,51 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize %}
+{% block title %}Address {{ shown_address|short }}{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>{% if is_own %}Your address{% else %}Address{% endif %}</h1>
+    <p class="lead">{% if is_own %}What the public record says about this address of your wallet.{% else %}What it holds, and everything that came in and went out. The record doesn't say who it belongs to.{% endif %}</p>
+</div></div>
+{% if burn %}<p class="alert">Nobody can use what is sent here. This address exists to destroy coins ({{ burn }}).</p>{% endif %}
+
+<div class="card address-head">
+    <div>
+        <p class="big-amount">{{ evr.balance|sats }} EVR</p>
+        <p><span class="ref" id="address">{{ shown_address }}</span> <button type="button" class="btn btn-small" data-copy-from="#address">Copy</button></p>
+        <p class="muted">{{ evr.received|sats }} EVR came in and {{ evr.sent|sats }} EVR went out over time, counting its own change.</p>
+        {% if tags %}<p>Tags: {% for tag in tags %}<a href="{% look 'explorer_asset_detail' tag %}">{{ tag }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if frozen %}<p class="status-pending">Frozen here by the issuer: {% for name in frozen %}<a href="{% look 'explorer_asset_detail' name %}">{{ name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    </div>
+    <img class="qr-image" src="{{ qr }}" alt="QR code of this address">
+</div>
+
+{% if held %}
+<div class="section-head"><h2>Assets it holds</h2><span class="muted">{{ held|length|intcomma }}</span></div>
+<div class="table-wrap"><table>
+    <thead><tr><th>Asset</th><th class="wide">Kind</th><th>Amount</th></tr></thead>
+    <tbody>{% for name, amounts in held|slice:":100" %}<tr><td><a href="{% look 'explorer_asset_detail' name %}">{{ name }}</a></td><td class="wide">{% with name|kind as sort %}{{ sort.label }}{% endwith %}</td><td>{{ amounts.balance|sats }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if held|length > 100 %}<p class="muted">Only the first 100 are listed.</p>{% endif %}
+{% endif %}
+
+<div class="section-head"><h2>History</h2>
+    {% if coins_seen|length > 1 %}<form method="get" class="actions">
+        {% if network %}<input type="hidden" name="network" value="{{ network }}">{% endif %}
+        <label for="coin" class="muted">Show</label>
+        <select id="coin" name="coin" style="width:auto;max-width:14rem" onchange="this.form.submit()"><option value="">Everything</option>{% for name in coins_seen %}<option value="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+        <noscript><button type="submit">Show</button></noscript>
+    </form>{% endif %}
+</div>
+{% if waiting %}{% include "explorer/_changes.html" with rows=waiting %}{% endif %}
+{% if rows %}{% include "explorer/_changes.html" %}{% else %}<p class="muted">{% if page > 1 %}Nothing further back.{% else %}Nothing is recorded for it yet.{% endif %}</p>{% endif %}
+{% if page > 1 or has_more %}
+<nav class="pager" aria-label="Pages">
+    {% if page > 1 %}<a class="btn" href="{% page_link page|add:'-1' %}">Newer</a>{% else %}<span class="btn disabled">Newer</span>{% endif %}
+    <span>Page {{ page }}</span>
+    {% if has_more %}<a class="btn" href="{% page_link page|add:'1' %}">Older</a>{% else %}<span class="btn disabled">Older</span>{% endif %}
+</nav>
+{% endif %}
+{% if reached_limit %}<p class="muted">Only the latest {{ row_limit|intcomma }} are listed.</p>{% endif %}
+{% if not coin and coins_seen|length > coins_followed %}<p class="muted">This address has used {{ coins_seen|length|intcomma }} coins. The history covers the first {{ coins_followed }}. Choose one above to see the others.</p>{% endif %}
+<p><a href="{% look 'explorer_api_address' shown_address %}">This address as data (JSON)</a></p>
+{% endblock %}

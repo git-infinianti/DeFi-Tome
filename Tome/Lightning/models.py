@@ -83,6 +83,10 @@ class LightningListing(models.Model):
     # What the site keeps of each sale for running its node, as shown to the seller when they agreed.
     upkeep_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     note = models.CharField(max_length=280, blank=True)
+    # Where the items wait. Empty for listings from before the site held them: those items are in the wallet.
+    hold = models.OneToOneField(
+        'DeFi.OfferHold', on_delete=models.PROTECT, null=True, blank=True, editable=False, related_name='listing',
+    )
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
     ended_reason = models.CharField(max_length=255, blank=True)
     # Also show it in other EvrLight apps, through the relays in EVRLIGHT_RELAYS.

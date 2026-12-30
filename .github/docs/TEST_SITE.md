@@ -1,9 +1,8 @@
 # Test site
 
-Runs a complete DeFi Tome on one computer: the site, an Evrmore testnet node, IPFS,
-the scheduled jobs and daily backups. A public web address and the Discord bot are
-optional. It works on Windows, Mac and Linux, and uses test coins only: sending on
-mainnet is switched off.
+Runs DeFi Tome on one computer: the site, separate Evrmore testnet and mainnet full nodes,
+IPFS, scheduled jobs and daily backups. A public web address and the Discord bot are
+optional. Mainnet broadcasting is switched off.
 
 ## 1. Install Docker
 
@@ -13,7 +12,10 @@ mainnet is switched off.
 | Mac (Apple or Intel chip) | [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) |
 | Linux | [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin |
 
-Docker Desktop is free for personal use. Plan for 8 GB of memory and 40 GB of free disk.
+Docker Desktop is free for personal use. Plan for 8 GB of memory and substantial free disk:
+the testnet and mainnet blockchains use separate persistent volumes, and mainnet sync can
+take significant additional space. The testnet node release currently supports x86_64 Linux;
+ARM64 hosts cannot build that node image.
 
 ## 2. Start it
 
@@ -46,13 +48,23 @@ on Mac and Linux `./test-site.sh`:
 | `./test-site.sh backup` | Makes a backup now |
 | `./test-site.sh stop` | Stops everything and keeps all data |
 
-The node first downloads the test blockchain. Until `status` says it is up to date,
-balances and sending do not work and the scheduled jobs wait. If it stays "connected to
-no other node" for an hour, the testnet may be down or need another Evrmore version.
-Compare the block number with the
+The testnet service uses the Evrmore 2.0.0 testnet-only release; the mainnet service uses
+the stable 1.1 release. Each node has its own chain data volume and RPC endpoint. The site
+can read either network, but mainnet broadcasting remains disabled. Query the mainnet node
+with:
+
+```bash
+docker compose -f deploy/compose.yaml exec node-mainnet evrmore-cli -datadir=/data getblockchaininfo
+```
+
+Both nodes must sync before their balances and sends are available. Initial mainnet sync
+can take a long time and use much more disk than testnet. If a node stays "connected to no
+other node", check its logs and make sure outbound TCP connections to peers are allowed
+(mainnet port 8820; testnet port 18820); no router port-forwarding is needed for outbound
+sync. Compare the testnet block number with the
 [testnet explorer](https://evr-rpc-testnet.evrmorecoin.org/explorer).
 
-The node looks up its first peers by itself, so nothing has to be opened in your router.
+The nodes look up peers by themselves, so nothing has to be opened in your router.
 
 ## 4. Get test coins
 

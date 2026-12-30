@@ -54,13 +54,16 @@ server=1
 txindex=1
 assetindex=1
 addressindex=1
+spentindex=1
 rpcbind=127.0.0.1
 rpcallowip=127.0.0.1
 rpcuser=<user>
 rpcpassword=<long random password>
 ```
 
-Turning on an index for an existing node needs a reindex. Never expose the RPC
+Turning on an index for an existing node needs a reindex. The explorer works without
+`spentindex`, only slower, because it then looks up every coin a transaction uses. It needs
+the other three, and says on the page which one is missing. Never expose the RPC
 port: private keys are sent over it when a transaction is signed. The site
 uses only the nodes in the `RPC_MAINNET_` and `RPC_TESTNET_` settings. There is no public
 server to fall back on, so a network without a running node shows no live data.
@@ -213,6 +216,14 @@ The affected quantity stays reserved, so it cannot be filled twice.
    `python manage.py reconcile_market_fills --release <ID>`
    This refuses if the transaction is on the network. A fill with no recorded
    transaction id cannot be checked, so inspect both addresses first.
+
+## Offers whose item did not come back
+
+The background worker, `run_lightning`, sends back the item and the rest of the EVR when an offer ends, and
+tries again until it works. `runserver` starts it by itself. If something is still held after a few
+minutes, check that the worker runs and that the node answers. The seller sees the reason under My offers,
+and it is saved as `error` on the offer's `OfferHold`. Never delete an `OfferHold` whose status is not
+`closed`: it is the site's only record of whose items those are.
 
 ## Swap events missing from the message channel
 

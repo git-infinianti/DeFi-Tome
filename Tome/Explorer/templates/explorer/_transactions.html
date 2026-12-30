@@ -1,0 +1,10 @@
+{% load explorer_tags %}
+<ul class="moves">
+    {% for tx in transactions %}
+    <li>
+        <span class="what"><a class="title" href="{% look 'transaction_detail' tx.txid %}">{{ tx.title }}</a>{% for part in tx.amounts %}{% if not forloop.first %}{% if tx.kind == 'trade' %} for{% else %},{% endif %}{% elif tx.kind == 'create' or tx.kind == 'reward' %}:{% endif %} {% coins part.coin part.sats %}{% endfor %}{% if tx.tail %} {{ tx.tail }}{% endif %}</span>
+        <span class="when">{% if tx.confirmations %}{{ tx.time|ago }}{% else %}<span class="badge status-pending">On its way</span>{% endif %}</span>
+        <span class="who">{% if tx.is_coinbase %}To {% address tx.got.0.address %}{% elif tx.kind == 'trade' %}Between {% address tx.gave.0.address %} and {% address tx.gave.1.address %}{% elif tx.gave %}From {% address tx.gave.0.address %}{% if tx.kind == 'send' and tx.got|length == 1 %} to {% address tx.got.0.address %}{% endif %}{% else %}{{ tx.input_count }} coins used{% endif %}</span>
+    </li>
+    {% endfor %}
+</ul>

@@ -63,6 +63,7 @@ def buy_listing(user, listing, quantity):
     purchase = _new_purchase(user, offers.offer_content(listing), quantity)
     order = offers.parse_request(offers.request_message(purchase))
     purchase.sale = seller.accept_order(listing, order)
+    purchase.evr_bundle = purchase.sale.evr_bundle
     purchase.invoice = purchase.sale.invoice
     purchase.invoice_expires_at = purchase.sale.invoice_expires_at
     purchase.status = LightningPurchase.WAITING
@@ -187,7 +188,7 @@ def _while_locked(purchase):
         return
     built = chain.build_collect(
         funding, purchase.asset_name, purchase.quantity, seller.script_of(purchase), purchase.lock_key,
-        purchase.preimage, purchase.destination,
+        purchase.preimage, purchase.destination, evr_to=_home_of_evr(purchase),
     )
     assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     save(
@@ -195,6 +196,12 @@ def _while_locked(purchase):
         spend_txid=built['txid'],
     )
     _send(purchase)
+
+
+def _home_of_evr(purchase):
+    """Where the EVR on the lock goes, less the fee. The seller's offer paid it, if that is held by this site."""
+    hold = purchase.sale.listing.hold if purchase.sale_id else None
+    return hold.vault.address if hold else purchase.destination
 
 
 def _send(purchase):

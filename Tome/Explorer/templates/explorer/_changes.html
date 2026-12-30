@@ -1,0 +1,10 @@
+{% load explorer_tags %}
+<ul class="moves">
+    {% for row in rows %}
+    <li>
+        <span class="what"><a class="title" href="{% look 'transaction_detail' row.txid %}">{{ row.title }}</a></span>
+        <span class="when">{% if row.height %}{{ row.time|ago }}{% else %}<span class="badge status-pending">On its way</span>{% endif %}</span>
+        <span class="who">{% for coin, change in row.changes.items %}{% if change %}<span class="{% if change > 0 %}is-in{% else %}is-out{% endif %}">{% coins coin change signed=True %}</span>{% if not forloop.last %}, {% endif %}{% endif %}{% endfor %}</span>
+    </li>
+    {% endfor %}
+</ul>

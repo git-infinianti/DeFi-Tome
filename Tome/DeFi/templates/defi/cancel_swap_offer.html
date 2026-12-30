@@ -16,11 +16,11 @@
             <div class="page-head">
                 <div>
                     <h1>Take this offer down?</h1>
-                    <p class="lead">Other people will no longer be able to accept it. You keep your item and can offer it again later.</p>
+                    <p class="lead">Other people will no longer be able to accept it. {% if swap_offer.hold %}Your item and what is left of the EVR held with it come back to your wallet in a minute or two.{% else %}You keep your item and can offer it again later.{% endif %}</p>
                 </div>
             </div>
 
-            <p class="help-text">Taking it down is recorded publicly. You pay the small network fee for that, usually about 0.01 EVR.</p>
+            <p class="help-text">Taking it down is recorded publicly. {% if swap_offer.hold %}The network fees for that and for the way back, usually about 0.02 EVR, come out of the held EVR.{% else %}You pay the small network fee for that, usually about 0.01 EVR.{% endif %}</p>
 
             <form method="post">
                 {% csrf_token %}

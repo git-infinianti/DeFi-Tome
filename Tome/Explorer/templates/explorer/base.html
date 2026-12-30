@@ -1,0 +1,26 @@
+{% extends "site/base.html" %}
+{% load static explorer_tags %}
+
+{% block head %}
+    <link rel="stylesheet" href="{% static 'css/explorer.css' %}">
+    <script src="{% static 'js/explorer.js' %}" defer></script>
+{% endblock %}
+
+{% block content %}
+{% with here=request.resolver_match.url_name %}
+<div class="container">
+    <nav class="explorer-tabs" aria-label="Explorer">
+        <a href="{% look 'explorer' %}"{% if here == 'explorer' %} aria-current="page"{% endif %}>Overview</a>
+        <a href="{% look 'explorer_assets' %}"{% if here == 'explorer_assets' or here == 'explorer_asset_detail' %} aria-current="page"{% endif %}>Assets</a>
+        <a href="{% look 'explorer_blocks' %}"{% if here == 'explorer_blocks' or here == 'block_detail' %} aria-current="page"{% endif %}>Blocks</a>
+        <a href="{% look 'explorer_waiting' %}"{% if here == 'explorer_waiting' %} aria-current="page"{% endif %}>Waiting</a>
+        <a href="{% look 'explorer_network' %}"{% if here == 'explorer_network' %} aria-current="page"{% endif %}>Network</a>
+        <a href="{% url 'explorer_tools' %}"{% if here == 'explorer_tools' or here == 'explorer_api' %} aria-current="page"{% endif %}>Tools</a>
+    </nav>
+    {% if is_elsewhere %}
+    <p class="alert">This is what {{ shown_network }} records. The site itself is on {{ user_network_display }}. <a href="{% url 'explorer' %}">Back to {{ user_network_display }}</a></p>
+    {% endif %}
+    {% block page %}{% endblock %}
+</div>
+{% endwith %}
+{% endblock %}

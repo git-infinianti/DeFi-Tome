@@ -9,8 +9,10 @@ from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
 
+from DeFi.models import OfferHold
 from Lightning import buyer, chain, lnd, nostr, offers, seller, steps, worker
 from Lightning.models import LightningListing, LightningNode, LightningPurchase, LightningSale, SharedOffer
+from Practice.chain import PracticeError
 from Tome.rpc_client import BroadcastBlockedError
 from Wallet.management.commands.rotate_wallet_encryption import ENCRYPTED_FIELDS
 from Wallet.replacement import wallet_commitments
@@ -35,8 +37,9 @@ class ListingTests(TradeTestCase):
         for options in ({'price': 0}, {'low': 0}, {'low': 6}, {'high': 11}, {'price': 9_000_000}, {'price': 1.5}):
             with self.subTest(options), self.assert_refused():
                 self.create(**options)
-        self.balances['EVR'] = Decimal(1)
-        with self.assert_refused('EVR'):
+        with patch('DeFi.holds.check', side_effect=PracticeError('You need 1.1 EVR.')), self.assert_refused('EVR'):
+            self.create()
+        with patch('DeFi.holds.deposit', side_effect=PracticeError('Refused.')), self.assert_refused('Refused'):
             self.create()
         self.assertFalse(LightningListing.objects.exists())
 
@@ -44,6 +47,60 @@ class ListingTests(TradeTestCase):
         self.node.network = 'mainnet'
         with self.assert_refused('real bitcoin'):
             self.create()
+
+
+class HeldTests(TradeTestCase):
+    """Listings whose items wait at an address of the site."""
+
+    def setUp(self):
+        super().setUp()
+        self.listing = seller.create_listing(self.anna, 'GOLD', 1000, 1, 3, total=5)
+        self.home = self.listing.hold.vault.address
+
+    def test_items_move_when_it_is_posted(self):
+        self.assertEqual((self.listing.hold.quantity, self.listing.hold.status), (5, 'open'))
+        for total in (2, 11, 0):
+            with self.subTest(total), self.assert_refused():
+                seller.create_listing(self.anna, 'GOLD', 1000, 1, 3, total=total)
+
+    def test_only_what_is_held_can_be_sold(self):
+        self.balances['GOLD'] = 0  # none in the wallet
+        self.buy(self.listing, 3)
+        with self.assert_refused('not that many left'):
+            self.buy(self.listing, 3)
+        self.buy(self.listing, 2)
+
+    def test_not_for_sale_before_the_items_arrived(self):
+        OfferHold.objects.update(status='opening')
+        with self.assert_refused('not that many left'):
+            self.buy(self.listing, 1)
+
+    def test_left_over_evr_returns_to_the_offer(self):
+        purchase = self.buy(self.listing)
+        self.assertEqual((purchase.evr_bundle, purchase.sale.evr_bundle), (seller.LOCAL_BUNDLE, seller.LOCAL_BUNDLE))
+        self.node.pay(purchase)
+        buyer.step_purchase(purchase)
+        self.chain.mine(3)
+        buyer.step_purchase(purchase)
+        self.assertEqual(self.chain.collected_to, ('home of ben', self.home))
+
+    def test_a_buyer_elsewhere_gets_what_the_offer_says(self):
+        sale = seller.accept_order(self.listing, self.make_order(self.listing), 'ab' * 32)
+        self.assertEqual(sale.evr_bundle, 1)
+
+    def test_seller_without_enough_evr(self):
+        self.balances['EVR'] = Decimal('0.1')
+        self.buy(self.listing, 1)  # what is held is enough for one
+        with self.assert_refused('needs 1.40000000 EVR'):
+            self.buy(self.listing, 1)
+
+    def test_uncollected_items_go_back_to_the_offer(self):
+        sale = self.paid_sale(self.listing)
+        seller.step_sale(sale)
+        self.chain.mine(120)
+        with patch('Lightning.chain.build_refund', wraps=self.chain.build_refund) as refund:
+            seller.step_sale(sale)
+        self.assertEqual(refund.call_args.args[-1], self.home)
 
 
 class OrderTests(TradeTestCase):
@@ -377,7 +434,7 @@ class SaleTests(TradeTestCase):
     def test_someone_else_took_over_after_a_long_wait(self):
         sale, build = self.paid_sale(), self.chain.build_funding
 
-        def slow(*args):
+        def slow(*args, **options):
             if not self.chain.made:
                 built = build(*args)
                 LightningSale.objects.update(busy_until=timezone.now() - timedelta(seconds=1))

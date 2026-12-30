@@ -13,6 +13,7 @@ from django.utils import timezone
 from User.testing import confirm_password_recently
 from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance, TransactionRejected
 
+from .fills import begin_fill, mark_fill_uncertain
 from .models import (
     BalanceLock,
     LimitOrder,
@@ -273,6 +274,53 @@ class UncertainFillTests(MarketFillTestCase):
         _match_order(taker)
 
         self.assertEqual(MarketFillSettlement.objects.get().status, 'uncertain')
+
+
+class RemotePersonTests(MarketFillTestCase):
+    """Fills whose other side is on another copy of the site, and is None here."""
+
+    def fill(self, side):
+        order = self.order(self.seller, side, '3', '5')
+        here = {'seller': self.seller, 'seller_order': order} if side == 'sell' else {
+            'buyer': self.seller, 'buyer_order': order,
+        }
+        settlement = begin_fill(**{
+            'trading_pair': self.pair, 'buyer': None, 'seller': None, 'price': order.price, 'quantity': Decimal('2'),
+            'txid': txid('a'), **here,
+        })
+        return order, settlement
+
+    def test_reconcile_settles_both_sides(self):
+        for side in ('sell', 'buy'):
+            with self.subTest(side):
+                MarketFillSettlement.objects.update(txid='')  # another trade has another id
+                order, settlement = self.fill(side)
+                self.assertEqual((settlement.txid, settlement.taker_lock), (txid('a'), None))
+                self.assertEqual(LimitOrder.objects.get(pk=order.pk).matchable_quantity, 3)
+                mark_fill_uncertain(settlement, txid('a'), 'dropped')
+                with patch(LOOKUP, return_value={'txid': txid('a')}):
+                    call_command('reconcile_market_fills', stdout=StringIO())
+                order.refresh_from_db()
+                self.assertEqual((order.status, order.filled_quantity, order.held_quantity), ('partial', 2, 0))
+                trade = OrderExecution.objects.latest('pk')
+                self.assertEqual(
+                    (trade.seller, trade.buyer), (self.seller, None) if side == 'sell' else (None, self.seller),
+                )
+                self.assertEqual(BalanceLock.objects.get(limit_order=order).amount, 3 if side == 'sell' else 9)
+        # Nothing is written down for the person elsewhere.
+        self.assertFalse(MarketOrder.objects.exists())
+        self.assertEqual(BalanceLock.objects.count(), 2)
+
+    def test_release_and_an_amount_that_is_gone(self):
+        order, settlement = self.fill('sell')
+        self.assertIsNone(begin_fill(
+            trading_pair=self.pair, buyer=None, seller=self.seller, seller_order=order, price=order.price,
+            quantity=Decimal('3.1'), txid=txid('b'),
+        ))
+        with patch(LOOKUP, side_effect=Exception('No such mempool or blockchain transaction')):
+            call_command('reconcile_market_fills', release=settlement.pk, stdout=StringIO())
+        order.refresh_from_db()
+        self.assertEqual((order.matchable_quantity, BalanceLock.objects.get().amount), (5, 5))
 
 
 class StopLossExecutionTests(MarketFillTestCase):

@@ -52,7 +52,7 @@
                 </div>
                 <div class="detail-row">
                     <span class="detail-label">Offer ends</span>
-                    <span class="detail-value">{{ swap_offer.expires_at|date:"M d, Y H:i" }}</span>
+                    <span class="detail-value">{% if swap_offer.expires_at %}{{ swap_offer.expires_at|date:"M d, Y H:i" }}{% else %}When the seller takes it down{% endif %}</span>
                 </div>
                 <div class="detail-row">
                     <span class="detail-label">Network fees, paid by you</span>

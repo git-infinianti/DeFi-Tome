@@ -1,0 +1,8 @@
+{% load explorer_tags %}
+{% if page_obj.has_other_pages %}
+<nav class="pager" aria-label="Pages">
+    {% if page_obj.has_previous %}<a class="btn" href="{% page_link page_obj.previous_page_number name|default:'page' %}">Previous</a>{% else %}<span class="btn disabled">Previous</span>{% endif %}
+    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn" href="{% page_link page_obj.next_page_number name|default:'page' %}">Next</a>{% else %}<span class="btn disabled">Next</span>{% endif %}
+</nav>
+{% endif %}

@@ -44,7 +44,7 @@ class RoundTests(TradeTestCase):
         bad, good = self.paid_sale(listing), self.paid_sale(listing, '22' * 32)
         build = self.chain.build_funding
 
-        def fail_once(user, address, *args):
+        def fail_once(user, address, *args, **options):
             if address == bad.lock_address:
                 raise RuntimeError('boom')
             return build(user, address, *args)

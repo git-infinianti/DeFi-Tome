@@ -22,7 +22,7 @@ from hdwallet.entropies import BIP39Entropy
 from hdwallet.libs.base58 import check_encode
 
 from Practice.chain import DUST, SATOSHIS, AtomicTransaction, PracticeError, call, coin_data
-from Practice.chain import to_amount, to_sats, user_party
+from Practice.chain import balance, to_amount, to_sats, user_party, vault_party
 from Tome.rpc_client import NETWORK_MAINNET, RPC, BroadcastBlockedError, get_current_network_mode
 from Wallet.asset_names import normalize_asset_name
 from Wallet.rpc import (
@@ -42,6 +42,8 @@ SIGHASH_ALL = 1
 # Up to 16 it is written another way in a script, and no real chain is that short.
 MIN_TIMELOCK, MAX_TIMELOCK = 17, 499_999_999
 MAX_QUANTITY = 21_000_000_000
+# What sending something to the lock costs at most.
+FEE_ALLOWANCE = Decimal('0.2')
 NO_PREIMAGE = '00' * 32
 # Blocks on top of a transaction on the lock before anything that cannot be undone follows from it. Whoever can
 # undo those blocks could otherwise end up with both the item and the payment, so a larger payment waits longer:
@@ -470,15 +472,28 @@ def _building():
             raise LightningError('The transaction could not be made, so nothing was sent. Try again soon.') from exc
 
 
-def build_funding(user, lock_address, asset, quantity, evr):
-    """Put an asset and some EVR from a person's wallet on the lock, signed but not sent."""
+def build_funding(user, lock_address, asset, quantity, evr, hold=None):
+    """Put an asset and some EVR on the lock, signed but not sent.
+
+    They come from the person's wallet, or from where their offer is held. When the EVR held there
+    does not last for this, the wallet adds the rest.
+    """
     asset, sats, evr_sats = check_asset_name(asset), _asset_sats(quantity), to_sats(evr)
     _address_script(lock_address, is_lock=True)
     with _building():
-        party = user_party(user)
-        build = AtomicTransaction(party)
-        build.move(party, lock_address, asset, quantity)
-        build.move(party, lock_address, 'EVR', evr)
+        if hold is None:
+            source = payer = user_party(user)
+            from_source = Decimal(evr)
+        else:
+            source = payer = vault_party(hold.vault)
+            ready, from_source = balance(hold.vault.address, 'EVR'), Decimal(evr)
+            if ready < from_source + FEE_ALLOWANCE:
+                payer, from_source = user_party(user), min(ready, from_source)
+        build = AtomicTransaction(payer)
+        build.move(source, lock_address, asset, quantity)
+        for party, amount in ((source, from_source), (payer, Decimal(evr) - from_source)):
+            if amount:
+                build.move(party, lock_address, 'EVR', amount)
         result = build.build()
         transaction = Transaction.parse(result['signed'])
         if transaction.txid != result['txid'] or not _match_funding(transaction, lock_address, asset, sats, evr_sats):
@@ -486,14 +501,17 @@ def build_funding(user, lock_address, asset, quantity, evr):
         return result
 
 
-def build_collect(funding, asset, quantity, script, lock_privkey, preimage_hex, destination):
-    """The buyer's transaction: everything on the lock goes to destination, and the secret is shown."""
+def build_collect(funding, asset, quantity, script, lock_privkey, preimage_hex, destination, evr_to=None):
+    """The buyer's transaction: everything on the lock goes to destination, and the secret is shown.
+
+    evr_to gets the EVR instead, if given.
+    """
     lock = _read_lock(script)
     if hashlib.sha256(_bytes(preimage_hex, 32, 'payment secret')).digest() != lock.payment_hash:
         raise LightningError('That secret does not open this lock.')
     if public_key(lock_privkey) != lock.buyer:
         raise LightningError('That key does not open this lock.')
-    return _open_lock(funding, asset, quantity, script, lock_privkey, preimage_hex, destination)
+    return _open_lock(funding, asset, quantity, script, lock_privkey, preimage_hex, destination, evr_to=evr_to)
 
 
 def build_refund(funding, asset, quantity, script, refund_privkey, timelock, destination):
@@ -504,15 +522,16 @@ def build_refund(funding, asset, quantity, script, refund_privkey, timelock, des
     return _open_lock(funding, asset, quantity, script, refund_privkey, NO_PREIMAGE, destination, timelock)
 
 
-def _open_lock(funding, asset, quantity, script, privkey, preimage, destination, locktime=0):
+def _open_lock(funding, asset, quantity, script, privkey, preimage, destination, locktime=0, evr_to=None):
     asset, sats = check_asset_name(asset), _asset_sats(quantity)
-    target = _address_script(destination)
+    target, evr_to = _address_script(destination), evr_to or destination
+    evr_target = _address_script(evr_to)
     asset_scripts = _asset_scripts(target, asset, sats)
     sequence = LOCKTIME_SEQUENCE if locktime else MAX_SEQUENCE
     sources = [(funding.txid, index, b'', sequence) for index in (funding.asset_index, funding.evr_index)]
     # A signature is at most 73 bytes, after which come the preimage and the script.
     unlock_size = 74 + 33 + len(_push_script_data(script))
-    size = 10 + len(sources) * (41 + 2 + unlock_size) + sum(9 + len(item) for item in (target, asset_scripts[1]))
+    size = 10 + len(sources) * (41 + 2 + unlock_size) + sum(9 + len(item) for item in (evr_target, asset_scripts[1]))
     with _building():
         # The asset is worth more than its EVR, so high fees may use up the EVR but never stop this.
         fee = min(_resolve_fee_satoshis(None, 2, 2, tx_size_bytes=size), funding.evr_sats - DUST)
@@ -521,12 +540,12 @@ def _open_lock(funding, asset, quantity, script, privkey, preimage, destination,
         evr_sats = funding.evr_sats - fee
         raw = create_raw_transaction(
             [{'txid': txid, 'vout': index, 'sequence': sequence} for txid, index, *_rest in sources],
-            [{destination: f'{to_amount(evr_sats):f}'}, {destination: {'transfer': {asset: quantity}}}],
+            [{evr_to: f'{to_amount(evr_sats):f}'}, {destination: {'transfer': {asset: quantity}}}],
         )
         transaction = Transaction.parse(raw)
         coin, *others = transaction.outputs
         if (
-            transaction.inputs != sources or transaction.locktime or coin != (evr_sats, target)
+            transaction.inputs != sources or transaction.locktime or coin != (evr_sats, evr_target)
             or len(others) != 1 or others[0][0] != 0 or others[0][1] not in asset_scripts
         ):
             raise LightningError('The transaction did not match the trade, so it was not signed.')

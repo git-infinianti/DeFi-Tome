@@ -88,7 +88,9 @@ collection of disconnected protocol demos. The near-term priorities are:
 
 ### Explorer, Media, API, and Interface
 
-- Block, transaction, asset, output, and address-oriented explorer views.
+- Explorer that says in plain words what each transaction did, with pages for blocks, addresses, waiting payments and the network.
+- Asset explorer: search, filter and sort all assets, and see who holds, made and runs each one.
+- The same data as JSON under `/explorer/api/`. Everything comes from the site's own nodes, never from sample data.
 - Kubo/IPFS upload, preview, edit, and deletion workflows.
 - RIP-0010 address metadata tags and verification.
 - API key management and a restricted RPC procedure catalog.
