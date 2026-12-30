@@ -35,7 +35,8 @@
                 {% if dividends %}<div><dt>Kept for dividends</dt><dd>{{ stats.upkeep_held|amount }} {% evr %}</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
-                <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>
+                <div><dt>One player earns at most</dt><dd>{{ most_per_day.0|amount }} {{ coin }} a day with an average quib{% if most_per_day.0 != most_per_day.1 %}, {{ most_per_day.1|amount }} with the best{% endif %}</dd></div>
+                {% if garden.rules.fund_days %}<div><dt>Rewards pay now</dt><dd>{{ pace }}{% if pace != '100%' %}, because the fund is low{% endif %}</dd></div>{% endif %}
                 <div><dt>Address of the fund</dt><dd class="hash-value">{{ garden.pot.address }}</dd></div>
                 {% if dividends %}<div><dt>Address for upkeep</dt><dd class="hash-value">{{ garden.upkeep_vault.address }}</dd></div>{% endif %}
             </dl>

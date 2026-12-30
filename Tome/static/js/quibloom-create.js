@@ -36,14 +36,43 @@
             : more === 'no' ? `No more ${chosen.value} can ever be made.` : '';
     }
 
+    // What is left of a full day, when each step of it pays less than the one before.
+    function damped(day) {
+        const step = Number(field('damp_after').value);
+        const keep = 1 - field('damp_percent').value / 100;
+        if (!(step > 0) || keep >= 1) return day;
+        let total = 0;
+        for (let n = 0, left = day; left > 0; n += 1, left -= step) {
+            if (n === 20) return total + left * keep ** n;
+            total += Math.min(left, step) * keep ** n;
+        }
+        return total;
+    }
+
+    // The average earning power of a new quib, and the most there can be. A quib of level n gets the best of n + 1 rolls.
+    function powers() {
+        const chances = ['uncommon', 'rare', 'epic', 'ultra'].map((level) => Number(field(`chance_${level}`).value));
+        chances.unshift(100 - chances.reduce((sum, chance) => sum + chance, 0));
+        let average = 0;
+        let best = 0;
+        ['common', 'uncommon', 'rare', 'epic', 'ultra'].forEach((level, n) => {
+            const [low, high] = ['low', 'high'].map((side) => Number(field(`power_${side}_${level}`).value));
+            average += chances[n] / 100 * (low + (high - low) * (n + 1) / (n + 2));
+            if (chances[n] > 0) best = Math.max(best, high);
+        });
+        return { average, best };
+    }
+
     function update() {
         const coin = coinName();
         followers.forEach((key) => { details[key].value = suggested()[key]; });
         showReissuable();
         form.querySelectorAll('[data-coin-name]').forEach((unit) => { unit.textContent = coin; });
-        const most = field('care_per_hour').value * 24 + field('per_catch').value * field('catches_per_day').value;
-        estimate.textContent = Number.isFinite(most)
-            ? `One player can earn up to about ${most.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${coin} a day, without the bonus for growing up.`
+        const day = damped(field('care_per_hour').value * 24 + field('per_catch').value * field('catches_per_day').value);
+        const { average, best } = powers();
+        const amount = (part) => (day * part / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+        estimate.textContent = Number.isFinite(day * average * best)
+            ? `With an average quib, one player can earn up to about ${amount(average)} ${coin} a day, and ${amount(best)} with the best one. The bonus for growing up is not in this.`
             : '';
         const left = ['uncommon', 'rare', 'epic', 'ultra'].reduce((rest, level) => rest - field(`chance_${level}`).value, 100);
         common.textContent = left >= 0

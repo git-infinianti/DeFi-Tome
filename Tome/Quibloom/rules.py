@@ -25,7 +25,7 @@ SKIP_HOURS = {'skip_hour': 1, 'skip_six': 6, 'skip_day': 24}
 BASIC_MAX = 20
 BAG_MAX = 5
 
-# How rare a quib is, from level 0 on. It decides the look only, never what a quib earns.
+# How rare a quib is, from level 0 on. It decides the look, and the range of what a quib earns.
 RARITIES = ('Common', 'Uncommon', 'Rare', 'Epic', 'Ultra rare')
 
 # Care counts from this average of the four needs on. It also decides how a baby grows up.

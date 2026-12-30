@@ -7,7 +7,7 @@ from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin,
 from User.templatetags.site_tags import amount as shown_amount
 from Wallet.asset_details import AssetDetailsForm
 
-from . import coin as money, options, rules, upkeep
+from . import coin as money, options, proof, rewards, rules, upkeep
 from .models import Garden
 from .network import evr_name
 
@@ -15,6 +15,8 @@ NEW, EXISTING = 'new', 'existing'
 NEW_COIN_COST = 100
 GROUP_TEXTS = {
     options.REWARDS: 'What players earn, and the limits. Everything is paid from the reward fund.',
+    options.POWER: 'Each quib gets its own earning power when it is made and keeps it for life. It is somewhere in the range of its level, and the rarer the quib, the more likely near the top. 100% earns the rewards above as they are.',
+    options.DAMPING: 'Two ways to keep the fund healthy: rewards go down for a player the more they earned that day, and for everyone when the fund runs low.',
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
     options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 {evr} for one, which the network destroys. Here you choose how rare the special looks are.',
@@ -165,7 +167,10 @@ class GameForm(forms.Form):
             units = self._clean_existing_coin(data)
         self.values = {options.UPKEEP_IN: 'EVR'}
         # The chances are only too much together, which is checked after each of them.
-        fitting = {**options.defaults(), **dict.fromkeys(CHANCES, 0)}
+        fitting = {
+            **options.defaults(), **dict.fromkeys(CHANCES, 0),
+            **{f'power_low_{level}': 1 for level in options.POWERS}, **{f'power_high_{level}': 1000 for level in options.POWERS},
+        }
         for option in options.OPTIONS:
             try:
                 # Without a usable coin nobody knows its decimal places, so only the numbers are checked.
@@ -175,6 +180,10 @@ class GameForm(forms.Form):
                 self.add_error(option.key, _sentence(str(exc).removeprefix(f'{option.label}: ')))
         if all(self.values.get(key) == 0 for key in UPKEEP_PRICES):
             self.add_error(UPKEEP_PRICES[0], 'Set a price for at least one of these four.')
+        for level in options.POWERS:
+            low, high = (self.values.get(f'power_{side}_{level}') for side in ('low', 'high'))
+            if low and high and low > high:
+                self.add_error(f'power_high_{level}', f'This can\'t be less than the least, which is {low}%.')
         together = sum(self.values.get(key, 0) for key in CHANCES)
         if together > 100:
             self.add_error(CHANCES[0], f'The four chances can\'t be more than 100 together. Yours make {together}.')
@@ -256,8 +265,12 @@ def _sentence(text):
 
 
 def most_per_day(values):
-    """The most a player with one happy pet can earn in a day, without the bonus for growing up."""
-    return values['care_per_hour'] * 24 + values['per_catch'] * values['catches_per_day']
+    """The most a player with one happy pet can earn in a day, without the bonus for growing up: with an average quib,
+    and with the best there can be."""
+    day = proof.coins(rewards.full_day(values))
+    return tuple((day * Decimal(float(power)) / 100).quantize(Decimal('0.01')) for power in (
+        rewards.average_quib(values), rewards.best_quib(values),
+    ))
 
 
 def described(values, coin_name):
@@ -266,6 +279,10 @@ def described(values, coin_name):
         value = values[option.key]
         if option.kind == options.YES_NO:
             return 'Yes' if value else 'No'
+        if option.key == 'care_hours' and not value:
+            return 'No limit'
+        if option.key == 'fund_days' and not value:
+            return 'Never'
         if option.kind == options.CHOICE:
             return dict(option.choices)[value]
         if option.key in UPKEEP_PRICES and not value:
@@ -281,6 +298,9 @@ def described(values, coin_name):
         for group in GROUP_TEXTS
     ]
     dict(groups)[options.QUIBS].insert(0, ('Chance of a common quib', f'{100 - sum(values[key] for key in CHANCES)}%'))
+    if not values['damp_percent']:
+        # Then it says nothing after how much.
+        groups = [(group, [row for row in rows if row[0] != options.BY_KEY['damp_after'].label]) for group, rows in groups]
     if not upkeep.applies(values):
         # A game from before there was upkeep.
         groups = [(group, rows) for group, rows in groups if group != options.UPKEEP]

@@ -15,12 +15,13 @@
     <section class="panel">
         <h2>How rare they are</h2>
         <div class="table-wrap"><table class="quib-rarity">
-            <thead><tr><th>Level</th><th>Chance</th><th>Possible looks</th><th>Hatched so far</th></tr></thead>
-            <tbody>{% for level, name, chance, looks, count in levels %}<tr>
-                <td>{% include "quibloom/_level.html" %}</td><td>{{ chance }}%</td><td>{{ looks|amount }}</td><td>{% if count %}<a href="?level={{ level }}" aria-label="Show the {{ count }} {{ name|lower }} quibs">{{ count|amount }}</a>{% else %}0{% endif %}</td>
-            </tr>{% endfor %}</tbody>
+            <thead><tr><th>Level</th><th>Chance</th>{% if has_power %}<th>Earns</th>{% endif %}<th class="quib-looks">Possible looks</th><th>Hatched</th></tr></thead>
+            <tbody>{% for one in levels %}{% with level=one.level name=one.name count=one.count %}<tr>
+                <td>{% include "quibloom/_level.html" %}</td><td>{{ one.chance }}%</td>{% if has_power %}<td class="quib-span">{{ one.low }}–{{ one.high }}%</td>{% endif %}<td class="quib-looks">{{ one.looks|amount }}</td><td>{% if count %}<a href="?level={{ level }}" aria-label="Show the {{ count }} {{ name|lower }} quibs">{{ count|amount }}</a>{% else %}0{% endif %}</td>
+            </tr>{% endwith %}{% endfor %}</tbody>
         </table></div>
         <p class="muted">{{ made|amount }} made in all. {{ eggs|amount }} not hatched yet, {{ gone|amount }} gone for good.</p>
+        {% if has_power %}<p class="muted">Each quib has its own earning power for life, somewhere in the range of its level. The rarer the quib, the more likely near the top.</p>{% endif %}
     </section>
 
     {% if chosen is not None %}<p><strong>Only {{ chosen_name|lower }} quibs.</strong> <a href="?">Show all</a></p>{% endif %}
@@ -29,7 +30,7 @@
         <li{% if one.quib.left_at %} class="is-gone"{% endif %}><a href="{% url 'quibloom_quib' one.quib.pk %}">
             <img src="{% url 'quibloom_picture' one.quib.pk %}?form={{ one.form }}" alt="" width="256" height="256" loading="lazy">
             <strong>{{ one.name }}</strong>
-            <span>{% if one.is_egg %}<span class="muted">Not hatched yet</span>{% else %}{% include "quibloom/_level.html" with level=one.level name=one.rarity %}{% endif %}{% if one.quib.left_at %} <span class="muted">Gone</span>{% elif one.quib.status == 'out' %} <span class="muted">In a wallet</span>{% endif %}</span>
+            <span>{% if one.is_egg %}<span class="muted">Not hatched yet</span>{% else %}{% include "quibloom/_level.html" with level=one.level name=one.rarity %}{% if one.power %} <span class="muted">{{ one.power }}</span>{% endif %}{% endif %}{% if one.quib.left_at %} <span class="muted">Gone</span>{% elif one.quib.status == 'out' %} <span class="muted">In a wallet</span>{% endif %}</span>
         </a></li>
     {% endfor %}</ul>
     {% if page.paginator.num_pages > 1 %}

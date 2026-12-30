@@ -18,9 +18,9 @@ from Practice.models import ChainAction, LendingMarket, PracticeIssuer, TokenPoo
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
-from . import art, draw, game, options, proof, quibs, rules, upkeep
+from . import art, draw, game, options, proof, quibs, rewards, rules, upkeep
 from .care import Pet
-from .models import Garden, Order, Payout, Quib, QuibMove, Upkeep
+from .models import Garden, Keeper, Order, Payout, Quib, QuibMove, Upkeep
 from .test_game import UPKEEP_IN_COIN
 
 STATS = {
@@ -44,7 +44,7 @@ COST = {
 }
 FEES = {
     'collect': Decimal('0.00641'), 'buy': Decimal('0.0045'), 'upkeep': Decimal('0.0043'), 'take_out': Decimal('0.0045'),
-    'bring_in': Decimal('0.005'), 'wallet_evr': Decimal(3),
+    'bring_in': Decimal('0.005'), 'swap': Decimal('0.0301'), 'wallet_evr': Decimal(3),
 }
 
 
@@ -65,7 +65,7 @@ class PageTestCase(TestCase):
         for name in ('garden_stats', 'wallet_amount', 'collect', 'buy', 'create_garden', 'deposit'):
             self.stand_in(f'coin.{name}', side_effect=NodeUnavailable('The node is off.'))
         self.stand_in('coin.supply_info', side_effect=NodeUnavailable('The node is off.'))
-        for name in ('cost', 'movable', 'adopt', 'take_out', 'bring_in', 'pay_upkeep'):
+        for name in ('cost', 'movable', 'adopt', 'take_out', 'bring_in', 'swap', 'pay_upkeep'):
             self.stand_in(f'quibs.{name}', side_effect=NodeUnavailable('The node is off.'))
         self.fees = self.stand_in('coin.fee_estimates', return_value=FEES)
         for name in ('coin.deliver_paid', 'quibs.settle', 'quibs.leave_unpaid_quibs', 'quibs.burn_departed'):
@@ -113,7 +113,7 @@ class PageTestCase(TestCase):
             garden=garden, keeper=keeper, status=status, secret=secret, commitment=draw.commitment(secret), word=word,
             asset=asset, rarity=rarity, traits=traits, looks_key=draw.looks_key(traits), metadata_cid='QmQuib',
         )
-        pet = Pet()
+        pet = Pet(**proof.pet_rules(garden.rules))
         if hatched:
             pet.add_hatch(1.0, NOW, traits['kind'])
         if status == Quib.STATUS_OUT:
@@ -692,6 +692,7 @@ class UpkeepTests(PageTestCase):
 
     def test_the_wallet_brings_the_panel(self):
         self.stand_in('coin.wallet_amount', return_value=Decimal(3))
+        self.stand_in('quibs.movable', return_value=[])
         order = []
         for name in ('leave_unpaid_quibs', 'burn_departed'):
             self.stand_in(f'quibs.{name}', side_effect=lambda *args, name=name, **kwargs: order.append(name))
@@ -894,7 +895,7 @@ class ManageTests(PageTestCase):
         page = self.page('quibloom_manage_garden', garden.pk)
         self.assertIn('players pay their own network fees', page)
         self.assertNotIn('value="fees"', page)
-        self.assertIn('248 Spark a day', page)
+        self.assertIn('167.04 Spark a day', page)
         self.assertIn('3,000 Spark', page)
 
     def test_adding_coins_needs_the_password(self):
@@ -997,7 +998,7 @@ class CreateTests(PageTestCase):
         response = self.client.post(self.address, self.typed())
         quote = response.context['quote']
         self.assertEqual((quote['title'], quote['coin']), ('Quibloom', 'PRACTICE/SPARK, a new coin'))
-        self.assertEqual((quote['fund'], quote['most']), ('1,000,000,000 Spark', '248 Spark'))
+        self.assertEqual((quote['fund'], quote['most']), ('1,000,000,000 Spark', '167.04 Spark'))
         self.assertIn('100 test EVR', quote['cost'])
 
     ICON = base64.b64encode(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR' + (32).to_bytes(4, 'big') * 2 + b'x' * 60_000).decode()
@@ -1156,3 +1157,60 @@ class CreateTests(PageTestCase):
         for text in ('value="My own"', 'name="coin" value="APPLES"', 'name="deposit" value="12"', 'name="price_cloth" value="7"'):
             self.assertContains(response, text)
         self.assertNotContains(response, 'has-error')
+
+
+class RewardPageTests(PageTestCase):
+    """What the pages say about earning power, damping, moving and swapping."""
+
+    def setUp(self):
+        super().setUp()
+        clock = patch('Quibloom.game.timezone.now', side_effect=lambda: datetime.fromtimestamp(NOW + 60, timezone.utc))
+        clock.start()
+        self.addCleanup(clock.stop)
+        # Signed in at the time of these pages, or the session is over by then.
+        self.client.force_login(self.user)
+        self.meadow, self.forest = self.garden(units=2), self.garden(title='Forest')
+        self.mine = self.quib(self.meadow)
+
+    def card(self, garden, movable):
+        self.stand_in('coin.wallet_amount', return_value=Decimal(3))
+        self.stand_in('quibs.movable', return_value=movable)
+        self.stand_in('views.fund.look')
+        return self.client.get(reverse('quibloom_wallet', args=[garden.pk])).json()['card']
+
+    def test_the_odds_and_ranges_are_shown_before_paying(self):
+        self.client.force_login(self.staff)
+        self.stand_in('quibs.offer', return_value=self.quib(self.meadow, Quib.STATUS_OFFERED, user=self.staff))
+        page = self.page('quibloom_new', self.meadow.pk)
+        for text in ('Earns 50% to 70%', 'Earns 250% to 500%', '458% on average', 'average is 100%'):
+            self.assertIn(text, page)
+        self.assertIn('250–500%', self.page('quibloom_quibs', self.meadow.pk))
+
+    def test_the_card_says_what_is_earned_now(self):
+        day = int(NOW // 86400)
+        Keeper.objects.filter(pk=self.mine.keeper_id).update(earned_day=day, earned_today=50 * 10 ** 8)
+        Garden.objects.filter(pk=self.meadow.pk).update(pace=2_500, fund_seen_at=datetime.fromtimestamp(NOW, timezone.utc))
+        card = self.card(self.meadow, [])
+        self.assertIn(f'Earns {proof.percent(rewards.power_of(self.mine))}', card)
+        self.assertIn('rewards pay 80% for now', card)
+        self.assertIn('rewards pay 25% for everyone', card)
+        self.assertNotIn('Swap it', card)
+
+    def test_a_quib_from_another_game_can_be_swapped_in(self):
+        other = self.quib(self.forest, Quib.STATUS_OUT)
+        card = self.card(self.meadow, [other])
+        self.assertIn(reverse('quibloom_swap', args=[self.meadow.pk]), card)
+        self.assertIn('Last played in Forest', card)
+        self.assertIn('Upkeep for the first day: 0.1 test EVR', card)
+        confirm_password_recently(self.client)
+        swap = self.stand_in('quibs.swap', side_effect=PracticeError('This quib is not in your wallet.'))
+        answer = self.client.post(reverse('quibloom_swap', args=[self.meadow.pk]), {'asset': other.asset})
+        self.assertEqual(swap.call_args.args, (self.meadow, self.user, other.asset))
+        self.assertIn('not in your wallet', self.said(answer))
+
+    def test_a_game_that_cannot_pay_for_long_says_so(self):
+        self.client.force_login(self.staff)
+        self.stand_in('uptime.now', return_value=datetime.fromtimestamp(NOW, timezone.utc))
+        Garden.objects.filter(pk=self.meadow.pk).update(pace=5_000, fund_seen_at=datetime.fromtimestamp(NOW, timezone.utc))
+        self.stand_in('coin.garden_stats', return_value=STATS)
+        self.assertIn('50%, because the fund is low', self.page('quibloom_manage_garden', self.meadow.pk))

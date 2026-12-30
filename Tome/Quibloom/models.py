@@ -44,6 +44,9 @@ class Garden(models.Model):
     pot = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     # Where upkeep in EVR goes, for dividends. Empty for a game whose upkeep is in its own coin, which goes to the pot.
     upkeep_vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    # How much of its rewards the fund can pay, in hundredths of a percent, and when that was worked out. See fund.py.
+    pace = models.PositiveSmallIntegerField(default=10_000)
+    fund_seen_at = models.DateTimeField(null=True, blank=True)
     next_dividend_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_SETTING_UP, db_index=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
@@ -101,6 +104,10 @@ class Keeper(models.Model):
     play_day = models.DateField(null=True, blank=True)
     play_today = models.PositiveIntegerField(default=0)
 
+    # What was earned on a UTC day (days since 1970) before power and pace, in satoshis. See rewards.py.
+    earned_day = models.PositiveIntegerField(default=0)
+    earned_today = models.PositiveBigIntegerField(default=0)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -135,7 +142,10 @@ class Quib(models.Model):
     # A player has at most one of these in a game.
     CURRENT_STATUSES = (STATUS_OFFERED, STATUS_MAKING, STATUS_PLAYING)
 
+    # The game it plays in, or played in last.
     garden = models.ForeignKey(Garden, on_delete=models.PROTECT, related_name='quibs')
+    # The game it was made in. Empty as long as that is the same one.
+    origin = models.ForeignKey(Garden, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     # Who looks after it, or did last. While it is out, its owner can be anyone.
     keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='quibs')
     status = models.CharField(max_length=8, choices=STATUS_CHOICES, default=STATUS_OFFERED, db_index=True)
@@ -170,6 +180,8 @@ class Quib(models.Model):
     paid_until = models.FloatField(null=True, blank=True)
     # What paid_until adds up from: [time, what, seconds, ...]. See upkeep.py.
     upkeep_log = models.JSONField(default=list)
+    # What is still paid in other games: game id -> {"log", "since"}. It waits there until the quib comes back.
+    upkeep_kept = models.JSONField(default=dict)
     # Its record from when it was last taken out, which the transfer to the wallet carries.
     saved_cid = models.CharField(max_length=100, blank=True)
     saved = models.JSONField(default=dict)
@@ -186,6 +198,11 @@ class Quib(models.Model):
 
     def __str__(self):
         return self.asset or f'Quib {self.pk}'
+
+    @property
+    def home(self):
+        """The game it was made in, whose chances its draw used."""
+        return self.origin or self.garden
 
 
 class Upkeep(models.Model):
@@ -225,7 +242,10 @@ class QuibMove(models.Model):
     kind = models.CharField(max_length=8, choices=KIND_CHOICES)
     # Who takes care of it after bring_in, and who asked for the move otherwise.
     keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='+')
-    action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
+    # Two moves share one when a quib is swapped for another.
+    action = models.ForeignKey('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
+    # For a quib that came from another game: that game and its upkeep there, should the move not happen after all.
+    before = models.JSONField(default=dict)
     # When its result was put into effect in the game.
     settled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

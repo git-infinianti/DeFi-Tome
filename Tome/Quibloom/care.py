@@ -3,7 +3,10 @@
 Pure logic: every method that needs the time is told it. test_care.py replays
 what the original game did, so change the two together or not at all.
 Added here: care_points and grew_well, from which it is worked out what was earned, and
-happened, which says when each thing happened.
+happened, which says when each thing happened. With care_hours, a game also asks for more before
+anything is earned: see why_not_earning. A game from before that has 0, and its pets have no care_left
+and paid_left. Such games also have a pace, at which the fund can pay: care is then counted for each day and
+pace apart, because rewards.py makes less of what is earned later on a day.
 """
 import math
 
@@ -13,6 +16,7 @@ EGG, BABY, EVOLVED, GONE = range(4)
 
 HOUR = 3600.0
 DAY = 86400.0
+FULL_PACE = 10_000
 SLEEP_FROM = 22.0 * HOUR
 SLEEP_TO = 7.0 * HOUR
 # Every change of rules ends a step, so in between everything changes evenly and one step can be long.
@@ -43,11 +47,20 @@ EVOLVED_FORMS = tuple(form for forms in GROWS_INTO.values() for form in forms)
 
 
 class Pet:
-    def __init__(self, speed_percent=100, grow_hours=72, leave_hours=24):
-        """The rules an admin can choose: how fast needs drop, when a baby grows up, and when a neglected pet leaves."""
+    def __init__(self, speed_percent=100, grow_hours=72, leave_hours=24, care_hours=0):
+        """The rules an admin can choose: how fast needs drop, when a baby grows up, when a neglected pet leaves,
+        and for how long care earns after somebody last looked after the pet (0: always)."""
         self.speed_percent = speed_percent
         self.grow_seconds = grow_hours * HOUR
         self.leave_seconds = leave_hours * HOUR
+        self.care_seconds = care_hours * HOUR
+        # Seconds for which care still earns, and for which upkeep is paid. Below 0 it is overdue. None: nothing to pay.
+        self.care_left = 0.0
+        self.paid_left = None
+        # How much of its rewards the fund can pay, in hundredths of a percent.
+        self.pace = FULL_PACE
+        # It plays in another game than the one it hatched in, where growing up earns no bonus.
+        self.guest = False
         self.stage = EGG
         self.form = 'egg'
         self.hatch_progress = 0.0
@@ -62,8 +75,13 @@ class Pet:
         # Seconds of good care since this object was made, each worth average / 100.
         # Hours passed with skip() do not count. Not saved.
         self.care_points = 0.0
+        # The same, by [UTC day, pace], in order. Only with care_hours.
+        self.care_parts = {}
         # It grew up after good care since this object was made. Not saved.
         self.grew_well = False
+        # That also earns the bonus: not while its upkeep was overdue or it was about to leave. Not saved.
+        self.earned_bonus = False
+        self.bonus_pace = FULL_PACE
         # (time, event) for all that advance_to returned since this object was made. Not saved.
         self.happened = []
         self._reset_life()
@@ -115,6 +133,7 @@ class Pet:
         else:
             self.moon_fed += drops
         self.last_drop = kind
+        self.care_left = self.care_seconds
         self._check_neglect()
         return True
 
@@ -123,6 +142,7 @@ class Pet:
             return False
         self.joy = min(self.joy + ROUND_JOY, 100.0)
         self.clean = max(self.clean - ROUND_MESS, 0.0)
+        self.care_left = self.care_seconds
         self._check_neglect()
         return True
 
@@ -130,6 +150,7 @@ class Pet:
         if not self.can_wipe():
             return False
         self.clean = min(self.clean + amount, 100.0)
+        self.care_left = self.care_seconds
         self._check_neglect()
         return True
 
@@ -141,10 +162,14 @@ class Pet:
         """
         if not self.is_alive() or seconds <= 0.0:
             return []
-        before = self.last_time, self.clock_hold, self.light_on, self.care_points, self.happened
-        self.clock_hold, self.happened = 0.0, []
+        before = self.last_time, self.clock_hold, self.light_on, self.care_points, self.care_parts, self.happened
+        left = self.care_left, self.paid_left
+        self.clock_hold, self.care_parts, self.happened = 0.0, {}, []
+        if self.paid_left is not None and self.paid_left > 0.0:
+            self.paid_left += seconds  # no time passes, so no upkeep is used up
         events = [event for event in self.advance_to(self.last_time + seconds) if event in ('evolved', 'left')]
-        self.last_time, self.clock_hold, self.light_on, self.care_points, self.happened = before
+        self.last_time, self.clock_hold, self.light_on, self.care_points, self.care_parts, self.happened = before
+        self.care_left, self.paid_left = left
         self.was_asleep = self.is_asleep()
         return events
 
@@ -152,6 +177,7 @@ class Pet:
         """What this pet would be like after such a skip."""
         ghost = Pet.from_dict(
             self.to_dict(), self.speed_percent, self.grow_seconds / HOUR, self.leave_seconds / HOUR,
+            self.care_seconds / HOUR,
         )
         ghost.skip(seconds)
         return ghost
@@ -197,6 +223,28 @@ class Pet:
     def low_needs(self):
         return [need for need in NEEDS if self.is_alive() and getattr(self, need) <= LOW]
 
+    def why_not_earning(self):
+        """Why nothing is earned right now, for care or for a round: 'unpaid', 'leaving', 'poor', or ''.
+
+        Care also stops after a while alone, 'alone'. A round is care itself, so that does not count for it.
+        """
+        if not self.care_seconds:
+            return ''
+        if self._is_overdue():
+            return 'unpaid'
+        if self._empty_needs() >= 2:
+            return 'leaving'
+        if self.average() < rules.GOOD_CARE:
+            return 'poor'
+        return '' if self.care_left > 0.0 else 'alone'
+
+    def set_paid(self, seconds):
+        """For how long upkeep is paid from now on, after a payment. None when nothing has to be paid."""
+        self.paid_left = seconds
+
+    def _is_overdue(self):
+        return self.paid_left is not None and self.paid_left <= 0.0
+
     def seconds_to_leaving(self):
         """Seconds until the pet leaves for good, or -1 when it is not about to."""
         if not self.is_alive() or self._empty_needs() < 2:
@@ -230,12 +278,14 @@ class Pet:
             'collection': list(self.collection), 'baby': self.baby, 'babies': list(self.babies),
             'left_form': self.left_form,
             'care_sum': self.care_sum, 'was_asleep': self.was_asleep, 'clock_hold': self.clock_hold,
+            **({'care_left': self.care_left, 'paid_left': self.paid_left, 'pace': self.pace} if self.care_seconds else {}),
+            **({'guest': True} if self.guest else {}),
         }
 
     @classmethod
-    def from_dict(cls, d, speed_percent=100, grow_hours=72, leave_hours=24):
+    def from_dict(cls, d, speed_percent=100, grow_hours=72, leave_hours=24, care_hours=0):
         """Build a pet from saved data. Missing or bad fields get safe values."""
-        p = cls(speed_percent, grow_hours, leave_hours)
+        p = cls(speed_percent, grow_hours, leave_hours, care_hours)
         p.stage = int(_num(d, 'stage', 0.0, 0.0, 3.0))
         for need in NEEDS:
             setattr(p, need, _num(d, need, 100.0, 0.0, 100.0))
@@ -268,6 +318,11 @@ class Pet:
         elif p.stage != EGG or p.collection:
             p.babies = ['minquib']  # every baby was one before 0.6
         p.clock_hold = _num(d, 'clock_hold', 0.0, 0.0, 1e12)
+        if p.care_seconds:
+            p.care_left = _num(d, 'care_left', 0.0, 0.0, p.care_seconds)
+            p.paid_left = as_number(d.get('paid_left'))
+            p.pace = int(_num(d, 'pace', FULL_PACE, 0, FULL_PACE))
+        p.guest = _flag(d, 'guest', False)
         p.was_asleep = _flag(d, 'was_asleep', p.is_asleep())
         return p
 
@@ -313,6 +368,11 @@ class Pet:
             else:
                 rate = 0.0
             total += rate
+        if self.care_seconds:
+            for left in (self.care_left, self.paid_left or 0.0):
+                if left > 0.0:
+                    step = min(step, left)
+            step = min(step, DAY - self.last_time % DAY)
         # The moment at which care starts or stops to count.
         to_good_care = (rules.GOOD_CARE - self.average()) * 4.0
         if to_good_care * total > 0.0:
@@ -321,7 +381,8 @@ class Pet:
 
     def _step(self, seconds, events):
         neglected = self._empty_needs() >= 2
-        before = self.average()
+        can_earn = not self.care_seconds or self.care_left > 0.0 and not self._is_overdue() and not neglected
+        before, day = self.average(), int(self.last_time // DAY)
         for need, rate in zip(NEEDS, self._rates()):
             setattr(self, need, _moved(getattr(self, need), rate * seconds))
         self.last_time += seconds
@@ -329,8 +390,15 @@ class Pet:
         average = (before + self.average()) * 0.5
         if self.stage == BABY:
             self.care_sum += average * seconds
-        if average >= rules.GOOD_CARE:
-            self.care_points += average / 100.0 * seconds
+        if average >= rules.GOOD_CARE and can_earn:
+            points = average / 100.0 * seconds
+            self.care_points += points
+            if self.care_seconds:
+                self.care_parts[day, self.pace] = self.care_parts.get((day, self.pace), 0.0) + points
+        if self.care_seconds:
+            self.care_left = _moved(self.care_left, -seconds, self.care_seconds)
+            if self.paid_left is not None:
+                self.paid_left -= seconds
         if neglected:
             self.neglect_seconds += seconds
         self._check_neglect()
@@ -341,6 +409,9 @@ class Pet:
             self._note(events, 'left')
         elif self.stage == BABY and self.age_seconds >= self.grow_seconds - MIN_STEP:
             self._evolve()
+            self.bonus_pace = self.pace
+            self.earned_bonus = self.grew_well and not self.guest and not (
+                self.care_seconds and (self._is_overdue() or self._empty_needs() >= 2))
             self._note(events, 'evolved')
 
     def _note(self, events, event):
@@ -388,6 +459,9 @@ class Pet:
     def _reset_life(self):
         self.food = self.joy = self.clean = self.rest = 100.0
         self.light_on = True
+        self.care_left = self.care_seconds
+        self.paid_left = None
+        self.guest = False
         # Nights left on which the light goes out by itself at 22:00.
         self.night_timer = 0
         self.sun_fed = 0
@@ -417,9 +491,9 @@ def _clamp(value, low, high):
     return max(low, min(value, high))
 
 
-def _moved(value, change):
+def _moved(value, change, most=100.0):
     """Add and clamp, snapping rounding dust to a true zero."""
-    result = _clamp(value + change, 0.0, 100.0)
+    result = _clamp(value + change, 0.0, most)
     return 0.0 if result < 0.000001 else result
 
 

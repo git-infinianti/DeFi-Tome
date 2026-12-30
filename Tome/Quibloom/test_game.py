@@ -27,18 +27,24 @@ _numbers = count(1)
 # How a game was opened before upkeep was in EVR.
 UPKEEP_IN_COIN = {
     'upkeep_in': 'coin', 'upkeep_day': Decimal(10), 'upkeep_week': Decimal(60), 'upkeep_month': Decimal(220),
-    'upkeep_year': Decimal(2400),
+    'upkeep_year': Decimal(2400), 'care_hours': 0, 'fund_days': 0,
+}
+
+
+# Every reward pays in full: no quib earns more than another, and nothing is damped.
+FLAT = {
+    **{f'power_{side}_{level}': 100 for side in ('low', 'high') for level in options.POWERS}, 'damp_percent': 0,
 }
 
 
 def open_garden(*, units=0, coin='PRACTICE/SPARK', **values):
-    """An open game, without a network. values: options that are not the default."""
+    """An open game, without a network. values: options that are not the default, or not FLAT."""
     number = next(_numbers)
     admin = get_user_model().objects.create_user(f'admin{number}')
     pot = WalletAddress.objects.create(
         wallet=UserWallet.objects.create(user=admin, entropy='x'), address=f'pot{number}', wif='x', account=0, index=0,
     )
-    chosen = options.to_json({**options.defaults(), **values})
+    chosen = options.to_json({**options.defaults(), **FLAT, **values})
     return Garden.objects.create(
         title=f'Garden {number}', coin=coin, coin_name=coin.split('/')[-1], units=units, options=chosen,
         rules_hash=proof.rules_hash(chosen, coin), pot=pot, status=Garden.STATUS_OPEN, created_by=admin,
@@ -48,8 +54,8 @@ def open_garden(*, units=0, coin='PRACTICE/SPARK', **values):
 
 def give_quib(garden, user):
     """A quib as it is once its asset was paid for. Its egg is in the game."""
-    asset = f'PRACTICE#QUIB-{next(_numbers):08}'
     secret = draw.new_secret()
+    asset = f'PRACTICE#QUIB-{draw.commitment(secret)[:8].upper()}'
     rarity, traits = draw.draw(secret, 'word', asset, draw.chances(garden.rules))
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)
@@ -382,6 +388,7 @@ class RoundTests(PlayerMixin, TestCase):
         self.assertAlmostEqual(state['pet']['joy'], joy + 20, delta=0.2)
         self.assertEqual(state['round_result'], {
             'score': played.score, 'counted': played.score, 'earned': proof.plain(played.score * Decimal('0.5')),
+            'why': '',
         })
         self.assertEqual((state['net_armed'], state['round']), (False, None))
         self.assertEqual(state['catches_left_today'], 200 - played.score)
@@ -428,7 +435,8 @@ class RoundTests(PlayerMixin, TestCase):
 
     def test_a_pet_that_fell_asleep_misses_the_fun_but_the_catch_counts(self):
         self.moment = NOON + timedelta(hours=9, minutes=59, seconds=50)
-        self.give(sun_drop=5)
+        self.state()
+        self.change_pet(food=80.0, clean=80.0, joy=50.0)
         played, (events, state) = self.play_round(every=40)
         self.assertEqual(events, ['slept'])
         self.assertEqual(state['round_result']['counted'], played.score)
@@ -714,7 +722,7 @@ class ApiTests(PlayerMixin, TestCase):
         self.post('{"action": "round_start", "width": 328, "height": 500}')
         self.wait(seconds=20)
         answer = self.post('{"action": "round_end", "taps": [], "end": 1200}').json()
-        self.assertEqual(answer['round_result'], {'score': 0, 'counted': 0, 'earned': '0'})
+        self.assertEqual(answer['round_result'], {'score': 0, 'counted': 0, 'earned': '0', 'why': ''})
         self.assertNotIn('round_result', answer['state'])
 
     def test_no_such_game(self):

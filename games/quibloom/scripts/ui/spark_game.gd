@@ -405,6 +405,8 @@ func _on_counted(told: Dictionary) -> void:
 		_note.text = "This round does not count."
 	elif told.earned == "":
 		_note.text = "What you earned is in your bag."
+	elif told.get("why", "") != "":
+		_note.text = told.why
 	else:
 		if told.earned != "0":
 			_title.text = "You earned %s" % UiWords.coins(told.earned)
