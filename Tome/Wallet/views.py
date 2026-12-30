@@ -1361,7 +1361,7 @@ def portfolio(request):
         'portfolio_assets': _build_portfolio_asset_items(request.user, asset_balances, network_mode),
         'asset_balance_error': asset_balance_error,
         'recent_asset_issuances': _build_recent_issuance_items(request.user, network_mode),
-        'has_bitcoin': bitcoin.is_available(),
+        'has_bitcoin': network_mode == 'testnet' and bitcoin.is_available(),
         'balance_stamp': _balance_stamp(user_wallet, asset_balances) if user_wallet else '',
     }
     return render(request, 'portfolio/wallet.html', context)

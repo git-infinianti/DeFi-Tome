@@ -180,7 +180,7 @@
 
     <div class="workspace">
         <section>
-            <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">What other people want to trade, for coins or Bitcoin</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
+            <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">What other people want to trade{% if features_open.bitcoin %}, for coins or Bitcoin{% endif %}</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
             <div class="card list-panel">
                 {% for item in available_swaps %}{% if item.bitcoin %}<a class="swap-row" href="{{ item.bitcoin.url }}">
                     <span><small>You give</small>{{ item.bitcoin.sats|amount }} sats of test bitcoin</span>

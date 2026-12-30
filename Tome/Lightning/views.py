@@ -39,7 +39,7 @@ REFUSALS = (
 
 
 def lightning_view(view):
-    """Run a view on the test network, whatever network the visitor has selected."""
+    """Run a view on the test network, whatever network the site is on. Settings/networks.py says which may."""
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         with using_network_mode(NETWORK):

@@ -55,12 +55,12 @@
         <div class="page-head">
             <div>
                 <h1>My swaps</h1>
-                <p class="lead">What you traded, with what you gave and what you got. Bitcoin swaps are here from the start, until they are done.</p>
+                <p class="lead">What you traded, with what you gave and what you got.{% if features_open.bitcoin %} Bitcoin swaps are here from the start, until they are done.{% endif %}</p>
             </div>
             <div class="page-actions"><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a><a class="btn" href="{% url 'my_swap_offers' %}">My offers</a>{% if has_own_node %}<a class="btn" href="{% url 'lightning_node' %}">My Lightning node</a>{% endif %}</div>
         </div>
 
-        {% include "lightning/_earnings.html" %}
+        {% if features_open.bitcoin %}{% include "lightning/_earnings.html" %}{% endif %}
 
         {% if trades %}
             <div class="swaps-list">

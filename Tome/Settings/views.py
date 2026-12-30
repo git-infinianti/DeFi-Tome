@@ -1,5 +1,8 @@
+import logging
+
 from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.models import User
 from django.views.decorators.http import require_http_methods
 from django.contrib import messages
 from django.core.mail import send_mail
@@ -7,11 +10,15 @@ from django.conf import settings as django_settings
 from django.urls import reverse
 from django.http import JsonResponse
 from User.models import EmailVerification, TwoStepSignIn
-from User.next_url import requested_next_url
 from User.password_check import password_required
 from User.social_auth import PROVIDERS
+from Lightning import relays
+
 from .models import UserProfile
+from .networks import node_problem, set_site_network, waiting_on
 from API.models import APIKey
+
+logger = logging.getLogger(__name__)
 
 
 # Helper function to send verification email
@@ -132,25 +139,36 @@ def change_theme(request):
 
 
 @login_required
-@require_http_methods(["POST"])
+@user_passes_test(lambda user: user.is_superuser, login_url='settings', redirect_field_name=None)
+@require_http_methods(['GET', 'POST'])
+@password_required(
+    'switch the whole site to Mainnet, where coins are real',
+    when=lambda request: request.POST.get('network_mode') == 'mainnet',
+)
 def change_network_mode(request):
-    """Change user's preferred Evrmore network mode."""
-    network_mode = request.POST.get('network_mode', 'testnet').strip().lower()
-
-    valid_modes = [choice[0] for choice in UserProfile.NETWORK_MODE_CHOICES]
-    if network_mode not in valid_modes:
-        messages.error(request, 'Invalid network mode selection.')
+    """Move the whole site to the other network. Going to real coins shows what that means first."""
+    if request.method == 'GET':
+        if request.site_network == 'mainnet':
+            return redirect('settings')
+        return render(request, 'settings/switch_network.html', {
+            'account_count': User.objects.filter(is_active=True).count(),
+            'waiting': waiting_on('mainnet'),
+            'is_blocked': not django_settings.MAINNET_BROADCAST_ENABLED,
+            'is_sharing': relays.is_configured(),
+        })
+    network = request.POST.get('network_mode')
+    if network not in ('testnet', 'mainnet'):
+        messages.error(request, 'Choose Testnet or Mainnet.')
         return redirect('settings')
-
-    user_profile, created = UserProfile.objects.get_or_create(user=request.user)
-    user_profile.network_mode = network_mode
-    user_profile.save()
-
-    messages.success(
-        request,
-        f"Network changed to {dict(UserProfile.NETWORK_MODE_CHOICES)[network_mode]}.",
-    )
-    return redirect(requested_next_url(request) or 'settings')
+    # Going back to test coins always works, also when a node is down.
+    problem = node_problem(network) if network == 'mainnet' else ''
+    if problem:
+        messages.error(request, f'Nothing was changed. {problem}')
+        return redirect('settings')
+    set_site_network(network, request.user)
+    logger.warning('User %s switched the site to %s.', request.user.pk, network)
+    messages.success(request, f'The whole site is on {network.title()} now.')
+    return redirect('settings')
 
 
 @login_required

@@ -45,21 +45,25 @@
         <div class="page-head">
             <div>
                 <h1>Swaps</h1>
-                <p class="lead">Coins and one-of-a-kind items other people want to trade, for EVR, other coins or Bitcoin. Pick one to see the details before you decide.</p>
+                <p class="lead">Coins and one-of-a-kind items other people want to trade, for EVR{% if features_open.bitcoin %}, other coins or Bitcoin{% else %} or other coins{% endif %}. Pick one to see the details before you decide.</p>
             </div>
             <div class="page-actions"><a class="btn btn-primary" href="{% url 'create_listing' %}">Make an offer</a><a class="btn" href="{% url 'my_swap_offers' %}">My offers</a><a class="btn" href="{% url 'my_swap_history' %}">My swaps</a></div>
         </div>
         <details class="explain">
             <summary>New to swaps?</summary>
-            <div><p>Each card shows two sides: what you would give and what you would get. When you accept, both change hands in one step, called an atomic swap, so nobody has to send first and hope. With Bitcoin it works the same way: your payment only goes through when you get the item, and otherwise returns to you. You pay from a Lightning wallet, an app that sends bitcoin in seconds. Bitcoin swaps use test coins only, so the app has to be set to the Bitcoin test network. An item with a # in its name is unique: only one exists.</p></div>
+            <div><p>Each card shows two sides: what you would give and what you would get. When you accept, both change hands in one step, called an atomic swap, so nobody has to send first and hope. {% if features_open.bitcoin %}With Bitcoin it works the same way: your payment only goes through when you get the item, and otherwise returns to you. You pay from a Lightning wallet, an app that sends bitcoin in seconds. Bitcoin swaps use test coins only, so the app has to be set to the Bitcoin test network. {% endif %}An item with a # in its name is unique: only one exists.</p></div>
         </details>
+        {% if features_open.bitcoin or coin %}
         <nav class="filters" aria-label="What you pay with">
+            {% if features_open.bitcoin %}
             <span>Pay with</span>
             <a class="filter-btn{% if not pay %} active{% endif %}" href="{% url 'available_swap_offers' %}{% if coin %}?coin={{ coin|urlencode:"" }}{% endif %}">Anything</a>
             <a class="filter-btn{% if pay == 'coins' %} active{% endif %}" href="?pay=coins{% if coin %}&amp;coin={{ coin|urlencode:"" }}{% endif %}">EVR or a coin</a>
             <a class="filter-btn{% if pay == 'bitcoin' %} active{% endif %}" href="?pay=bitcoin{% if coin %}&amp;coin={{ coin|urlencode:"" }}{% endif %}">Bitcoin</a>
+            {% endif %}
             {% if coin %}<a class="filter-btn active" href="{% if pay %}?pay={{ pay }}{% else %}{% url 'available_swap_offers' %}{% endif %}" aria-label="Showing only {{ coin }}. Show everything">Only {{ coin|market_symbol }} ×</a>{% endif %}
         </nav>
+        {% endif %}
 
         {% if items %}
             <div class="offers-grid">

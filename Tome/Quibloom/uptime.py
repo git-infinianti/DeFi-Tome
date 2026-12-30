@@ -16,6 +16,9 @@ from django.db import DatabaseError, close_old_connections, connection, transact
 from django.db.models import F
 from django.utils import timezone
 
+from Settings.networks import site_network
+from Settings.test_only import feature_available
+
 from . import game
 from .models import Garden, Heartbeat, Outage
 
@@ -84,6 +87,8 @@ def beat(now=None, serving=None):
 
     serving: false for a command, which only makes up for lost time. Returns the Outage, or None.
     """
+    if not feature_available('quibloom', site_network()):
+        return None  # nobody can visit while the game is closed, so that counts as an outage later
     serving = is_serving() if serving is None else serving
     with transaction.atomic():
         # Writing first takes the lock, so that two processes never see the same gap.

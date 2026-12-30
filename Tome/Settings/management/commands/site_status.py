@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
 from API.models import MessageChannelPolicy
+from Settings.networks import site_network
 from Tome.rpc_client import RPC
 
 
@@ -58,6 +59,7 @@ class Command(BaseCommand):
         google = settings.GOOGLE_OAUTH_CLIENT_ID and settings.GOOGLE_OAUTH_CLIENT_SECRET
         discord = settings.DISCORD_OAUTH_CLIENT_ID and settings.DISCORD_OAUTH_CLIENT_SECRET
         rows = [
+            ('Network', True, f'the site is on {site_network().title()}'),
             ('Testnet node', synced, node),
             ('IPFS', ipfs_ok, ipfs),
             ('Sending', not settings.CHAIN_BROADCAST_PAUSED, 'paused' if settings.CHAIN_BROADCAST_PAUSED else 'on'),

@@ -462,7 +462,7 @@ def accept_shared_swap(request, shared_id):
     return render(request, 'defi/shared_swap.html', {
         'shared': shared,
         'is_open': shared_swaps.current(shared.network_mode).filter(pk=shared.pk).exists(),
-        'can_take': shared_swaps.can_take(shared.network_mode),
+        'can_take': shared_swaps.can_send(shared.network_mode),
     })
 
 
@@ -534,7 +534,8 @@ def my_swap_offers(request):
     
     context = {
         'offers': offers,
-        'is_sharing': relays.is_configured(),
+        'is_sharing': relays.is_configured() and shared_swaps.can_send(get_current_network_mode()),
+        'can_share_listings': relays.is_configured(),
         'bitcoin_listings': [
             {'listing': listing, 'url': request.build_absolute_uri(reverse('lightning_offer', args=[listing.token]))}
             for listing in bitcoin_market.own_listings(request.user)
@@ -563,11 +564,10 @@ def available_swap_offers(request):
     ).order_by('-created_at')
     
     pay = request.GET.get('pay')
-    pay = pay if pay in ('coins', 'bitcoin') else ''
+    pay = pay if pay in ('coins', 'bitcoin') and bitcoin_market.is_available() else ''
     coin = normalize_asset_name(request.GET.get('coin'))
     if coin:
         offers = offers.filter(offer_token=coin)
-    # Bitcoin swaps always use test coins, whichever network is selected, and say so.
     cards = [] if pay == 'coins' else bitcoin_market.for_sale(request.user, coin)
 
     context = {
@@ -596,6 +596,6 @@ def my_swap_history(request):
     context = {
         'swaps': swaps,
         'trades': sorted(trades, key=lambda trade: trade['at'], reverse=True),
-        **earnings.page_context(request.user),
+        **(earnings.page_context(request.user) if bitcoin_market.is_available() else {}),
     }
     return render(request, 'defi/my_swap_history.html', context)

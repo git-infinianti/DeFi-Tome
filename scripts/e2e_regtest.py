@@ -169,10 +169,12 @@ def configure_django(node, workdir):
         'DJANGO_SETTINGS_MODULE': 'Tome.settings',
         'DJANGO_SECRET_KEY': secrets.token_hex(32),
         'DJANGO_DEBUG': 'True',
-        'DEFAULT_EVRMORE_NETWORK': 'testnet',
-        'RPC_TESTNET_URL': node.url,
-        'RPC_TESTNET_USER': node.user,
-        'RPC_TESTNET_PASSWORD': node.password,
+        'DEFAULT_EVRMORE_NETWORK': MODE,
+        # Both names lead to the same private node.
+        **{f'RPC_{name}_{key}': value for name in ('TESTNET', 'MAINNET') for key, value in (
+            ('URL', node.url), ('USER', node.user), ('PASSWORD', node.password),
+        )},
+        'MAINNET_BROADCAST_ENABLED': str(MODE == 'mainnet'),
         'RPC_TIMEOUT_SECONDS': '60',
         # Never a public relay in a test.
         'EVRLIGHT_RELAYS': 'off',
@@ -190,6 +192,11 @@ def configure_django(node, workdir):
 
     from django.core.management import call_command
     call_command('migrate', verbosity=0)
+    if MODE == 'mainnet':
+        # The private node only knows test addresses.
+        from hdwallet import HDWallet
+        from Wallet import wallet
+        wallet.HDWallet = lambda *args, **options: HDWallet(*args, **{**options, 'network': 'testnet'})
 
 
 class World:
@@ -213,15 +220,15 @@ class World:
 
         user = User.objects.create_user(name, password='e2e-only', is_staff=staff)
         UserProfile.objects.update_or_create(
-            user=user, defaults={'network_mode': 'testnet'},
+            user=user, defaults={'network_mode': MODE},
         )
         stored = UserWallet.objects.create(
             user=user, name=name, entropy=BIP39Entropy.generate(128), passphrase='',
         )
-        keys = Wallet(stored.entropy, stored.passphrase, network_mode='testnet')
+        keys = Wallet(stored.entropy, stored.passphrase, network_mode=MODE)
         address, wif = keys.get_address(0), keys.get_wif(0)
         WalletAddress.objects.create(
-            wallet=stored, network_mode='testnet', address=address, wif=wif,
+            wallet=stored, network_mode=MODE, address=address, wif=wif,
             account=0, index=0, is_change=False,
         )
         return SimpleNamespace(user=user, address=address, wif=wif)
@@ -268,7 +275,7 @@ class World:
         from DeFi.models import SwapOffer
         return SwapOffer.objects.create(
             initiator=self.seller.user, offer_token=asset, offer_amount=Decimal('1'),
-            request_token=token, request_amount=Decimal(amount), network_mode='testnet',
+            request_token=token, request_amount=Decimal(amount), network_mode=MODE,
             expires_at=timezone.now() + expires_in,
         )
 

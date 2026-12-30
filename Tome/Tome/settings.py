@@ -102,7 +102,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'User.sign_in_limit.KnownBrowserMiddleware',
-    'Settings.middleware.UserNetworkModeMiddleware',
+    'Settings.middleware.SiteNetworkMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -228,11 +228,11 @@ EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@defitome.com')
 
-# Evrmore RPC routing defaults
-DEFAULT_EVRMORE_NETWORK = config('DEFAULT_EVRMORE_NETWORK', default=config('NETWORK', default='testnet'))
+# Which network the site is on is not a setting here: an admin chooses it on the Settings page.
 # Operator gates applied to every transaction-submitting RPC call.
 CHAIN_BROADCAST_PAUSED = config('CHAIN_BROADCAST_PAUSED', default=False, cast=bool)
-MAINNET_BROADCAST_ENABLED = config('MAINNET_BROADCAST_ENABLED', default=False, cast=bool)
+# False = never send real coins, even while the site is on Mainnet.
+MAINNET_BROADCAST_ENABLED = config('MAINNET_BROADCAST_ENABLED', default=True, cast=bool)
 RPC_DATADIR = config('RPC_DATADIR', default='/tmp/evrmore')
 RPC_MAINNET_DATADIR = config('RPC_MAINNET_DATADIR', default=RPC_DATADIR)
 RPC_TESTNET_DATADIR = config('RPC_TESTNET_DATADIR', default=RPC_DATADIR)
