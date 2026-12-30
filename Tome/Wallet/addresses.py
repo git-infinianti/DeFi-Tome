@@ -1,6 +1,7 @@
 """Derive and store wallet addresses without racing a wallet replacement."""
 
 import hashlib
+import logging
 
 from base58 import b58decode_check
 from coincurve import PrivateKey
@@ -10,6 +11,9 @@ from django.db.models import F
 
 from .models import UserWallet, WalletAddress
 from .wallet import Wallet
+
+
+logger = logging.getLogger(__name__)
 
 
 class WalletReplaced(Exception):
@@ -41,6 +45,36 @@ def store_wallet_address(user_wallet, network_mode, index=0, is_change=False):
             defaults={'address': address, 'wif': wif},
         )
     return record
+
+
+def stored_addresses(user_ids, network_mode):
+    """The public wallet address of each of these users, by user id. Users without a stored address are left out."""
+    found = {}
+    rows = WalletAddress.objects.filter(
+        wallet__user__in=set(user_ids), network_mode=network_mode, is_change=False,
+    ).order_by('account', 'index').values_list('wallet__user_id', 'address')
+    for user_id, address in rows:
+        found.setdefault(user_id, address)
+    return found
+
+
+def public_address(user, network_mode):
+    """What public records call a user: their wallet address, never their username. '' without a wallet.
+
+    It is the address that pays the network fee of a record, so naming it reveals nothing new.
+    """
+    user_wallet = getattr(user, 'user_wallet', None)
+    if user_wallet is None:
+        return ''
+    stored = stored_addresses([user.pk], network_mode).get(user.pk)
+    if stored:
+        return stored
+    try:
+        return store_wallet_address(user_wallet, network_mode).address
+    except Exception:
+        # A missing name must not stop what is being recorded.
+        logger.exception('No %s address could be made for user %s.', network_mode, user.pk)
+        return ''
 
 
 def key_matches_address(wif, address):

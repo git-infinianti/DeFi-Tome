@@ -19,6 +19,7 @@ from API.unified_workflow_policy import (
 from DeFi.models import OfferHold, SwapOffer
 from Media.kubo_api import KuboAPIUploader
 from Tome.rpc_client import RPC, using_network_mode
+from Wallet.addresses import public_address
 from Wallet.models import WalletAddress, WalletProfile
 from Wallet.rpc import create_and_send_transfer_with_message_transaction
 
@@ -150,22 +151,23 @@ def _reserve_atomic_swap_event_sequence(swap_offer):
 def record_atomic_swap_stage_event(
     swap_offer,
     stage,
-    actor_username,
     actor_user=None,
     txid='',
     details=None,
     should_broadcast=None,
     payer=None,
+    actor_label='',
 ):
     """Record one step of a swap and publish it.
 
     payer pays the network fee for publishing: a person, or the hold of an offer. It defaults to actor_user.
+    actor_label names the part of the site that acted when no person did. A person is named by their wallet address.
     """
     aggregate_sequence = _reserve_atomic_swap_event_sequence(swap_offer)
     payload = build_swap_transfer_payload(
         swap_offer=swap_offer,
         stage=stage,
-        actor_username=actor_username,
+        actor=actor_label or public_address(actor_user, str(swap_offer.network_mode or 'testnet').lower()),
         txid=txid,
         details=details,
         aggregate_sequence=aggregate_sequence,
@@ -208,7 +210,7 @@ def record_market_stage_event(trading_pair, stage, actor_user, order=None, detai
     payload = build_market_event_payload(
         trading_pair,
         stage=stage,
-        actor_username=getattr(actor_user, 'username', ''),
+        actor=public_address(actor_user, str(trading_pair.network_mode or 'testnet').lower()),
         order=order,
         details=details,
     )

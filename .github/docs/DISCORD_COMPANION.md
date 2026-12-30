@@ -33,7 +33,7 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
 | `GET markets/` | Active markets and last prices |
 | `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Test bitcoin on `testnet`, real bitcoin on `mainnet` |
-| `GET leaderboard/` | Arcade rankings (`casino`, `holdem` and the ended `dealer` game): top 10 names and counts per list, for `casino` also the biggest win as a multiple of its bet; `period` is `week` (default), `last_week` or `all` |
+| `GET leaderboard/` | Arcade rankings (`casino`, `holdem` and the ended `dealer` game): top 10 names, wallet addresses and counts per list, for `casino` also the biggest win as a multiple of its bet; `period` is `week` (default), `last_week` or `all` |
 | `GET announcements/` | News about what `discord_user_id` owns or follows |
 | `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |
 | `POST announcements/delivered/` | Mark one as sent: `discord_user_id`, `announcement_id` |
@@ -51,7 +51,9 @@ as paths, and the bot adds its configured `defitome-url`.
   never returns seeds, passphrases, or private keys.
 - Only people who chose Follow on an item get its announcements as messages. Holding
   an item is not enough, because anyone can send an item to anyone.
-- The leaderboard shows usernames and counts, never amounts. Players who hid themselves
+- The weekly winners post in Discord names players by wallet address, never by username. The
+  private `/leaderboard` reply and the site's own page show usernames.
+- The leaderboard shows counts, never amounts. Players who hid themselves
   on the Leaderboard page, and inactive accounts, are left out.
 - Sellers write the notes in `bitcoin-offers/` themselves, so the bot shows them as plain
   text. Paying happens on the item's page. The bot never pays or holds anything.

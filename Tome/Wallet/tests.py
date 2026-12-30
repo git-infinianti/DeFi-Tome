@@ -1249,6 +1249,10 @@ class MessagingChannelManagementViewTests(TestCase):
             is_main=True,
         )
         player = User.objects.create_user(username='dec-channel-player', password='testpass123')
+        WalletAddress.objects.create(
+            wallet=UserWallet.objects.create(user=player, entropy='dec-player-entropy', passphrase=''),
+            network_mode='testnet', address='mDecPlayerAddress', wif='', account=0, index=0, is_change=False,
+        )
         instance = DecPokerGameInstance.objects.create(
             creator=self.user,
             manager_account=self.system_user,
@@ -1290,7 +1294,9 @@ class MessagingChannelManagementViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'DEC #{hand.id}')
         self.assertContains(response, 'game_spend_recorded')
-        self.assertContains(response, player.username)
+        # Named as in the messages: by address, never by username.
+        self.assertContains(response, 'mDecPlayerAddress')
+        self.assertNotContains(response, player.username)
         self.assertContains(response, 'channel UTXO is pending confirmation')
 
     @patch('Wallet.views._get_stored_admin_assets', return_value=[])

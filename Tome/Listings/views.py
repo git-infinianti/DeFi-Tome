@@ -1089,7 +1089,6 @@ def create_listing(request):
                 channel_message = record_atomic_swap_stage_event(
                     swap_offer,
                     stage='offer_created',
-                    actor_username=request.user.username,
                     actor_user=request.user,
                     details={'source': 'listing_create_flow'},
                 )
@@ -1107,7 +1106,7 @@ def create_listing(request):
                     status='cancelled', settlement_error=str(exc), updated_at=timezone.now(),
                 )
                 record_atomic_swap_stage_event(
-                    swap_offer, stage='swap_cancelled', actor_username=request.user.username,
+                    swap_offer, stage='swap_cancelled',
                     actor_user=request.user, details={'reason': 'item_not_moved'},
                 )
                 raise

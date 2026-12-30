@@ -186,7 +186,6 @@ def accept_swap_offer(request, offer_id):
                 record_atomic_swap_stage_event(
                     swap_offer,
                     stage='swap_expired',
-                    actor_username=request.user.username,
                     actor_user=request.user,
                     # The visitor did nothing, so the EVR held with the offer pays, or the person who made it.
                     payer=swap_offer.hold or swap_offer.initiator,
@@ -293,7 +292,6 @@ def accept_swap_offer(request, offer_id):
             channel_message = record_atomic_swap_stage_event(
                 swap_offer,
                 stage='settlement_lock_created',
-                actor_username=request.user.username,
                 actor_user=request.user,
                 details={
                     'seller_lock_amount': str(normalized_offer_amount),
@@ -362,7 +360,6 @@ def accept_swap_offer(request, offer_id):
                 record_atomic_swap_stage_event(
                     released_offer,
                     stage='settlement_build_failed',
-                    actor_username=request.user.username,
                     actor_user=request.user,
                     details={'error': str(exc)},
                 )
@@ -412,7 +409,6 @@ def accept_swap_offer(request, offer_id):
                 record_atomic_swap_stage_event(
                     uncertain_offer,
                     stage='settlement_pending_reconciliation',
-                    actor_username=request.user.username,
                     actor_user=request.user,
                     txid=signed_txid,
                     details={'error': str(exc)},
@@ -430,7 +426,6 @@ def accept_swap_offer(request, offer_id):
                 record_atomic_swap_stage_event(
                     released_offer,
                     stage='settlement_build_failed',
-                    actor_username=request.user.username,
                     actor_user=request.user,
                     details={'error': str(exc)},
                 )
@@ -443,7 +438,6 @@ def accept_swap_offer(request, offer_id):
                 record_atomic_swap_stage_event(
                     settled_offer,
                     stage='settlement_broadcasted',
-                    actor_username=request.user.username,
                     actor_user=request.user,
                     txid=txid,
                     details={'status': 'completed'},
@@ -526,7 +520,6 @@ def cancel_swap_offer(request, offer_id):
             record_atomic_swap_stage_event(
                 swap_offer,
                 stage='swap_cancelled',
-                actor_username=request.user.username,
                 actor_user=request.user,
                 # The EVR held with the offer pays for this record.
                 payer=swap_offer.hold or request.user,
