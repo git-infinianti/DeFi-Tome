@@ -2,7 +2,7 @@
 {% load site_tags market_tags %}
 {% block title %}Coin prices{% endblock %}
 {% block heading %}Coin prices{% endblock %}
-{% block lead %}What each test coin is worth in EVR, the network's own coin, as reported by people this site trusts.{% endblock %}
+{% block lead %}What each {% if user_network_mode == 'testnet' %}test {% endif %}coin is worth in EVR, the network's own coin, as reported by people this site trusts.{% endblock %}
 {% block practice %}
 <details class="explain">
     <summary>Why does an app need reported prices?</summary>

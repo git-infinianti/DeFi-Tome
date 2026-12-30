@@ -25,8 +25,8 @@
             </div>
         </div>
         <datalist id="coins"><option value="EVR"></option>{% for coin in coins %}<option value="{{ coin }}"></option>{% endfor %}</datalist>
-        <p>Evrmore charges 100 EVR to create the pool's share coin. It comes from your own test wallet, plus a small network fee. The coins and the fee can't be changed later.</p>
-        <button type="submit" class="btn">Open it for 100 test EVR</button>
+        <p>Evrmore charges 100 EVR to create the pool's share coin. It comes from your own wallet, plus a small network fee. The coins and the fee can't be changed later.</p>
+        <button type="submit" class="btn">Open it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
     </form>
 </section>
 <section class="panel">

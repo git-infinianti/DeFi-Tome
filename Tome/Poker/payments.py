@@ -51,6 +51,8 @@ CONFIRMATIONS = 1
 GIVE_UP_AFTER = timedelta(hours=1)
 # Long enough for the request that is sending the payment to finish.
 STILL_SENDING = timedelta(minutes=5)
+# How long a sent refund or prize is watched, in case the network loses it.
+WATCH_TIME = timedelta(days=3)
 
 
 class EntryNotSent(Exception):
@@ -246,6 +248,39 @@ def tables_with_open_payments():
     ).distinct()
 
 
+def _recently_sent():
+    now = timezone.now()
+    return now - WATCH_TIME, now - GIVE_UP_AFTER
+
+
+def tables_to_check():
+    """Tables with open payments, and those whose refund or prize was sent a short while ago."""
+    recently = _recently_sent()
+    watched = PokerTable.objects.filter(entry_evr__gt=0).filter(
+        Q(prize_status=PokerTable.PRIZE_PAID, prize_sent_at__range=recently)
+        | Q(seats__entry_status=PokerSeat.ENTRY_REFUNDED, seats__refund_sent_at__range=recently)
+    )
+    return PokerTable.objects.filter(
+        Q(pk__in=tables_with_open_payments().values('pk')) | Q(pk__in=watched.values('pk')),
+    )
+
+
+def _send_lost_payouts_again(table):
+    """A refund or prize the network lost is due again. It spends the same entries, so it can't be paid twice."""
+    recently = _recently_sent()
+    for seat in table.seats.filter(entry_status=PokerSeat.ENTRY_REFUNDED, refund_sent_at__range=recently):
+        if lookup_transaction(seat.refund_txid) == TRANSACTION_ABSENT:
+            PokerSeat.objects.filter(
+                pk=seat.pk, entry_status=PokerSeat.ENTRY_REFUNDED, refund_txid=seat.refund_txid,
+            ).update(entry_status=PokerSeat.ENTRY_REFUND_DUE, refund_txid='', refund_sent_at=None)
+    if table.prize_status == PokerTable.PRIZE_PAID and recently[0] <= table.prize_sent_at <= recently[1]:
+        if lookup_transaction(table.prize_txid) == TRANSACTION_ABSENT:
+            PokerTable.objects.filter(
+                pk=table.pk, prize_status=PokerTable.PRIZE_PAID, prize_txid=table.prize_txid,
+            ).update(prize_status=PokerTable.PRIZE_DUE, prize_txid='', prize_sent_at=None)
+            table.prize_status = PokerTable.PRIZE_DUE
+
+
 def move_payments_on(table_id):
     """Check, refund and pay whatever this table is waiting for. Safe to run at any time.
 
@@ -258,6 +293,7 @@ def move_payments_on(table_id):
     with using_network_mode(table.network_mode):
         _check_entries(table)
         _check_sent_payouts(table)
+        _send_lost_payouts_again(table)
         owed_back = Q(left_at__isnull=False)
         if table.status == PokerTable.STATUS_CANCELLED:
             owed_back = Q()

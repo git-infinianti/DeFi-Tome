@@ -121,6 +121,24 @@ def trusted_price(coin):
     return price
 
 
+def price_range(coin):
+    """The lowest and highest combined price of a coin over the last 24 hours, for new loans.
+
+    A loan has to be covered at both. So a wrong or stolen report can't empty a lending pot at once,
+    and there is a day to notice it.
+    """
+    if coin == EVR:
+        return Decimal(1), Decimal(1)
+    now = timezone.now()
+    reports = _reports().filter(coin=coin, expires_at__gt=now).exclude(
+        action__status=ChainAction.STATUS_FAILED,
+    ).select_related('source')
+    known = [change.price for change in combined_history(reports, now) if change.price is not None]
+    # Raises when there is no price now.
+    known.append(trusted_price(coin))
+    return min(known), max(known)
+
+
 def live_pool_price(coin):
     from .pools import pool_price
     return pool_price(coin)

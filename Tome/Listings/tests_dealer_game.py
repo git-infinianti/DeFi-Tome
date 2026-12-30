@@ -48,6 +48,7 @@ from Listings.models import (
     PracticeBankroll,
     PracticeHand,
 )
+from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
 from Wallet.rpc import BroadcastUncertain, InsufficientFeeBalance, InsufficientSpendableBalance
@@ -204,6 +205,7 @@ class DealerGameTestCase(TestCase):
             is_active=True,
         )
         self.sent = []
+        self.bet_confirmations = 1
         self.vault_balance = Decimal("10000")
         # Queue exceptions here to make the next payments fail.
         self.outcomes = []
@@ -216,6 +218,7 @@ class DealerGameTestCase(TestCase):
             "sign_and_broadcast_raw_transaction": self.broadcast,
             "require_evr_with_fees": lambda *_args: None,
             "check_spend": self.check_spend,
+            "_confirmations": lambda _txid: self.bet_confirmations,
             "broadcast_dec_stage": self.publish,
         }.items():
             patcher = patch.object(dec_hands, name, side_effect=stand_in)
@@ -288,6 +291,63 @@ class DealerFeeTests(DealerGameTestCase):
 
         self.assertEqual(self.mock_create_raw_asset_transfer_transaction.call_args.kwargs["fee_address"], f"address-{self.player.pk}")
         self.assertEqual(self.mock_sign_and_broadcast_raw_transaction.call_args.kwargs["wif_keys"], ["vault-wif", "wif"])
+
+    def test_a_prize_never_goes_out_without_its_bet(self):
+        """Someone could take back a bet that is not in a block yet, and still keep the prize."""
+        self.bet_confirmations = 0
+        coins = []
+        self.mock_create_raw_asset_transfer_transaction.side_effect = lambda **kwargs: {
+            "raw_tx": ("prize", kwargs), "inputs": coins,
+        }
+        self.use_seed(lambda play: play("double")["won"])
+        hand = self.deal()
+        with patch.object(dec_hands, "RPC") as rpc:
+            rpc.getrawtransaction.side_effect = lambda txid, _verbose: {"vin": [
+                {"txid": hand.spend_txid if txid != hand.spend_txid else "older"},
+            ]}
+            hand = dec_hands.choose_dec_poker_hand(hand, "double")
+            self.assertEqual((hand.reward_status, len(self.sent)), ("due", 2))
+
+            # The change of the second bet, which was paid with the change of the first.
+            coins.append({"txid": hand.double_txid, "vout": 1})
+            DecPokerHand.objects.update(last_step_at=timezone.now() - timedelta(minutes=5))
+            dec_hands.finish_waiting_hands()
+        hand.refresh_from_db()
+        self.assertEqual((hand.reward_status, len(self.sent)), ("sent", 3))
+        self.assertEqual(
+            self.mock_create_raw_asset_transfer_transaction.call_args.kwargs["spend_from"],
+            [hand.spend_txid, hand.double_txid],
+        )
+
+    def test_a_prize_the_network_lost_waits_for_a_person(self):
+        self.use_seed(lambda play: play("stand")["won"])
+        hand = dec_hands.choose_dec_poker_hand(self.deal(), "stand")
+        DecPokerHand.objects.update(settled_at=timezone.now() - timedelta(hours=2))
+        with patch.object(dec_hands, "lookup_transaction", return_value="found"):
+            self.assertEqual(dec_hands.hold_lost_prizes(), 0)
+        with patch.object(dec_hands, "lookup_transaction", return_value=dec_hands.TRANSACTION_ABSENT):
+            self.assertEqual(dec_hands.hold_lost_prizes("mainnet"), 0)
+            self.assertEqual(dec_hands.hold_lost_prizes("testnet"), 1)
+        hand.refresh_from_db()
+        self.assertEqual(hand.settlement_status, "reconciliation_required")
+
+    def test_a_table_stays_on_its_network(self):
+        hand = self.deal()
+        page = reverse("dec_poker_instance", args=[self.instance.pk])
+        stranger = get_user_model().objects.create_user("stranger")
+        with using_network_mode("mainnet"):
+            with self.assertRaisesMessage(ValueError, "other network"):
+                dec_hands.deal_dec_poker_hand(self.player, self.instance, "0.5", "lucky")
+        with patch("Settings.middleware.site_network", return_value="mainnet"):
+            self.client.force_login(stranger)
+            self.assertGreaterEqual(self.client.get(page).status_code, 400)
+            self.client.force_login(self.player)
+            self.assertContains(self.client.get(page), 'name="choice"')
+            with using_network_mode("mainnet"):
+                dec_hands.choose_dec_poker_hand(hand, "stand")
+            self.assertNotIn(b'value="play_hand"', self.client.get(page).content)
+        hand.refresh_from_db()
+        self.assertEqual(hand.settlement_status, "settled")
 
     def test_no_hand_starts_without_evr_for_its_fees(self):
         self.mock_require_evr_with_fees.side_effect = InsufficientFeeBalance("You need about 0.53 EVR")

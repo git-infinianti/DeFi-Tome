@@ -13,7 +13,7 @@
 </style>
 {% endblock %}
 {% block heading %}Savings rates{% endblock %}
-{% block lead %}Put test coins aside and earn interest, at a rate that stays the same or one that moves.{% endblock %}
+{% block lead %}Put {% if user_network_mode == 'testnet' %}test {% endif %}coins aside and earn interest, at a rate that stays the same or one that moves.{% endblock %}
 {% block practice %}
 {% if quote %}{% include "practice/_quote.html" %}{% endif %}
 
@@ -119,7 +119,7 @@
                     </div>
                 </div>
                 <button type="submit" class="btn">See what you get back</button>
-                <small>The certificate costs {{ certificate_cost|amount }} test EVR to make. You see all numbers before you confirm.</small>
+                <small>The certificate costs {{ certificate_cost|amount }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR to make. You see all numbers before you confirm.</small>
             </form>
             {% endif %}
             {% if not state.problem %}

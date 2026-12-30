@@ -71,6 +71,12 @@ def _price(coin):
     return trusted_price(coin)
 
 
+def _price_range(coin):
+    """The lowest and highest price of the last 24 hours."""
+    from .prices import price_range
+    return price_range(coin)
+
+
 def current_price(coin):
     """The price for showing, or None when there is none."""
     try:
@@ -413,8 +419,10 @@ def quote_borrow(market, amount, collateral_coin, collateral_amount):
     collateral_amount = parse_amount(collateral_amount, collateral_coin, 'The amount to lock up')
     loan_price, collateral_price = _price(market.coin), _price(collateral_coin)
     value = collateral_amount * collateral_price
-    if amount * loan_price * 100 > value * market.borrow_limit:
-        most = round_down(value * market.borrow_limit / (loan_price * 100), market.coin)
+    # The least favourable prices of the last day decide how much can be borrowed.
+    highest, lowest = _price_range(market.coin)[1], _price_range(collateral_coin)[0]
+    if amount * highest * 100 > collateral_amount * lowest * market.borrow_limit:
+        most = round_down(collateral_amount * lowest * market.borrow_limit / (highest * 100), market.coin)
         raise PracticeError(
             f'With {money(collateral_amount, collateral_coin)} locked up you can borrow at most {money(most, market.coin)}.'
         )

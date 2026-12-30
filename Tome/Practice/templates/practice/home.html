@@ -2,7 +2,7 @@
 {% load market_tags site_tags %}
 {% block title %}Practice area{% endblock %}
 {% block heading %}Practice area{% endblock %}
-{% block lead %}Swap, save, lend and borrow with test coins, and see how money tools work without a bank.{% endblock %}
+{% block lead %}Swap, save, lend and borrow with {% if user_network_mode == 'testnet' %}test{% else %}real{% endif %} coins, and see how money tools work without a bank.{% endblock %}
 {% block styles %}
 <style>
     .practice .nav-card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }

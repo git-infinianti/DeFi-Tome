@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 
 from . import engine, services
@@ -103,6 +104,8 @@ def table(request, table_id):
     records = table.hand_records.order_by('number') if standings else []
     return render(request, 'poker/table.html', {
         'table': table,
+        'is_here': table.network_mode == get_current_network_mode(),
+        'coin': 'test EVR' if table.network_mode == 'testnet' else 'EVR',
         'view': view,
         'seats': seats,
         'my_seat': next((seat for seat in seats if seat.player_id == request.user.pk), None),

@@ -10,13 +10,13 @@
             <p class="lead">{% block lead %}{% endblock %}</p>
         </div>
     </div>
-    <p class="practice-note">Everything here is a real transaction on the Evrmore test network. Test coins have no value.</p>
+    <p class="practice-note">{% if user_network_mode == 'testnet' %}Everything here is a real transaction on the Evrmore test network. Test coins have no value.{% else %}Everything here uses real coins on the Evrmore main network, and you can lose them. A transaction can't be undone.{% endif %}</p>
     {% if node_problem %}
-    <div class="warning-box" role="alert"><h3>The test network can't be reached</h3><p>{{ node_problem }}</p></div>
+    <div class="warning-box" role="alert"><h3>The {% if user_network_mode == 'testnet' %}test {% endif %}network can't be reached</h3><p>{{ node_problem }}</p></div>
     {% elif not issuer %}
     <div class="warning-box">
         <h3>Not set up yet</h3>
-        <p>The practice area needs its own asset on the test network before anyone can use it.
+        <p>The practice area needs its own asset on the network before anyone can use it.
         {% if user.is_staff %}<a href="{% url 'practice_setup' %}">Set it up now</a>.{% else %}Ask the person who runs this site to set it up.{% endif %}</p>
     </div>
     {% elif not is_ready %}
@@ -26,7 +26,7 @@
     <section class="panel practice-waiting" aria-label="Waiting for the network">
         <h2>Waiting for the next block</h2>
         <ul>{% for action in open_actions %}
-            <li>{{ action.summary }} <a href="{% url 'transaction_detail' action.txid %}?network=testnet">View on the network</a></li>
+            <li>{{ action.summary }} <a href="{% url 'transaction_detail' action.txid %}">View on the network</a></li>
         {% endfor %}</ul>
     </section>
     {% endif %}

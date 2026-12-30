@@ -613,8 +613,11 @@ def dec_poker_instance(request, instance_id):
     instance = get_object_or_404(
         DecPokerGameInstance.objects.select_related("vault_profile__address", "active_payout_policy"),
         pk=instance_id,
-        network_mode=get_current_network_mode(),
     )
+    is_here = instance.network_mode == get_current_network_mode()
+    # On the other network, only for those who have to finish a hand there, or see how it ended.
+    if not is_here and not DecPokerHand.objects.filter(game_instance=instance, player=request.user).exists():
+        raise Http404
     idempotency_session_key, hand_idempotency_key = _dec_poker_idempotency_key(request, instance)
 
     if request.method == "POST":
@@ -636,7 +639,7 @@ def dec_poker_instance(request, instance_id):
     finish_waiting_hands(instance)
     instance.refresh_from_db()
     payout_display = _payout_policy_display(ensure_dec_poker_payout_policy(instance))
-    table_open = instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE
+    table_open = is_here and instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE
     table_hands = finished_hands().filter(
         game_instance=instance,
     ).select_related("player").order_by("-created_at")
@@ -750,7 +753,6 @@ def dec_poker_hand_verify(request, hand_id):
     hand = get_object_or_404(
         DecPokerHand.objects.select_related("game_instance", "player", "payout_policy"),
         pk=hand_id,
-        game_instance__network_mode=get_current_network_mode(),
     )
     try:
         verification = verify_dec_poker_hand(hand)

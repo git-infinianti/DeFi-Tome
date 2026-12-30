@@ -15,6 +15,7 @@ from Casino.limits import SpendingLimitReached, set_daily_cap
 from Poker import engine, payments, services
 from Poker.models import PokerHandRecord, PokerSeat, PokerTable
 from Poker.services import PokerError
+from Tome.rpc_client import using_network_mode
 from Wallet.replacement import wallet_commitments as replacement_commitments
 
 
@@ -289,13 +290,13 @@ class PaidTableTests(TestCase):
         self.addCleanup(patcher.stop)
         payments_rpc.getrawtransaction.side_effect = self.lookup
 
-    def escrow(self):
+    def escrow(self, network='testnet'):
         from Wallet.models import UserWallet, WalletAddress
         user, _created = get_user_model().objects.get_or_create(username='system')
         wallet, _created = UserWallet.objects.get_or_create(user=user, defaults={'entropy': '00', 'passphrase': ''})
         index = wallet.addresses.count()
         return WalletAddress.objects.create(
-            wallet=wallet, network_mode='testnet', address=f'escrow-{index}', wif='escrow-wif', account=0, index=index,
+            wallet=wallet, network_mode=network, address=f'escrow-{index}', wif='escrow-wif', account=0, index=index,
         )
 
     def submit(self, signed):
@@ -381,6 +382,42 @@ class PaidTableTests(TestCase):
         table.refresh_from_db()
         self.assertEqual((table.prize_status, table.prize_evr), (PokerTable.PRIZE_PAID, Decimal('9.99999')))
         self.assertEqual(self.paid_to(f'address-{table.winner_id}'), ['9.99999000'])
+
+    def test_a_payout_the_network_lost_is_sent_again(self):
+        table = self.finished()
+        services.move_payments_on(table.pk)
+        table.refresh_from_db()
+        self.assertEqual(table.prize_status, PokerTable.PRIZE_PAID)
+        self.assertFalse(payments.tables_to_check().filter(pk=table.pk).exists())
+        PokerTable.objects.filter(pk=table.pk).update(prize_sent_at=timezone.now() - timedelta(hours=2))
+        self.assertTrue(payments.tables_to_check().filter(pk=table.pk).exists())
+        services.move_payments_on(table.pk)
+        self.assertEqual(len(self.paid_to(f'address-{table.winner_id}')), 1)
+
+        # The payment disappears, and its coins can be spent again.
+        del self.chain[table.prize_txid]
+        self.spent = {outpoint: txid for outpoint, txid in self.spent.items() if txid != table.prize_txid}
+        services.move_payments_on(table.pk)
+        table.refresh_from_db()
+        self.assertEqual(table.prize_status, PokerTable.PRIZE_PAID)
+        self.assertEqual(len(self.paid_to(f'address-{table.winner_id}')), 2)
+        self.assertIn(table.prize_txid, self.chain)
+
+    def test_the_networks_stay_apart(self):
+        table = self.open()
+        other = self.users[1]
+        with using_network_mode('mainnet'):
+            with self.assertRaisesMessage(services.PokerError, 'other network'):
+                services.join_table(other, table.pk)
+            self.assertEqual(services.lobby_context(other)['open_poker_tables'], [])
+            real = self.open()
+            self.assertEqual((real.network_mode, real.escrow_address.network_mode), ('mainnet', 'mainnet'))
+            # What is open on the other network still moves on there.
+            services.leave_table(self.users[0], table.pk)
+            services.move_payments_on(table.pk)
+        self.assertEqual(self.statuses(table), [PokerSeat.ENTRY_REFUNDED])
+        self.assertEqual(services.lobby_context(other)['open_poker_tables'], [])
+        self.assertEqual(self.statuses(real), [PokerSeat.ENTRY_SENT])
 
     def test_prize_with_unknown_outcome_is_looked_up_and_never_sent_again(self):
         table = self.finished()
