@@ -26,6 +26,13 @@ def casinos_elsewhere():
     return list(elsewhere.open_elsewhere()[:12])
 
 
+@register.simple_tag
+def games_elsewhere():
+    """Open games of other copies of DeFi Tome."""
+    from Casino import shared_games
+    return list(shared_games.open_elsewhere()[:shared_games.SHOWN])
+
+
 @register.inclusion_tag('lucky/_lobby.html')
 def lucky_lobby(can_manage=False):
     """The open casinos, for the arcade lobby. Admins also see which machines ran empty."""

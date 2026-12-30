@@ -1,6 +1,6 @@
 """Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py and "elsewhere" of e2e_practice.py, which start it.
 
-It has its own process, database and key, and does what it reads from standard input.
+It has its own process and database, and does what it reads from standard input.
 """
 import json
 import os
@@ -139,7 +139,20 @@ def main():
         assert client.post(url, {'bill': bill}).headers['Location'] == response.headers['Location'], 'it was paid twice'
         return response.headers['Location']
 
+    def open_table(name):
+        from Poker.models import PokerTable
+        PokerTable.objects.create(name=name, host=site.buyer.user, network_mode=MODE)
+
+    def games():
+        from Casino import shared_games
+        work()
+        page = client.get(reverse('dec_poker_lobby')).content.decode()
+        found = [one.title for one in shared_games.open_elsewhere()]
+        assert all(title in page for title in found), 'the arcade does not show them'
+        return found
+
     actions = {
+        'open_table': open_table, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,
         'look_markets': look_markets, 'take_order': take_order, 'market_state': market_state, 'withdraw': withdraw,

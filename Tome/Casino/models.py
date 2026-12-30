@@ -37,3 +37,31 @@ class SpendReservation(models.Model):
 
     def __str__(self):
         return f'SpendReservation(user_id={self.user_id}, amount_evr={self.amount_evr})'
+
+
+class SharedGame(models.Model):
+    """An open arcade game on another copy of this site, as that copy describes it."""
+
+    QUIBLOOM, CASINO, HOLDEM = 'quibloom', 'casino', 'holdem'
+    KINDS = {QUIBLOOM: 'Quibloom', CASINO: 'Casino', HOLDEM: "Texas Hold'em"}
+
+    site = models.CharField(max_length=64)
+    network_mode = models.CharField(max_length=10)
+    kind = models.CharField(max_length=10, choices=list(KINDS.items()))
+    number = models.PositiveIntegerField()
+    title = models.CharField(max_length=60)
+    # Empty = nothing is paid in this game.
+    coin = models.CharField(max_length=32, blank=True)
+    coin_name = models.CharField(max_length=32, blank=True)
+    # Empty = that copy has no public address, so nobody can go there.
+    url = models.CharField(max_length=200, blank=True)
+    seen_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ('title', 'id')
+        constraints = [
+            models.UniqueConstraint(fields=('site', 'network_mode', 'kind', 'number'), name='casino_shared_game_once'),
+        ]
+
+    def __str__(self):
+        return f'SharedGame({self.title}, {self.url or "no address"})'

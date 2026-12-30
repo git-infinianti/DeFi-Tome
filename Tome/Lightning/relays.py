@@ -35,6 +35,8 @@ class Exchange:
 
     events: list = field(default_factory=list)
     accepted: set = field(default_factory=set)
+    # The relays that answered to the end.
+    answered: set = field(default_factory=set, compare=False)
 
 
 def _allowed(url):
@@ -139,6 +141,7 @@ class _Visit:
         self.seen = 0
         self.unanswered = {event['id'] for event in outgoing}
         self.is_reading = bool(filters)
+        self.has_answered = False
 
     def run(self):
         connection = None
@@ -187,6 +190,7 @@ class _Visit:
                 self.events[event['id']] = {name: event[name] for name in EVENT_FIELDS}
         elif kind in ('EOSE', 'CLOSED'):
             self.is_reading = False
+            self.has_answered = kind == 'EOSE'
 
 
 def exchange(events_to_publish, filters, timeout=8):
@@ -211,4 +215,4 @@ def exchange(events_to_publish, filters, timeout=8):
         found.update(visit.events.copy())
         accepted |= visit.accepted.copy()
     events = sorted(found.values(), key=lambda event: (-event['created_at'], event['id']))
-    return Exchange(events, accepted)
+    return Exchange(events, accepted, {visit.url for visit in visits if visit.has_answered})

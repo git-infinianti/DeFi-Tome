@@ -183,7 +183,8 @@ def broadcast_fault(skip, action):
 def configure_django(node, workdir):
     os.environ.update({
         'DJANGO_SETTINGS_MODULE': 'Tome.settings',
-        'DJANGO_SECRET_KEY': secrets.token_hex(32),
+        # The second site gets the key of the first: copies must tell each other apart even then.
+        'DJANGO_SECRET_KEY': os.environ.get('E2E_SECRET_KEY') or secrets.token_hex(32),
         'DJANGO_DEBUG': 'True',
         'DEFAULT_EVRMORE_NETWORK': MODE,
         # The other network has no node, so nothing can go there by mistake.
@@ -1207,7 +1208,10 @@ class SecondSite:
         self.process = subprocess.Popen(
             [sys.executable, str(Path(__file__).with_name('second_site.py')), str(workdir)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-            env={**os.environ, 'E2E_NODE': json.dumps([node.url, node.user, node.password]), 'E2E_RELAY': relay.url},
+            env={
+                **os.environ, 'E2E_NODE': json.dumps([node.url, node.user, node.password]), 'E2E_RELAY': relay.url,
+                'E2E_SECRET_KEY': os.environ['DJANGO_SECRET_KEY'],
+            },
         )
         self.address = self.ask('address')
 
@@ -1259,6 +1263,19 @@ def scenario_other_sites(world):
         work()
         seen = other.ask('look')
         check(sorted(seen) == sorted([[first, '12.5', 'EVR'], [second, '7.25', COIN]]), f'the other site shows {seen}')
+
+        # Neither site has a public address, and each sees the games of the other.
+        from Casino import shared_games
+        from Poker.models import PokerTable
+        table = PokerTable.objects.create(name='Table here', host=world.seller.user, network_mode=MODE)
+        other.ask('open_table', 'Table there')
+        work()
+        check(other.ask('games') == ['Table here'], 'the other site does not show the game of this one')
+        work()
+        check([one.title for one in shared_games.open_elsewhere()] == ['Table there'], 'the game of the other site is missing')
+        table.delete()
+        work()
+        check(other.ask('games') == [], 'a game that is over is still shown')
 
         # Someone changes the price, or claims an item that isn't theirs, and republishes it.
         event = next(event for event in relay.events if first in event['content'])

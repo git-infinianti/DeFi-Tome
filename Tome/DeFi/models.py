@@ -370,6 +370,15 @@ class P2PSwapTransaction(models.Model):
         return f"P2PSwapTransaction({self.initiator.username} <-> {self.counterparty.username if self.counterparty else 'another site'})"
 
 
+class SiteIdentity(models.Model):
+    """What tells this copy of the site apart from others on the relays. One row, made when it is first needed."""
+
+    salt = models.CharField(max_length=64)
+
+    def __str__(self):
+        return 'SiteIdentity'
+
+
 class SharedSwap(models.Model):
     """An offer on another copy of DeFi Tome, checked on this site's own node before it was saved."""
 

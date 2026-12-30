@@ -13,6 +13,7 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -51,7 +52,7 @@ from Wallet.rpc import (
 )
 
 from . import holds
-from .models import SharedSwap, SharedSwapTrade, SwapOffer
+from .models import SharedSwap, SharedSwapTrade, SiteIdentity, SwapOffer
 from .settlement_recovery import complete_swap_settlement, release_swap_settlement
 
 logger = logging.getLogger(__name__)
@@ -96,8 +97,15 @@ class NodeAway(Exception):
 
 
 def site_key():
-    """This copy's key on the relays. It names the site, not a person, and holds no coins."""
-    return hmac.digest(settings.SECRET_KEY.encode(), b'shared swaps v1', 'sha256').hex()
+    """This copy's key on the relays. It names the site, not a person, and holds no coins.
+
+    Copies can have the same secret key: the built-in one of a development copy, or that of a copied .env. A copy takes
+    whatever comes with its own key for its own, so each database adds something of its own.
+    """
+    salt = SiteIdentity.objects.filter(pk=1).values_list('salt', flat=True).first()
+    if salt is None:
+        salt = SiteIdentity.objects.get_or_create(pk=1, defaults={'salt': secrets.token_hex(32)})[0].salt
+    return hmac.digest(settings.SECRET_KEY.encode(), b'shared swaps v2' + salt.encode(), 'sha256').hex()
 
 
 def _site():
@@ -248,6 +256,7 @@ def check_on_chain(offer, site):
 
 def exchange():
     """Put this copy's offers on the relays, take in those of others, and move trades along."""
+    from Casino import shared_games
     from Listings import shared_markets
     from Lucky import elsewhere
     if not relays.is_configured():
@@ -264,6 +273,8 @@ def exchange():
     events += market_events
     casino_events, tell_casinos = elsewhere.own_events()
     events += casino_events
+    game_events, tell_games = shared_games.own_events()
+    events += game_events
 
     filters = []
     is_waiting = SharedSwapTrade.objects.filter(status=SharedSwapTrade.STATUS_ASKED).exists()
@@ -278,16 +289,20 @@ def exchange():
         filters.append({'kinds': [KIND_SWAP], '#t': [TOPIC], 'limit': 400, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_markets.TOPIC], 'limit': 200, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [elsewhere.TOPIC], 'limit': 100, **period})
+        filters.append({'kinds': [KIND_SWAP], '#t': [shared_games.TOPIC], 'limit': 100, **period})
     if events or filters:
         result = relays.exchange(events, filters)
         SwapOffer.objects.filter(pk__in=[published[key] for key in result.accepted if key in published]).update(shared_at=now)
         SwapOffer.objects.filter(pk__in=[ended[key] for key in result.accepted if key in ended]).update(shared_at=None)
         tell_markets(result.accepted)
         tell_casinos(result.accepted)
+        tell_games(result.accepted)
         shared = [event for event in result.events if event['kind'] == KIND_SWAP]
         is_market = {event['id'] for event in shared if ['t', shared_markets.TOPIC] in event['tags']}
         is_casino = {event['id'] for event in shared if ['t', elsewhere.TOPIC] in event['tags']}
-        remember([event for event in shared if event['id'] not in is_market | is_casino])
+        is_game = {event['id'] for event in shared if ['t', shared_games.TOPIC] in event['tags']}
+        remember([event for event in shared if event['id'] not in is_market | is_casino | is_game])
+        shared_games.remember([event for event in shared if event['id'] in is_game])
         elsewhere.remember([event for event in shared if event['id'] in is_casino])
         shared_markets.remember([event for event in shared if event['id'] in is_market])
         answers, until = [], time.monotonic() + MESSAGE_SECONDS

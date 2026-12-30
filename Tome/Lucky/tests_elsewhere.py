@@ -386,6 +386,16 @@ class NoteTests(ElsewhereCase):
         elsewhere.remember(events)
         self.assertEqual(self.shown(), [])
 
+    def test_a_casino_whose_site_has_a_new_key_stays_the_same(self):
+        elsewhere.remember([self.note()])
+        first = SharedCasino.objects.get()
+        elsewhere.remember([self.note(nostr.new_key(), age=2, wif='somebody else')])
+        self.assertEqual(SharedCasino.objects.get().site, first.site)
+        moved = nostr.new_key()
+        elsewhere.remember([self.note(moved, age=2)])
+        casino = SharedCasino.objects.get()
+        self.assertEqual((casino.pk, casino.site), (first.pk, nostr.public_key(moved)))
+
     def test_a_casino_is_shown_in_the_arcade_until_it_is_quiet(self):
         elsewhere.remember([self.note(jackpot='12.5')])
         self.assertEqual(self.shown(), [('Night Garden', 'https://there.example')])

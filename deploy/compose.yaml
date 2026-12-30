@@ -171,10 +171,10 @@ services:
       - ./lightning:/config:ro
     stop_grace_period: 1m
 
-  # Follows Lightning sales. The command loops by itself, so it is not in jobs.py.
-  lightning-jobs:
+  # Shares swaps, markets and games with other copies, returns what ended offers held, and follows Lightning
+  # sales. The command loops by itself, so it is not in jobs.py. Every site needs it, with or without Lightning.
+  sharing:
     <<: *site
-    profiles: [lightning]
     command: [python, manage.py, run_lightning]
     volumes:
       - site-data:/data
