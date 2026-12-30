@@ -7,6 +7,15 @@ network everything is paid in real EVR and coins**, and works the same.
 Players have to be signed in and confirm once that they are 18 or older. The site remembers that on the account and refuses bets
 without it. The daily limit and the breaks of the arcade count here too. There is no free play.
 
+## The app
+
+Players see the casino as one app made with Godot, like Quibloom, at `/arcade/lucky/<number>/`. Its source is `games/lucky`, with a
+[README](../../games/lucky/README.md) on how to change and build it. The site decides every result and keeps the chips; the app only shows them.
+Links can open a place in it: `?at=daily`, `?at=holdem`, `?at=table-7`, `?at=machine-3` or the name of a game.
+
+The cashier, wallet passwords, proofs and all admin pages are ordinary pages of the site. The games are also there as plain pages,
+at `/arcade/lucky/<number>/pages/`, for browsers that can't run the app.
+
 ## Opening a casino
 
 Go to Arcade admin, Casinos, Open a casino (`/arcade/lucky/manage/new/`). You need a node for the network that this site can
@@ -119,7 +128,7 @@ what is left of closed ones. `deploy/jobs.py` runs it every 5 minutes. A page th
 
 ## Tests
 
-`python manage.py test Lucky` needs no node. With real transactions on a private network:
+`python manage.py test Lucky` needs no node. The checks of the app itself are in its README. With real transactions on a private network:
 
 ```
 python scripts/e2e_practice.py --evrmored <path> --only casino,elsewhere

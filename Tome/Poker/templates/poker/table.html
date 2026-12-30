@@ -16,7 +16,7 @@
             <h1>{{ table.name }}</h1>
             {% if table.status != 'playing' %}<p class="lead">{% if table.is_free %}A free game of Texas Hold'em. The last player with chips wins.{% elif table.house_id %}Texas Hold'em. Each player puts in {{ stake|amount }} {{ coin }}, and the last one left wins it all. The others lose what they put in.{% else %}Texas Hold'em. Each player pays {{ stake|amount }} {{ coin }}, and the last one with chips wins it all.{% endif %}</p>{% endif %}
         </div>
-        <div class="page-actions">{% if table.house_id %}<a class="btn" href="{% url 'lucky' table.house_id %}#holdem">Back to the casino</a>{% else %}<a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the arcade</a>{% endif %}</div>
+        <div class="page-actions">{% if table.house_id %}<a class="btn" href="{% url 'lucky_pages' table.house_id %}#holdem">Back to the casino</a>{% else %}<a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the arcade</a>{% endif %}</div>
     </div>
 
     {% if not is_here %}<p class="table-notice">This table uses {% if table.network_mode == 'testnet' %}test coins{% else %}real coins{% endif %}, and the site is on the other network now. A game that has started can be finished, and payments still arrive.</p>{% endif %}

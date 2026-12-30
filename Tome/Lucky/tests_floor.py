@@ -25,7 +25,7 @@ class FloorTests(BankTestCase):
         return response
 
     def test_the_front_room_for_everyone(self):
-        response = self.get('lucky', self.house.pk)
+        response = self.get('lucky_pages', self.house.pk)
         self.assertContains(response, 'Sign in')
         self.assertContains(response, 'Gives back 96.17% of all bets in the long run')
         self.assertContains(response, 'Highest bet now: 10')
@@ -34,20 +34,20 @@ class FloorTests(BankTestCase):
 
     def test_what_to_do_first(self):
         self.client.force_login(self.anna)
-        self.assertContains(self.get('lucky', self.house.pk), 'First, get some chips')
+        self.assertContains(self.get('lucky_pages', self.house.pk), 'First, get some chips')
         self.give(self.house, 5)
-        response = self.get('lucky', self.house.pk)
+        response = self.get('lucky_pages', self.house.pk)
         self.assertNotContains(response, 'First, get some chips')
         self.spin(self.house, '0.1', 'thorns', choice='3')
-        self.assertContains(self.get('lucky', self.house.pk), 'Your round of Thorn Field is still open')
+        self.assertContains(self.get('lucky_pages', self.house.pk), 'Your round of Thorn Field is still open')
 
     def test_a_paused_casino_says_so(self):
         House.objects.update(status=House.STATUS_PAUSED)
-        self.assertContains(self.get('lucky', self.house.pk), 'This casino is paused')
+        self.assertContains(self.get('lucky_pages', self.house.pk), 'This casino is paused')
 
     def test_a_failed_casino_is_not_there(self):
         House.objects.update(status=House.STATUS_FAILED)
-        self.get('lucky', self.house.pk, status=404)
+        self.get('lucky_pages', self.house.pk, status=404)
 
     def test_every_game_has_a_page(self):
         self.get('lucky_game', self.house.pk, 'blackjack', status=302)
@@ -81,10 +81,10 @@ class FloorTests(BankTestCase):
         self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': 'https://evil.example'}), reverse('dec_poker_lobby'))
 
     def test_the_jackpot_is_shown_where_it_can_be_won(self):
-        self.assertNotContains(self.get('lucky', self.house.pk), 'Jackpot:')
+        self.assertNotContains(self.get('lucky_pages', self.house.pk), 'Jackpot:')
         till = self.house.pot
         House.objects.filter(pk=self.house.pk).update(till=till, till_sats=to_sats('3482.7561'))
-        self.assertContains(self.get('lucky', self.house.pk), 'Jackpot: 3,482.75 test EVR')
+        self.assertContains(self.get('lucky_pages', self.house.pk), 'Jackpot: 3,482.75 test EVR')
         self.give(self.house, 50)
         House.objects.filter(pk=self.house.pk).update(till_sats=to_sats('3482.7561'))
         self.client.force_login(self.anna)

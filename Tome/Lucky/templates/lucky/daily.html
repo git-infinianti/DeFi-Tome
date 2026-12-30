@@ -5,7 +5,7 @@
 {% block content %}
 <div class="container lucky daily">
     <div class="page-head"><div>
-        <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+        <a class="back-link" href="{% url 'lucky_pages' house.pk %}">← {{ house.title }}</a>
         <h1>The daily wheel</h1>
         <p class="lead">One spin a day for every player. The spin costs nothing, and the prizes are real.</p>
     </div>{% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'lucky_manage_daily' house.pk %}">Set up the wheel</a></div>{% endif %}</div>

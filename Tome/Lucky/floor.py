@@ -159,6 +159,7 @@ def _purses(seat):
 @never_cache
 @practice_view
 def home(request, house_id):
+    """The casino as plain pages, for browsers and readers that the app is nothing for. The app is in app.py."""
     house = _house(house_id)
     if request.user.is_authenticated:
         # Chips that are in a block by now.
@@ -208,7 +209,7 @@ def _show_game(request, house, one, at=None):
     seat = play.seat_of(house, request.user)
     urls = {what: reverse(f'lucky_{what}', args=[house.pk]) for what in ('state', 'start', 'move', 'reveal', 'cashier', 'rounds', 'trophies')}
     urls.update(game=reverse('lucky_game', args=[house.pk, 'any']), login=f'{settings.LOGIN_URL}?next={request.path}',
-                round=reverse('lucky_round', args=[0]), floor=reverse('lucky', args=[house.pk]))
+                round=reverse('lucky_round', args=[0]), floor=reverse('lucky_pages', args=[house.pk]))
     others = [(other.name, reverse('lucky_game', args=[house.pk, other.slug])) for other in play.games_of(house) if other is not one]
     others += [(other.title, reverse('lucky_machine', args=[house.pk, other.pk])) for other in play.machines_of(house) if other != at]
     return render(request, 'lucky/game.html', {
