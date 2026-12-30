@@ -39,6 +39,9 @@ class Garden(models.Model):
     rules_hash = models.CharField(max_length=64)
     metadata_cid = models.CharField(max_length=100, blank=True)
     pot = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
+    # Where upkeep in EVR goes, for dividends. Empty for a game whose upkeep is in its own coin, which goes to the pot.
+    upkeep_vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    next_dividend_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_SETTING_UP, db_index=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     # What made the coin, or put the first rewards in the fund.
@@ -302,3 +305,23 @@ class Order(models.Model):
 
     def __str__(self):
         return f'Order {self.pk} of keeper {self.keeper_id}'
+
+
+class Dividend(models.Model):
+    """EVR from upkeep, divided at one moment among the holders of the game's coin."""
+
+    garden = models.ForeignKey(Garden, on_delete=models.PROTECT, related_name='dividends')
+    total = models.DecimalField(max_digits=20, decimal_places=8)
+    # How many coins all these holders had together.
+    counted = models.DecimalField(max_digits=20, decimal_places=8)
+    holders = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DividendShare(models.Model):
+    dividend = models.ForeignKey(Dividend, on_delete=models.PROTECT, related_name='shares')
+    address = models.CharField(max_length=64, db_index=True)
+    held = models.DecimalField(max_digits=20, decimal_places=8)
+    amount_sats = models.BigIntegerField()
+    # What sent it. Empty while the holder is still owed it.
+    action = models.ForeignKey('Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+')

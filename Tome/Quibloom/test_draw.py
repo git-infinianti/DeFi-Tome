@@ -175,10 +175,15 @@ class ChanceOptionsTests(SimpleTestCase):
         stored = {key: value for key, value in options.to_json(options.defaults()).items() if not key.startswith('upkeep_')}
         found = options.from_json(stored)
         self.assertEqual([found[f'upkeep_{period}'] for period in ('day', 'week', 'month', 'year')], [0] * 4)
-        self.assertEqual(found['upkeep_grace_days'], 3)
+        self.assertEqual((found['upkeep_grace_days'], found['upkeep_in']), (3, 'coin'))
 
     def test_a_new_game_needs_a_price_for_upkeep(self):
         free = dict.fromkeys(('upkeep_day', 'upkeep_week', 'upkeep_month', 'upkeep_year'), '0')
         self.assertEqual(self.read(**{**free, 'upkeep_week': '5'})['upkeep_week'], 5)
-        with self.assertRaises(options.OptionError):
-            self.read(**free)
+        for wrong in ({}, {'upkeep_day': '0.0001'}, {'upkeep_day': '0.123456789'}):
+            with self.assertRaises(options.OptionError):
+                self.read(**{**free, **wrong})
+
+    def test_upkeep_is_always_in_evr_in_a_new_game(self):
+        found = self.read(upkeep_in='coin', upkeep_day='0.25')
+        self.assertEqual((found['upkeep_in'], str(found['upkeep_day'])), ('EVR', '0.25'))

@@ -348,6 +348,7 @@ def _check_grown(proof):
 def _check_upkeep(proof):
     """Payments for a quib from coins that were earned. They are subtracted, so only their price matters here."""
     values, paid = options.from_json(proof['rules']), _entries(proof, 'upkeep')
+    _need(not paid or proof['coin'] == 'EVR' or not upkeep.is_in_evr(values), 'In this game upkeep is not paid with what was earned.')
     for number, entry in enumerate(paid, 1):
         data = entry['data']
         problem = _payment_problem(values, data['period'], data['count'], data['seconds'], entry['amount'])

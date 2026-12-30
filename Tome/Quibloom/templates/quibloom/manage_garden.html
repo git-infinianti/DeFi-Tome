@@ -31,11 +31,13 @@
                 <div><dt>In the reward fund</dt><dd>{{ stats.pot|amount }} {{ coin }}</dd></div>
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
                 {% if garden.rules.burn_percent %}<div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>{% endif %}
-                <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ coin }}</dd></div>
+                <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ upkeep_coin }}</dd></div>
+                {% if dividends %}<div><dt>Kept for dividends</dt><dd>{{ stats.upkeep_held|amount }} test EVR</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
                 <div><dt>One player earns at most</dt><dd>{{ most_per_day|amount }} {{ coin }} a day</dd></div>
                 <div><dt>Address of the fund</dt><dd class="hash-value">{{ garden.pot.address }}</dd></div>
+                {% if dividends %}<div><dt>Address for upkeep</dt><dd class="hash-value">{{ garden.upkeep_vault.address }}</dd></div>{% endif %}
             </dl>
         </section>
 
@@ -53,6 +55,18 @@
             </form>
         </section>
 
+        {% if dividends %}
+        <section class="panel">
+            <h2>Dividends</h2>
+            <p class="muted">Upkeep goes to everyone who holds {{ coin }}, by how much they hold. It is sent by itself when someone visits the game after the date.</p>
+            <dl class="quib-facts">
+                <div><dt>Next dividend</dt><dd>{{ dividends.next|date:"F j, Y" }}</dd></div>
+                <div><dt>Paid so far</dt><dd>{{ dividends.paid|amount }} test EVR</dd></div>
+                {% if dividends.waiting %}<div><dt>Too small to send yet</dt><dd>{{ dividends.waiting|amount }} test EVR</dd></div>{% endif %}
+            </dl>
+            {% include "quibloom/_dividends.html" %}
+        </section>
+        {% endif %}
         {% if supply.reissuable %}
         <section class="panel" id="make-more">
             <h2>Make more {{ coin }}</h2>
