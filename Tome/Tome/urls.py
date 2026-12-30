@@ -19,6 +19,7 @@ from django.urls import path, include, re_path
 from Casino.urls import moved_to
 from Lucky import elsewhere
 from User import views as user_views
+from Welcome.views import welcome_pool
 
 urlpatterns = [
     path('', user_views.home, name='home'),
@@ -26,6 +27,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('user/', include('User.urls')),
     path('wallet/', include('Wallet.urls')),
+    path('settings/new-accounts/', welcome_pool, name='welcome_pool'),
     path('settings/', include('Settings.urls')),
     path('announcements/', include('Announcements.urls')),
     path('arcade/elsewhere/<int:casino_id>/', elsewhere.visit, name='casino_elsewhere'),

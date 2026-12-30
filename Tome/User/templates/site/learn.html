@@ -1,4 +1,5 @@
 {% extends "site/base.html" %}
+{% load site_tags %}
 
 {% block title %}Learn the basics{% endblock %}
 
@@ -114,8 +115,8 @@
                 <h2>First steps</h2>
                 <ol>
                     <li><strong>Create a wallet.</strong> Open <a href="{% url 'portfolio' %}">Wallet</a> and give it a name. This is where your coins and items appear.</li>
-                    <li><strong>Write down your recovery words.</strong> They are twelve ordinary words that can restore your wallet. Find them under <a href="{% url 'backup_wallet' %}">Back up wallet</a> and keep them on paper.</li>
-                    {% if user_network_mode == 'mainnet' %}<li><strong>Get some EVR.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and send EVR to it. It is real money here. DeFi Tome doesn't sell coins itself.</li>{% else %}<li><strong>Get some practice coins.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and give it to someone who already has test EVR. DeFi Tome doesn't hand out coins itself.</li>{% endif %}
+                    <li><strong>Write down your recovery words.</strong> They are twelve ordinary words that can restore your wallet. Find them under <a href="{% url 'backup_wallet' %}">Back up wallet</a> and keep them on paper.{% if welcome.is_on %} New accounts can see them once 1 {{ welcome.coin }} from outside this site has come in.{% endif %}</li>
+                    {% if user_network_mode == 'mainnet' %}<li><strong>Get some EVR.</strong> Copy your address from <a href="{% url 'recieve_funds' %}">Receive</a> and send EVR to it. It is real money here. {% if welcome.is_on %}New accounts also get {{ welcome.amount|amount }} EVR from this site once their email address is confirmed, while its supply lasts. {% endif %}DeFi Tome doesn't sell coins itself.</li>{% else %}<li><strong>Get some practice coins.</strong> {% if welcome.is_on %}New accounts get {{ welcome.amount|amount }} test EVR from this site once their email address is confirmed, while its supply lasts. For more, copy{% else %}Copy{% endif %} your address from <a href="{% url 'recieve_funds' %}">Receive</a> and give it to someone who already has test EVR.</li>{% endif %}
                     <li><strong>Look at what's on offer.</strong> Browse <a href="{% url 'available_swap_offers' %}">Swaps</a>. Opening an offer doesn't commit you to anything until you confirm it.</li>
                     <li><strong>Make something of your own.</strong> <a href="{% url 'asset_creation_wizard' %}">Create a coin or item</a>, then send, swap or sell it. Anyone with a wallet can. A new name costs 500 {% if user_network_mode != 'mainnet' %}test {% endif %}EVR.</li>
                 </ol>

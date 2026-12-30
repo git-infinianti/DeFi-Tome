@@ -25,6 +25,8 @@ from Lightning import market as bitcoin_market
 from Listings.models import LimitOrder, TradingPair
 from Settings.networks import unfinished
 from Tome.rpc_client import get_current_network_mode
+from Welcome.gifts import needs_filling, pay_soon, pool_here, status_of
+from Welcome.recovery_words import are_locked
 
 
 WALLET_LOGIN_ADDRESS_SESSION_KEY = 'evrmore_wallet_login_address'
@@ -326,7 +328,7 @@ def manage_evrmore_wallet_authentication(request):
 
 def learn(request):
     """Plain-English guide to the app, open to everyone."""
-    return render(request, 'site/learn.html')
+    return render(request, 'site/learn.html', {'welcome': pool_here()})
 
 
 def home(request):
@@ -362,6 +364,9 @@ def home(request):
         'open_offer_count': open_offer_count,
         'network_mode': network_mode,
         'unfinished': unfinished(request.user, network_mode),
+        'welcome': status_of(request.user),
+        'words_locked': are_locked(request.user),
+        'welcome_needs_filling': request.user.is_staff and needs_filling(),
     })
 
 
@@ -382,6 +387,7 @@ def verify_email(request, token):
             email_verification.is_verified = True
             email_verification.verified_at = timezone.now()
             email_verification.save()
+            pay_soon(email_verification.user)
             messages.success(request, 'Your email has been successfully verified!')
         else:
             messages.info(request, 'Your email is already verified.')

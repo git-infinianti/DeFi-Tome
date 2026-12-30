@@ -180,7 +180,8 @@ class SecretMigrationTests(TransactionTestCase):
 
     def test_existing_rows_are_encrypted_and_restored_on_reverse(self):
         apps = self._migrate(self.before)
-        user = User.objects.create_user('legacy', password='testpass123')
+        # The old model of a user, because the newest code expects the newest tables when an account is made.
+        user = apps.get_model('auth', 'User').objects.create(username='legacy')
         wallet = apps.get_model('Wallet', 'UserWallet').objects.create(user_id=user.pk, entropy=SEED, passphrase='')
         apps.get_model('Wallet', 'WalletAddress').objects.create(
             wallet=wallet, address='E1', wif=SECRET_WIF, account=0, index=0,

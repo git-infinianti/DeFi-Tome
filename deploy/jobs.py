@@ -22,6 +22,7 @@ CHAIN_JOBS = [
     (['reconcile_swap_settlements'], 5 * MINUTE),
     (['reconcile_market_fills'], 5 * MINUTE),
     (['refresh_practice'], 5 * MINUTE),
+    (['pay_welcome_gifts'], 5 * MINUTE),
     (['reconcile_unique_mint_requests'], 5 * MINUTE),
     (['purge_expired_swap_offers'], 60 * MINUTE),
     (['reconcile_channel', '--channel', 'tome0808_swapflow'], 15 * MINUTE),

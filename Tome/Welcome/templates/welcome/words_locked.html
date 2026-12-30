@@ -1,0 +1,24 @@
+{% extends "site/base.html" %}
+{% load site_tags static %}
+{% block title %}Recovery words are locked{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/practice.css' %}">{% endblock %}
+{% block content %}
+<div class="container practice">
+    <div class="page-head">
+        <div>
+            <h1>Your recovery words are still locked</h1>
+            <p class="lead">They open once you have put {{ needed|amount }} {{ coin }} of your own into your wallet.</p>
+        </div>
+    </div>
+    <section class="panel">
+        {% if problem %}
+        <p role="alert">{{ problem }}</p>
+        {% else %}
+        <dl><div><dt>Came in from outside so far</dt><dd>{{ amount|amount }} of {{ needed|amount }} {{ coin }}</dd></div></dl>
+        {% endif %}
+        <p>Send it from a wallet or exchange outside this site. The EVR you get as a new account doesn't count, and neither does EVR from other people here. Come back to this page once the payment is in a block, usually after about a minute.</p>
+        <p><strong>Until then you have no copy of your wallet.</strong> Only this site can open it, so don't keep more in it than you need to.</p>
+        <div class="page-actions"><a class="btn btn-primary" href="{% url 'recieve_funds' %}">Show my address</a><a class="btn" href="{% url 'portfolio' %}">Back to wallet</a></div>
+    </section>
+</div>
+{% endblock %}
