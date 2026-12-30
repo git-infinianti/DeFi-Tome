@@ -104,11 +104,11 @@ func release() -> void:
 func tell(message: Dictionary) -> void:
 	told.append(message)
 	match message.quibloom:
-		"shop":
-			var price := float(options.prices.get(message.item, "0"))
-			if follow == null and price > 0 and wallet >= price:
-				wallet -= price
-				bag[message.item] = bag.get(message.item, 0) + 1
+		"buy":
+			if follow == null:
+				for id: String in message.items:
+					wallet -= float(options.prices[id]) * message.items[id]
+					bag[id] = bag.get(id, 0) + message.items[id]
 		"collect":
 			wallet += earned
 			earned = 0.0
@@ -116,6 +116,7 @@ func tell(message: Dictionary) -> void:
 		"upkeep": paid_until += 7 * 86400.0
 		_: return
 	wallet_told.emit(str(wallet).trim_suffix(".0"))
+	fee_told.emit("0.0132", "5", "test EVR")
 	refresh_asked.emit()
 
 
@@ -155,6 +156,7 @@ func _answer_to(action: Dictionary) -> Dictionary:
 		"needs_quib": not pet.is_alive() and quib.get("status") not in ["making", "playing"],
 		"upkeep": null if paid_until == 0.0 or not pet.is_alive() else {
 			"paid_until": paid_until, "overdue": now() >= paid_until, "leaves_at": paid_until + GRACE, "days_owed": 0},
+		"pay_rule": "Everything you pay goes back to the rewards for players.",
 		"burn_rule": "If two or more needs of your quib stay empty for %d hours in a row, or its upkeep is still not paid 3 days after it was due, it leaves for good, and its asset is destroyed. Nobody can bring it back." % options.leave_hours,
 	}}
 	reply.state.merge(options)

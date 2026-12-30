@@ -264,6 +264,67 @@ func test_hatch() -> void:
 	game.pet.babies.assign(["minquib"])
 
 
+## From the bag's special page and back to it, with an empty wallet at first.
+func test_buying() -> void:
+	var rows: Dictionary = main.sheet.rows
+	await tap(rows.soft_brush.buy)
+	for i in 5:
+		await tap(rows.soft_brush.stepper.get_node("more"))
+	check(game.order() == {"soft_brush": 5} and "at most" in rows.soft_brush.about.text, "no more than fits")
+	await tap(rows.soft_brush.stepper.get_node("less"))
+	check("4 for 56 Spark" in rows.soft_brush.about.text, "says what they cost: " + rows.soft_brush.about.text)
+	await tap(rows.big_sun.buy)
+	check(main.sheet.earned_label.text == "Total: 68 Spark" and main.sheet.pay_button.visible and not main.sheet.collect_button.visible, "and the total")
+	await audit("bag, picking")
+	var sent: int = site.told.size()
+	await tap(main.sheet.pay_button)
+	var pay: Control = main.sheet
+	check(pay.heading == "Buy these?" and site.told.size() == sent + 1 and site.told[-1] == {"quibloom": "wallet"}, "looks in the wallet and pays nothing yet")
+	check(pay.pay_button.disabled and "68 Spark more" in pay.problem_label.text, "too little: " + pay.problem_label.text)
+	site.wallet_told.emit("")
+	check(pay.pay_button.disabled and "can't be reached" in pay.problem_label.text, "wallet not known")
+	site.wallet_told.emit("68")
+	site.fee_told.emit("0.0132", "0.013", "test EVR")
+	check(pay.pay_button.disabled and pay.receive_button.visible and "0.013 test EVR" in pay.problem_label.text, "no EVR for the fee")
+	await audit("pay, no EVR")
+	await tap(pay.receive_button)
+	check(site.told[-1] == {"quibloom": "receive"}, "leads to where to get some")
+	site.fee_told.emit("0.0132", "5", "test EVR")
+	check(not pay.pay_button.disabled and not pay.problem_label.visible and "0.0132 test EVR" in pay.fee_label.text, "exactly enough")
+	await audit("pay")
+	game.coin = "test EVR"
+	game.changed.emit()
+	check(pay.pay_button.disabled and "0.0132 test EVR more" in pay.problem_label.text, "where the coin is EVR, the fee counts too: " + pay.problem_label.text)
+	game.coin = "Spark"
+	game.changed.emit()
+	await tap(pay.back_button)
+	check(main.sheet.heading == "Bag" and game.order().size() == 2, "back in the bag with everything still picked")
+	await tap(main.sheet.pay_button)
+	pay = main.sheet
+	await tap(pay.pay_button)
+	await tap(pay.pay_button)
+	var paid: Array = site.told.filter(func(m: Dictionary) -> bool: return m.quibloom == "buy")
+	check(paid == [{"quibloom": "buy", "items": {"big_sun": 1, "soft_brush": 4}}], "paid once, in one payment")
+	# Everything at once, at the longest prices.
+	var usual: Dictionary = game.prices
+	game.prices = {}
+	for id: String in usual:
+		game.prices[id] = "1234567.12345678"
+		game.pick(id, 99)
+	main._open_bag()
+	await audit("bag, picking everything")
+	await tap(main.sheet.pay_button)
+	site.wallet_told.emit("0.00000001")
+	site.fee_told.emit("0.0132", "0.013", "test EVR")
+	await audit("pay for everything")
+	game.prices = usual
+	game.basket.clear()
+	site.wallet_told.emit("0")
+	site.fee_told.emit("0.0132", "5", "test EVR")
+	main._open_bag()
+	await tap(main.sheet.page_button)
+
+
 ## An egg of every level, with the site slow to say what is in it.
 func test_reveals() -> void:
 	for level in 5:
@@ -331,7 +392,9 @@ func test_feed_and_care() -> void:
 	await tap(main.sheet.find_child("moon_drop", true, false))
 	check("Buy one here" in main.sheet.rows.moon_drop.about.text, "or to buy one")
 	await tap(main.sheet.rows.moon_drop.buy)
-	check(site.told.has({"quibloom": "shop", "item": "moon_drop"}), "buying opens the shop")
+	check(game.order() == {"moon_drop": 1} and not main.sheet.rows.moon_drop.use.visible, "buying picks one")
+	await tap(main.sheet.rows.moon_drop.stepper.get_node("less"))
+	check(game.order().is_empty() and main.sheet.rows.moon_drop.use.visible, "and it can be put back")
 	game.bag.moon_drop = 1  # it came
 	await tap(main.sheet.rows.moon_drop.use)
 	check(not main.sheet_open() and game.pet.moon_fed == 2 and home.view.is_reacting(), "bought and fed from the bag")
@@ -470,8 +533,9 @@ func test_items() -> void:
 	check(main.sheet.rows.soft_brush.use.is_visible_in_tree() and not main.sheet.rows.cloth.use.is_visible_in_tree(), "then the special ones")
 	await audit("bag empty")
 	var rows: Dictionary = main.sheet.rows
-	await tap(rows.soft_brush.buy)
-	check(site.told[-1] == {"quibloom": "shop", "item": "soft_brush"} and rows.soft_brush.buy.modulate.a < 1.0, "the shop opens at the item, though it is too dear")
+	check(rows.soft_brush.buy.modulate.a < 1.0, "too dear")
+	await test_buying()
+	rows = main.sheet.rows
 	await tap(rows.soft_brush.use)
 	check("none" in rows.soft_brush.about.text, "says why it cannot be used")
 	check(sfx.last_played == "refuse", "with a sound")

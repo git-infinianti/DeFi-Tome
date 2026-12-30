@@ -1,10 +1,12 @@
 class_name BagSheet
 extends UiSheet
-## The coins and the items: what each does, how many you hold, use and buy.
+## The coins and the items: what each does, how many you hold, use and pick to buy.
 ## Everyday things come first, then the special items, then the time skips.
 
 ## A time skip was tapped. It needs a warning first.
 signal skip_asked(id: String)
+## The player wants to pay for what they picked.
+signal pay_asked
 
 const NOTE_MS := 4000
 const PAGES: Array[String] = ["Everyday items", "Special items", "Time skips"]
@@ -12,7 +14,8 @@ const PAGES: Array[String] = ["Everyday items", "Special items", "Time skips"]
 var wallet_label: Label
 var earned_label: Label
 var collect_button: Button
-var rows: Dictionary[String, Dictionary] = {}  # name, about, use, buy
+var pay_button: Button
+var rows: Dictionary[String, Dictionary] = {}  # count, about, use, buy, stepper, number
 var pages: Array[VBoxContainer] = []
 var page_button: Button
 var _page := 0
@@ -48,7 +51,7 @@ func _init(bottom_inset := 12.0, missing := "") -> void:
 		_note(missing, UiWords.out_line(missing))
 
 
-## What is in the wallet, what is waiting to be collected, and the button for it.
+## What is in the wallet, and what is waiting to be collected or what the picked items cost, with the button for it.
 func _coins() -> Control:
 	var h := UiTheme.row(8)
 	h.add_child(UiTheme.icon("spark", 27))
@@ -66,6 +69,9 @@ func _coins() -> Control:
 	collect_button = UiTheme.button("Collect", "Button", _on_collect)
 	collect_button.custom_minimum_size.x = 80
 	h.add_child(collect_button)
+	pay_button = UiTheme.button("Buy", "Primary", pay_asked.emit)
+	pay_button.custom_minimum_size.x = 80
+	h.add_child(pay_button)
 	return h
 
 
@@ -115,11 +121,28 @@ func _item(id: String) -> Control:
 	buy.name = "buy_" + id
 	buy.accessibility_name = "Buy %s for %s" % [UiWords.item_name(id).to_lower(), UiWords.coins(Game.prices[id])]
 	top.add_child(buy)
+	var number := UiTheme.label("", UiTheme.BODY)
+	number.custom_minimum_size.x = 24
+	number.size_flags_vertical = SIZE_SHRINK_CENTER
+	number.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var stepper := UiTheme.row(2)
+	stepper.add_child(_step(id, -1))
+	stepper.add_child(number)
+	stepper.add_child(_step(id, 1))
+	top.add_child(stepper)
 	v.add_child(top)
 	var about := UiTheme.label("", UiTheme.SMALL, UiTheme.MUTED, false)
 	v.add_child(about)
-	rows[id] = {"count": count, "about": about, "use": use, "buy": buy}
+	rows[id] = {"count": count, "about": about, "use": use, "buy": buy, "stepper": stepper, "number": number}
 	return v
+
+
+## One less or one more to buy.
+func _step(id: String, by: int) -> Button:
+	var b := UiTheme.button("−" if by < 0 else "+", "Button", _on_step.bind(id, by))
+	b.name = "less" if by < 0 else "more"
+	b.accessibility_name = "One %s: %s" % [b.name, UiWords.item_name(id).to_lower()]
+	return b
 
 
 ## A long price goes on a line of its own.
@@ -140,7 +163,10 @@ func _buy_button(id: String) -> Button:
 
 
 func refresh() -> void:
-	earned_label.text = "To collect: %s" % UiWords.coins(Game.earned)
+	var picking := not Game.order().is_empty()
+	earned_label.text = "Total: %s" % UiWords.coins(UiWords.order_total()) if picking else "To collect: %s" % UiWords.coins(Game.earned)
+	collect_button.visible = not picking
+	pay_button.visible = picking
 	if Time.get_ticks_msec() >= _collect_note_until:
 		wallet_label.text = "Wallet: %s" % ("not known yet" if Game.wallet == "" else Game.wallet)
 	collect_button.modulate.a = 1.0 if _enough() else 0.5
@@ -150,9 +176,14 @@ func refresh() -> void:
 		# Dimmed buttons stay tappable, so a tap can say why.
 		row.use.modulate.a = 1.0 if UiWords.use_problem(id) == "" else 0.5
 		row.buy.modulate.a = 1.0 if UiWords.buy_problem(id) == "" and not UiWords.too_dear(id) else 0.5
+		var n := Game.picked(id)
+		row.number.text = str(n)
+		row.stepper.visible = n > 0
+		row.use.visible = n == 0  # there is no room for both
+		row.buy.visible = n == 0
 		if id == _note_id and Time.get_ticks_msec() < _note_until:
 			continue
-		var now := UiWords.item_status(id)
+		var now := "%d for %s" % [n, UiWords.coins(UiWords.price_of(id, n))] if n > 0 else UiWords.item_status(id)
 		row.about.text = now if now != "" else UiWords.ITEMS[id][1]
 		row.about.add_theme_color_override("font_color", UiTheme.GLOW if now != "" else UiTheme.MUTED)
 
@@ -173,7 +204,18 @@ func _on_buy(id: String) -> void:
 		_note(id, problem)
 		return
 	_note_id = ""
-	Game.open_shop(id)
+	Game.pick(id, 1)
+	refresh()
+
+
+func _on_step(id: String, by: int) -> void:
+	if by > 0 and Game.picked(id) >= Game.room(id):
+		Sfx.play("refuse")
+		_note(id, "You can hold %d of these at most." % Game.most(id))
+		return
+	_note_id = ""
+	Game.pick(id, Game.picked(id) + by)
+	refresh()
 
 
 func _enough() -> bool:

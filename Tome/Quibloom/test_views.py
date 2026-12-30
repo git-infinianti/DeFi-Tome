@@ -166,25 +166,18 @@ class PlayTests(PageTestCase):
         for name in ('quibloom', 'quibloom_frame', 'quibloom_wallet', 'quibloom_coin'):
             self.assertEqual(self.client.get(reverse(name, args=[garden.pk])).status_code, 404)
 
-    def test_every_item_has_the_price_of_this_game_and_only_the_room_left(self):
-        garden = self.garden(units=2, price_cloth=Decimal('0.75'), price_skip_day=Decimal(4000))
-        keeper = game.keeper_for(garden, self.user)
-        keeper.bag = {'sun_drop': 18, 'skip_day': 5}
-        keeper.save()
+    def test_buying_is_left_to_the_bag_in_the_game(self):
+        garden = self.garden()
         page = self.page('quibloom', garden.pk)
-        shown = dict(re.findall(r'data-item="(\w+)" data-price="([\d.]+)"', page))
-        self.assertEqual(shown, {item: proof.plain(garden.price(item)) for item in rules.PRICES})
-        self.assertIn('0.75 Spark', page)
-        self.assertIn('4,000 Spark', page)
-        self.assertRegex(page, r'name="qty_sun_drop" value="0" min="0" max="2"')
-        self.assertRegex(page, r'name="qty_skip_day" value="0" min="0" max="0"')
+        self.assertRegex(page, rf'<form method="post" action="{reverse("quibloom_buy", args=[garden.pk])}" id="quib-buy" hidden>')
+        for gone in ('id="shop"', 'name="qty_', 'Everything you pay'):
+            self.assertNotIn(gone, page)
 
     def test_only_what_this_game_pays_for_is_explained(self):
         page = self.page('quibloom', self.garden(per_catch=Decimal(0), grown_bonus=Decimal(0), burn_percent=100).pk)
         self.assertIn('<strong>Care</strong>', page)
         self.assertNotIn('<strong>Play</strong>', page)
         self.assertNotIn('<strong>Growing up</strong>', page)
-        self.assertIn('Everything you pay is destroyed for good.', page)
 
     def test_collecting_starts_at_the_least_amount(self):
         garden = self.garden(min_collect=Decimal(12))
@@ -202,7 +195,6 @@ class PlayTests(PageTestCase):
         page = self.page('quibloom', garden.pk)
         self.assertIn('This game is paused', page)
         self.assertIn('<button type="submit">Collect', page)
-        self.assertIn('<button type="submit" disabled>Buy', page)
 
     def test_open_transactions_and_payouts_are_shown(self):
         garden = self.garden()
@@ -252,7 +244,7 @@ class WalletTests(PageTestCase):
         self.stand_in('coin.deliver_paid', side_effect=deliver)
         answer = self.wallet(garden)
         self.assertEqual((answer['ready'], answer['amount'], answer['problem'], answer['waiting']), (True, '77.5', '', 0))
-        self.assertEqual(answer['bag']['spark_net'], {'have': 2, 'room': 3})
+        self.assertEqual(game.keeper_for(garden, self.user).bag['spark_net'], 2)
 
     def test_the_node_is_off(self):
         answer = self.wallet(self.garden())
@@ -777,10 +769,10 @@ class PublicPageTests(PageTestCase):
         shop = {
             0: 'Everything you pay goes back to the rewards for players.',
             '2.5': '2.5% of what you pay is destroyed for good. The rest goes back', 50: 'Half of what you pay',
+            100: 'Everything you pay is destroyed for good.',
         }
         for percent, text in shop.items():
-            self.client.force_login(self.user)
-            self.assertIn(text, self.page('quibloom', self.garden(f'Shop {percent}', burn_percent=Decimal(percent)).pk))
+            self.assertIn(text, game.pay_rule(self.garden(f'Shop {percent}', burn_percent=Decimal(percent))))
 
     def test_whether_more_can_be_made(self):
         self.stand_in('coin.garden_stats', return_value=STATS)

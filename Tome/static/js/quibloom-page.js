@@ -1,4 +1,4 @@
-// The page around the game: the wallet number, the shop, and messages to and from the game.
+// The page around the game: the wallet, payments, and messages to and from the game.
 (function () {
     const root = document.getElementById('quibloom');
     const frame = document.getElementById('quib-frame');
@@ -8,11 +8,9 @@
     const waiting = document.getElementById('quib-waiting');
     const card = document.getElementById('quib-card');
     const upkeep = document.getElementById('quib-upkeep');
-    const rows = [...buyForm.querySelectorAll('[data-item]')];
     const coin = root.dataset.coin;
     const evr = root.dataset.evr;
     const wasSettingUp = root.dataset.status === 'setting_up';
-    const isOpen = root.dataset.status === 'open';
     const RETRY_MS = 20000;
     const REFRESH_MS = 60000;
 
@@ -34,19 +32,19 @@
     let earned = read(document.getElementById('quib-earned').dataset.amount);
     let held = null;
     let fees = null;  // what the network asks, and the EVR in the wallet
-    const isEvr = 'isEvr' in root.dataset;
     let asked = false;
     let retry = 0;
     let loadedAt = 0;
 
-    const inputOf = (row) => row.querySelector('input');
     const tell = (message) => frame.contentWindow.postMessage(message, location.origin);
-    const tellWallet = () => tell({ quibloom: 'wallet', sparks: held === null ? null : plain(held).replaceAll(',', '') });
-
-    function setCount(row, count) {
-        const input = inputOf(row);
-        input.value = Math.max(0, Math.min(Number(input.max), Math.floor(count) || 0));
-    }
+    const bare = (amount) => plain(amount).replaceAll(',', '');
+    const tellWallet = () => tell({
+        quibloom: 'wallet',
+        sparks: held === null ? null : bare(held),
+        fee: fees && bare(fees.buy),
+        evr: fees && bare(fees.wallet_evr),
+        evr_name: evr,
+    });
 
     // Only there where upkeep is paid in the coin that players earn.
     const fromEarnedButton = () => upkeep.querySelector('[name=from][value=earned]');
@@ -75,22 +73,7 @@
         document.getElementById('quib-earned').textContent = plain(earned);
         collectForm.querySelector('button').disabled = !ready || !earned || earned < least || !canPay('collect');
         showFee('collect');
-        showFee('buy');
 
-        let total = 0n;
-        rows.forEach((row) => {
-            const input = inputOf(row);
-            const count = Number(input.value);
-            total += BigInt(Math.trunc(count)) * read(row.dataset.price);
-            row.querySelector('[data-step="-1"]').disabled = count <= 0;
-            row.querySelector('[data-step="1"]').disabled = count >= Number(input.max);
-            row.classList.toggle('is-chosen', count > 0);
-        });
-        const costs = total && isEvr && fees ? total + fees.buy : total;
-        const short = held !== null && costs > held;
-        document.getElementById('quib-total').textContent = show(total);
-        document.getElementById('quib-short').textContent = short ? `That is ${show(costs - held)} more than you have${isEvr ? ', with the network fee' : ''}.` : '';
-        buyForm.querySelector('[type="submit"]').disabled = !isOpen || !total || held === null || short || !canPay('buy');
         updateUpkeep();
     }
 
@@ -166,14 +149,7 @@
             fees = answer.fees && Object.fromEntries(Object.entries(answer.fees).map(([what, amount]) => [what, read(amount)]));
             showPart(card, answer.card);
             showPart(upkeep, answer.upkeep);
-            rows.forEach((row) => {
-                const item = answer.bag[row.dataset.item];
-                row.querySelector('.quib-have').textContent = item.have;
-                inputOf(row).max = item.room;
-                setCount(row, Number(inputOf(row).value));
-            });
             status.textContent = '';
-            tellWallet();
             if (waiting && !waiting.hidden && !answer.waiting) {
                 waiting.hidden = true;
                 tell({ quibloom: 'refresh' });
@@ -184,18 +160,25 @@
         if (ready && held === null) {
             status.textContent = 'Your wallet can\'t be reached right now. Keep playing: what you earn adds up, and you can collect it later.';
         }
+        tellWallet();
         update();
         if (held === null || (waiting && !waiting.hidden)) retry = setTimeout(loadWallet, RETRY_MS);
     }
 
-    function openShop(item) {
-        const row = rows.find((candidate) => candidate.dataset.item === item);
-        if (row) setCount(row, 1);
-        update();
-        (row || document.getElementById('shop')).scrollIntoView({ block: row ? 'center' : 'start' });
-        if (row) inputOf(row).focus({ preventScroll: true });
-        loadWallet();
+    // Once, however often it is asked: the page is already on its way to the payment.
+    let buying = false;
+    function buy(items) {
+        if (buying || !items || typeof items !== 'object') return;
+        buying = true;
+        buyForm.querySelectorAll('[name^=qty_]').forEach((field) => field.remove());
+        Object.entries(items).forEach(([item, count]) => {
+            const field = document.createElement('input');
+            Object.assign(field, { type: 'hidden', name: `qty_${item}`, value: Math.trunc(count) });
+            buyForm.append(field);
+        });
+        buyForm.submit();
     }
+    window.addEventListener('pageshow', () => { buying = false; });
 
     function collect() {
         const button = collectForm.querySelector('button');
@@ -205,8 +188,10 @@
 
     window.addEventListener('message', (event) => {
         if (event.origin !== location.origin || event.source !== frame.contentWindow || !event.data) return;
-        const { quibloom, item } = event.data;
-        if (quibloom === 'shop') openShop(item);
+        const { quibloom, items } = event.data;
+        if (quibloom === 'wallet') loadWallet();
+        if (quibloom === 'buy') buy(items);
+        if (quibloom === 'receive') location.href = root.dataset.receive;
         if (quibloom === 'collect') collect();
         if (quibloom === 'upkeep') (upkeep.querySelector('form') ? upkeep : card).scrollIntoView({ block: 'start' });
         if (quibloom === 'adopt') location.href = root.dataset.new;
@@ -221,22 +206,9 @@
         }
     });
 
-    buyForm.addEventListener('click', (event) => {
-        const step = Number(event.target.dataset.step);
-        if (!step) return;
-        const row = event.target.closest('[data-item]');
-        setCount(row, Number(inputOf(row).value) + step);
-        update();
-    });
-    buyForm.addEventListener('input', update);
     upkeep.addEventListener('input', updateUpkeep);
     // Whether a quib can be taken out may have changed while playing.
     card.addEventListener('toggle', (event) => { if (event.target.open) loadWallet(); }, true);
-    buyForm.addEventListener('change', (event) => {
-        const row = event.target.closest('[data-item]');
-        setCount(row, Number(event.target.value));
-        update();
-    });
     // The game asks nothing before it has loaded, so tell it the wallet number then.
     frame.addEventListener('load', tellWallet);
 

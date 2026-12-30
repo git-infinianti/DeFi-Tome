@@ -1,4 +1,4 @@
-"""Pages around the games: play and shop, quibs, how a game's coin works, proofs, and running games.
+"""Pages around the games: play, quibs, how a game's coin works, proofs, and running games.
 
 The game itself runs in a frame on the play page and talks to Quibloom.api.
 """
@@ -90,18 +90,6 @@ def _amount(garden, amount):
 
 # ---------- Playing ----------
 
-def _shelf(keeper):
-    """Every item in the shop, with how many more fit in this player's bag."""
-    return [
-        {
-            'id': item, 'field': _field(item), 'name': name, 'text': text,
-            'price': proofs.plain(keeper.garden.price(item)),
-            'have': int(keeper.bag.get(item, 0)), 'room': game.bag_room(keeper, item), 'most': rules.most(item),
-        }
-        for item, (name, text) in rules.ITEMS.items()
-    ]
-
-
 @login_required
 @require_GET
 @never_cache
@@ -117,7 +105,6 @@ def play(request, garden_id):
         'earned': proofs.plain(earned),
         'can_collect': _is_ready(garden) and earned and earned >= garden.rules['min_collect'],
         'min_collect': proofs.plain(garden.rules['min_collect']),
-        'shelf': _shelf(keeper),
         'payouts': keeper.payouts.exclude(action__status=ChainAction.STATUS_FAILED)
                                  .select_related('action')[:PAYOUTS_SHOWN],
         'open_actions': _open_actions(request.user),
@@ -176,7 +163,6 @@ def wallet(request, garden_id):
         'fees': fees and {name: proofs.plain(fees[name]) for name in ('collect', 'buy', 'upkeep', 'wallet_evr')},
         **answer,
         'earned': proofs.plain(game.earned(keeper)),
-        'bag': {item['id']: {'have': item['have'], 'room': item['room']} for item in _shelf(keeper)},
         'waiting': _open_actions(request.user).count(),
     })
 
@@ -245,7 +231,7 @@ def collect(request, garden_id):
 
 
 def _chosen(request):
-    """The items and amounts someone picked in the shop."""
+    """The items and amounts someone picked in the bag."""
     items = {}
     for item, (name, _text) in rules.ITEMS.items():
         typed = request.POST.get(_field(item), '').strip()
@@ -256,7 +242,7 @@ def _chosen(request):
         if int(typed):
             items[item] = int(typed)
     if not items:
-        raise PracticeError('Choose something from the shop first.')
+        raise PracticeError('Choose something to buy first.')
     return items
 
 

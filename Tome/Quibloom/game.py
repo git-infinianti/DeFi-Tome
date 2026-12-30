@@ -420,6 +420,7 @@ class _Turn:
             'needs_quib': needs_quib(keeper),
             'quib': quib and _quib_state(quib, self.pet),
             'burn_rule': burn_rule(self.garden),
+            'pay_rule': pay_rule(self.garden),
             'upkeep': paid if paid and paid.pop('applies') else None,
             'can_take_out': not why_not,
             'why_not': why_not,
@@ -623,6 +624,17 @@ def burn_rule(garden):
         f'{unpaid if upkeep.applies(values) else ""}it leaves for good, '
         'and its asset is destroyed. Nobody can bring it back.'
     )
+
+
+def pay_rule(garden):
+    """Where the coins go that players pay for items."""
+    burned = garden.rules['burn_percent']
+    if burned == 0:
+        return 'Everything you pay goes back to the rewards for players.'
+    if burned == 100:
+        return 'Everything you pay is destroyed for good.'
+    part = 'Half' if burned == 50 else f'{proof.plain(burned)}%'
+    return f'{part} of what you pay is destroyed for good. The rest goes back to the rewards for players.'
 
 
 def _quib_state(quib, pet):

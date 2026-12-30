@@ -10,6 +10,8 @@ signal answered(reply: Dictionary)
 signal refresh_asked
 ## How much of the coin the wallet holds, or "" when nobody knows.
 signal wallet_told(amount: String)
+## What the network asks for buying, the EVR in the wallet, and what this site calls EVR. "" when nobody knows.
+signal fee_told(fee: String, evr: String, evr_name: String)
 ## The browser tab was shown or hidden.
 signal shown(visible: bool)
 
@@ -47,4 +49,7 @@ func _message(args: Array) -> void:
 		"wallet":
 			var amount: Variant = message.get("sparks")
 			wallet_told.emit(amount if amount is String else "")
+			var parts: Array = ["fee", "evr", "evr_name"].map(func(key: String) -> String:
+				return message[key] if message.get(key) is String else "")
+			fee_told.emit(parts[0], parts[1], parts[2])
 		"shown": shown.emit(message.get("visible") == true)
