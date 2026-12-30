@@ -21,9 +21,9 @@ from hdwallet.derivations import CHANGES, BIP44Derivation
 from hdwallet.entropies import BIP39Entropy
 from hdwallet.libs.base58 import check_encode
 
-from Practice.chain import DUST, SATOSHIS, AtomicTransaction, PracticeError, call, coin_data, practice_network
+from Practice.chain import DUST, SATOSHIS, AtomicTransaction, PracticeError, call, coin_data
 from Practice.chain import to_amount, to_sats, user_party
-from Tome.rpc_client import RPC, BroadcastBlockedError
+from Tome.rpc_client import NETWORK_MAINNET, RPC, BroadcastBlockedError, get_current_network_mode
 from Wallet.asset_names import normalize_asset_name
 from Wallet.rpc import (
     LOCKTIME_SEQUENCE,
@@ -37,13 +37,17 @@ from Wallet.rpc import (
 
 from .errors import LightningError
 
-P2PKH_VERSION, P2SH_VERSION = 111, 196
 SIGHASH_ALL = 1
 # From 500,000,000 up, Evrmore reads a timelock as a date instead of a block.
 # Up to 16 it is written another way in a script, and no real chain is that short.
 MIN_TIMELOCK, MAX_TIMELOCK = 17, 499_999_999
 MAX_QUANTITY = 21_000_000_000
 NO_PREIMAGE = '00' * 32
+# Blocks on top of a transaction on the lock before anything that cannot be undone follows from it. Whoever can
+# undo those blocks could otherwise end up with both the item and the payment, so a larger payment waits longer:
+# (up to sats, blocks).
+CONFIRMATIONS = ((100_000, 3), (1_000_000, 10))
+MOST_CONFIRMATIONS = 30
 
 _NAME = re.compile(r'[A-Z0-9._]{3,}(/[A-Z0-9._]+)*(#[-A-Za-z0-9@$%&*()\[\]{}_.?:]+)?')
 _LOCK = re.compile(
@@ -53,12 +57,17 @@ _LOCK = re.compile(
 
 @contextmanager
 def _network():
-    """Use the test network, and pass on the Practice code's explanations as our own."""
-    with practice_network():
-        try:
-            yield
-        except PracticeError as exc:
-            raise LightningError(str(exc)) from exc
+    """Pass on the Practice code's explanations as our own. The network is the one in use."""
+    try:
+        yield
+    except PracticeError as exc:
+        raise LightningError(str(exc)) from exc
+
+
+def _versions():
+    """The first byte of ordinary addresses and of lock addresses, on the network in use."""
+    network = Evrmore.NETWORKS.MAINNET if get_current_network_mode() == NETWORK_MAINNET else Evrmore.NETWORKS.TESTNET
+    return network.PUBLIC_KEY_ADDRESS_PREFIX, network.SCRIPT_ADDRESS_PREFIX
 
 
 def _ask(method, *args, absent):
@@ -69,7 +78,7 @@ def _ask(method, *args, absent):
         if absent in str(exc).lower():
             return None
         raise LightningError(
-            f'The Evrmore test network did not answer ({method}). Try again in a moment.'
+            f'The Evrmore network did not answer ({method}). Try again in a moment.'
         ) from exc
 
 
@@ -94,7 +103,7 @@ def _private_key(privkey_hex):
 
 def new_key():
     """A new secret key and its public key, as hex. Each comes from a wallet that is used for nothing else."""
-    account = HDWallet(Evrmore, network='testnet').from_entropy(
+    account = HDWallet(Evrmore, network=get_current_network_mode()).from_entropy(
         BIP39Entropy(BIP39Entropy.generate(256)),
     ).from_derivation(BIP44Derivation(Evrmore.COIN_TYPE, 0, CHANGES.EXTERNAL_CHAIN, 0))
     return account.private_key(), account.public_key()
@@ -150,19 +159,27 @@ def _read_lock(script):
 
 
 def lock_address(script):
-    address = check_encode(bytes([Evrmore.NETWORKS.TESTNET.SCRIPT_ADDRESS_PREFIX]) + hash160(script))
+    address = check_encode(bytes([_versions()[1]]) + hash160(script))
     return address.decode() if isinstance(address, bytes) else address
 
 
-def _address_script(address, version):
-    """The output script of a test network address of one kind."""
+def is_lock_address(address):
+    try:
+        return bool(_address_script(address, is_lock=True))
+    except LightningError:
+        return False
+
+
+def _address_script(address, is_lock=False):
+    """The output script of an ordinary address, or of a lock, on the network in use."""
+    version = _versions()[is_lock]
     try:
         decoded = b58decode_check(str(address))
     except ValueError:
         decoded = b''
     if len(decoded) != 21 or decoded[0] != version:
-        raise LightningError('That is not an Evrmore test network address that can be used here.')
-    if version == P2SH_VERSION:
+        raise LightningError('That is not an Evrmore address that can be used on this network.')
+    if is_lock:
         return b'\xa9\x14' + decoded[1:] + b'\x87'
     return b'\x76\xa9\x14' + decoded[1:] + b'\x88\xac'
 
@@ -280,6 +297,11 @@ def height():
         return int(call('getblockcount'))
 
 
+def confirmations_needed(sats):
+    """How many blocks a trade of this size waits for."""
+    return next((blocks for limit, blocks in CONFIRMATIONS if sats <= limit), MOST_CONFIRMATIONS)
+
+
 def confirmations(txid):
     """Confirmations, 0 while waiting for a block, None when the node does not know the transaction."""
     with _network():
@@ -330,7 +352,7 @@ def _asset_sats(quantity):
 
 
 def _match_funding(transaction, address, asset, sats, evr_sats, confirmed=0):
-    script = _address_script(address, P2SH_VERSION)
+    script = _address_script(address, is_lock=True)
     wanted = _asset_scripts(script, asset, sats)
     assets = [index for index, output in enumerate(transaction.outputs) if output[1] in wanted]
     coins = [
@@ -349,7 +371,7 @@ def find_funding(lock_address, asset, quantity, evr):
     Both must be in one transaction. It is found even after it was collected or taken back.
     """
     asset, sats, evr_sats = check_asset_name(asset), _asset_sats(quantity), to_sats(evr)
-    _address_script(lock_address, P2SH_VERSION)
+    _address_script(lock_address, is_lock=True)
     with _network():
         mined = call('getaddressdeltas', {'addresses': [lock_address], 'assetName': asset}) or []
         pending = call('getaddressmempool', {'addresses': [lock_address]}, True) or []
@@ -405,7 +427,8 @@ def check_spent_index(addresses, asset):
 
     Tried on the coin that paid for the transaction in which the asset arrived.
     """
-    if not addresses or cache.get('lightning-spent-index'):
+    key = f'lightning-spent-index-{get_current_network_mode()}'
+    if not addresses or cache.get(key):
         return
     with _network():
         held = call('getaddressutxos', {'addresses': addresses, 'assetName': asset}) or []
@@ -418,7 +441,7 @@ def check_spent_index(addresses, asset):
                 'Selling for bitcoin needs one more setting on the Evrmore node: spentindex=1 in evrmore.conf, '
                 'and one start with -reindex.'
             )
-    cache.set('lightning-spent-index', True, 3600)
+    cache.set(key, True, 3600)
 
 
 def _read_spend(txid, index, spender):
@@ -450,7 +473,7 @@ def _building():
 def build_funding(user, lock_address, asset, quantity, evr):
     """Put an asset and some EVR from a person's wallet on the lock, signed but not sent."""
     asset, sats, evr_sats = check_asset_name(asset), _asset_sats(quantity), to_sats(evr)
-    _address_script(lock_address, P2SH_VERSION)
+    _address_script(lock_address, is_lock=True)
     with _building():
         party = user_party(user)
         build = AtomicTransaction(party)
@@ -483,7 +506,7 @@ def build_refund(funding, asset, quantity, script, refund_privkey, timelock, des
 
 def _open_lock(funding, asset, quantity, script, privkey, preimage, destination, locktime=0):
     asset, sats = check_asset_name(asset), _asset_sats(quantity)
-    target = _address_script(destination, P2PKH_VERSION)
+    target = _address_script(destination)
     asset_scripts = _asset_scripts(target, asset, sats)
     sequence = LOCKTIME_SEQUENCE if locktime else MAX_SEQUENCE
     sources = [(funding.txid, index, b'', sequence) for index in (funding.asset_index, funding.evr_index)]
@@ -525,5 +548,4 @@ def _unlock(transaction, position, script, privkey, preimage):
 
 def submit(signed):
     """Send a signed transaction. Raises what Wallet.rpc.submit_signed_transaction raises."""
-    with practice_network():
-        return submit_signed_transaction(signed)
+    return submit_signed_transaction(signed)

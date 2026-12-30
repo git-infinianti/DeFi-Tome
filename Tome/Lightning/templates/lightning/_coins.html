@@ -1,6 +1,6 @@
 {% load market_tags site_tags %}{% if trades %}
 <section class="panel" id="bitcoin">
-    <div class="section-heading"><div><h2>Game coins for Bitcoin</h2><p>Buy a coin that these games use, or sell what you won. Prices are in sats, a tiny part of a bitcoin. Only test coins are used here.</p></div></div>
+    <div class="section-heading"><div><h2>Game coins for Bitcoin</h2><p>Buy a coin that these games use, or sell what you won. Prices are in sats, a tiny part of a bitcoin. {% if user_network_mode == 'mainnet' %}These are real coins and real bitcoin.{% else %}Only test coins are used here.{% endif %}</p></div></div>
     <ul class="bitcoin-coins">
         {% for trade in trades %}
         <li>

@@ -12,7 +12,7 @@
         </div>
         <div class="page-actions">{% block page_actions %}{% endblock %}</div>
     </div>
-    {% block test_note %}<p class="lightning-note">Only test coins are used here, on the Bitcoin and Evrmore test networks. They have no value.</p>{% endblock %}
+    {% block test_note %}{% firstof network_mode user_network_mode as mode %}<p class="lightning-note">{% if mode == 'mainnet' %}This is real bitcoin and real EVR. What you send can't be called back.{% else %}Only test coins are used here, on the Bitcoin and Evrmore test networks. They have no value.{% endif %}</p>{% endblock %}
     {% block lightning %}{% endblock %}
     {% block back %}<a href="{% url 'lightning_home' %}" class="back-link">← Back to Swaps</a>{% endblock %}
 </div>

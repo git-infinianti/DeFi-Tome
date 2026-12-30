@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 
 from .errors import LightningError
 
-# The test network's kinds. The main network uses others.
+# The same on both networks: each offer names its network. No other EvrLight app has kinds for mainnet yet.
 KIND_OFFER = 10042
 KIND_STATUS = 30042
 KIND_MESSAGE = 4044

@@ -16,8 +16,8 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from DeFi.models import SwapFundingLock
-from Practice.chain import PracticeError, balance, practice_network, user_addresses, user_party
-from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
+from Practice.chain import PracticeError, balance, user_addresses, user_party
+from Tome.rpc_client import NETWORK_MAINNET, BroadcastBlockedError, assert_broadcast_allowed, get_current_network_mode
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from . import bolt11, chain, earnings, lnd, nostr, offers
@@ -40,7 +40,6 @@ MIN_BLOCKS_TO_LOCK = 50
 # LND returns a held payment 18 blocks before it runs out.
 LND_RESERVE_BLOCKS = 20
 REFUND_DELAY_BLOCKS = 10
-REFUND_CONFIRMATIONS = 2
 # How long to keep trying to lock the asset once the payment is held.
 LOCK_PATIENCE = timedelta(minutes=10)
 MAX_UNPAID_PER_LISTING = 5
@@ -49,7 +48,11 @@ MAX_UNPAID_PER_BUYER = 2
 # By then a Lightning node has sent back any payment on its own, even if it no longer answers here.
 NODE_PATIENCE = timedelta(days=1)
 BALANCE_CACHE_SECONDS = 15
-BITCOIN_TEST_PREFIXES = ('tb', 'tbs', 'bcrt')
+TEST_PREFIXES, REAL_PREFIXES = ('tb', 'tbs', 'bcrt'), ('bc',)
+
+
+def is_mainnet():
+    return get_current_network_mode() == NETWORK_MAINNET
 
 
 # ---------- Offers ----------
@@ -60,34 +63,32 @@ def _new_offer():
 
 def _holding(user, asset):
     """What a person can still sell of an asset: without what other trades already need."""
-    with practice_network():
-        try:
-            held = balance(user_addresses(user), asset)
-        except PracticeError as exc:
-            raise LightningError(str(exc)) from exc
-    promised = LightningSale.objects.filter(
+    try:
+        held = balance(user_addresses(user), asset)
+    except PracticeError as exc:
+        raise LightningError(str(exc)) from exc
+    promised = LightningSale.objects.here().filter(
         listing__seller=user, asset_name=asset, status=LightningSale.WAITING,
     ).aggregate(total=Sum('quantity'))['total'] or 0
     locked = SwapFundingLock.objects.filter(
-        user=user, token_symbol=asset, status='locked', swap_offer__network_mode='testnet',
+        user=user, token_symbol=asset, status='locked', swap_offer__network_mode=get_current_network_mode(),
     ).aggregate(total=Sum('amount'))['total'] or 0
     return max(0, int(held - promised - locked))
 
 
 def _check_evr(user):
-    unpaid = LightningSale.objects.filter(listing__seller=user, status=LightningSale.WAITING).count()
+    unpaid = LightningSale.objects.here().filter(listing__seller=user, status=LightningSale.WAITING).count()
     needed = (EVR_BUNDLE + FEE_ALLOWANCE) * (unpaid + 1)
-    with practice_network():
-        try:
-            held = balance(user_addresses(user), 'EVR')
-        except PracticeError as exc:
-            raise LightningError(str(exc)) from exc
+    try:
+        held = balance(user_addresses(user), 'EVR')
+    except PracticeError as exc:
+        raise LightningError(str(exc)) from exc
     if held < needed:
         raise LightningError(f'The seller needs {needed} EVR to send this and has {held.normalize():f} EVR.')
 
 
 def _left_key(listing):
-    return f'lightning-left-{listing.seller_id}-{listing.asset_name.encode().hex()}'
+    return f'lightning-left-{listing.network_mode}-{listing.seller_id}-{listing.asset_name.encode().hex()}'
 
 
 def known_left(listing):
@@ -121,7 +122,7 @@ def _whole(value, label):
 def _sellers_node(user):
     node = lnd.node_for(user)
     if node is None:
-        raise LightningError('Connect a Lightning node first. Your bitcoin arrives there.')
+        raise LightningError('There is no Lightning node to receive the bitcoin on this network yet.')
     return node
 
 
@@ -147,7 +148,7 @@ def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, not
         raise LightningError('The smallest quantity cannot be more than the largest.')
     if '#' in asset and max_quantity != 1:
         raise LightningError('There is only one of this item, so the quantity must be 1.')
-    assert_broadcast_allowed('sendrawtransaction', 'testnet')
+    assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     chain.asset_units(asset)
     chain.check_spent_index(user_addresses(user), asset)
     held = _holding(user, asset)
@@ -201,14 +202,14 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
         ):
             return known
         raise LightningError('This order was already used. Start a new one.')
-    if not listing.is_active or not listing.seller.is_active:
+    if not listing.is_active or not listing.seller.is_active or listing.network_mode != get_current_network_mode():
         raise LightningError('This is not for sale any more.')
     if order['offer_id'] != listing.offer_id:
         raise LightningError('Someone else was just ahead of you. Look again and retry.')
     quantity = order['asset_amount']
     if not listing.min_quantity <= quantity <= listing.max_quantity:
         raise LightningError(f'You can buy {listing.min_quantity} to {listing.max_quantity} at a time.')
-    assert_broadcast_allowed('sendrawtransaction', 'testnet')
+    assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     refund_pubkey = chain.public_key(listing.refund_key)
     if order['pubkey'] == refund_pubkey:
         raise LightningError('That request has no valid key.')
@@ -242,7 +243,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
             ).update(**_new_offer(), published_at=None, updated_at=timezone.now()):
                 raise LightningError('Someone else was just ahead of you. Look again and retry.')
             sale = LightningSale.objects.create(
-                listing=listing, quantity=quantity, sats=sats, evr_bundle=listing.evr_bundle,
+                network_mode=listing.network_mode, listing=listing, quantity=quantity, sats=sats, evr_bundle=listing.evr_bundle,
                 asset_name=listing.asset_name, offer_id=order['offer_id'], payment_hash=order['hash'],
                 buyer_pubkey=order['pubkey'], refund_pubkey=refund_pubkey, refund_key=listing.refund_key,
                 timelock=order['timelock'], lock_address=address, buyer_nostr_pubkey=buyer_nostr_pubkey,
@@ -258,7 +259,7 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
 
     try:
         invoice = node.add_hold_invoice(
-            sale.payment_hash, sats, f'{quantity} {listing.asset_name} on Evrmore testnet',
+            sale.payment_hash, sats, f'{quantity} {listing.asset_name} on Evrmore' + ('' if is_mainnet() else ' testnet'),
             INVOICE_SECONDS, HOLD_BLOCKS,
         )
         check_invoice(invoice, sale.payment_hash, sats)
@@ -271,10 +272,11 @@ def accept_order(listing, order, buyer_nostr_pubkey=''):
 
 
 def check_invoice(text, payment_hash, sats):
-    """An invoice must ask for exactly this trade, in test bitcoin. Returns when it runs out."""
+    """An invoice must ask for exactly this trade, in the bitcoin of this network. Returns what it says."""
     invoice = bolt11.decode(text)
-    if invoice.network_prefix not in BITCOIN_TEST_PREFIXES:
-        raise LightningError('The payment request asks for real bitcoin, so it is not shown.')
+    if invoice.network_prefix not in (REAL_PREFIXES if is_mainnet() else TEST_PREFIXES):
+        kind = 'test' if is_mainnet() else 'real'
+        raise LightningError(f'The payment request asks for {kind} bitcoin, so it is not shown.')
     if invoice.payment_hash != payment_hash or invoice.sats != sats:
         raise LightningError('The payment request does not match this purchase, so it is not shown.')
     return invoice
@@ -368,8 +370,9 @@ def _is_safe_to_lock(sale, invoice):
     left = sale.timelock - chain.height()
     if left < MIN_BLOCKS_TO_LOCK:
         return False
+    blocks = left + REFUND_DELAY_BLOCKS + chain.confirmations_needed(sale.sats)
     # Evrmore makes ten blocks for each Bitcoin block. Allow for twice that speed on the Bitcoin side.
-    needed = LND_RESERVE_BLOCKS + math.ceil((left + REFUND_DELAY_BLOCKS + REFUND_CONFIRMATIONS) / 10 * 2)
+    needed = LND_RESERVE_BLOCKS + math.ceil(blocks / 10 * 2)
     return invoice.accept_height_expiry - invoice.height >= needed
 
 
@@ -396,7 +399,7 @@ def _lock_asset(sale, invoice):
         _give_up(sale, 'There was not enough time left to send the item safely. The payment went back.')
         return
     try:
-        assert_broadcast_allowed('sendrawtransaction', 'testnet')
+        assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
         built = chain.build_funding(
             sale.listing.seller, sale.lock_address, sale.asset_name, sale.quantity, sale.evr_bundle,
         )
@@ -462,8 +465,7 @@ def _while_locked(sale):
     elif spend:
         save(sale, status=LightningSale.REFUNDING, spend_txid=spend.txid)
     elif chain.height() >= sale.timelock + REFUND_DELAY_BLOCKS:
-        with practice_network():
-            home = user_party(sale.listing.seller).change
+        home = user_party(sale.listing.seller).change
         built = chain.build_refund(
             funding, sale.asset_name, sale.quantity, script_of(sale), sale.refund_key, sale.timelock, home,
         )
@@ -492,7 +494,7 @@ def _while_refunding(sale):
             _send_refund(sale)
         else:
             save(sale, status=LightningSale.LOCKED)
-    elif spend.confirmations >= REFUND_CONFIRMATIONS:
+    elif spend.confirmations >= chain.confirmations_needed(sale.sats):
         # Only now. Before, the buyer could still collect, and the payment would be gone.
         _return_payment(sale, status=LightningSale.REFUNDED, error='')
 

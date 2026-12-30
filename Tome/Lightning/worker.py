@@ -19,8 +19,13 @@ from django.db.models import Q
 from django.utils import timezone
 
 from Settings.networks import site_network
-from Settings.test_only import feature_available
-from Tome.rpc_client import NETWORK_TESTNET, BroadcastBlockedError, using_network_mode
+from Tome.rpc_client import (
+    NETWORK_MAINNET,
+    NETWORK_TESTNET,
+    BroadcastBlockedError,
+    get_current_network_mode,
+    using_network_mode,
+)
 
 from . import buyer, chain, earnings, nostr, offers, relays, seller
 from .errors import LightningError
@@ -28,6 +33,7 @@ from .models import LightningListing, LightningPurchase, LightningSale, Payout, 
 
 logger = logging.getLogger(__name__)
 
+NETWORKS = (NETWORK_MAINNET, NETWORK_TESTNET)
 PAUSE_SECONDS = 8
 LEASE = timedelta(seconds=60)
 PUBLISH_AGAIN = timedelta(minutes=5)
@@ -45,30 +51,43 @@ WATCH_AFTER_CANCELLING = timedelta(days=2)
 
 
 def run_once():
-    """Move every open trade along, then exchange news with the relays."""
-    with using_network_mode(NETWORK_TESTNET):
-        for sale in LightningSale.objects.filter(status__in=LightningSale.OPEN_STATUSES).order_by('id'):
-            _try(seller.step_sale, sale)
-        for purchase in LightningPurchase.objects.filter(status__in=LightningPurchase.OPEN_STATUSES).order_by('id'):
-            _try(buyer.step_purchase, purchase)
-        for payout in Payout.objects.filter(status__in=Payout.OPEN_STATUSES).order_by('id'):
-            _try(earnings.step_payout, payout)
-        # A transaction that was given up can still turn up in a block. The item must come back then.
-        given_up = LightningSale.objects.filter(
-            status=LightningSale.CANCELLED, updated_at__gte=timezone.now() - WATCH_AFTER_CANCELLING,
-        ).exclude(funding_txid='')
-        for sale in given_up:
-            _try(seller.recheck_sale, sale)
-        late = LightningPurchase.objects.filter(
-            status=LightningPurchase.EXPIRED, created_at__gte=timezone.now() - timedelta(hours=6),
-        ).exclude(invoice='').filter(Q(sale=None) | Q(sale__status__in=LightningSale.OPEN_STATUSES))
-        for purchase in late:
-            _try(buyer.recheck, purchase)
-        if relays.is_configured():
+    """Move every open trade along on both networks, then exchange news with the relays.
+
+    A held payment and a lock have a time limit, so a trade goes on when the site is on the other network.
+    Orders from elsewhere are only taken on the network the site is on.
+    """
+    for network in NETWORKS:
+        with using_network_mode(network):
+            _move_along()
+    if relays.is_configured():
+        with using_network_mode(site_network()):
             _try(exchange_with_relays)
             # Swaps for EVR and coins, between copies of this site.
             from DeFi import shared_swaps
             _try(shared_swaps.exchange)
+
+
+def _move_along():
+    """The trades of the network in use."""
+    for sale in LightningSale.objects.here().filter(status__in=LightningSale.OPEN_STATUSES).order_by('id'):
+        _try(seller.step_sale, sale)
+    for purchase in LightningPurchase.objects.here().filter(
+        status__in=LightningPurchase.OPEN_STATUSES,
+    ).order_by('id'):
+        _try(buyer.step_purchase, purchase)
+    for payout in Payout.objects.here().filter(status__in=Payout.OPEN_STATUSES).order_by('id'):
+        _try(earnings.step_payout, payout)
+    # A transaction that was given up can still turn up in a block. The item must come back then.
+    given_up = LightningSale.objects.here().filter(
+        status=LightningSale.CANCELLED, updated_at__gte=timezone.now() - WATCH_AFTER_CANCELLING,
+    ).exclude(funding_txid='')
+    for sale in given_up:
+        _try(seller.recheck_sale, sale)
+    late = LightningPurchase.objects.here().filter(
+        status=LightningPurchase.EXPIRED, created_at__gte=timezone.now() - timedelta(hours=6),
+    ).exclude(invoice='').filter(Q(sale=None) | Q(sale__status__in=LightningSale.OPEN_STATUSES))
+    for purchase in late:
+        _try(buyer.recheck, purchase)
 
 
 def _try(function, *args):
@@ -85,10 +104,8 @@ def _try(function, *args):
 
 def exchange_with_relays():
     now = timezone.now()
-    shared = LightningListing.objects.filter(is_shared=True)
-    # On the main network nothing new is sold for test bitcoin. What was sold already goes on.
-    is_open = feature_available('bitcoin', site_network())
-    active = list(shared.filter(status=LightningListing.STATUS_ACTIVE)[:MAX_KEYS_PER_FILTER]) if is_open else []
+    shared = LightningListing.objects.here().filter(is_shared=True)
+    active = list(shared.filter(status=LightningListing.STATUS_ACTIVE)[:MAX_KEYS_PER_FILTER])
     events, listings = [], {}
     for listing in active:
         if listing.published_at is None or listing.published_at < now - PUBLISH_AGAIN:
@@ -110,7 +127,7 @@ def exchange_with_relays():
             'kinds': [nostr.KIND_MESSAGE], '#p': list(keys), 'limit': 200,
             'since': int((now - ORDER_LIFETIME).timestamp()),
         })
-    if is_open and cache.add('lightning-read-offers', 1, READ_OFFERS_SECONDS):
+    if cache.add(f'lightning-read-offers-{get_current_network_mode()}', 1, READ_OFFERS_SECONDS):
         filters.append({
             'kinds': [nostr.KIND_OFFER, nostr.KIND_STATUS], 'limit': 300,
             'since': int((now - OFFER_LIFETIME).timestamp()),
@@ -183,7 +200,7 @@ def _is_open(status, status_at, event_at):
 def _can_exist(content):
     """Whether this site's own node knows the asset, and there are as many as the offer sells."""
     name = content['asset_name']
-    key = 'lightning-asset-' + sha256(name.encode()).hexdigest()
+    key = f'lightning-asset-{get_current_network_mode()}-' + sha256(name.encode()).hexdigest()
     supply = cache.get(key)
     if supply is None:
         try:
@@ -230,7 +247,7 @@ def remember_offers(events, own_keys):
         is_same = known and known.offer_id == content['offer_id']
         status, status_at = (known.status, known.status_at) if is_same else ('', None)
         SharedOffer.objects.update_or_create(author=event['pubkey'], defaults={
-            'offer_id': content['offer_id'], 'asset_name': content['asset_name'], 'content': content,
+            'network_mode': content['network'], 'offer_id': content['offer_id'], 'asset_name': content['asset_name'], 'content': content,
             'is_open': _is_open(status, status_at, event_at), 'event_at': event_at, 'status': status,
             'status_at': status_at, 'expires_at': _expiry(event),
         })

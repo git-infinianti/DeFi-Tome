@@ -10,7 +10,7 @@ from django.test import SimpleTestCase
 from Lightning import chain
 from Lightning.errors import LightningError
 from Practice.chain import PracticeError
-from Tome.rpc_client import get_active_network_mode, using_network_mode
+from Tome.rpc_client import get_active_network_mode
 from Wallet.rpc import TransactionRejected
 
 TRADE = json.loads((Path(__file__).parent / 'testnet_trade.json').read_text())
@@ -49,12 +49,6 @@ def transactions(txid, _verbose):
 
 
 class NodeCase(SimpleTestCase):
-    def setUp(self):
-        # Whatever the visitor has selected, everything here must use the test network.
-        mode = using_network_mode('mainnet')
-        mode.__enter__()
-        self.addCleanup(mode.__exit__, None, None, None)
-
     def node(self, **answers):
         patcher = patch('Tome.rpc_client.RPC._call_node', FakeNode(**answers))
         patcher.start()
@@ -249,8 +243,8 @@ class BuildingTests(NodeCase):
     def create(self, inputs, outputs):
         """What the node makes of the request, with the amount that it was asked for or another."""
         (address, evr), (_other, _asset) = outputs.items()
-        target = chain._address_script(address, chain.P2PKH_VERSION)
-        other = chain._address_script(_other, chain.P2PKH_VERSION)
+        target = chain._address_script(address)
+        other = chain._address_script(_other)
         return chain.Transaction(b'\x02\0\0\0', [
             (item['txid'], item['vout'], b'', item['sequence']) for item in inputs
         ], [

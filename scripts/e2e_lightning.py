@@ -5,6 +5,10 @@
 
 PATH is the program, or the folder it is in. btcd's folder must also hold btcctl. Everything
 runs in a temporary folder and is stopped and removed at the end.
+
+With --mainnet the site runs as it does with real coins. That needs the Evrmore node that
+e2e_regtest.py describes. The Bitcoin network stays a private one, and the site takes it for the
+real one: no payment here can ever touch real bitcoin.
 """
 import argparse
 import importlib
@@ -18,7 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e2e_regtest import ROOT, CheckFailed, Node, World, configure_django  # noqa: E402
+from e2e_regtest import MODE, ROOT, CheckFailed, Node, World, configure_django  # noqa: E402
 from lightning_scenarios.lightning_network import LightningNetwork  # noqa: E402
 
 SCENARIOS = ('chain_lock', 'trades', 'attacks', 'wallet_bitcoin', 'seller_payout')
@@ -41,6 +45,16 @@ def prepare(world):
     world.mine()
 
 
+def take_private_bitcoin_for_real():
+    """The private Bitcoin network counts as the main one, and no longer as a test network."""
+    from Lightning import bitcoin, lnd, seller
+    lnd.REAL_NETWORKS = ('regtest',)
+    lnd.TEST_NETWORKS = tuple(name for name in lnd.TEST_NETWORKS if name != 'regtest')
+    bitcoin.VERSIONS = bitcoin.TEST_VERSIONS
+    seller.REAL_PREFIXES = ('bcrt',)
+    seller.TEST_PREFIXES = tuple(prefix for prefix in seller.TEST_PREFIXES if prefix != 'bcrt')
+
+
 def folder_of(path, program):
     path = Path(path)
     folder = path if path.is_dir() else path.parent
@@ -54,6 +68,7 @@ def main():
     for program in ('evrmored', 'lnd', 'btcd'):
         parser.add_argument(f'--{program}', default=shutil.which(program), help=f'Where {program} is.')
     parser.add_argument('--only', help=f'Comma-separated scenarios from: {", ".join(SCENARIOS)}')
+    parser.add_argument('--mainnet', action='store_true', help='Run as with real coins. Needs the patched node.')
     options = parser.parse_args()
     if not (options.evrmored and options.lnd and options.btcd):
         parser.error('pass --evrmored, --lnd and --btcd')
@@ -65,12 +80,16 @@ def main():
     node = Node(str(evrmored), workdir)
     try:
         node.start()
+        node.check_network()
         with LightningNetwork(workdir, lnd, btcd) as network:
             configure_django(node, workdir)
             from django.conf import settings
-            settings.LIGHTNING_LND_URL = network.seller.url
-            settings.LIGHTNING_LND_CERT = str(network.seller.certificate_path)
-            settings.LIGHTNING_LND_MACAROON = network.seller.macaroon_hex
+            from Lightning.lnd import setting_name
+            if MODE == 'mainnet':
+                take_private_bitcoin_for_real()
+            setattr(settings, setting_name('URL'), network.seller.url)
+            setattr(settings, setting_name('CERT'), str(network.seller.certificate_path))
+            setattr(settings, setting_name('MACAROON'), network.seller.macaroon_hex)
             settings.EVRLIGHT_RELAYS = []
             world = World(node)
             world.lightning = network

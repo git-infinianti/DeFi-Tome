@@ -9,7 +9,7 @@
 <section class="card">
     <h2>Selling is not switched on yet</h2>
     {% if node_problem %}<p class="alert alert-warning" role="alert">{{ node_problem }}</p>{% endif %}
-    <p>This site can't pay sellers yet. Buying already works, and only takes a wallet app.</p>
+    <p>This site has no Lightning node {% if user_network_mode == 'mainnet' %}for real bitcoin {% else %}{% endif %}that can pay sellers yet. Buying from others already works, and only takes a wallet app.</p>
     <a class="btn btn-primary" href="{% url 'lightning_home' %}">See what is for sale</a>
     <details class="explain">
         <summary>I run my own Lightning node</summary>
@@ -19,18 +19,18 @@
 </section>
 {% else %}
 {% if user.is_staff and only_staff_can_sell %}
-<p class="alert alert-warning">Only staff accounts can sell right now. To let everyone sell, run <code>python scripts/setup_lightning.py</code> once more on the computer of this site, then restart the site.</p>
+<p class="alert alert-warning">Only staff accounts can sell right now. To let everyone sell, run <code>python scripts/setup_lightning.py{% if user_network_mode == 'mainnet' %} --network mainnet{% else %}{% endif %}</code> once more on the computer of this site, then restart the site.</p>
 {% endif %}
 {% if missing_asset %}
-<p class="alert alert-warning">{% if missing_is_special %}{{ missing_asset }} can't be sold here. Only ordinary coins and items can.{% else %}You don't have {{ missing_asset }} on the test network, or less than one whole.{% endif %}</p>
+<p class="alert alert-warning">{% if missing_is_special %}{{ missing_asset }} can't be sold here. Only ordinary coins and items can.{% else %}You don't have {{ missing_asset }} on this network, or less than one whole.{% endif %}</p>
 {% endif %}
 {% if not is_live %}
-<p class="alert alert-warning">The Evrmore test network can't be reached right now. This list shows what you had when we last looked, and selling may not work until it is back.</p>
+<p class="alert alert-warning">The Evrmore network can't be reached right now. This list shows what you had when we last looked, and selling may not work until it is back.</p>
 {% endif %}
 {% if not held %}
 <div class="empty-state">
     <h2>Nothing to sell yet</h2>
-    <p>Items you own on the test network appear here. Open your wallet to see what you have or to get something.</p>
+    <p>Items you own on {% if user_network_mode == 'mainnet' %}the main network{% else %}the test network{% endif %} appear here. Open your wallet to see what you have or to get something.</p>
     <a class="btn" href="{% url 'portfolio' %}">Open my wallet</a>
 </div>
 {% else %}
@@ -54,10 +54,10 @@
             {% endif %}
             <h3>What each sale costs you</h3>
             <dl class="lightning-facts">
-                <div><dt>Goes to the buyer</dt><dd>1 test EVR</dd></div>
-                <div><dt>Evrmore network fee</dt><dd>usually 0.01 test EVR</dd></div>
+                <div><dt>Goes to the buyer</dt><dd>1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %}</dd></div>
+                <div><dt>Evrmore network fee</dt><dd>usually 0.01 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %}</dd></div>
                 {% if is_held and upkeep_percent %}<div><dt>Running the site's Lightning node</dt><dd>{{ upkeep_percent|amount }}% of the price</dd></div>{% endif %}
-                {% if is_held %}<div><dt>Moving bitcoin to your wallet</dt><dd>about 300 sats each time</dd></div>{% endif %}
+                {% if is_held %}<div><dt>Moving bitcoin to your wallet</dt><dd>the Bitcoin network fee at that time, shown before you agree</dd></div>{% endif %}
             </dl>
             <button type="submit" class="btn">Put it up for sale</button>
         </form>
@@ -70,7 +70,7 @@
             <li>The buyer collects it, and the bitcoin becomes yours in the same moment.</li>
             <li>If the buyer doesn't collect it, the item comes back to your wallet and the payment goes back to them. This can take a few hours.</li>
         </ul>
-        <p class="muted">The 1 test EVR pays the buyer's network fee for collecting the item, and they keep the rest. If they don't collect it, the EVR comes back to you with the item, less the fee for returning both. Keep some test EVR in your wallet.</p>
+        <p class="muted">The 1 {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} pays the buyer's network fee for collecting the item, and they keep the rest. If they don't collect it, the EVR comes back to you with the item, less the fee for returning both. Keep some {% if user_network_mode == 'mainnet' %}EVR{% else %}test EVR{% endif %} in your wallet.</p>
         {% if is_held %}
         <h3>Where your bitcoin goes</h3>
         <p>This site receives it and holds it for you. Until you move it, you rely on whoever runs the site. From {{ min_payout|amount }} sats, one click under <a href="{% url 'my_swap_history' %}">My swaps</a> sends it all to the bitcoin address in your wallet. You see the exact network fee first.</p>{% if upkeep_percent %}

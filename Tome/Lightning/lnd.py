@@ -21,6 +21,13 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
+from Tome.rpc_client import (
+    NETWORK_MAINNET,
+    BroadcastBlockedError,
+    assert_broadcast_allowed,
+    get_current_network_mode,
+)
+
 from .errors import LightningError
 
 # Seconds for a whole call, however many addresses the node's name leads to.
@@ -33,6 +40,7 @@ MAX_TRANSACTIONS_ANSWER = 20_000_000
 # Passing on a transaction can take a while.
 PUBLISH_TIMEOUT = 40
 TEST_NETWORKS = ('testnet', 'testnet4', 'signet', 'regtest')
+REAL_NETWORKS = ('mainnet',)
 STATES = ('OPEN', 'ACCEPTED', 'SETTLED', 'CANCELED')
 # gRPC codes for a caller who is not allowed in, and for trouble that passes.
 _NOT_ALLOWED = (7, 16)
@@ -437,6 +445,21 @@ class LndClient:
             raise self._unclear()
         return address
 
+    def fee_rate(self, blocks):
+        """Sats per virtual byte, rounded up, to be in a block within so many blocks."""
+        answer = self._call('GET', f'/v2/wallet/estimatefee/{blocks}')
+        try:
+            per_thousand_weight, lowest = int(answer['sat_per_kw']), int(answer.get('min_relay_fee_sat_per_kw', 1))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise self._unclear() from exc
+        if per_thousand_weight <= 0:
+            raise self._unclear()
+        if not lowest:
+            # The light client has not reached its source of fees since it started. It then answers with the
+            # lowest fee there is, and a payment with that could wait for weeks.
+            raise LightningError('The Lightning node does not know the network fees yet. Try again in a while.')
+        return -(-per_thousand_weight * 4 // 1000)
+
     def reserve(self):
         """The sats the node must keep outside its channels, to be able to close them."""
         try:
@@ -461,6 +484,16 @@ class LndClient:
 
 # ---------- Whose node ----------
 
+def setting_name(name):
+    """Each network has its own node: LIGHTNING_LND_URL for test bitcoin, LIGHTNING_MAINNET_LND_URL for real."""
+    return ('LIGHTNING_MAINNET_LND_' if get_current_network_mode() == NETWORK_MAINNET else 'LIGHTNING_LND_') + name
+
+
+def site_setting(name):
+    """URL, CERT, MACAROON, WALLET_MACAROON or PAYOUT_MACAROON of the site's node on the network in use."""
+    return getattr(settings, setting_name(name))
+
+
 def _setting(value, label):
     """The content of a setting that holds a file's path, or the content itself in hex."""
     value = str(value or '').strip()
@@ -474,12 +507,12 @@ def _setting(value, label):
         raise LightningError(f"The site's Lightning node is not set up correctly: {label} cannot be read.") from exc
 
 
-def _site_client(setting):
+def _site_client(name):
     """The site's own node, with the key that a setting holds."""
     return LndClient(
-        settings.LIGHTNING_LND_URL,
-        _setting(getattr(settings, setting), setting).hex(),
-        _setting(settings.LIGHTNING_LND_CERT, 'LIGHTNING_LND_CERT').decode('utf-8', 'replace'),
+        site_setting('URL'),
+        _setting(site_setting(name), setting_name(name)).hex(),
+        _setting(site_setting('CERT'), setting_name('CERT')).decode('utf-8', 'replace'),
         allow_private=True,
     )
 
@@ -487,8 +520,8 @@ def _site_client(setting):
 def can_pay_out():
     """Whether the site can hand sellers what it receives for them. Until then only staff sell through it."""
     return bool(
-        settings.LIGHTNING_LND_URL and settings.LIGHTNING_LND_WALLET_MACAROON
-        and settings.LIGHTNING_LND_PAYOUT_MACAROON
+        site_setting('URL') and site_setting('WALLET_MACAROON')
+        and site_setting('PAYOUT_MACAROON')
     )
 
 
@@ -498,18 +531,18 @@ def node_for(user):
     That is their own if they connected one, and otherwise the site's. Staff always use the site's.
     """
     from .models import LightningNode
-    if user.is_staff and settings.LIGHTNING_LND_URL:
-        return _site_client('LIGHTNING_LND_MACAROON')
-    node = LightningNode.objects.filter(user=user).first()
+    if user.is_staff and site_setting('URL'):
+        return _site_client('MACAROON')
+    node = LightningNode.objects.here().filter(user=user).first()
     if node:
         return LndClient(node.url, node.macaroon, node.certificate, allow_private=user.is_staff)
-    return _site_client('LIGHTNING_LND_MACAROON') if can_pay_out() else None
+    return _site_client('MACAROON') if can_pay_out() else None
 
 
 def is_site_node(node):
-    if not settings.LIGHTNING_LND_URL:
+    if not site_setting('URL'):
         return False
-    parts = urlsplit(settings.LIGHTNING_LND_URL.strip())
+    parts = urlsplit(site_setting('URL').strip())
     return node.place == (parts.hostname, parts.port or 443, parts.path.rstrip('/'))
 
 
@@ -517,21 +550,37 @@ def payout_node():
     """The site's own node, as the one that pays sellers. Its key can do nothing else."""
     if not can_pay_out():
         raise LightningError('Payouts are not switched on for this site.')
-    return _site_client('LIGHTNING_LND_PAYOUT_MACAROON')
+    return _site_client('PAYOUT_MACAROON')
 
 
 def wallet_node():
     """The site's own node, as the one that watches people's bitcoin addresses, or None if not set up."""
-    if not (settings.LIGHTNING_LND_URL and settings.LIGHTNING_LND_WALLET_MACAROON):
+    if not (site_setting('URL') and site_setting('WALLET_MACAROON')):
         return None
-    return _site_client('LIGHTNING_LND_WALLET_MACAROON')
+    return _site_client('WALLET_MACAROON')
+
+
+def check_sending():
+    """The switches in .env that stop all sending also stop bitcoin."""
+    try:
+        assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
+    except BroadcastBlockedError as exc:
+        raise LightningError(str(exc)) from exc
+
+
+def check_network(info):
+    """Refuse a node whose bitcoin does not fit the network in use: real on mainnet, and test on testnet."""
+    if get_current_network_mode() == NETWORK_MAINNET:
+        if info.network not in REAL_NETWORKS:
+            raise LightningError('This node uses test bitcoin. Mainnet needs one that runs on the main Bitcoin network.')
+    elif info.network not in TEST_NETWORKS:
+        raise LightningError('This node uses real bitcoin. Testnet needs one that runs on a Bitcoin test network.')
 
 
 def check_node(client):
-    """What the node says about itself. Refuses one with real bitcoin, or one that is behind."""
+    """What the node says about itself. Refuses one with the wrong bitcoin, or one that is behind."""
     info = client.info()
-    if info.network not in TEST_NETWORKS:
-        raise LightningError('This node uses real bitcoin. Connect one that runs on a Bitcoin test network.')
+    check_network(info)
     if not info.synced:
         raise LightningError('This node is still catching up with the Bitcoin network. Try again when it is done.')
     return info
