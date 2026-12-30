@@ -34,7 +34,7 @@ while at least one relay that both use works. Without the setting, all use the s
 | Open limit orders, to buy and to sell | Yes, the best 40 of each side of a market | Yes, all of it or a part |
 | Markets, their latest price and the last 500 prices for the chart | Yes | |
 | Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies), if it has a public address |
-| Quibloom games and Hold'em tables that wait for players | Yes | On the site that opened it, with an account there, if it has a public address |
+| Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with an account there, if it has a public address |
 | Stop-loss orders | No | No |
 | Offers to one person | No | No |
 

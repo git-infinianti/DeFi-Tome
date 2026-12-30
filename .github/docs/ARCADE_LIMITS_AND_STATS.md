@@ -18,7 +18,7 @@ message is written for the player. An amount of 0 always passes, so free games c
   and again. Also old dealer bets unless their settlement failed, and Hold'em entries in EVR in
   `PokerSeat.SPENT_STATUSES`. Refunded entries stop counting.
 - **Games with chips** call `check_player(user)`: it asks that the player confirmed being 18 or
-  older and is not on a break. A Hold'em buy-in in chips does this too. Free tables never ask.
+  older and is not on a break. A Hold'em buy-in in chips does this too. Older free tables never ask.
 - **Simultaneous bets:** the check takes the database write lock and reserves the amount for
   60 seconds. A bet recorded later than that is not seen in between. If a bet is refused after
   the check, its amount counts until the reservation runs out.
@@ -32,7 +32,7 @@ Discord. Guests who play from another copy of the site have no name here. There 
 - **Casino:** the biggest win of one round as a multiple of its bet, without jackpots. Then fewer
   rounds. Every casino has its own coin, so amounts can't be compared, and counting won rounds
   would only reward betting more. The list also shows rounds won (paid more than the bet) and played.
-- **Hold'em:** games won. Free wins count, so someone could collect them with several accounts.
+- **Hold'em:** games won. Wins at older free tables count, so someone could collect them with several accounts.
   Wins with a stake (chips or EVR) are shown separately and break ties.
 - **The dealer game:** it has ended. Its old results stay under All time.
 
@@ -42,13 +42,13 @@ never added up.
 
 ## Hold'em
 
-- **Free tables** are in the arcade lobby. Nothing is at stake and nobody is asked their age.
 - **Tables with chips** belong to a casino (`PokerTable.house`) and are on its floor. The buy-in
   moves from the seat to the table and the winner gets all of it. The casino keeps nothing, and no
   transaction is sent. `Lucky/holdem.py` moves the chips, and `bank.on_tables` counts them as chips
   of players. They come back if a game never starts. If everyone leaves a running game, the pot is
   shared by the points that each player had. A paused casino opens no tables, and running games finish.
-- **Entries in EVR** are no longer offered. Tables that were open still finish, refund and pay.
+- **Free tables and entries in EVR** are no longer offered. Tables that were open still finish, refund
+  and pay, and their players find them in the arcade. `/arcade/holdem/new/` leads to the casino.
 
 ## The dealer game has ended
 

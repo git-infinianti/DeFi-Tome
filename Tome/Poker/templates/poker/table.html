@@ -102,7 +102,7 @@
             {% for seat in standings %}<li value="{{ seat.place }}">{{ seat.player.username }}{% if seat.player_id == request.user.id %} (you){% endif %}</li>{% endfor %}
         </ol>
         {% include "poker/_hand_links.html" %}
-        {% if not table.house_id %}<a class="btn" href="{% url 'poker_new' %}">Open a new table</a>{% endif %}
+        {% if not table.house_id %}<a class="btn" href="{% url 'poker_new' %}">Play again in the casino</a>{% endif %}
     </section>
     {% endif %}
     <div class="holdem-layout">

@@ -25,14 +25,20 @@ class PokerPageTests(FreeTableMixin, TestCase):
         for name in ('poker_table', 'poker_state'):
             self.assertEqual(self.client.get(reverse(name, args=[table.pk])).status_code, 302)
 
-    def test_open_free_table_without_a_password(self):
-        response = self.client.post(
-            reverse('poker_new'),
-            {'name': 'Night', 'seat_count': '3', 'turn_seconds': '30'}, follow=True,
-        )
-        self.assertContains(response, 'Night')
-        self.assertContains(response, 'Send them this link')
-        self.assertContains(response, '1 of 3 seats taken')
+    def test_a_free_table_that_waits_can_still_be_joined(self):
+        table = services._new_table(self.users[1], 'Night', 2)
+        page = reverse('poker_table', args=[table.pk])
+        self.assertContains(self.client.get(page), 'Join for free')
+        self.assertRedirects(self.client.post(reverse('poker_join', args=[table.pk])), page)
+        table.refresh_from_db()
+        self.assertEqual(table.status, PokerTable.STATUS_PLAYING)
+
+    def test_nobody_can_open_a_free_table(self):
+        for ask in (self.client.get, self.client.post):
+            response = ask(reverse('poker_new'), {'seat_count': '3', 'turn_seconds': '30'}, follow=True)
+            self.assertRedirects(response, reverse('dec_poker_lobby'))
+            self.assertContains(response, 'part of the casino now')
+        self.assertFalse(PokerTable.objects.exists())
 
     def test_an_older_paid_table_asks_for_the_age_and_then_the_password(self):
         table = PokerTable.objects.create(name='Paid', host=self.users[1], entry_evr=Decimal('5'))
@@ -44,13 +50,6 @@ class PokerPageTests(FreeTableMixin, TestCase):
         self.assertTemplateUsed(response, 'site/confirm_password.html')
         self.assertContains(response, 'Entry: 5 EVR')
         self.assertEqual(table.seats.count(), 0)
-
-    def test_bad_choices_are_explained(self):
-        for fields in ({'seat_count': '9'}, {'turn_seconds': 'x'}):
-            with self.subTest(fields=fields):
-                response = self.client.post(reverse('poker_new'), {'seat_count': '3', 'turn_seconds': '30', **fields})
-                self.assertContains(response, 'Choose', status_code=200)
-        self.assertEqual(PokerTable.objects.count(), 0)
 
     def test_state_is_short_when_nothing_changed(self):
         table = self.started()
@@ -85,21 +84,14 @@ class PokerPageTests(FreeTableMixin, TestCase):
         for name in ('poker_table', 'poker_state'):
             self.assertEqual(self.client.get(reverse(name, args=[999])).status_code, 404)
 
-    def test_lobby_lists_open_tables_and_own_games(self):
-        mine = services.open_table(self.users[0], 'Mine', 3)
-        other = services.open_table(self.users[1], 'Theirs', 3)
-        context = services.lobby_context(self.users[0])
-        self.assertEqual(context['my_poker_tables'], [mine])
-        self.assertEqual(context['open_poker_tables'], [other])
-
-    def test_no_new_tables_for_evr(self):
-        confirm_adult(self.users[0])
-        confirm_password_recently(self.client)
-        for entry in ('5', '1e200000000', 'NaN', '-5'):
-            with self.subTest(entry=entry):
-                response = self.client.post(reverse('poker_new'), {'entry_evr': entry, 'seat_count': 2, 'turn_seconds': 30})
-                self.assertContains(response, 'opened any more')
-        self.assertFalse(PokerTable.objects.exists())
+    def test_the_arcade_shows_only_unfinished_games_of_your_own(self):
+        lobby = reverse('dec_poker_lobby')
+        services._new_table(self.users[1], 'Theirs', 3)
+        page = self.client.get(lobby)
+        for text in ('Theirs', 'Cards with friends', 'Your Hold', reverse('poker_new')):
+            self.assertNotContains(page, text)
+        mine = services._new_table(self.users[0], 'Mine', 3)
+        self.assertContains(self.client.get(lobby), reverse('poker_table', args=[mine.pk]))
 
 
 class RunPokerTablesTests(FreeTableMixin, TestCase):

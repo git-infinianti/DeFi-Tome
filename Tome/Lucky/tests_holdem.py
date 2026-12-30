@@ -240,7 +240,9 @@ class PageTests(HoldemTestCase):
         self.assertContains(response, 'Put in 20 Chip and join')
         self.assertContains(self.client.post(reverse('poker_join', args=[table.pk]), follow=True), 'Pot of the game')
         # Tables for chips are in their casino, not in the arcade.
-        self.assertEqual(services.lobby_context(self.staff)['open_poker_tables'], [])
+        self.assertEqual(services.lobby_context(self.ben)['my_poker_tables'], [])
+        # Where free tables were opened before.
+        self.assertRedirects(self.client.get('/poker/new/', follow=True), f"{reverse('lucky', args=[self.house.pk])}?at=holdem", 308)
 
         self.play_out(table)
         loser = self.ben if table.winner == self.anna else self.anna

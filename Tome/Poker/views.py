@@ -48,35 +48,12 @@ def _this_table(request):
 
 @login_required
 def new_table(request):
-    """Open a free table."""
-    if request.method == 'POST':
-        try:
-            # An old page can still ask for an entry in EVR.
-            if str(request.POST.get('entry_evr') or '0').strip() != '0':
-                raise services.PokerError("Tables with an entry in EVR aren't opened any more. This one would be free.")
-            table = services.open_table(
-                request.user,
-                request.POST.get('name'),
-                _whole(request.POST.get('seat_count')),
-                _whole(request.POST.get('turn_seconds')),
-                request.POST.get('lucky_text'),
-            )
-            return redirect('poker_table', table_id=table.pk)
-        except ValueError as exc:
-            messages.error(request, str(exc))
-        except Exception:
-            logger.exception('A poker table could not be opened.')
-            messages.error(request, 'The table could not be opened. Look at your games in the arcade before you try again.')
-    return render(request, 'poker/new.html', {
-        'turn_choices': services.TURN_CHOICES,
-        'seat_choices': range(2, services.MAX_SEATS + 1),
-        'chosen': {
-            'name': request.POST.get('name', ''),
-            'seat_count': _whole(request.POST.get('seat_count')) or services.MAX_SEATS,
-            'turn_seconds': _whole(request.POST.get('turn_seconds')) or 30,
-            'lucky_text': request.POST.get('lucky_text', ''),
-        },
-    })
+    """Free tables were opened here. Tables are in the casino now, so old links and pages lead there."""
+    house = next((one for one in House.objects.here().filter(status=House.STATUS_OPEN) if one.rules['holdem']), None)
+    if house is None:
+        messages.info(request, "Hold'em is part of the casino now, and no casino with tables is open yet.")
+        return redirect('dec_poker_lobby')
+    return redirect(f'{reverse("lucky", args=[house.pk])}?at=holdem')
 
 
 @login_required

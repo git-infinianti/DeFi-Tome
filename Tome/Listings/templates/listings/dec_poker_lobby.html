@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags casino_tags quibloom_tags lucky_tags lightning_tags %}
+{% load static site_tags casino_tags quibloom_tags lucky_tags lightning_tags %}
 
 {% block title %}Arcade{% endblock %}
 
@@ -16,7 +16,7 @@
     <header class="marquee">
         <div class="marquee-body">
             <h1>Arcade</h1>
-            <p class="lead">Raise a pet, or play cards with friends for free.{% if casinos %} In the casino you bet chips, and most people lose some over time.{% endif %}</p>
+            <p class="lead">Raise a pet{% if casinos %}, or play slot machines and cards in the casino. There you bet chips, and most people lose some over time{% endif %}.</p>
             <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a>{% endif %}</div>
         </div>
     </header>
@@ -24,11 +24,12 @@
     {% casino_notice %}
 
     {% open_pet_games as pet_games %}
+    {% if casinos or pet_games %}
     <ul class="cabinets" aria-label="Games">
         {% if casinos %}
         <li><a class="cabinet cabinet-lucky" href="#lucky-games">
             <span class="cabinet-screen" aria-hidden="true"><span><img src="{% static 'lucky/sprites/seven.png' %}" alt="" width="48" height="48"></span><span><img src="{% static 'lucky/sprites/crown.png' %}" alt="" width="48" height="48"></span><span><img src="{% static 'lucky/sprites/lantern.png' %}" alt="" width="48" height="48"></span></span>
-            <span class="cabinet-text"><strong>Casino</strong><span>Slot machines, small games and cards, all with one balance of chips.</span><span class="cabinet-cost">You bet chips and can lose them</span></span>
+            <span class="cabinet-text"><strong>Casino</strong><span>Slot machines, small games, card games and Hold'em with friends, all with one balance of chips.</span><span class="cabinet-cost">You bet chips and can lose them</span></span>
         </a></li>
         {% endif %}
         {% if pet_games %}
@@ -37,11 +38,10 @@
             <span class="cabinet-text"><strong>Quibloom</strong><span>Hatch a pet that looks like no other and earn coins by looking after it.</span><span class="cabinet-cost">Costs EVR, no betting</span></span>
         </a></li>
         {% endif %}
-        <li><a class="cabinet cabinet-people" href="#play-people">
-            <span class="cabinet-screen" aria-hidden="true">{% playing_card queen_of_hearts %}{% playing_card jack_of_clubs %}{% playing_card ten_of_diamonds %}</span>
-            <span class="cabinet-text"><strong>Cards with friends</strong><span>Texas Hold'em for 2 to 6 people, just for the fun of it.</span><span class="cabinet-cost">Free, nothing to win or lose</span></span>
-        </a></li>
     </ul>
+    {% else %}
+    <p class="empty-state">No game is open yet.</p>
+    {% endif %}
 
     {% lucky_lobby show_admin_link %}
     {% include "lucky/_elsewhere.html" %}
