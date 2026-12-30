@@ -77,6 +77,7 @@ class Play:
         for _hour in range(48):
             Play.clock += timedelta(hours=1)
             try:
+                self.care(account)
                 drawn = self.act(account, 'round_start', width=328, height=500)['round']
                 break
             except GameError as exc:
@@ -86,6 +87,21 @@ class Play:
         result = self.act(account, 'round_end', taps=played.taps, end=played.clock)['round_result']
         check(result['score'] == played.score > 0, f'the site counted {result} for a score of {played.score}')
         return result
+
+    def care(self, account):
+        """Feed and clean the pet as far as it lets, because a neglected one earns nothing. The bag stays as it was."""
+        from Quibloom.game import GameError
+        from Quibloom.models import Keeper
+        keeper = self.keeper(account)
+        mine = Keeper.objects.filter(pk=keeper.pk)
+        mine.update(bag={**keeper.bag, 'sun_drop': 9, 'cloth': 9})
+        for action in ('feed', 'wipe'):
+            for _time in range(4):
+                try:
+                    self.act(account, action, kind='sun')
+                except GameError:
+                    break
+        mine.update(bag=keeper.bag)
 
     def credit(self, account, amount):
         """Earned coins without a real round, for what is only about sending them."""
@@ -154,8 +170,10 @@ def refused(reason, function, *args, **kwargs):
 
 
 def values(**changes):
+    """The options of a game in which every reward pays in full, so that amounts can be added up by hand."""
     from Quibloom import options
-    return {**options.to_json(options.defaults()), 'catches_per_day': '100000', **changes}
+    from Quibloom.test_game import FLAT
+    return {**options.to_json({**options.defaults(), **FLAT}), 'fund_days': '1', 'catches_per_day': '100000', **changes}
 
 
 def open_games(world):
@@ -165,16 +183,16 @@ def open_games(world):
     from Quibloom.models import Garden
     node, operator = world.node, world.operator
     before = node.evr(operator.address), node.asset(operator.address, 'APPLES')
-    meadow = coin.create_garden(operator.user, title='Meadow', coin_choice='new', options=values(burn_percent='50'))
+    meadow = coin.create_garden(operator.user, title='Meadow', coin_choice='new', options=values(burn_percent='50', upkeep_first_days='30'))
     orchard = coin.create_garden(
         operator.user, title='Orchard', coin_choice='existing', coin='APPLES', deposit='300.25', options=values(
-            care_per_hour='1.5', per_catch='0.25', min_collect='1', burn_percent='25', price_cloth='0.75',
+            upkeep_first_days='30', catches_per_day='400', care_per_hour='1.5', per_catch='0.25', min_collect='1', burn_percent='25', price_cloth='0.75',
             needs_speed='50',
         ),
     )
     river = coin.create_garden(
         operator.user, title='River', coin_choice='existing', coin='EVR', deposit='20', options=values(
-            care_per_hour='0.01', per_catch='0.0125', min_collect='0.05', burn_percent='100', price_cloth='0.03',
+            upkeep_first_days='30', catches_per_day='400', care_per_hour='0.01', per_catch='0.0125', min_collect='0.05', burn_percent='100', price_cloth='0.03',
             grown_bonus='0',
         ),
     )
@@ -759,6 +777,71 @@ def leaving(world):
     return action.fee_evr
 
 
+def moving(world):
+    """Two games as an admin gets them: a quib earns by its power, moves to the other game, and is swapped."""
+    from Practice.models import ChainAction
+    from Quibloom import coin, fund, options, quibs, rewards
+    node, operator, ada = world.node, world.operator, world.make_user('ada')
+    plays = []
+    for title in ('Hill', 'Lake'):
+        garden = coin.create_garden(
+            operator.user, title=title, coin_choice='existing', coin='APPLES', deposit='20',
+            options={**options.to_json(options.defaults()), 'min_collect': '0.01'},
+        )
+        world.confirm('quibloom_open')
+        plays.append(Play(world, coin.refresh_garden(garden)))
+    hill, lake = plays
+    result = hill.play(ada, spare=30)
+    [first] = hill.keeper(ada).quibs.all()
+    power = rewards.power_of(first)
+    check(result['earned'] != str(result['counted']) or power == rewards.FULL, f'{result} has no power in it')
+    # 20 apples are not enough for a week of this, and the proof shows how much slower it goes.
+    pace = fund.look(hill.garden)
+    check(0 < pace < rewards.FULL, f'the pace is {pace}')
+    hill.play(ada)
+    payout = hill.collect(ada)
+    world.confirm('quibloom_collect')
+    document = hill.check_payout(payout, ada)
+    paces = [entry['data']['pace'] for entry in document['entries'] if entry['kind'] == 'round']
+    check(set(document['quibs']) == {first.asset} and paces[-1] == pace, f'the proof has the paces {paces}')
+    from Quibloom.proof import check_proof
+    document['quibs'][first.asset]['secret'] = '00' * 32
+    check(not check_proof(document)[0], 'a quib with another draw was believed')
+
+    with at_clock():
+        quibs.take_out(hill.garden, ada.user)
+        world.confirm('quibloom_take_out')
+        evr = node.evr(ada.address)
+        quibs.bring_in(lake.garden, ada.user, first.asset)
+        moved = world.confirm('quibloom_bring_in')
+        first.refresh_from_db()
+        price = lake.garden.rules['upkeep_day']
+        check((first.garden, first.status) == (lake.garden, 'playing'), f'the quib is in {first.garden}, {first.status}')
+        check(in_vault(lake, first.asset) and node.evr(first.vault.address) == quibs.BURN_RESERVE, 'the vault is wrong')
+        check(node.evr(lake.garden.upkeep_vault.address) == price, 'the first day was not paid')
+        check(evr - node.evr(ada.address) == price + quibs.BURN_RESERVE + moved.fee_evr, 'moving cost something else')
+
+        # One transaction puts another quib in its place.
+        second = hill.adopt(ada)
+        quibs.take_out(hill.garden, ada.user)
+        world.confirm('quibloom_take_out')
+        evr, count = node.evr(ada.address), ChainAction.objects.count()
+        quibs.swap(lake.garden, ada.user, second.asset)
+        swapped = world.confirm('quibloom_swap')
+        for quib in (first, second):
+            quib.refresh_from_db()
+        check((first.status, second.status, second.garden) == ('out', 'playing', lake.garden), 'the swap is not in the game')
+        check(ChainAction.objects.count() == count + 1, 'the swap took more than one transaction')
+        check((node.asset(ada.address, first.asset), node.asset(ada.address, second.asset)) == (1, 0), 'the wrong quib is in the wallet')
+        check(in_vault(lake, second.asset) and node.evr(first.vault.address) == 0, 'the vaults are wrong')
+        # An egg pays no upkeep yet, and what was set aside for one goes in for the other.
+        check(evr - node.evr(ada.address) == swapped.fee_evr, 'the swap cost more than its fee')
+        check(hill.message_of(swapped.txid) == first.saved, 'the stats did not go along')
+        shown = coin.fee_estimates(lake.garden, ada.user)
+        check_estimates(shown, bring_in=moved.fee_evr, swap=swapped.fee_evr)
+    return moved.fee_evr, swapped.fee_evr
+
+
 def coin_supply(world, meadow, river):
     """A new coin with all its details, making more of it and of an admin's own coin, and the last time."""
     import base64
@@ -1081,18 +1164,22 @@ def outage(play):
 def run(world):
     world.set_up_practice()
     pip, kim = world.make_user('pip'), world.make_user('kim')
-    (meadow, orchard, river), open_fee = open_games(world)
-    (collect_fee, buy_fee), document = first_play(meadow, pip)
-    fakes = forgeries(meadow, pip, document)
-    troubles(meadow, pip)
-    races(meadow, pip, kim)
-    apples_fee, evr_fee = other_coins(orchard, river, pip, kim)
-    served, join_fee = one_block(meadow, world.make_user('lou'))
-    ordinary_coin(meadow)
-    stats = everything_adds_up(meadow)
-    quib_fees = quibs_as_assets(meadow)
-    leaving_fee = leaving(world)
-    upkeep_fees = upkeep_scene(world)
+    # The clock of the pets is far ahead of the fund here, and these games are about exact amounts.
+    with patch('Quibloom.fund.look'):
+        (meadow, orchard, river), open_fee = open_games(world)
+        (collect_fee, buy_fee), document = first_play(meadow, pip)
+        fakes = forgeries(meadow, pip, document)
+        troubles(meadow, pip)
+        races(meadow, pip, kim)
+        apples_fee, evr_fee = other_coins(orchard, river, pip, kim)
+        served, join_fee = one_block(meadow, world.make_user('lou'))
+        ordinary_coin(meadow)
+        stats = everything_adds_up(meadow)
+        quib_fees = quibs_as_assets(meadow)
+        leaving_fee = leaving(world)
+        upkeep_fees = upkeep_scene(world)
+    with at_clock():
+        move_fees = moving(world)
     more_fee = coin_supply(world, meadow, river)
     outage(meadow)
     check([world.node.evr(play.pot) for play in (meadow, orchard)] == [BAIT, BAIT], 'a game paid a fee')
@@ -1103,5 +1190,6 @@ def run(world):
         f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
         f'bring in {quib_fees[3]}, burn {leaving_fee}; '
         f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}, dividend {upkeep_fees[3]}; '
+        f'to another game {move_fees[0]}, swap {move_fees[1]}; '
         f'making more of a coin {more_fee}'
     )

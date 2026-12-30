@@ -12,6 +12,7 @@ To have a pet, a player needs a quib: an asset of its own, which decides the loo
 moved and burned in quibs.py, and start_quib(), stop_quib() and resume_quib() are what that
 means in the game. A keeper without one has an egg that cannot be hatched.
 """
+import copy
 import json
 import secrets
 from datetime import datetime, timezone as datetime_timezone
@@ -20,7 +21,7 @@ from functools import lru_cache
 from django.db import transaction
 from django.utils import timezone
 
-from . import art, proof, rules, upkeep, uptime
+from . import art, fund, proof, rewards, rules, upkeep, uptime
 from .care import DAY, EGG, EVOLVED, GONE, HOUR, Pet, as_number
 from .models import Garden, Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MIN_SIDE, RoundError, replay
@@ -181,7 +182,7 @@ def _go_back_to(keeper, at):
 
 
 def resume_quib(keeper, quib):
-    """Let the pet of a quib live on with this player, from where time stopped for it."""
+    """Let the pet of a quib live on with this player, from where time stopped for it. It can come from another game."""
     mine = _without_pet(keeper)
     stopped_at = quib.pet['last_time']
     pet = Pet.from_dict(quib.pet, **proof.pet_rules(keeper.garden.rules))
@@ -192,6 +193,12 @@ def resume_quib(keeper, quib):
     if pet.is_alive():
         pet.babies += [baby for baby in (pet.baby,) if baby not in pet.babies]
         pet.collection += [form for form in (pet.form,) if pet.stage == EVOLVED and form not in pet.collection]
+    if quib.garden_id != keeper.garden_id:
+        # What is paid in the other game waits there. Growing up earns nothing for a baby that moved.
+        stopped_at = upkeep.move(quib, keeper.garden, stopped_at, pet.last_time if pet.is_alive() else None)
+        pet.guest = pet.is_alive()
+        pet.paid_left = None if quib.paid_until is None else quib.paid_until - stopped_at
+    pet.pace = fund.pace_now(keeper.garden, pet.last_time)
     _settle_in(keeper, quib, pet)
     if pet.is_alive():
         keeper.next_baby = ''
@@ -217,7 +224,9 @@ def _settle_in(keeper, quib, pet):
     quib.keeper = keeper
     quib.status = Quib.STATUS_PLAYING
     quib.pet = {}
-    quib.save(update_fields=['keeper', 'status', 'pet'])
+    quib.save(update_fields=[
+        'keeper', 'status', 'pet', 'garden', 'origin', 'upkeep_log', 'upkeep_kept', 'paid_until',
+    ])
 
 
 def _brought_in(quib):
@@ -327,17 +336,21 @@ class _Turn:
         seen = keeper.pet['last_time']
         self.now = _now(keeper) if now is None else max(now, seen)
         self.events = []
-        self.gift = self.rescue = False
+        self.gift = self.rescue = self.no_bonus = False
         pet_rules = proof.pet_rules(self.values)
         if not self.is_open:
             self.pet = Pet.from_dict(keeper.pet, **pet_rules)
             return
         if keeper.care_from:
+            self._note_upkeep()
+            self._note_pace()
             self.pet = proof.play_care(keeper.care_from, keeper.care_log, self.now, self.values)
             self.events = [event for time, event in self.pet.happened if time > seen]
         else:
             self.pet = Pet.from_dict(keeper.pet, **pet_rules)
             self.pet.advance_to(self.now)
+        # The bonus of a baby that grew up in this turn, unless that earned nothing.
+        self.no_bonus = self.pet.grew_well and not self.pet.earned_bonus
         self._value_care()
         self.gift = self._give_gift()
         self.rescue = self._rescue()
@@ -353,6 +366,28 @@ class _Turn:
             entry = proof.seal_care(self.keeper)
             if entry and self.pet.stage == GONE:
                 self._let_quib_go(entry)
+
+    def _note_upkeep(self):
+        """Write down in the care that upkeep was paid since the last visit. Time that was overdue until then earns nothing."""
+        pet, quib = self.keeper.pet, current_quib(self.keeper) if self.values['care_hours'] else None
+        if quib is None or quib.status != Quib.STATUS_PLAYING or quib.paid_until is None:
+            return
+        left, known = quib.paid_until - pet['last_time'], pet.get('paid_left')
+        if known is None or abs(left - known) > 1.0:
+            self.keeper.care_log.append([pet['last_time'], 'paid', left])
+
+    def _note_pace(self):
+        """Write down in the care at which pace the fund pays since the last visit."""
+        pace, pet = fund.pace_now(self.garden, self.now), self.keeper.pet
+        if self.values['care_hours'] and pet.get('pace', rewards.FULL) != pace:
+            self.keeper.care_log.append([pet['last_time'], 'pace', pace])
+
+    def close_care(self):
+        """Make an entry of the care so far, so that what comes next counts after it on this day."""
+        if self.values['damp_percent'] and self.keeper.care_from and self.pet.is_alive():
+            self.keeper.pet = self.pet.to_dict()
+            proof.seal_care(self.keeper)
+            self.pet = Pet.from_dict(self.keeper.pet, **proof.pet_rules(self.values))
 
     def _let_quib_go(self, entry):
         """The pet left for good. Its asset is burned next, once the care was played again."""
@@ -390,8 +425,11 @@ class _Turn:
             'earned': proof.plain(earned(keeper)),
             'prices': {item: proof.plain(self.garden.price(item)) for item in rules.PRICES},
             'per_catch': proof.plain(values['per_catch']),
+            'rates': self.rates(),
             'catches_left_today': self.catches_left(),
-            'grown_bonus': proof.plain(values['grown_bonus']),
+            # What the game shows when a pet grows up: nothing, when that earned nothing.
+            'grown_bonus': proof.plain(0 if self.no_bonus else self._grown_bonus()),
+            'why_not_earning': why_not_earning(self.pet, self.garden),
             'min_collect': proof.plain(values['min_collect']),
             'daily_gift': values['daily_gift'],
             **proof.pet_rules(values),
@@ -412,7 +450,34 @@ class _Turn:
         return {'seed': keeper.round_seed, 'width': width, 'height': height, 'net': keeper.round_net}
 
     def _value_care(self):
-        self.keeper.care_sats = proof.care_worth(self.pet.care_points, self.values)
+        keeper = self.keeper
+        since = keeper.care_from['last_time'] if keeper.care_from else self.now
+        self.power = self._power()
+        keeper.care_sats, day = proof.care_pays(self.pet, self.values, proof.day_before(keeper, since), self.power)
+        today = int(self.now // DAY)
+        self.used_today = day[1] if day[0] == today else 0
+
+    def _power(self):
+        quib = current_quib(self.keeper)
+        return rewards.power_of(quib, self.values) if quib else rewards.FULL
+
+    def _grown_bonus(self):
+        piece = 10 ** (8 - self.garden.units)
+        return proof.coins(proof.grown_pays(self.values, self._power(), self.pet.pace) // piece * piece)
+
+    def rates(self):
+        """What rewards pay right now, and what of that comes from the quib, from today's damping and from the fund."""
+        values, pet = self.values, self.pet
+        if not values['care_hours'] or not self.is_open or not pet.is_alive():
+            return None
+        def now(amount):
+            return proof.plain(proof.coins(rewards.worth(values, self.used_today, proof.sats(amount), self.power, pet.pace)))
+        damping = rewards.rate(values, self.used_today)
+        return {
+            'power': proof.percent(self.power), 'damping': proof.percent(int(damping * rewards.FULL)),
+            'pace': proof.percent(pet.pace), 'is_damped': damping < 1, 'is_slow': pet.pace < rewards.FULL,
+            'care_per_hour': now(values['care_per_hour']), 'per_catch': now(values['per_catch']),
+        }
 
     def catches_left(self):
         """How many lights can still count on this UTC day."""
@@ -511,6 +576,30 @@ def earned(keeper):
     return proof.coins((keeper.earned_sats + keeper.care_sats) // piece * piece)
 
 
+def why_not_earning(pet, garden, in_round=False):
+    """Why a pet earns nothing right now, for its player to read, or ''."""
+    if not pet.is_alive():
+        return ''
+    hours, coin = garden.rules['care_hours'], garden.coin_name
+    texts = {
+        'unpaid': f'Your quib earns no {coin}, because its upkeep is not paid.',
+        'leaving': f'Your quib earns no {coin}, because two or more of its needs are empty.',
+        'poor': f'Your quib earns no {coin}, because its needs are too low.',
+        'alone': f'Your quib earns no {coin} for care, because nobody looked after it for '
+                 f'{hours} {"hour" if hours == 1 else "hours"}. Feed it, clean it or play a round.',
+        'fund': f'Nobody earns {coin} right now, because the reward fund is empty.',
+        '': '',
+    }
+    why = pet.why_not_earning() or ('' if pet.pace else 'fund')
+    return '' if in_round and why == 'alone' else texts[why]
+
+
+def earning_now(keeper):
+    """(why the pet of a keeper earns nothing, what rewards pay) as on a visit right now, only to look at."""
+    turn = _Turn(copy.deepcopy(keeper))
+    return why_not_earning(turn.pet, keeper.garden), turn.rates()
+
+
 def _gift_day(pet, now):
     """The number of the player's local day, where a day begins at GIFT_HOUR."""
     return int((now + pet.utc_offset - GIFT_HOUR * HOUR) // DAY)
@@ -563,9 +652,13 @@ def _hatch(turn, data):
     pet.utc_offset = max(-MAX_UTC_OFFSET, min(offset, MAX_UTC_OFFSET))
     pet.add_hatch(1.0, turn.now, keeper.next_baby)
     keeper.next_baby = ''
+    quib = current_quib(keeper)
+    upkeep.start(quib, turn.now)
+    if quib.paid_until is not None:
+        pet.set_paid(turn.values['upkeep_first_days'] * DAY)
+    pet.pace = fund.pace_now(turn.garden, turn.now)
     keeper.care_from = pet.to_dict()
     keeper.care_log = []
-    upkeep.start(current_quib(keeper), turn.now)
     if is_first:
         # The starter bag is the gift of the first day, which is only known now.
         keeper.gift_day = _gift_day(pet, turn.now)
@@ -667,9 +760,9 @@ def _end_round(garden, user, data):
         if keeper.round_seed != played.round_seed:
             raise GameError('There is no round being played.')
         keeper.round_seed = ''
-        counted = 0 if problem else turn.count_lights(score)
-        if counted:
-            _add_round(turn, played.round_seed, data, score, counted)
+        why = why_not_earning(turn.pet, garden, in_round=True)
+        counted = 0 if problem or why else turn.count_lights(score)
+        amount = _add_round(turn, played.round_seed, data, score, counted) if counted else 0
         # A pet that fell asleep before the end missed the fun, but what was caught still counts.
         if not problem and turn.do('play', None)[0]:
             turn.events.append('played')
@@ -678,7 +771,8 @@ def _end_round(garden, user, data):
     if problem:
         raise GameError(problem)
     result['round_result'] = {
-        'score': score, 'counted': counted, 'earned': proof.plain(counted * turn.values['per_catch']),
+        'score': score, 'counted': counted, 'earned': proof.plain(proof.coins(amount)),
+        'why': why,
     }
     return turn.events, result
 
@@ -698,12 +792,22 @@ def _play_again(keeper, data):
 
 
 def _add_round(turn, seed, data, score, counted):
-    keeper = turn.keeper
+    """Returns the satoshis that it earned."""
+    turn.close_care()
+    keeper, values = turn.keeper, turn.values
     width, height = keeper.round_size
-    amount = proof.sats(counted * turn.values['per_catch'])
+    base, extra = proof.sats(counted * values['per_catch']), {}
+    amount = base
+    if values['care_hours']:
+        quib, before = current_quib(keeper), proof.day_before(keeper, turn.now)
+        after = [before[0], before[1] + base]
+        amount = rewards.worth(values, before[1], base, turn.power, turn.pet.pace)
+        proof.count_day(keeper, before, after)
+        extra = {'quib': quib and quib.asset, 'pace': turn.pet.pace, 'before': before, 'after': after}
     ProofEntry.objects.create(keeper=keeper, kind=ProofEntry.KIND_ROUND, amount_sats=amount, data={
         'seed': seed, 'width': width, 'height': height, 'net': keeper.round_net,
         'started': keeper.round_started_at.timestamp(), 'ended': turn.now,
-        'taps': data['taps'], 'end': data['end'], 'score': score, 'counted': counted,
+        'taps': data['taps'], 'end': data['end'], 'score': score, 'counted': counted, **extra,
     })
     keeper.earned_sats += amount
+    return amount

@@ -37,17 +37,37 @@ class Option:
         return self.kind in (COIN, EVR) or self.places > 0
 
 
-REWARDS, SHOP, PET, QUIBS, UPKEEP = 'Rewards', 'Shop', 'Pet', 'Quibs', 'Upkeep'
+REWARDS, POWER, DAMPING, SHOP, PET, QUIBS, UPKEEP = (
+    'Rewards', 'Earning power', 'Damping', 'Shop', 'Pet', 'Quibs', 'Upkeep',
+)
+# Level -> the least and the most that its quibs earn, in percent of the rewards.
+POWERS = {
+    'common': (50, 70), 'uncommon': (60, 110), 'rare': (100, 200), 'epic': (150, 300), 'ultra': (250, 500),
+}
+POWER_LABELS = {
+    'common': 'A common quib', 'uncommon': 'An uncommon quib', 'rare': 'A rare quib', 'epic': 'An epic quib',
+    'ultra': 'An ultra rare quib',
+}
 
 OPTIONS = (
     Option('care_per_hour', REWARDS, 'Good care, per hour', COIN, Decimal(2),
            help='All of it while the four needs average 100, half at 50, and nothing below 40.'),
+    Option('care_hours', REWARDS, 'Hours that care earns after the last time', WHOLE, 4, 1, 24, missing=0,
+           help='Counted from when the player last fed, cleaned or played with their quib. After that it earns nothing until they do so again.'),
     Option('per_catch', REWARDS, 'Each light caught in a round', COIN, Decimal(1),
            help='A golden light counts as three.'),
     Option('catches_per_day', REWARDS, 'Lights that count per player and day', WHOLE, 200, 0, 100_000,
            help='Catches above this are for fun only.'),
     Option('grown_bonus', REWARDS, 'When a baby grows up after good care', COIN, Decimal(100)),
     Option('min_collect', REWARDS, 'Smallest amount to collect', COIN, Decimal(10), Decimal('0.00000001')),
+    *(Option(f'power_{side}_{level}', POWER, f'{POWER_LABELS[level]} earns at {text}', PERCENT, POWERS[level][n], 1, 1000, missing=100)
+      for level in POWERS for n, (side, text) in enumerate((('low', 'least'), ('high', 'most')))),
+    Option('damp_after', DAMPING, 'Earned per player and day before rewards go down', COIN, Decimal(50), Decimal('0.00000001'),
+           missing=Decimal(0), help='Counted before the earning power of the quib. Each time that a player earned so much, rewards take another step down. They start over at midnight UTC.'),
+    Option('damp_percent', DAMPING, 'How much less each step pays', PERCENT, 20, 0, 100, missing=0,
+           help='With 20, rewards pay 100%, then 80%, then 64%, and so on. 0 turns this off.'),
+    Option('fund_days', DAMPING, 'Slow rewards when the fund lasts fewer days than', WHOLE, 7, 1, 365, missing=0,
+           help='All rewards then shrink together, by as much as it takes to last that long.'),
     *(Option(f'price_{item}', SHOP, rules.ITEMS[item][0], COIN, Decimal(price), Decimal('0.00000001'),
              help=rules.ITEMS[item][1]) for item, price in rules.PRICES.items()),
     Option('burn_percent', SHOP, 'Part of each purchase that is destroyed', PERCENT, Decimal(0), 0, 100, places=2,
@@ -58,7 +78,7 @@ OPTIONS = (
     Option('leave_hours', PET, 'Hours of neglect before a pet leaves', WHOLE, 24, 2, 240,
            help='The clock runs while two or more needs are empty. The pet then leaves for good, and its asset is destroyed.'),
     Option('chance_uncommon', QUIBS, 'Chance of an uncommon quib', PERCENT, 25, 0, 100,
-           help='All other quibs are common. How rare a quib is changes its look, not what it earns.'),
+           help='All other quibs are common. How rare a quib is decides its look and what it can earn.'),
     Option('chance_rare', QUIBS, 'Chance of a rare quib', PERCENT, 13, 0, 100),
     Option('chance_epic', QUIBS, 'Chance of an epic quib', PERCENT, 6, 0, 100),
     Option('chance_ultra', QUIBS, 'Chance of an ultra rare quib', PERCENT, 1, 0, 100),
@@ -91,6 +111,9 @@ def read(values, units):
     chosen[UPKEEP_IN] = 'EVR'
     if sum(chosen[option.key] for option in OPTIONS if option.group == QUIBS) > 100:
         raise OptionError('Quibs: the four chances cannot be more than 100 together.')
+    for level in POWERS:
+        if chosen[f'power_low_{level}'] > chosen[f'power_high_{level}']:
+            raise OptionError(f'{BY_KEY[f"power_high_{level}"].label}: this cannot be less than the least.')
     if not any(chosen[option.key] > 0 for option in OPTIONS if option.group == UPKEEP and option.kind == EVR):
         raise OptionError('Upkeep: set a price for at least one of day, week, month or year.')
     return chosen

@@ -238,7 +238,18 @@ def _economy(title, pot_address, upkeep_address, supply, values, rules_hash, rei
         'start': 'The whole first supply starts in the fund. Nobody received any beforehand.',
         'earning': (
             'Paid from the fund, each time with a proof of game. When the fund is empty, nothing is paid '
-            'until coins come back to it. What was earned stays earned until then.'
+            'until coins come back to it. What was earned stays earned until then. A pet earns only in the game, with its '
+            'upkeep paid, while it is well, and for '
+            f'{values["care_hours"]} hours after its player last fed it, cleaned it or played with it.'
+        ),
+        'earning_power': (
+            'Each pet has its own part of the rewards, fixed for life by its public draw, in the range of its level of '
+            'rarity (power_low and power_high in the options, in percent). The rarer, the more likely near the top.'
+        ),
+        'damping': (
+            f'Each time that a player earned {proof.plain(values["damp_after"])} on a day (UTC), before the power of their '
+            f'pet, further rewards of that day pay {values["damp_percent"]} percent less. All rewards shrink together when the '
+            f'fund could not pay everyone for {values["fund_days"]} more days.'
         ),
         **burning,
         'upkeep': 'Players pay EVR to keep their pet. It goes to an address of the game that is only for that, not to the fund.',
@@ -530,7 +541,7 @@ def fee_estimates(garden, user):
     return {
         # EVR for the fee, and the coins that move.
         'collect': about(2 + joined, 260), 'buy': about(paying, 260), 'upkeep': about(*keeping),
-        'take_out': about(2, 175), 'bring_in': about(2, 165),
+        'take_out': about(2, 175), 'bring_in': about(2, 200), 'swap': about(4, 380),
         'wallet_evr': to_amount(sum(output.sats for output in evr)),
     }
 

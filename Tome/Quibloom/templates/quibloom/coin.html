@@ -60,6 +60,7 @@
         <p>{% if supply.supply is None %}Players are paid only from what is in the fund.{% elif supply.reissuable %}Players are paid only from what is in the fund. {% if garden.is_new_coin %}The people who run this game{% else %}Whoever holds {{ garden.coin }}!{% endif %} can make more {{ coin }}, but nobody has to.{% else %}No more {{ coin }} can ever be made, so players are paid only from what is in the fund.{% endif %} The fund fills up again when {% if offers and to_fund and rules.burn_percent != 100 %}players pay upkeep or buy something, or when {% elif offers and to_fund %}players pay upkeep, or when {% elif rules.burn_percent != 100 %}players buy something, or when {% endif %}{% if can_manage %}you <a href="{% url 'quibloom_manage_garden' garden.pk %}">add coins</a>{% else %}somebody adds coins{% endif %}. Until then:</p>
         <ul>
             <li>What you earned stays counted, and you collect it later.</li>
+            {% if rules.fund_days %}<li>Before that, rewards shrink for everyone, so that the fund never owes more than it holds.</li>{% endif %}
             {% if offers %}{% if upkeep_from_earned %}<li>You can still pay upkeep with it.</li>
             {% endif %}<li>Your quib doesn't leave for unpaid upkeep while the fund holds less than you have earned.</li>{% endif %}
         </ul>

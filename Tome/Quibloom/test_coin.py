@@ -20,7 +20,7 @@ from Wallet.rpc import TRANSACTION_ABSENT, BroadcastUncertain, TransactionReject
 
 from . import coin, game, options, proof
 from .models import Garden, Keeper, Order, Payout, ProofEntry
-from .test_game import NOON, give_quib
+from .test_game import FLAT, NOON, give_quib
 from .test_round import play
 
 SPARK, APPLES = 'PRACTICE/SPARK', 'APPLES'
@@ -158,7 +158,7 @@ class CoinTestCase(TestCase):
         ChainAction.objects.filter(status=ChainAction.STATUS_SENT).update(status=ChainAction.STATUS_CONFIRMED)
 
     def create(self, **changes):
-        values = {**options.to_json(options.defaults()), 'burn_percent': '50', **changes.pop('options', {})}
+        values = {**options.to_json({**options.defaults(), **FLAT}), 'burn_percent': '50', **changes.pop('options', {})}
         garden = coin.create_garden(self.staff, **{'title': 'Meadow', 'coin_choice': 'new', 'options': values, **changes})
         self.confirm()
         coin.refresh_garden(garden)
@@ -586,7 +586,7 @@ class FeeTests(CoinTestCase):
 
     def test_fees_are_shown_before_paying(self):
         shown = coin.fee_estimates(self.garden, self.anna)
-        self.assertEqual(set(shown), {'collect', 'buy', 'upkeep', 'take_out', 'bring_in', 'wallet_evr'})
+        self.assertEqual(set(shown), {'collect', 'buy', 'upkeep', 'take_out', 'bring_in', 'swap', 'wallet_evr'})
         self.assertEqual((shown.pop('wallet_evr'), self.payers), (1, []))
         self.assertTrue(all(0 < fee < FEE * 5 / 4 for fee in shown.values()))
 
