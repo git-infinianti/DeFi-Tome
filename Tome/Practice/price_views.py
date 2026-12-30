@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 
 from Settings.access import FEATURE_PRICE_REPORTING, user_has_feature_access
+from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.asset_names import normalize_asset_name
 
@@ -34,7 +35,7 @@ def price_reporter_required(view):
 def price_feeds(request):
     return practice_page(request, 'practice/prices.html', lambda: {
         'prices': prices.list_prices(),
-        'sources': PriceSource.objects.select_related('open_action'),
+        'sources': PriceSource.objects.here().select_related('open_action'),
         'can_report': user_has_feature_access(request.user, FEATURE_PRICE_REPORTING),
     })
 
@@ -98,7 +99,10 @@ def check_context(request, coin):
     number = request.GET.get('check', '')
     if not (number.isascii() and number.isdigit() and len(number) < 19):
         return {}
-    report = get_object_or_404(PriceReport.objects.select_related('source', 'action'), pk=number, coin=coin)
+    report = get_object_or_404(
+        PriceReport.objects.select_related('source', 'action'),
+        pk=number, coin=coin, source__network_mode=get_current_network_mode(),
+    )
     try:
         findings = prices.verify_report(report)
     except PracticeError as exc:
@@ -164,14 +168,14 @@ def manage_oracle(request):
             _turn(request, request.POST['action'] == 'turn_on')
         return redirect('manage_oracle')
     return practice_page(request, 'practice/price_sources.html', lambda: {
-        'sources': PriceSource.objects.select_related('reporter', 'open_action'),
+        'sources': PriceSource.objects.here().select_related('reporter', 'open_action'),
         'own_source': prices.active_source(request.user),
     })
 
 
 def _turn(request, is_active):
     number = request.POST.get('source', '')
-    source = get_object_or_404(PriceSource, pk=number if number.isascii() and number.isdigit() and len(number) < 19 else 0)
+    source = get_object_or_404(PriceSource.objects.here(), pk=number if number.isascii() and number.isdigit() and len(number) < 19 else 0)
 
     def change():
         prices.set_source_active(source, is_active)

@@ -6,12 +6,13 @@ from django.shortcuts import redirect
 from django.urls import reverse
 
 from Listings.templatetags.market_tags import market_symbol
+from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as show_amount
 from Wallet.models import TrackedAsset
 
 from . import pools
-from .chain import EVR, NETWORK, PracticeError, balance, parse_amount, user_addresses
+from .chain import EVR, PracticeError, balance, parse_amount, user_addresses
 from .models import ChainAction
 from .page import announce, attempt, practice_page, practice_view
 
@@ -53,7 +54,7 @@ def _balances(user, state):
 def coins_held(user):
     """Coins to offer as choices, from the last time the wallet was looked up."""
     return TrackedAsset.objects.filter(
-        network_mode=NETWORK, asset_type__in=(TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB),
+        network_mode=get_current_network_mode(), asset_type__in=(TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB),
         holdings__user=user, holdings__quantity__gt=0,
     ).exclude(symbol=EVR).values_list('symbol', flat=True).distinct()
 

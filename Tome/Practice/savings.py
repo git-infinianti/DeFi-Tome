@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError
 from django.utils import timezone
 
+from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address
 
 from .actions import perform, undo_for
@@ -67,7 +68,7 @@ def open_desk(user, coin, rates):
     require_issuer()
     coin = normalize_coin(coin)
     rates = read_rates(rates)
-    if SavingsDesk.objects.filter(coin=coin).exists():
+    if SavingsDesk.objects.here().filter(coin=coin).exists():
         raise PracticeError(f'There is already a savings desk for {coin}.')
     try:
         return SavingsDesk.objects.create(coin=coin, vault=new_vault(), rates=rates, opened_by=user)
@@ -131,7 +132,7 @@ def desk_state(desk):
 
 
 def list_desks():
-    return [desk_state(desk) for desk in SavingsDesk.objects.select_related('vault')]
+    return [desk_state(desk) for desk in SavingsDesk.objects.here().select_related('vault')]
 
 
 def fund_desk(user, desk, amount):
@@ -251,7 +252,7 @@ def certificates_of(user):
         if CERTIFICATE_PATTERN.format('') in name
     }
     return list(SavingsBond.objects.filter(
-        certificate_asset__in=names, status=SavingsBond.STATUS_ACTIVE,
+        desk__network_mode=get_current_network_mode(), certificate_asset__in=names, status=SavingsBond.STATUS_ACTIVE,
     ).select_related('desk').order_by('matures_at', 'id'))
 
 

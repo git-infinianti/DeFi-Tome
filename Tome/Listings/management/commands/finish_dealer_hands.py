@@ -6,9 +6,6 @@ from Listings.dec_hands import finish_waiting_hands
 class Command(BaseCommand):
     help = 'Stand for dealer-game players who ran out of time, and send prizes that are still due.'
 
-    def add_arguments(self, parser):
-        parser.add_argument('--network', default='testnet', choices=['testnet'])
-
     def handle(self, *args, **options):
         counts = finish_waiting_hands()
         summary = ', '.join(f'{name} {count}' for name, count in counts.items())

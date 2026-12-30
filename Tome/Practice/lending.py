@@ -1,4 +1,4 @@
-"""Lending with real test coins.
+"""Lending.
 
 Everyone who lends a coin puts it in one shared pot, the market's vault, and gets receipt
 coins for their part of it. Borrowers take coins from the pot, lock something worth more in
@@ -16,6 +16,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from Listings.templatetags.market_tags import market_symbol
+from Tome.rpc_client import get_current_network_mode
 from User.templatetags.site_tags import amount as plain
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
@@ -159,7 +160,7 @@ def market_state(market, user=None):
 
 
 def list_markets(user=None):
-    markets = LendingMarket.objects.select_related('vault', 'open_action')
+    markets = LendingMarket.objects.here().select_related('vault', 'open_action')
     return [market_state(market, user) for market in markets]
 
 
@@ -217,7 +218,7 @@ def open_market(user, coin, values):
     issuer = require_issuer()
     coin = normalize_coin(coin)
     settings = read_settings(values)
-    if LendingMarket.objects.filter(coin=coin).exists():
+    if LendingMarket.objects.here().filter(coin=coin).exists():
         raise PracticeError(f'{market_symbol(coin)} can already be lent here.')
     vault = new_vault()
     receipt = new_name(issuer, '/LEND_{}')
@@ -364,7 +365,9 @@ def loan_states(loans):
 
 
 def active_loans():
-    return Loan.objects.filter(status=Loan.STATUS_ACTIVE).select_related(
+    return Loan.objects.filter(
+        status=Loan.STATUS_ACTIVE, market__network_mode=get_current_network_mode(),
+    ).select_related(
         'market__vault', 'market__open_action', 'escrow', 'open_action',
     )
 

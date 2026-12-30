@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from Listings.models import DecPokerHand
 from Poker.models import PokerSeat, PokerTable
+from Tome.rpc_client import get_current_network_mode
 
 
 BOARD_LENGTH = 20
@@ -54,12 +55,12 @@ def _ranked(rows, tie_fields):
     return ranked
 
 
-def dealer_board(period, network='testnet', length=BOARD_LENGTH):
+def dealer_board(period, network=None, length=BOARD_LENGTH):
     """Most hands won against the dealer. Equal wins: fewer hands played comes first."""
     rows = _public_players(DecPokerHand.objects.filter(
         _in_period('created_at', period),
         settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED,
-        game_instance__network_mode=network,
+        game_instance__network_mode=network or get_current_network_mode(),
     )).order_by().values('player_id', name=F('player__username')).annotate(
         won=Count('id', filter=Q(result=DecPokerHand.RESULT_WIN)),
         played=Count('id'),
@@ -67,13 +68,13 @@ def dealer_board(period, network='testnet', length=BOARD_LENGTH):
     return _ranked(rows, ('won', 'played'))
 
 
-def holdem_board(period, network='testnet', length=BOARD_LENGTH):
+def holdem_board(period, network=None, length=BOARD_LENGTH):
     """Most Hold'em games won. Equal wins: more paid wins, then fewer games played, comes first."""
     is_win = Q(table__winner=F('player'))
     rows = _public_players(PokerSeat.objects.filter(
         _in_period('table__finished_at', period),
         table__status=PokerTable.STATUS_FINISHED,
-        table__network_mode=network,
+        table__network_mode=network or get_current_network_mode(),
     )).order_by().values('player_id', name=F('player__username')).annotate(
         won=Count('id', filter=is_win),
         paid_won=Count('id', filter=is_win & Q(table__entry_evr__gt=0)),

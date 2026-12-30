@@ -79,7 +79,6 @@ from .models import (
 
 
 DEC_CHANNEL_KEY = UNIFIED_WORKFLOW_CHANNEL_KEY
-DEC_NETWORK_MODE = "testnet"
 DEC_REQUIRED_STAGES = (
     "game_instance_created",
     "game_spend_recorded",
@@ -477,8 +476,6 @@ def _ensure_direct_dec_poker_valuation_pair(instance, actor_user):
 def verify_dec_poker_audit_authority(authority):
     if authority is None or not getattr(authority, "pk", None):
         raise ValueError("A saved DEC audit authority is required.")
-    if authority.network_mode != DEC_NETWORK_MODE:
-        raise ValueError("DEC audit authority validation is available only on public Evrmore testnet.")
     if not WalletAddress.objects.filter(
         wallet__user=authority.authority_account,
         network_mode=authority.network_mode,
@@ -502,7 +499,7 @@ def verify_dec_poker_audit_authority(authority):
             network_mode=authority.network_mode,
         )
     except Exception as exc:
-        message = f"Unable to verify DEC restricted audit authority on testnet: {exc}"
+        message = f"Unable to verify DEC restricted audit authority on the network: {exc}"
         DecPokerAuditAuthority.objects.filter(pk=authority.pk).update(
             last_verified_at=timezone.now(),
             last_verification_evidence={},
@@ -516,7 +513,7 @@ def verify_dec_poker_audit_authority(authority):
         last_verification_error="" if evidence.get("is_authorized") else "Restricted authority requirements were not met.",
     )
     if not evidence.get("is_authorized"):
-        raise ValueError("The configured DEC restricted audit authority is not currently authorized on testnet.")
+        raise ValueError("The configured DEC restricted audit authority is not currently authorized on the network.")
     return evidence
 
 
@@ -582,8 +579,6 @@ def _enforced_dec_poker_settlement_authority_evidence(instance):
 def create_dec_poker_valuation_bid(actor_user, instance, *, price_evr_per_reward_asset, reward_asset_quantity):
     if instance is None or not getattr(instance, "pk", None):
         raise ValueError("A saved DEC game instance is required to create a valuation bid.")
-    if instance.network_mode != DEC_NETWORK_MODE:
-        raise ValueError("DEC valuation bids are available only on public Evrmore testnet.")
     if not instance.is_active or instance.status != DecPokerGameInstance.STATUS_ACTIVE:
         raise ValueError("DEC valuation bids require an active game instance.")
     price = _normalize_positive_amount(
@@ -1034,16 +1029,11 @@ def verify_dec_poker_payout_ledger(hand):
 
 
 def _normalize_network_mode(network_mode):
-    mode = str(network_mode or DEC_NETWORK_MODE).strip().lower()
-    if mode != DEC_NETWORK_MODE:
-        raise ValueError("DEC is available only on public Evrmore testnet.")
-    return DEC_NETWORK_MODE
-
-
-@contextmanager
-def _using_dec_testnet_rpc():
-    with using_network_mode(DEC_NETWORK_MODE):
-        yield
+    """The network of a game, or the active one for something new."""
+    mode = str(network_mode or get_current_network_mode()).strip().lower()
+    if mode not in (NETWORK_TESTNET, NETWORK_MAINNET):
+        raise ValueError(f"Unknown Evrmore network: {mode}.")
+    return mode
 
 
 def _broadcast_raw_transaction(transaction_data, wif_keys):
@@ -1328,7 +1318,7 @@ def ensure_shared_dec_channel(user, payload):
     if not channel_tag:
         raise ValueError("A shared DEC channel tag is required before creating the first game.")
 
-    with _using_dec_testnet_rpc():
+    with using_network_mode(network_mode):
         creation = create_channel_console_asset_for_user(user, {
             "admin_asset": admin_asset,
             "channel_tag": channel_tag,
@@ -1379,7 +1369,7 @@ def preview_dec_poker_instance_plan(user, payload):
     if user_wallet is None:
         raise ValueError("Create your wallet before previewing DEC instancing.")
 
-    with _using_dec_testnet_rpc():
+    with using_network_mode(network_mode):
         creator_address, _creator_wif = _primary_address_and_wif(user, network_mode)
         estimated_instance_fee = _estimate_instance_fee_evr(
             source_address=creator_address,
@@ -1552,10 +1542,10 @@ def _refresh_dec_channel_policy(policy):
         return None
 
     try:
-        with _using_dec_testnet_rpc():
+        with using_network_mode(policy.network_mode):
             validation = validate_channel_console_asset(
                 policy.channel_name,
-                network_mode=DEC_NETWORK_MODE,
+                network_mode=policy.network_mode,
             )
     except Exception as exc:
         policy.chain_metadata_error = str(exc)
@@ -1712,7 +1702,7 @@ def broadcast_dec_stage(instance, stage, actor_user, details):
         )
         upload = _upload_json(payload, f"dec-{instance.id}-{stage}.json")
         payload_cid = str(upload.cid or "")
-        with _using_dec_testnet_rpc():
+        with using_network_mode(network_mode):
             signer_address, signer_wif = _channel_signer(policy)
             fee_address, fee_wif = signer_address, signer_wif
             if actor_user is not None:
@@ -1765,7 +1755,7 @@ def _vault_reward_balance(instance):
 
     balances = RPC.listassetbalancesbyaddress(vault_address)
     if not isinstance(balances, dict):
-        raise ValueError("DEC reward vault balance could not be verified on public testnet.")
+        raise ValueError("DEC reward vault balance could not be verified on the network.")
     return _to_decimal(balances.get(reward_asset_name, 0))
 
 
@@ -2043,7 +2033,7 @@ def create_dec_poker_instance(creator, payload):
         instance.active_payout_policy = payout_policy
 
     try:
-        with _using_dec_testnet_rpc():
+        with using_network_mode(network_mode):
             creator_address, creator_wif = _funded_address_and_wif(
                 creator,
                 network_mode,
@@ -2097,7 +2087,7 @@ def create_dec_poker_instance(creator, payload):
             instance.reward_issue_txid = str(issue_tx.get("txid") or "")
             _set_dec_instance_pending(
                 instance,
-                "Waiting for the reward main asset to confirm on public testnet.",
+                "Waiting for the reward main asset to confirm on the network.",
                 update_fields=("reward_metadata_cid", "reward_issue_txid"),
             )
             return instance
@@ -2121,7 +2111,7 @@ def resume_dec_poker_instance(instance):
     if policy is None:
         raise ValueError("A verified shared DEC messaging channel is required before provisioning can resume.")
 
-    with _using_dec_testnet_rpc():
+    with using_network_mode(network_mode):
         if instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE:
             try:
                 _require_vault_reward_reserve(instance, instance.reward_per_win)
@@ -2137,7 +2127,7 @@ def resume_dec_poker_instance(instance):
         if not isinstance(reward_asset_data, dict) or not reward_asset_data:
             _set_dec_instance_pending(
                 instance,
-                "Waiting for the reward main asset to confirm on public testnet.",
+                "Waiting for the reward main asset to confirm on the network.",
             )
             return instance
 
@@ -2148,7 +2138,7 @@ def resume_dec_poker_instance(instance):
             if owner_balance < Decimal("1"):
                 _set_dec_instance_pending(
                     instance,
-                    "Waiting for the creator's confirmed reward owner asset UTXO on public testnet.",
+                    "Waiting for the creator's confirmed reward owner asset UTXO on the network.",
                 )
                 return instance
 
@@ -2170,7 +2160,7 @@ def resume_dec_poker_instance(instance):
             instance.profile_tag_txid = str(tag_result.get("txid") or "")
             _set_dec_instance_pending(
                 instance,
-                "Waiting for the RIP10 vault profile tag to confirm on public testnet.",
+                "Waiting for the RIP10 vault profile tag to confirm on the network.",
                 update_fields=("profile_tag_asset_name", "profile_tag_txid"),
             )
             return instance
@@ -2179,7 +2169,7 @@ def resume_dec_poker_instance(instance):
         if not isinstance(profile_tag_data, dict) or not profile_tag_data:
             _set_dec_instance_pending(
                 instance,
-                "Waiting for the RIP10 vault profile tag to confirm on public testnet.",
+                "Waiting for the RIP10 vault profile tag to confirm on the network.",
             )
             return instance
 
@@ -2190,7 +2180,7 @@ def resume_dec_poker_instance(instance):
             if reward_balance < instance.reward_supply:
                 _set_dec_instance_pending(
                     instance,
-                    "Waiting for the creator's confirmed reward main asset UTXO on public testnet.",
+                    "Waiting for the creator's confirmed reward main asset UTXO on the network.",
                 )
                 return instance
 
@@ -2208,7 +2198,7 @@ def resume_dec_poker_instance(instance):
             instance.owner_transfer_txid = str(reward_transfer.get("txid") or "")
             _set_dec_instance_pending(
                 instance,
-                "Waiting for the payout vault's reward main asset balance to confirm on public testnet.",
+                "Waiting for the payout vault's reward main asset balance to confirm on the network.",
                 update_fields=("owner_transfer_txid",),
             )
             return instance
@@ -2218,7 +2208,7 @@ def resume_dec_poker_instance(instance):
         except ValueError:
             _set_dec_instance_pending(
                 instance,
-                "Waiting for the payout vault's reward main asset balance to confirm on public testnet.",
+                "Waiting for the payout vault's reward main asset balance to confirm on the network.",
             )
             return instance
 

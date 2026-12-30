@@ -16,9 +16,9 @@ def testnet_home(request):
         from .pools import list_pools
         return {
             'pools': list_pools(),
-            'market_count': LendingMarket.objects.count(),
-            'desk_count': SavingsDesk.objects.count(),
-            'source_count': PriceSource.objects.filter(is_active=True).count(),
+            'market_count': LendingMarket.objects.here().count(),
+            'desk_count': SavingsDesk.objects.here().count(),
+            'source_count': PriceSource.objects.here().filter(is_active=True).count(),
         }
     return practice_page(request, 'practice/home.html', load)
 
@@ -39,5 +39,5 @@ def practice_setup(request):
 @practice_view
 def transactions(request):
     return practice_page(request, 'practice/transactions.html', lambda: {
-        'actions': ChainAction.objects.filter(user=request.user)[:200],
+        'actions': ChainAction.objects.here().filter(user=request.user)[:200],
     })

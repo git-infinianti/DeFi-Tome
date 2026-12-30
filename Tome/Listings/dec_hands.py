@@ -56,7 +56,6 @@ from .dec_service import (
     _payout_policy_snapshot,
     _primary_address_and_wif,
     _sha256_hex,
-    _using_dec_testnet_rpc,
     _wallet_for,
     broadcast_dec_stage,
     dec_poker_maximum_wager,
@@ -100,14 +99,14 @@ def _wager_split(instance, amount):
 
 def _pay_wager(instance, player, amount):
     outputs, _parts = _wager_split(instance, amount)
-    with _using_dec_testnet_rpc():
+    with using_network_mode(instance.network_mode):
         address, wif = _primary_address_and_wif(player, instance.network_mode)
         return _send(build_evr_payment(address, outputs), [wif])
 
 
 def _require_player_evr(instance, player, bet, transactions):
     """Refuse a bet that would leave the player unable to pay this many network fees."""
-    with _using_dec_testnet_rpc():
+    with using_network_mode(instance.network_mode):
         address, _wif = _primary_address_and_wif(player, instance.network_mode)
         try:
             require_evr_with_fees(address, bet, transactions)
@@ -117,7 +116,7 @@ def _require_player_evr(instance, player, bet, transactions):
 
 def _send_prize(instance, player, amount):
     vault = instance.vault_profile.address
-    with _using_dec_testnet_rpc():
+    with using_network_mode(instance.network_mode):
         player_address, player_wif = _primary_address_and_wif(player, instance.network_mode)
         vault_wif = str(vault.wif or "").strip()
         if not vault_wif:
@@ -251,7 +250,7 @@ def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idem
 
 def _record_new_hand(player, instance, wager, client_seed, key):
     """Reserve the prize, claim the table and deal from its seed. Nothing is paid yet."""
-    with _using_dec_testnet_rpc():
+    with using_network_mode(instance.network_mode):
         # The table closes only when it can't even cover the smallest bet.
         balance = _pause_instance_for_insufficient_reward_reserve(
             instance, _largest_prize(instance, instance.entry_fee_evr),

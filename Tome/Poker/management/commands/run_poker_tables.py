@@ -8,7 +8,6 @@ class Command(BaseCommand):
     help = 'Move Hold\'em tables on: expired turns, entry confirmations, refunds, prizes and tables nobody started.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--network', choices=['testnet'], default='testnet')
         parser.add_argument(
             '--retry-table', type=int, metavar='ID',
             help='Send again the refunds and prize of one table that are marked for checking.',

@@ -1,10 +1,11 @@
-"""One player's own numbers. Show them only to that player."""
+"""One player's own numbers on the active network. Show them only to that player."""
 
 from collections import defaultdict
 from decimal import Decimal
 
 from Listings.models import DecPokerHand
 from Poker.models import PokerSeat, PokerTable
+from Tome.rpc_client import get_current_network_mode
 
 
 HISTORY_LENGTH = 20
@@ -23,8 +24,12 @@ def _streaks(results):
     return current, best
 
 
+def _hands(user):
+    return DecPokerHand.objects.filter(player=user, game_instance__network_mode=get_current_network_mode())
+
+
 def dealer_stats(user):
-    hands = DecPokerHand.objects.filter(player=user)
+    hands = _hands(user)
     settled = hands.filter(settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED)
     results, evr_bet, prizes = [], Decimal('0'), defaultdict(Decimal)
     # Added up here because SQLite adds decimals as rounded floats.
@@ -52,7 +57,7 @@ def dealer_stats(user):
 
 def _finished_seats(user):
     return PokerSeat.objects.filter(
-        player=user, table__status=PokerTable.STATUS_FINISHED,
+        player=user, table__status=PokerTable.STATUS_FINISHED, table__network_mode=get_current_network_mode(),
     ).select_related('table')
 
 
@@ -96,8 +101,8 @@ def recent_history(user):
             'prize': hand.reward_amount,
             'prize_unit': hand.reward_asset_name,
         }
-        for hand in DecPokerHand.objects.filter(
-            player=user, settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED,
+        for hand in _hands(user).filter(
+            settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED,
         ).select_related('game_instance').order_by('-created_at')[:HISTORY_LENGTH]
     ]
     for seat in _finished_seats(user).filter(table__finished_at__isnull=False).order_by('-table__finished_at')[:HISTORY_LENGTH]:

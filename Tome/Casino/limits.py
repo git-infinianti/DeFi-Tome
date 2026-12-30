@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from Listings.models import DecPokerHand
 from Poker.models import PokerSeat
+from Tome.rpc_client import get_current_network_mode
 
 from .models import PlayerSettings, SpendReservation
 
@@ -79,15 +80,17 @@ def _apply_due_raise(player, now):
 def _counted_payments(user, now):
     """What counts against the cap right now, as (time, amount), oldest first."""
     since = now - CAP_WINDOW
+    # Test coins never use up a limit for real ones.
+    network = get_current_network_mode()
     counted = [
         # The second bet of a double counts from the moment it is being paid.
         (created_at, opening * 2 if double_status in PAID_DOUBLE_STATUSES else wager)
         for created_at, wager, opening, double_status in DecPokerHand.objects.filter(
-            player=user, created_at__gt=since, settlement_status__in=SPENT_HAND_STATUSES,
+            player=user, game_instance__network_mode=network, created_at__gt=since, settlement_status__in=SPENT_HAND_STATUSES,
         ).values_list('created_at', 'wager_evr', 'opening_wager_evr', 'double_status')
     ]
     counted += PokerSeat.objects.filter(
-        player=user, joined_at__gt=since, table__entry_evr__gt=0, entry_status__in=PokerSeat.SPENT_STATUSES,
+        player=user, table__network_mode=network, joined_at__gt=since, table__entry_evr__gt=0, entry_status__in=PokerSeat.SPENT_STATUSES,
     ).values_list('joined_at', 'table__entry_evr')
     counted += SpendReservation.objects.filter(
         user=user, created_at__gt=now - timedelta(seconds=RESERVATION_SECONDS),

@@ -110,7 +110,7 @@ def load_state(pool, user=None):
 
 
 def _pools():
-    return TokenPool.objects.select_related('vault', 'open_action')
+    return TokenPool.objects.here().select_related('vault', 'open_action')
 
 
 def list_pools(user=None):
@@ -438,7 +438,7 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
     fee = read_fee(fee_percent)
     issuer = require_issuer()
     coin_a, coin_b = order_pair(normalize_coin(first), normalize_coin(second))
-    if TokenPool.objects.filter(coin_a=coin_a, coin_b=coin_b).exists():
+    if TokenPool.objects.here().filter(coin_a=coin_a, coin_b=coin_b).exists():
         raise PracticeError(f'There already is a pool for {coin_a} and {coin_b}.')
     payer = user_party(user)
     asset, vault = new_name(issuer, '/POOL_{}'), new_vault()

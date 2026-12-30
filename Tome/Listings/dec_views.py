@@ -13,7 +13,7 @@ from Settings.access import FEATURE_DEC_GAME_INSTANCE, user_has_feature_access
 from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
-from Tome.rpc_client import using_network_mode
+from Tome.rpc_client import get_current_network_mode, using_network_mode
 from Poker.services import lobby_context
 from User.password_check import password_required
 
@@ -40,7 +40,6 @@ from .dec_service import (
     DEC_CHANNEL_ALLOWED_STAGES,
     DEC_CHANNEL_KEY,
     DEC_DEFAULT_HAND_COOLDOWN_SECONDS,
-    DEC_NETWORK_MODE,
     HandStillOpen,
     create_dec_poker_valuation_bid,
     create_dec_poker_instance,
@@ -153,10 +152,10 @@ def _dec_creation_choices(channel_health, user):
             "asset_name": active_policy.channel_name,
             "label": active_policy.channel_name,
         })
-    with using_network_mode(DEC_NETWORK_MODE):
+    with using_network_mode(get_current_network_mode()):
         return {
             "channel_options": channel_options,
-            "owned_admin_assets": get_owned_admin_assets(user, network_mode=DEC_NETWORK_MODE),
+            "owned_admin_assets": get_owned_admin_assets(user, network_mode=get_current_network_mode()),
             "reward_supply_choices": DEC_REWARD_SUPPLY_CHOICES,
             "reward_unit_choices": DEC_REWARD_UNIT_CHOICES,
             "entry_fee_choices": DEC_ENTRY_FEE_CHOICES,
@@ -184,7 +183,7 @@ def _attach_dec_valuation_context(instances):
     pair_by_key = {
         pair.pair_key: pair
         for pair in TradingPair.objects.filter(
-            network_mode=DEC_NETWORK_MODE,
+            network_mode=get_current_network_mode(),
             pair_key__in=[
                 TradingPair.build_pair_key(instance.reward_asset_name, "EVR")
                 for instance in instance_list
@@ -260,7 +259,7 @@ def _amount(value):
 
 @login_required
 def dec_poker_lobby(request):
-    network_mode = DEC_NETWORK_MODE
+    network_mode = get_current_network_mode()
 
     instances = DecPokerGameInstance.objects.filter(
         network_mode=network_mode,
@@ -279,7 +278,7 @@ def dec_poker_lobby(request):
         "instances": instances,
         "live_instance_count": len(instances),
         "prize_coins": [instance.reward_asset_name for instance in instances],
-        "game_coins": list(Garden.objects.filter(status=Garden.STATUS_OPEN).values_list("coin", flat=True)),
+        "game_coins": list(Garden.objects.here().filter(status=Garden.STATUS_OPEN).values_list("coin", flat=True)),
         "recent_hands": [describe_dec_poker_hand(hand) for hand in recent_hands],
         "ace_of_spades": {"rank": "A", "suit": "S"},
         "king_of_hearts": {"rank": "K", "suit": "H"},
@@ -301,7 +300,7 @@ def dec_poker_admin(request):
         messages.error(request, "Admin privileges are required to manage DEC games.")
         return redirect("dec_poker_lobby")
 
-    network_mode = DEC_NETWORK_MODE
+    network_mode = get_current_network_mode()
     preview = None
 
     if request.method == "POST":
@@ -342,7 +341,7 @@ def dec_poker_admin(request):
                         "last_verification_error": "",
                     },
                 )
-                messages.info(request, "DEC audit authority saved as draft. Verify it on public testnet before activation.")
+                messages.info(request, "DEC audit authority saved as draft. Verify it on the network before activation.")
             except Exception as exc:
                 messages.error(request, f"Unable to configure DEC audit authority: {exc}")
             return redirect("dec_poker_admin")
@@ -433,7 +432,7 @@ def dec_poker_admin(request):
                             request,
                             (
                                 f"Submitted shared DEC channel {channel_result['channel_name']}; "
-                                "the unified v5 channel is awaiting public-testnet metadata verification."
+                                "the unified v5 channel is awaiting metadata verification."
                             ),
                         )
                     else:
@@ -482,7 +481,7 @@ def dec_poker_admin(request):
                 if channel_result["chain_metadata_status"] != MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED:
                     messages.info(
                         request,
-                        "The unified v5 channel is awaiting public-testnet metadata verification before instancing can begin.",
+                        "The unified v5 channel is awaiting metadata verification before instancing can begin.",
                     )
                     return redirect("dec_poker_admin")
                 instance = create_dec_poker_instance(request.user, {
@@ -499,7 +498,7 @@ def dec_poker_admin(request):
                     request,
                     (
                         f"Created DEC instance \"{instance.title}\" and issued its reward main asset. "
-                        "Resume provisioning after public testnet confirms each stage."
+                        "Resume provisioning after the network confirms each stage."
                     ),
                 )
                 if channel_result["created"]:
@@ -518,7 +517,7 @@ def dec_poker_admin(request):
             instance = get_object_or_404(
                 DecPokerGameInstance,
                 pk=request.POST.get("instance_id"),
-                network_mode=DEC_NETWORK_MODE,
+                network_mode=get_current_network_mode(),
             )
             try:
                 instance = resume_dec_poker_instance(instance)
@@ -534,7 +533,7 @@ def dec_poker_admin(request):
             instance = get_object_or_404(
                 DecPokerGameInstance,
                 pk=request.POST.get("instance_id"),
-                network_mode=DEC_NETWORK_MODE,
+                network_mode=get_current_network_mode(),
             )
             try:
                 update_dec_instance_admin(
@@ -614,7 +613,7 @@ def dec_poker_instance(request, instance_id):
     instance = get_object_or_404(
         DecPokerGameInstance.objects.select_related("vault_profile__address", "active_payout_policy"),
         pk=instance_id,
-        network_mode=DEC_NETWORK_MODE,
+        network_mode=get_current_network_mode(),
     )
     idempotency_session_key, hand_idempotency_key = _dec_poker_idempotency_key(request, instance)
 
@@ -751,7 +750,7 @@ def dec_poker_hand_verify(request, hand_id):
     hand = get_object_or_404(
         DecPokerHand.objects.select_related("game_instance", "player", "payout_policy"),
         pk=hand_id,
-        game_instance__network_mode=DEC_NETWORK_MODE,
+        game_instance__network_mode=get_current_network_mode(),
     )
     try:
         verification = verify_dec_poker_hand(hand)

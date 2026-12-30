@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as plain
 
@@ -25,7 +26,7 @@ def _is_confirm(request):
 
 
 def _market(value):
-    market = LendingMarket.objects.select_related('vault', 'open_action').filter(
+    market = LendingMarket.objects.here().select_related('vault', 'open_action').filter(
         pk=value if str(value).isdecimal() else None,
     ).first()
     if market is None:
@@ -202,7 +203,7 @@ def _borrow(user, form):
 def _priced_coins():
     """Coins that may have a price right now. The exact check happens when a loan is worked out."""
     coins = PriceReport.objects.filter(
-        expires_at__gt=timezone.now(), source__is_active=True,
+        expires_at__gt=timezone.now(), source__is_active=True, source__network_mode=get_current_network_mode(),
     ).order_by('coin').values_list('coin', flat=True).distinct()
     return [EVR, *(coin for coin in coins if coin != EVR)]
 
@@ -231,7 +232,9 @@ def borrow_funds(request):
 def repay_loan(request):
     def repay():
         loan_id = request.POST.get('loan', '')
-        loan = Loan.objects.filter(pk=loan_id if loan_id.isdecimal() else None).first()
+        loan = Loan.objects.filter(
+            pk=loan_id if loan_id.isdecimal() else None, market__network_mode=get_current_network_mode(),
+        ).first()
         if loan is None:
             raise PracticeError('Choose a loan.')
         return lending.repay(
@@ -250,7 +253,8 @@ def manage_positions(request):
         'deposits': [state for state in lending.list_markets(request.user) if state.user_receipts],
         'loans': lending.held_loans(request.user),
         'ended_loans': Loan.objects.filter(
-            borrower=request.user, status__in=(Loan.STATUS_REPAID, Loan.STATUS_LIQUIDATED),
+            borrower=request.user, market__network_mode=get_current_network_mode(),
+            status__in=(Loan.STATUS_REPAID, Loan.STATUS_LIQUIDATED),
         ).select_related('market', 'close_action')[:20],
     })
 
@@ -283,7 +287,10 @@ def _liquidation_quote(loan):
 @password_required('pay off this loan', recent_ok=True, when=_is_confirm)
 @practice_view
 def liquidate_loan(request, loan_id):
-    loan = get_object_or_404(Loan.objects.select_related('market__open_action'), pk=loan_id)
+    loan = get_object_or_404(
+        Loan.objects.select_related('market__open_action'),
+        pk=loan_id, market__network_mode=get_current_network_mode(),
+    )
     if request.method != 'POST':
         return redirect('lending_home')
     if not _is_confirm(request):

@@ -9,8 +9,21 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
+from Tome.rpc_client import get_current_network_mode
+
 COIN_FIELD = {'max_length': 32}
 AMOUNT_FIELD = {'max_digits': 20, 'decimal_places': 8}
+
+
+class NetworkQuerySet(models.QuerySet):
+    def here(self):
+        """Only what belongs to the network in use. Real and test coins never show up together."""
+        return self.filter(network_mode=get_current_network_mode())
+
+
+def network_field():
+    """The network a record was made on. It never changes."""
+    return models.CharField(max_length=10, default=get_current_network_mode, editable=False)
 
 
 class ChainAction(models.Model):
@@ -28,6 +41,7 @@ class ChainAction(models.Model):
     )
     OPEN_STATUSES = (STATUS_SENDING, STATUS_SENT)
 
+    network_mode = network_field()
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='practice_actions')
     kind = models.CharField(max_length=40, db_index=True)
     summary = models.CharField(max_length=255)
@@ -39,6 +53,8 @@ class ChainAction(models.Model):
     error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = NetworkQuerySet.as_manager()
 
     class Meta:
         ordering = ('-id',)
@@ -54,10 +70,18 @@ class ChainAction(models.Model):
 class PracticeIssuer(models.Model):
     """The asset everything in the practice area is issued under, and who holds its owner token."""
 
-    root_name = models.CharField(max_length=16, unique=True)
+    network_mode = network_field()
+    root_name = models.CharField(max_length=16)
     treasury = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('network_mode',), name='practice_one_issuer_per_network'),
+        ]
 
     def __str__(self):
         return self.root_name
@@ -66,6 +90,7 @@ class PracticeIssuer(models.Model):
 class TokenPool(models.Model):
     """Two coins at one address. Whoever holds its share coin owns part of both."""
 
+    network_mode = network_field()
     coin_a = models.CharField(**COIN_FIELD)
     coin_b = models.CharField(**COIN_FIELD)
     fee_percent = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('0.30'))
@@ -76,10 +101,12 @@ class TokenPool(models.Model):
     open_action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = NetworkQuerySet.as_manager()
+
     class Meta:
         ordering = ('id',)
         constraints = [
-            models.UniqueConstraint(fields=('coin_a', 'coin_b'), name='practice_one_pool_per_pair'),
+            models.UniqueConstraint(fields=('network_mode', 'coin_a', 'coin_b'), name='practice_one_pool_per_pair'),
         ]
 
     def __str__(self):
@@ -102,7 +129,8 @@ class PoolEntry(models.Model):
 class LendingMarket(models.Model):
     """One coin that people lend together. Its receipt coin is a claim on the shared pot."""
 
-    coin = models.CharField(**COIN_FIELD, unique=True)
+    network_mode = network_field()
+    coin = models.CharField(**COIN_FIELD)
     receipt_asset = models.CharField(**COIN_FIELD, unique=True)
     vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     # Yearly rates and ratios, all in percent.
@@ -119,8 +147,11 @@ class LendingMarket(models.Model):
     open_action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = NetworkQuerySet.as_manager()
+
     class Meta:
         ordering = ('coin',)
+        constraints = [models.UniqueConstraint(fields=('network_mode', 'coin'), name='practice_one_market_per_coin')]
 
     def __str__(self):
         return self.coin
@@ -181,7 +212,8 @@ class LoanPayment(models.Model):
 class SavingsDesk(models.Model):
     """Fixed-rate savings in one coin. The interest must already be in the vault."""
 
-    coin = models.CharField(**COIN_FIELD, unique=True)
+    network_mode = network_field()
+    coin = models.CharField(**COIN_FIELD)
     vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     # Yearly rate in percent for each length in days, such as {"30": "4.5"}.
     rates = models.JSONField(default=dict)
@@ -189,8 +221,11 @@ class SavingsDesk(models.Model):
     opened_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = NetworkQuerySet.as_manager()
+
     class Meta:
         ordering = ('coin',)
+        constraints = [models.UniqueConstraint(fields=('network_mode', 'coin'), name='practice_one_desk_per_coin')]
 
     def __str__(self):
         return self.coin
@@ -236,6 +271,7 @@ class SavingsBond(models.Model):
 class PriceSource(models.Model):
     """Someone who reports prices. Only the holder of the channel asset can speak on it."""
 
+    network_mode = network_field()
     name = models.CharField(max_length=60)
     reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='practice_price_sources')
     channel_asset = models.CharField(**COIN_FIELD, unique=True)
@@ -243,6 +279,8 @@ class PriceSource(models.Model):
     is_active = models.BooleanField(default=True)
     open_action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = NetworkQuerySet.as_manager()
 
     class Meta:
         ordering = ('name', 'id')

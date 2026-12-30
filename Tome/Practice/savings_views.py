@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 
+from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
@@ -39,7 +40,7 @@ def forms_only(view):
 
 def _posted_desk(request):
     number = request.POST.get('desk', '')
-    return get_object_or_404(SavingsDesk, pk=number if number.isdecimal() else 0)
+    return get_object_or_404(SavingsDesk.objects.here(), pk=number if number.isdecimal() else 0)
 
 
 def _posted_limit(request, name):
@@ -177,7 +178,9 @@ def purchase_fixed_bond(request):
 @sends_money
 @practice_view
 def redeem_bond(request, bond_id):
-    bond = get_object_or_404(SavingsBond.objects.select_related('desk__vault'), pk=bond_id)
+    bond = get_object_or_404(
+        SavingsBond.objects.select_related('desk__vault'), pk=bond_id, desk__network_mode=get_current_network_mode(),
+    )
     action = attempt(request, savings.redeem_bond, request.user, bond)
     if action:
         announce(request, action, f'{shown_amount(bond.payout)} {bond.desk.coin} is on its way to your wallet.')
@@ -191,7 +194,7 @@ def redeem_bond(request, bond_id):
 def open_variable_savings(request):
     from . import lending
     number = request.POST.get('market', '')
-    market = get_object_or_404(LendingMarket, pk=number if number.isdecimal() else 0)
+    market = get_object_or_404(LendingMarket.objects.here(), pk=number if number.isdecimal() else 0)
     if request.POST.get('step') == 'confirm':
         action = attempt(request, lambda: lending.deposit(
             request.user, market, request.POST.get('amount'), min_receipts=_posted_limit(request, 'min_receipts'),
@@ -227,7 +230,7 @@ def _quote_deposit(market, typed):
 @practice_view
 def withdraw_variable_savings(request, market_id):
     from . import lending
-    market = get_object_or_404(LendingMarket, pk=market_id)
+    market = get_object_or_404(LendingMarket.objects.here(), pk=market_id)
     action = attempt(request, lambda: lending.withdraw(
         request.user, market, request.POST.get('amount'), everything=bool(request.POST.get('everything')),
     ))
