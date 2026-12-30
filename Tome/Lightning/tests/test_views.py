@@ -548,7 +548,7 @@ class ElsewhereTests(PageTestCase):
     """The links from pages that were already there."""
 
     def asset_page(self, name='GOLD', **query):
-        with patch('Explorer.views._rpc_call', return_value={'amount': 1, 'units': 0, 'reissuable': 0}):
+        with patch('Explorer.chain.rpc_call', return_value={'amount': 1, 'units': 0, 'reissuable': 0}):
             return self.client.get(reverse('explorer_asset_detail', args=[name]), query)
 
     def hold(self, user, *names):

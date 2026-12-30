@@ -34,21 +34,6 @@ class PublicPageTests(TestCase):
         self.assertContains(response, 'Testnet')
 
 
-class SampleDataNoticeTests(TestCase):
-    def test_made_up_block_is_labelled_and_shows_its_details(self):
-        with patch('Explorer.views._rpc_call', side_effect=Exception('offline')):
-            response = self.client.get(reverse('block_detail', args=[321]))
-
-        self.assertContains(response, 'Sample data.')
-        self.assertContains(response, '<h1>Block #321</h1>', html=True)
-
-    def test_made_up_transaction_is_labelled(self):
-        with patch('Explorer.views._rpc_call', side_effect=Exception('offline')):
-            response = self.client.get(reverse('transaction_detail', args=['a' * 64]))
-
-        self.assertContains(response, 'Sample data.')
-
-
 class DisplayFilterTests(SimpleTestCase):
     def test_amount_trims_zeros_and_groups_thousands(self):
         self.assertEqual(amount(Decimal('30000.00000000')), '30,000')

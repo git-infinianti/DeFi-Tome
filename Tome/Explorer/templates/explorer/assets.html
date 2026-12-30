@@ -1,0 +1,35 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize site_tags %}
+{% block title %}Assets{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Asset explorer</h1>
+    <p class="lead">All {{ total|intcomma }} coins and items that people have made on {{ shown_network }}. Pick one to see who made it, who holds it and what it is.</p>
+</div>{% if not is_elsewhere %}<div class="actions"><a class="btn" href="{% url 'asset_creation_wizard' %}">Make your own</a></div>{% endif %}</div>
+
+<form class="asset-search" method="get" role="search">
+    {% if network %}<input type="hidden" name="network" value="{{ network }}">{% endif %}
+    {% if chosen %}<input type="hidden" name="kind" value="{{ chosen.slug }}">{% endif %}
+    <input type="search" name="q" value="{{ text }}" placeholder="Part of a name" aria-label="Part of a name" autocomplete="off">
+    <select name="sort" aria-label="Order" onchange="this.form.submit()">{% for key, label in sorts %}<option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <button type="submit">Search</button>
+</form>
+<div class="kind-filters">
+    <a class="filter-btn{% if not chosen %} active{% endif %}" href="{% look 'explorer_assets' sort=sort q=text %}">All</a>
+    {% for each in kinds %}{% if each.count %}<a class="filter-btn{% if each == chosen %} active{% endif %}" href="{% look 'explorer_assets' kind=each.slug sort=sort q=text %}">{{ each.plural }} {{ each.count|intcomma }}</a>{% endif %}{% endfor %}
+</div>
+{% if chosen %}<p class="muted">{{ chosen.about }}</p>{% endif %}
+{% if text %}<p>{{ found|intcomma }} match{{ found|pluralize:"es" }} for “{{ text }}”.</p>{% endif %}
+
+{% if rows %}
+<div class="table-wrap"><table>
+    <thead><tr><th>Name</th><th class="wide">Kind</th><th>How many exist</th><th class="wide">More can be made</th><th class="wide">Made</th></tr></thead>
+    <tbody>{% for row in rows %}
+    <tr><td><a href="{% look 'explorer_asset_detail' row.name %}">{{ row.name }}</a></td><td class="wide">{{ row.kind_label }}</td><td>{{ row.sats|sats }}</td><td class="wide">{{ row.reissuable|yesno:"Yes,No" }}</td><td class="wide"{% if row.time %} title="{{ row.time|unix_time|date:'M j, Y, H:i' }} UTC"{% endif %}>{{ row.time|ago }}</td></tr>
+    {% endfor %}</tbody>
+</table></div>
+{% include "explorer/_pager.html" %}
+{% else %}
+<div class="empty-state"><h2>No asset matches</h2><p>Try a shorter part of the name.</p></div>
+{% endif %}
+{% endblock %}

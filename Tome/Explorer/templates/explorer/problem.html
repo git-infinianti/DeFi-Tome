@@ -1,0 +1,24 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags %}
+{% block title %}Explorer{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>{% if is_missing %}We couldn't find that{% elif is_index %}Not available here yet{% else %}No answer from the network{% endif %}</h1>
+    <p class="lead">{{ problem }}</p>
+</div></div>
+{% include "explorer/_search.html" %}
+{% if is_missing %}
+<div class="card">
+    <h2>What you can try</h2>
+    <ul>
+        <li>Copy the whole text again. One missing letter is enough to find nothing.</li>
+        <li>If a payment was sent only just now, wait a minute and reload.</li>
+        {% if elsewhere_url %}<li>It may be on the other network. <a href="{{ elsewhere_url }}">Look on {{ other_network|title }}</a>.</li>
+        {% elif searched %}<li>It may be on the other network. <a href="{% url 'explorer' %}?network={{ other_network }}&amp;search={{ searched|urlencode:'' }}">Look on {{ other_network|title }}</a>.</li>{% endif %}
+        <li><a href="{% look 'explorer_assets' %}">Browse all assets</a>.</li>
+    </ul>
+</div>
+{% elif not is_index %}
+<p>The explorer only shows what this site's own {{ shown_network }} node reports, never made-up numbers. Your coins are not affected. <a href="{{ request.get_full_path }}">Try again</a></p>
+{% endif %}
+{% endblock %}
