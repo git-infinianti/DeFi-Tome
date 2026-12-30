@@ -20,6 +20,7 @@ from django.utils import timezone
 from Casino.limits import check_spend, release_spend
 from Listings.dec_display import card_name
 from Listings.templatetags.poker_tags import SPRITE_RANKS, SPRITE_SUITS
+from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import InsufficientSpendableBalance
 
 from . import engine, payments
@@ -98,9 +99,9 @@ def open_table(host, name, seat_count, entry_evr=Decimal('0'), turn_seconds=30, 
     # Published before anyone's lucky text is known, so the site cannot pick a deal to suit it.
     _new_commitment(state)
     table = PokerTable.objects.create(
-        name=name, host=host, network_mode=payments.NETWORK, entry_evr=entry_evr, seat_count=seat_count,
+        name=name, host=host, network_mode=get_current_network_mode(), entry_evr=entry_evr, seat_count=seat_count,
         starting_chips=STARTING_CHIPS, turn_seconds=turn_seconds, state=state,
-        escrow_address=payments.new_escrow_address() if entry_evr else None,
+        escrow_address=payments.new_escrow_address(get_current_network_mode()) if entry_evr else None,
     )
     try:
         join_table(host, table.pk, lucky_text)
@@ -115,6 +116,8 @@ def open_table(host, name, seat_count, entry_evr=Decimal('0'), turn_seconds=30, 
 def _check_can_join(table, user):
     if table.status != PokerTable.STATUS_WAITING:
         raise PokerError('This game has already started or closed.')
+    if table.network_mode != get_current_network_mode():
+        raise PokerError('This table is on the other network, so nobody can join it now.')
     seats = _seated(table)
     if any(seat.player_id == user.pk for seat in seats):
         raise PokerError('You already have a seat at this table.')
@@ -165,7 +168,7 @@ def _take_seat(user, table, lucky_text):
             entry = payments.prepare_entry(user, table)
         except InsufficientSpendableBalance as exc:
             raise PokerError(
-                f'You need {table.entry_evr.normalize():f} EVR plus a small network fee on Testnet. {exc}'
+                f'You need {table.entry_evr.normalize():f} EVR plus a small network fee. {exc}'
             ) from exc
 
     with transaction.atomic():
@@ -691,7 +694,7 @@ def verify_record(record, previous=None):
 
 def lobby_context(user):
     """Tables to show in the arcade: the user's own games and those with a free seat."""
-    tables = PokerTable.objects.select_related('host').annotate(
+    tables = PokerTable.objects.filter(network_mode=get_current_network_mode()).select_related('host').annotate(
         taken=Count('seats', filter=Q(seats__left_at__isnull=True)),
     )
     mine = tables.filter(

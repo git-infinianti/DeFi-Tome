@@ -22,7 +22,6 @@ from Practice.chain import (
     Party,
     PracticeError,
     call,
-    practice_network,
     spendable_outputs,
     to_amount,
     to_sats,
@@ -34,6 +33,7 @@ from Wallet.rpc import _resolve_burn_address
 
 from . import coin, proof, upkeep
 from .models import Dividend, DividendShare, Garden
+from .network import on_its_network
 
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ def next_at(garden):
     return garden.next_dividend_at or garden.created_at + every(garden)
 
 
-@practice_network()
+@on_its_network
 def pay_due(garden=None):
     """Fix the dividends whose date has come, and send what is owed. Safe to run at any time.
 

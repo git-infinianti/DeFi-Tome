@@ -1,4 +1,4 @@
-"""The money of Quibloom, on the test network.
+"""The money of Quibloom, on the Evrmore network that the game was opened on.
 
 Each game has one coin and one address, the fund. Collecting moves earned coins from the fund
 to a player, and that payment carries the proof of what they were earned with. Buying burns
@@ -22,7 +22,6 @@ from Practice.chain import (
     EVR,
     ISSUE_COSTS,
     MAX_INPUTS_PER_COIN,
-    NETWORK,
     AtomicTransaction,
     Party,
     PracticeError,
@@ -33,7 +32,6 @@ from Practice.chain import (
     new_vault,
     normalize_coin,
     parse_amount,
-    practice_network,
     spendable_outputs,
     to_amount,
     to_sats,
@@ -42,10 +40,12 @@ from Practice.chain import (
 )
 from Practice.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
 from Practice.models import ChainAction
+from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
 from . import game, options as game_options, proof, rules, upkeep
 from .models import Garden, Order, Payout, Upkeep
+from .network import on_its_network
 
 # Together with the main asset this stays within the 30 characters of an Evrmore name.
 COIN_NAME = re.compile(r'[A-Z][A-Z0-9_]{1,12}')
@@ -85,7 +85,6 @@ def _round_down(amount, units):
 
 # ---------- Creating a game ----------
 
-@practice_network()
 def create_garden(
     user, *, title, coin_choice, coin='', new_name='SPARK', new_supply=rules.SUPPLY, new_units=0, deposit=None,
     options=None, reissuable=False, details=None,
@@ -206,7 +205,7 @@ def _publish(coin, details, terms):
         metadata = build_asset_metadata(coin, details)
     except ValueError as exc:
         raise PracticeError(str(exc)) from exc
-    return _store_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': NETWORK, **terms}})
+    return _store_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
 
 
 def _store_metadata(metadata):
@@ -296,7 +295,7 @@ def set_paused(garden, paused):
     (game.pause if paused else game.reopen)(garden)
 
 
-@practice_network()
+@on_its_network
 def deposit(user, garden, amount):
     """Put more of the coin in the fund."""
     _require_ready(garden)
@@ -308,13 +307,13 @@ def deposit(user, garden, amount):
     return perform(user, 'quibloom_deposit', summary, build)
 
 
-@practice_network()
+@on_its_network
 def wallet_amount(garden, user):
     """How much of the game's coin someone can spend now."""
     return balance(user_addresses(user), garden.coin)
 
 
-@practice_network()
+@on_its_network
 def garden_stats(garden):
     """Where the coins of a game are. What it burned and paid out is counted once it is in a block."""
     confirmed = {'keeper__garden': garden, 'action__status': ChainAction.STATUS_CONFIRMED}
@@ -332,13 +331,12 @@ def garden_stats(garden):
 
 # ---------- Making more of a coin ----------
 
-@practice_network()
 def is_reissuable(coin):
     """Whether the network allows that more of a coin is made."""
     return coin != EVR and bool(int(coin_data(coin).get('reissuable') or 0))
 
 
-@practice_network()
+@on_its_network
 def supply_info(garden, user=None):
     """Whether more of a game's coin can be made, by user when given, and what that costs in EVR."""
     data = coin_data(garden.coin)
@@ -371,7 +369,7 @@ def _why_not_more(garden, user, supply, reissuable):
     if _is_making_more(garden.coin):
         return f'More {garden.coin_name} is being made right now. Try again in about a minute.'
     if _owner_party(garden, user) is None:
-        home = Garden.objects.filter(coin=garden.coin, is_new_coin=True).exclude(status=Garden.STATUS_FAILED).first()
+        home = Garden.objects.here().filter(coin=garden.coin, is_new_coin=True).exclude(status=Garden.STATUS_FAILED).first()
         if home and home != garden and balance(home.pot.address, f'{garden.coin}!'):
             return f'{garden.coin_name} was made for the game {home.title}. More of it can only be made there.'
         return f'Only someone who has {garden.coin}! in their wallet can make more {garden.coin_name}.'
@@ -379,7 +377,7 @@ def _why_not_more(garden, user, supply, reissuable):
 
 
 def _is_making_more(coin):
-    return ChainAction.objects.filter(
+    return ChainAction.objects.here().filter(
         kind='quibloom_reissue', status__in=ChainAction.OPEN_STATUSES, details__coin=coin,
     ).exists()
 
@@ -393,7 +391,7 @@ def _owner_party(garden, user):
     return player if balance(player.addresses, token) else None
 
 
-@practice_network()
+@on_its_network
 def make_more(user, garden, amount, final=False):
     """Make more of a game's coin, all for the fund, paid by user. Returns the ChainAction.
 
@@ -423,7 +421,7 @@ def make_more(user, garden, amount, final=False):
     made = f'Fixed the supply of {garden.coin}'
     if amount:
         made = f'Made {proof.plain(amount)} more {garden.coin} for {garden.title}{", the last ever" if final else ""}'
-    games = Garden.objects.filter(coin=garden.coin).exclude(metadata_cid='')
+    games = Garden.objects.here().filter(coin=garden.coin).exclude(metadata_cid='')
 
     def record(action):
         # The first write takes the lock, so of two at once only one gets here.
@@ -441,7 +439,7 @@ def make_more(user, garden, amount, final=False):
 
 
 def _is_making_more_besides(action):
-    return ChainAction.objects.filter(
+    return ChainAction.objects.here().filter(
         kind='quibloom_reissue', status__in=ChainAction.OPEN_STATUSES, details__coin=action.details['coin'],
     ).exclude(pk=action.pk).exists()
 
@@ -450,7 +448,7 @@ def _is_making_more_besides(action):
 def _undo_make_more(action):
     if action.details['metadata_cid']:
         Garden.objects.filter(
-            coin=action.details['coin'], metadata_cid=action.details['metadata_cid'],
+            network_mode=action.network_mode, coin=action.details['coin'], metadata_cid=action.details['metadata_cid'],
         ).update(metadata_cid=action.details['metadata_before'])
 
 
@@ -460,7 +458,7 @@ def _with_new_supply(data, supply, reissuable):
     That of any other coin says nothing about its supply that this site knows of, so it stays: ''.
     """
     cid = data.get('ipfs_hash')
-    if not cid or not Garden.objects.filter(coin=data['name'], is_new_coin=True).exists():
+    if not cid or not Garden.objects.here().filter(coin=data['name'], is_new_coin=True).exists():
         return ''
     try:
         metadata = fetch_metadata_json(cid)
@@ -506,7 +504,7 @@ def _spendable(addresses, coin):
 
 # ---------- Network fees ----------
 
-@practice_network()
+@on_its_network
 def fee_estimates(garden, user):
     """About what the network asks of a player for each thing, in EVR, and what they have. Nothing is sent."""
     addresses = user_addresses(user)
@@ -548,14 +546,14 @@ def _check_can_pay(player):
     """Say early that someone has no EVR at all, before anything is prepared for them."""
     if not spendable_outputs(player.addresses, EVR):
         raise PracticeError(
-            f'You need about {proof.plain(fee_for(600))} test EVR in your wallet for the network fee, and you have none. '
+            f'You need about {proof.plain(fee_for(600))} EVR in your wallet for the network fee, and you have none. '
             'Nothing was sent, and everything stays yours.'
         )
 
 
 # ---------- Collecting ----------
 
-@practice_network()
+@on_its_network
 def collect(garden, user):
     """Send a player what they earned, with the proof of it. Returns the Payout."""
     _require_ready(garden)
@@ -665,7 +663,7 @@ def cid_digest(cid):
 
 # ---------- Buying ----------
 
-@practice_network()
+@on_its_network
 def buy(garden, user, items):
     """Pay for items, given as id -> how many, and put them in the bag. Returns the Order.
 

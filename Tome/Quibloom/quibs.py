@@ -1,4 +1,4 @@
-"""Quibs as assets: each pet is one of a kind on the test network.
+"""Quibs as assets: each pet is one of a kind on the Evrmore network.
 
 A player pays for the asset, and what it looks like is drawn as draw.py describes. While a
 quib plays, its asset is at an address of its own, its vault, with a little EVR that the player
@@ -33,7 +33,6 @@ from Practice.chain import (
     balance,
     call,
     new_vault,
-    practice_network,
     spendable_outputs,
     to_amount,
     to_sats,
@@ -47,6 +46,7 @@ from Wallet.rpc import _resolve_burn_address
 from . import art, coin, draw, game, proof, upkeep, uptime
 from .care import DAY
 from .models import Garden, Keeper, Quib, QuibMove, Upkeep
+from .network import on_its_network
 from .rules import RARITIES
 
 logger = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ class VaultTransaction(AtomicTransaction):
 
 # ---------- Getting a quib ----------
 
-@practice_network()
+@on_its_network
 def offer(garden, user):
     """The quib that a player can pay for: the same one again until they do. Shows its commitment."""
     coin.require_open(garden)
@@ -106,7 +106,7 @@ def offer(garden, user):
         return quib
 
 
-@practice_network()
+@on_its_network
 def cost(garden, user):
     """What a new quib costs in EVR at most. Nothing is sent.
 
@@ -130,7 +130,7 @@ def cost(garden, user):
     return {'issue': issue, 'fee': fee, 'reserve': reserve, 'total': total, 'wallet': wallet, 'enough': wallet >= total}
 
 
-@practice_network()
+@on_its_network
 def adopt(garden, user, word=''):
     """Pay for the offered quib, whose draw the player completes with a word. Returns the Quib."""
     issuer = require_issuer()
@@ -313,7 +313,7 @@ def _settle(move):
 
 # ---------- Upkeep ----------
 
-@practice_network()
+@on_its_network
 def pay_upkeep(garden, user, period, count):
     """Pay from a wallet to keep a quib. Returns the Upkeep.
 
@@ -385,7 +385,7 @@ def _undo_upkeep(action):
     Upkeep.objects.filter(pk=payment.pk).update(settled_at=None)
 
 
-@practice_network()
+@on_its_network
 def leave_unpaid_quibs(garden=None, limit=20):
     """Let quibs leave whose upkeep is unpaid for too long. Returns how many did. burn_departed() does the rest.
 
@@ -437,7 +437,7 @@ def visit_absent(garden, limit=None):
         game.visit(garden, keeper.user)
 
 
-@practice_network()
+@on_its_network
 def burn_departed(garden=None, limit=20):
     """Burn the assets of quibs that left for good. Returns how many were sent.
 
@@ -486,7 +486,7 @@ def _burn(quib):
 
 # ---------- Out to a wallet and back ----------
 
-@practice_network()
+@on_its_network
 def take_out(garden, user):
     """Send the asset of a player's quib to their wallet, with what was set aside for its leaving.
 
@@ -558,7 +558,7 @@ def _undo_take_out(action):
         _set(move.quib, saved={}, saved_cid='')
 
 
-@practice_network()
+@on_its_network
 def movable(garden, user):
     """The quibs of this game in someone's wallet, whoever took them out."""
     names = {
@@ -568,7 +568,7 @@ def movable(garden, user):
     return list(Quib.objects.filter(garden=garden, status=Quib.STATUS_OUT, asset__in=names))
 
 
-@practice_network()
+@on_its_network
 def bring_in(garden, user, asset):
     """Send a quib from a wallet back into its game, where it lives on with this player. Returns the Quib.
 

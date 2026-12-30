@@ -5,7 +5,6 @@ import math
 import re
 import secrets
 import uuid
-from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 
@@ -31,7 +30,7 @@ from API.unified_workflow_policy import (
 from Media.address_metadata import _sign_metadata_message, _verify_metadata_signature
 from Media.asset_metadata import build_asset_metadata
 from Media.kubo_api import KuboAPIUploader
-from Tome.rpc_client import using_network_mode
+from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, get_current_network_mode, using_network_mode
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
 from Wallet.addresses import store_wallet_address
 from Wallet.node_keys import import_key_to_node

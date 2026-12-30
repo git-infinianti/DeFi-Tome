@@ -551,3 +551,9 @@ def explain(exc):
         if reason in text:
             return message
     return 'The Evrmore network did not accept this, so nothing was sent. Try again in a moment.'
+
+
+def practice_network():
+    """TEMPORARY until Tome/Lightning follows the network of its records."""
+    from Tome.rpc_client import using_network_mode
+    return using_network_mode('testnet')
