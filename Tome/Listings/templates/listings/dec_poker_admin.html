@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static %}
+{% load static site_tags %}
 
 {% block title %}Arcade admin{% endblock %}
 
@@ -28,10 +28,42 @@
     <div class="page-head">
         <div>
             <h1>Arcade admin</h1>
-            <p class="lead">Set up card tables, check the shared message channel and manage live tables.</p>
+            <p class="lead">Go to the games you run, close the old dealer tables and check the shared message channel.</p>
         </div>
-        <div class="page-actions"><a class="btn" href="{% url 'quibloom_manage' %}">Quibloom games</a><a class="btn" href="{% url 'dec_poker_lobby' %}">Open the arcade</a></div>
+        <div class="page-actions"><a class="btn" href="{% url 'lucky_manage' %}">Casinos</a><a class="btn" href="{% url 'quibloom_manage' %}">Quibloom games</a><a class="btn" href="{% url 'dec_poker_lobby' %}">Open the arcade</a></div>
     </div>
+
+    <section class="panel" id="dealer-tables">
+        <h2>Closed dealer tables</h2>
+        <p>The dealer game has ended. Nobody can open a table or play a new hand, and hands that were paid for finish by themselves. What is left in the vault of a table goes back to the admin who made it, once you press the button. Nothing is sent before that.</p>
+        {% for row in tables %}
+        <article class="instance-card">
+            <h3><a href="{% url 'dec_poker_instance' row.table.id %}">{{ row.table.title }}</a></h3>
+            {% if row.problem %}
+            <p>What is left can't be read right now. {{ row.problem }}</p>
+            {% elif row.left.any %}
+            <p>Left to send back: {% if row.left.coins %}<strong>{{ row.left.coins|amount }} {{ row.table.reward_asset_name }}</strong>{% endif %}{% if row.left.coins and row.left.evr %} and {% endif %}{% if row.left.evr %}<strong>{{ row.left.evr|amount }} EVR</strong> from bets{% endif %}. It goes to {{ row.table.creator.username }}.</p>
+            {% if row.left.owed %}<p>Up to {{ row.left.owed|amount }} {{ row.table.reward_asset_name }} stays for prizes of hands that are not over, were just paid or have to be checked by a person.</p>{% endif %}
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="send_back">
+                <input type="hidden" name="instance_id" value="{{ row.table.id }}">
+                <p>The network fee is about {{ row.left.fee|amount }} EVR. You pay it from your own wallet.</p>
+                <button type="submit">Send it back to {{ row.table.creator.username }}</button>
+            </form>
+            {% elif row.left.owed %}
+            <p>Everything in the vault is kept for prizes of hands that are not over, were just paid or have to be checked by a person.</p>
+            {% else %}
+            <p>Nothing is left in its vault.</p>
+            {% endif %}
+            {% for action in row.returned %}
+            <p class="help-text">{{ action.created_at|date:"M j, Y" }}: {% for coin, amount in action.details.sent.items %}{{ amount|amount }} {{ coin }}{% if not forloop.last %} and {% endif %}{% endfor %} sent back. {{ action.get_status_display }}.</p>
+            {% endfor %}
+        </article>
+        {% empty %}
+        <p>There were no dealer tables on this network.</p>
+        {% endfor %}
+    </section>
 
     <div class="grid">
         <section class="panel">
@@ -50,60 +82,6 @@
                 <label>Channel tag<input type="text" name="channel_tag" value="SWAPFLOWV5" required maxlength="32"></label>
                 <label>Channel name<input type="text" name="channel_name" value="DeFiTome Unified v5 Console" maxlength="64"></label>
                 <button type="submit" name="action" value="create_shared_channel"{% if not owned_admin_assets %} disabled{% endif %}>Create unified v5 channel</button>
-            </form>
-        </section>
-
-        <section class="panel">
-            <h2>Create instance</h2>
-            {% if preview %}
-            <div class="msg">
-                Estimated issue fee: {{ preview.estimated_issue_fee_evr }} EVR<br>
-                Instancing charge: {{ preview.estimated_instance_fee_evr }} EVR<br>
-                Required burn: {{ preview.required_burn_evr }} EVR<br>
-                Wager split: {{ preview.treasury_split_percent }}% treasury / {{ preview.vault_split_percent }}% vault<br>
-                Hand buffer: {{ preview.hand_cooldown_seconds }} seconds
-            </div>
-            {% endif %}
-            <form method="post">
-                {% csrf_token %}
-                <label>Shared channel
-                    <select name="channel_policy" required {% if not channel_options %}disabled{% endif %}>
-                        {% for channel in channel_options %}
-                        <option value="{{ channel.asset_name }}">{{ channel.label }}</option>
-                        {% empty %}
-                        <option value="">Create a shared DEC channel first</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label>Game title<input type="text" name="title" required maxlength="120"></label>
-                <label>Reward asset name<input type="text" name="reward_asset_name" required maxlength="30"></label>
-                <label>Reward supply
-                    <select name="reward_supply" required>
-                        {% for amount in reward_supply_choices %}<option value="{{ amount }}"{% if amount == "10000" %} selected{% endif %}>{{ amount }}</option>{% endfor %}
-                    </select>
-                </label>
-                <label>Reward units
-                    <select name="reward_asset_units" required>
-                        {% for units in reward_unit_choices %}<option value="{{ units }}"{% if units == 2 %} selected{% endif %}>{{ units }}</option>{% endfor %}
-                    </select>
-                </label>
-                <label>Entry fee (EVR)
-                    <select name="entry_fee_evr" required>
-                        {% for fee in entry_fee_choices %}<option value="{{ fee }}"{% if fee == "0.50" %} selected{% endif %}>{{ fee }} EVR</option>{% endfor %}
-                    </select>
-                </label>
-                <label>Reward per win
-                    <select name="reward_per_win" required>
-                        {% for reward in reward_per_win_choices %}<option value="{{ reward }}"{% if reward == "10" %} selected{% endif %}>{{ reward }}</option>{% endfor %}
-                    </select>
-                </label>
-                <label>Hand buffer
-                    <select name="hand_cooldown_seconds" required>
-                        {% for seconds, label in hand_cooldown_choices %}<option value="{{ seconds }}"{% if seconds == default_hand_cooldown_seconds %} selected{% endif %}>{{ label }}</option>{% endfor %}
-                    </select>
-                </label>
-                <button type="submit" name="action" value="preview_instance">Preview fees</button>
-                <button type="submit" name="action" value="create_instance"{% if not channel_options %} disabled{% endif %}>Create DEC instance</button>
             </form>
         </section>
 
@@ -176,89 +154,5 @@
         </section>
     </div>
 
-    <section class="panel">
-        <h2>Manage instances</h2>
-        {% for item in instances %}
-        <div class="instance-card">
-            <div><strong>{{ item.title }}</strong> | {{ item.reward_asset_name }} | {{ item.status }}</div>
-            <div>Vault: {{ item.vault_profile.address.address }}</div>
-            <div>Hand buffer: {{ item.hand_cooldown_seconds }} seconds</div>
-            {% if item.profile_tag_error %}
-            <div>Provisioning: {{ item.profile_tag_error }}</div>
-            {% endif %}
-            {% if not item.is_active %}
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="resume_instance">
-                <input type="hidden" name="instance_id" value="{{ item.id }}">
-                <button type="submit">Resume provisioning</button>
-            </form>
-            {% endif %}
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="update_instance">
-                <input type="hidden" name="instance_id" value="{{ item.id }}">
-                <label>Treasury split
-                    <select name="wager_treasury_bps">
-                        {% for value, label in treasury_split_choices %}<option value="{{ value }}"{% if value == item.wager_treasury_bps %} selected{% endif %}>{{ label }}</option>{% endfor %}
-                    </select>
-                </label>
-                <label>Hand buffer
-                    <select name="hand_cooldown_seconds">
-                        {% for seconds, label in hand_cooldown_choices %}<option value="{{ seconds }}"{% if seconds == item.hand_cooldown_seconds %} selected{% endif %}>{{ label }}</option>{% endfor %}
-                    </select>
-                </label>
-                <label>Status
-                    {% if item.status == "active" %}
-                    <select disabled><option selected>Active (verified provisioning)</option></select>
-                    {% elif item.status == "pending" %}
-                    <select disabled><option selected>Pending provisioning</option></select>
-                    {% elif item.status == "failed" %}
-                    <select disabled><option selected>Failed provisioning</option></select>
-                    {% else %}
-                    <select name="status">
-                        {% for value, label in status_choices %}<option value="{{ value }}"{% if value == item.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
-                    </select>
-                    {% endif %}
-                </label>
-                <button type="submit">Update instance</button>
-            </form>
-            <section>
-                <h3>DEX valuation</h3>
-                {% if item.valuation_pair %}
-                <div>Pair: {{ item.valuation_pair.base_token }}/{{ item.valuation_pair.quote_token }}</div>
-                {% else %}
-                <div>Pair: created when the first valuation bid is posted.</div>
-                {% endif %}
-                {% if item.latest_valuation_bid %}
-                <div>Latest bid: {{ item.latest_valuation_bid.reward_asset_quantity }} {{ item.reward_asset_name }} at {{ item.latest_valuation_bid.price_evr_per_reward_asset }} EVR | {{ item.latest_valuation_bid.limit_order.status }}</div>
-                {% endif %}
-                {% if item.latest_market_valuation %}
-                <div>Latest execution VWAP: {{ item.latest_market_valuation.price_evr_per_reward_asset }} EVR | RTP {{ item.latest_market_valuation.rtp_percent }}%</div>
-                {% endif %}
-                {% if audit_authority and audit_authority.status == "active" and audit_authority.authority_account_id == item.manager_account_id %}
-                {% if audit_authority.authority_account_id == user.id or user.is_superuser %}
-                <form method="post">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="create_valuation_bid">
-                    <input type="hidden" name="instance_id" value="{{ item.id }}">
-                    <label>Bid price (EVR per {{ item.reward_asset_name }})<input type="number" name="price_evr_per_reward_asset" required min="0.00000001" step="0.00000001"></label>
-                    <label>Bid quantity ({{ item.reward_asset_name }})<input type="number" name="reward_asset_quantity" required min="0.00000001" step="0.00000001"></label>
-                    <button type="submit">Post valuation bid</button>
-                </form>
-                <form method="post">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="publish_market_valuation">
-                    <input type="hidden" name="instance_id" value="{{ item.id }}">
-                    <button type="submit">Publish execution valuation</button>
-                </form>
-                {% endif %}
-                {% endif %}
-            </section>
-        </div>
-        {% empty %}
-        <div>No DEC instances found on this network.</div>
-        {% endfor %}
-    </section>
 </div>
 {% endblock %}

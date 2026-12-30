@@ -1,0 +1,12 @@
+/* The player's quib on the floor of a casino. */
+
+.lucky-quib { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 1rem 1.25rem; }
+.lucky-quib img { display: block; width: 96px; height: 96px; border-radius: var(--app-radius-sm); background: var(--lucky-raised); image-rendering: pixelated; }
+.lucky-quib h2 { margin-bottom: 0.25rem; overflow-wrap: anywhere; }
+.lucky-quib p { max-width: 62ch; }
+.lucky-quib > div > :last-child { margin-bottom: 0; }
+
+@media (max-width: 600px) {
+    .lucky-quib { grid-template-columns: 72px minmax(0, 1fr); }
+    .lucky-quib img { width: 72px; height: 72px; }
+}

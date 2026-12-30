@@ -201,9 +201,10 @@ def _undo_trade(action):
 
 # ---------- For the regular job ----------
 
-def run():
-    """Look after every machine of the network in use. Yields each with the problem, or ''."""
-    waiting = Machine.objects.filter(house__in=House.objects.here().filter(status=House.STATUS_OPEN)).filter(
+def run(house=None):
+    """Look after every machine of a casino, or of the network in use. Yields each with the problem, or ''."""
+    houses = House.objects.filter(pk=house.pk) if house else House.objects.here()
+    waiting = Machine.objects.filter(house__in=houses.filter(status=House.STATUS_OPEN)).filter(
         Q(status=Machine.STATUS_OPEN) | Q(status=Machine.STATUS_CLOSED, ran_empty=True),
     ).select_related('house__pot', 'owner')
     for machine in waiting:

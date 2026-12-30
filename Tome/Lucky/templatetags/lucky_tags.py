@@ -1,0 +1,33 @@
+from django import template
+
+from Lucky import play
+from Lucky.manage import ran_empty
+from Lucky.models import House
+from Lucky.proof import coins
+
+register = template.Library()
+
+
+@register.simple_tag
+def open_casinos():
+    """The casinos that people can play in now."""
+    return list(House.objects.here().filter(status=House.STATUS_OPEN).select_related('garden'))
+
+
+def _names(house):
+    """Which games there are, slot machines first. Machines are called after what admins named them."""
+    machines = play.machines_of(house).filter(status='open').values_list('title', flat=True)
+    return list(machines), [game.name for game in play.games_of(house)]
+
+
+@register.inclusion_tag('lucky/_lobby.html')
+def lucky_lobby(can_manage=False):
+    """The open casinos, for the arcade lobby. Admins also see which machines ran empty."""
+    casinos = []
+    for house in open_casinos():
+        slots, others = _names(house)
+        casinos.append({'house': house, 'slots': slots, 'others': others, 'jackpot': coins(play.jackpot(house)), 'least': coins(play.JACKPOT_LEAST)})
+    return {
+        'casinos': casinos, 'can_manage': can_manage,
+        'empty': ran_empty(House.objects.here().filter(status__in=(House.STATUS_OPEN, House.STATUS_PAUSED))) if can_manage else (),
+    }

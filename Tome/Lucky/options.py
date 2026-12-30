@@ -24,8 +24,9 @@ OPTIONS = (
     Option('jackpot_odds', MACHINES, 'One chip in so many wins the jackpot', WHOLE, 1_000_000, 1000, 1_000_000_000,
            help='80% of what is paid for chips goes into the jackpot, in EVR. Every chip that is bet on a slot machine is one chance, so a '
                 'bet of 10 has 10 chances. With a higher number the jackpot is won less often and grows larger.'),
-    Option('quib_chips', QUIBS, 'Chips a day for a well-kept quib', COIN, Decimal(5), 0,
-           help='From the bank, to a player whose quib in Quibloom is well looked after. Once a day for each quib. 0 turns it off.'),
+    Option('quib_chips', QUIBS, 'Chips a day for a well-kept quib', COIN, Decimal(3), 0,
+           help='From the bank, to a player whose quib in the linked Quibloom game is well looked after. Once a day for each quib, and never '
+                'worth more than half of what it costs to keep one. 0 turns it off.'),
     Option('quib_treats', QUIBS, 'Treats for the quib after big wins', YES_NO, True,
            help='At most one item for its bag a day, when a round pays 20 times the bet or more.'),
     Option('holdem', GAMES_GROUP, "Texas Hold'em, between players", YES_NO, True,

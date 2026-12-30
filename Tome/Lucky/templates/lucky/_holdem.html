@@ -1,1 +1,58 @@
-{# The tables where players meet. The page of the tables fills this in. #}
+{% load static site_tags lucky_holdem %}
+{# The tables where players meet. Needs house and user. #}
+{% holdem_tables house user as holdem %}
+{% if holdem %}
+<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
+<section class="cabs-group is-cards" id="holdem">
+    <h2>Hold'em with other players</h2>
+    <div class="lucky-card is-bloom">
+        <p>Everyone at a table puts in the same number of chips, and the last player left wins them all. The others lose what they put in. You play against people, not against the bank, and the casino keeps nothing.</p>
+        {% if holdem.mine %}
+        <h3>Your tables</h3>
+        <ul class="people-tables">{% for row in holdem.mine %}
+            <li>
+                <span><strong>{{ row.table.name }}</strong><br>{{ row.table.get_status_display }}</span>
+                <span>{{ row.table.taken }} of {{ row.table.seat_count }} seats</span>
+                <span>Buy-in {{ row.buy_in|amount }} {{ house.coin_name }}</span>
+                <a class="btn btn-primary" href="{% url 'poker_table' row.table.pk %}" aria-label="Go to {{ row.table.name }}">Go to your seat</a>
+            </li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if holdem.free %}
+        <h3>Open tables</h3>
+        <ul class="people-tables">{% for row in holdem.free %}
+            <li>
+                <span><strong>{{ row.table.name }}</strong><br>Hosted by {{ row.table.host.username }}</span>
+                <span>{{ row.table.taken }} of {{ row.table.seat_count }} seats</span>
+                <span>Buy-in {{ row.buy_in|amount }} {{ house.coin_name }}</span>
+                <a class="btn" href="{% url 'poker_table' row.table.pk %}" aria-label="Look at {{ row.table.name }}">Look</a>
+            </li>{% endfor %}
+        </ul>
+        {% elif not holdem.mine %}
+        <p>Nobody is waiting for a game right now.</p>
+        {% endif %}
+        {% if holdem.can_open %}
+        <details class="holdem-open">
+            <summary class="btn">Open a table</summary>
+            <form method="post" action="{% url 'poker_new_house' house.pk %}" class="new-table-form">
+                {% csrf_token %}
+                <label>Buy-in for each player, in {{ house.coin_name }}
+                    <input type="text" inputmode="decimal" name="buy_in" value="{{ holdem.usual }}" autocomplete="off" required>
+                    <small>At least {{ holdem.least|amount }}. You have {{ holdem.balance|amount }}. Your own buy-in goes on the table right away.</small>
+                </label>
+                <div class="form-pair">
+                    <label>Seats
+                        <select name="seat_count">{% for count in holdem.seats %}<option value="{{ count }}">{{ count }} players</option>{% endfor %}</select>
+                    </label>
+                    <label>Time for each turn
+                        <select name="turn_seconds">{% for seconds in holdem.turns %}<option value="{{ seconds }}"{% if seconds == 30 %} selected{% endif %}>{{ seconds }} seconds</option>{% endfor %}</select>
+                    </label>
+                </div>
+                <div class="form-actions"><button type="submit" class="btn-primary">Put in the chips and open</button></div>
+            </form>
+        </details>
+        {% endif %}
+        <p class="lucky-note">The chips come back if a game never starts, or if you leave before it does.</p>
+    </div>
+</section>
+{% endif %}

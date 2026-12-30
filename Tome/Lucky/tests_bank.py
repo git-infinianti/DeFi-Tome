@@ -218,6 +218,22 @@ class ChipTests(BankTestCase):
         self.assertEqual(sum(len(book['rounds']) for book in second.proof['books']), 2)
         self.assertTrue(proof.check_proof(second.proof)[0])
 
+    def test_running_empty_while_a_cash_out_is_on_its_way(self):
+        self.give(self.house, 100)
+        first = bank.cash_out(self.house, self.anna, 40)
+        with patch.object(BY_SLUG['wheel'], 'play', return_value=Result(view={}, paid=Fraction(0))):
+            self.spin(self.house, 60)
+        # New chips arrive before anybody knows that the payment was lost.
+        self.ledger['anna', EVR] = to_sats(10)
+        second = bank.buy(self.house, self.anna, 10)
+        ChainAction.objects.filter(pk=second.action_id).update(status='confirmed')
+        bank.settle()
+        fail_action(first.action, 'no')
+        self.ledger['casino-pot1', CHIP] += to_sats(40)
+        self.ledger['anna', CHIP] -= to_sats(40)
+        self.assertEqual(self.seat(self.house).balance_sats, to_sats(50))
+        self.check_books(self.house)
+
     def test_ipfs_off(self):
         self.give(self.house, 100)
         with patch('Lucky.bank.store_asset_metadata', side_effect=StorageUnavailable), self.assertRaisesMessage(PracticeError, 'still at your seat'):
@@ -259,6 +275,11 @@ class ChipTests(BankTestCase):
         self.check_books(self.house)
         with self.assertRaisesMessage(PracticeError, 'at least 0.01 EVR'):
             bank.split_sale(Decimal('0.009'))
+
+    def test_the_account_of_the_site_is_no_admin(self):
+        site = type(self.ben).objects.create_user('system', is_staff=True)
+        self.assertNotIn(site, bank.admins())
+        self.assertEqual(bank.split_sale(Decimal(1)), {'staff': Decimal('0.2')})
 
     def test_the_jackpot(self):
         self.give(self.house, 1000)
@@ -392,6 +413,24 @@ class MachineTests(MachineCase):
         machine.refresh_from_db()
         # The pool is full again, so there is nothing against playing on.
         self.assertEqual(machine.pool_sats, to_sats(600))
+
+    def test_a_filling_that_never_happened_leaves_a_closed_machine_closed(self):
+        machine = machines.close(self.open())
+        chips = machines.close(self.machine(self.house, amount=3000))
+        for user, one, amount, reason in (
+            (self.ben, machine, 100, 'only they can fill it'), (self.staff, machine, 10 ** 6, 'you have'), (self.staff, chips, 10 ** 10, 'The bank has'),
+        ):
+            with self.assertRaisesMessage(PracticeError, reason):
+                machines.fill(user, self.house, one, amount)
+            one.refresh_from_db()
+            self.assertFalse(one.ran_empty)
+        action = machines.fill(self.staff, self.house, machine, 100)
+        machine.refresh_from_db()
+        self.assertTrue(machine.ran_empty)
+        fail_action(action, 'no')
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.ran_empty), ('closed', False))
+        self.assertEqual([problem for _machine, problem in machines.return_all()], [''])
 
     def test_chips_of_the_bank_go_back_to_it(self):
         self.house.refresh_from_db()

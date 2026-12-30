@@ -1,6 +1,5 @@
 {% load poker_tags %}
 <section class="felt{% if felt.stage %} is-{{ felt.stage }}{% endif %}" aria-label="Card table">
-    {% if practice %}<p class="practice-badge">Practice: pretend chips only</p>{% endif %}
     <div>
         <p class="seat-name">Dealer{% if felt.dealer %} <span class="seat-hand">has <strong>{{ felt.dealer.label }}</strong></span>{% endif %}</p>
         {% if felt.dealer %}

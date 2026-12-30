@@ -1,11 +1,13 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags casino_tags quibloom_tags lightning_tags %}
+{% load static site_tags poker_tags casino_tags quibloom_tags lucky_tags lightning_tags %}
 
 {% block title %}Arcade{% endblock %}
 
 {% block head %}<link rel="stylesheet" href="{% static 'css/dec-poker.css' %}">
 <link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
-<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
 
 {% block content %}
 <div class="wrap">
@@ -20,7 +22,14 @@
     {% casino_notice %}
 
     {% open_pet_games as pet_games %}
+    {% open_casinos as casinos %}
     <ul class="cabinets" aria-label="Games">
+        {% if casinos %}
+        <li><a class="cabinet cabinet-lucky" href="#lucky-games">
+            <span class="cabinet-screen" aria-hidden="true"><span><img src="{% static 'lucky/sprites/seven.png' %}" alt="" width="48" height="48"></span><span><img src="{% static 'lucky/sprites/crown.png' %}" alt="" width="48" height="48"></span><span><img src="{% static 'lucky/sprites/lantern.png' %}" alt="" width="48" height="48"></span></span>
+            <span class="cabinet-text"><strong>Casino</strong><span>Slot machines, small games and cards, all with one balance of chips.</span><span class="cabinet-cost">You bet chips and can lose them</span></span>
+        </a></li>
+        {% endif %}
         <li><a class="cabinet cabinet-practice" href="{% url 'dec_poker_practice' %}">
             <span class="cabinet-screen" aria-hidden="true">{% playing_card seven_of_clubs %}{% playing_card eight_of_diamonds %}</span>
             <span class="cabinet-text"><strong>Practice table</strong><span>New here? Learn the dealer game with 1,000 pretend chips. No wallet needed.</span><span class="cabinet-cost">Free</span></span>
@@ -40,6 +49,8 @@
             <span class="cabinet-text"><strong>Beat the dealer</strong><span>Get two cards, make one choice and win coins if your hand is better.</span><span class="cabinet-cost">You bet EVR and can lose it</span></span>
         </a></li>
     </ul>
+
+    {% lucky_lobby show_admin_link %}
 
     {% quibloom_lobby show_admin_link %}
 

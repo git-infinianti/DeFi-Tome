@@ -1,0 +1,131 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Manage {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky lucky-manage">
+    <a href="{% url 'lucky_manage' %}" class="back-link">← All casinos</a>
+    <div class="page-head">
+        <div>
+            <h1>{{ house.title }}</h1>
+            <p class="lead">{% if house.status == 'open' %}Open. People can buy chips, play and cash out.{% elif house.status == 'paused' %}Paused. Nobody can bet, and players can still cash out.{% else %}Being set up. It opens after the next block, in about a minute.{% endif %}</p>
+        </div>
+        <div class="page-actions">
+            {% if is_ready %}<form method="post" action="{% url 'lucky_pause' house.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if house.status == 'open' %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if house.status == 'open' %}Pause the casino{% else %}Open it again{% endif %}</button></form>{% endif %}
+            {% url 'lucky_manage_daily' house.pk as daily_url %}{% if daily_url %}<a class="btn" href="{{ daily_url }}">Daily wheel</a>{% endif %}
+            <a class="btn" href="{% url 'lucky' house.pk %}">See it as a player</a>
+        </div>
+    </div>
+    {% include "lucky/_manage_empty.html" %}
+    {% include "lucky/_manage_waiting.html" %}
+
+    <div class="lucky-columns">
+        <section class="lucky-card is-gold">
+            <h2>Bank and jackpot</h2>
+            <dl class="quib-facts">
+                <div><dt>In the bank</dt><dd>{{ bank|amount }} {{ coin }}</dd></div>
+                {% if playing %}<div><dt>Held for rounds being played</dt><dd>{{ playing|amount }} {{ coin }}</dd></div>{% endif %}
+                {% if house.sells_chips %}<div><dt>Jackpot</dt><dd>{{ jackpot|amount }} {% evr %}</dd></div>{% endif %}
+                {% if money %}<div><dt>Players have here</dt><dd>{{ money.players|amount }} {{ coin }}</dd></div>{% endif %}
+                <div><dt>Players</dt><dd>{{ players|amount }}</dd></div>
+                <div><dt>Coin</dt><dd><a href="{% url 'explorer_asset_detail' house.coin %}?network={{ house.network_mode }}">{{ house.coin }}</a></dd></div>
+                {% if house.garden %}<div><dt>Shared with</dt><dd><a href="{% url 'quibloom_manage_garden' house.garden.pk %}">{{ house.garden.title }}</a></dd></div>{% endif %}
+            </dl>
+            {% if house.sells_chips %}<p class="lucky-note">{% if jackpot < jackpot_least %}The jackpot can be won once it holds {{ jackpot_least|amount }} {% evr %}. {% endif %}80% of what is paid for chips goes into it. The other 20% goes to all admins of this site in equal parts, right with each purchase.</p>{% endif %}
+        </section>
+
+        <section class="lucky-card is-tide">
+            <h2>Does the money add up?</h2>
+            {% if is_down %}
+            <p class="lucky-note is-warning" role="alert">The network can't be reached, so this can't be checked right now. People can still play.</p>
+            {% elif not money %}
+            <p>There is something to check once the casino is set up.</p>
+            {% else %}
+            {% if money.state == 'right' %}<p><strong class="is-right">Yes.</strong> Everything that belongs to players, the bank and the machines is there.</p>
+            {% elif money.state == 'waiting' %}<p class="lucky-note is-warning">Not yet, because a payment is still on its way. Look again after the next block, in about a minute.</p>
+            {% elif money.state == 'more' %}<p>Yes, and there is more than was counted. Someone may have sent coins to the address by hand. Nobody is missing anything.</p>
+            {% else %}<div class="lucky-note is-problem" role="alert"><strong>No, something is missing.</strong> <p>The addresses hold less than what players, the bank and the machines have together, and no payment is on its way. Pause the casino and find out why before you go on.</p></div>{% endif %}
+            <div class="lucky-table"><table>
+                <thead><tr><th scope="col">Coin</th><th scope="col" class="is-number">Should be there</th><th scope="col" class="is-number">Is there</th></tr></thead>
+                <tbody>{% for one in money.rows %}<tr{% if one.gap < 0 and money.state == 'missing' %} class="is-missing"{% endif %}><th scope="row">{% if one.coin == 'EVR' %}{% evr %}{% else %}{{ one.coin }}{% endif %}</th><td class="is-number">{{ one.should|amount }}</td><td class="is-number">{{ one.pot|amount }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            {% endif %}
+            <details class="lucky-more"><summary>Addresses</summary>
+                <dl class="lucky-hashes"><div><dt>Coins</dt><dd class="hash-value">{{ house.pot.address }}</dd></div>{% if house.till %}<div><dt>Jackpot</dt><dd class="hash-value">{{ house.till.address }}</dd></div>{% endif %}</dl>
+            </details>
+        </section>
+    </div>
+
+    <section class="lucky-card">
+        <div class="lucky-heading">
+            <h2>Slot machines</h2>
+            {% if is_ready %}<a class="btn btn-primary" href="{% url 'lucky_new_machine' house.pk %}">Open a slot machine</a>{% endif %}
+        </div>
+        <p class="lucky-note">Each has its own pool of prizes and refills itself. Choose one to change its bets, fill it or close it.</p>
+        {% if machines %}{% include "lucky/_manage_machines.html" %}{% else %}<p>There are none right now.</p>{% endif %}
+        {% if closed %}<details class="lucky-more"><summary>Closed machines ({{ closed|length }})</summary>{% include "lucky/_manage_machines.html" with machines=closed %}</details>{% endif %}
+    </section>
+
+    <section class="lucky-card">
+        <h2>What was bet and paid</h2>
+        {% if returns %}
+        {% include "lucky/_manage_returns.html" %}
+        <p class="lucky-note">“Expected” is what comes back of all bets in the long run. After a few hundred rounds the real number can still be far from it, in both directions. Jackpots are not in it.</p>
+        {% else %}<p>Nobody has played yet.</p>{% endif %}
+        {% if house.sells_chips %}
+        <dl class="lucky-facts">
+            <div><dt>Chips sold</dt><dd>{{ sold.chips|amount }}</dd></div>
+            <div><dt>Paid for them</dt><dd>{{ sold.evr|amount }} {% evr %}</dd></div>
+            <div><dt>Of that to the admins</dt><dd>{{ sold.to_admins|amount }} {% evr %}</dd></div>
+            <div><dt>Jackpots won</dt><dd>{{ sold.jackpots }}{% if sold.jackpots %}, {{ sold.jackpots_evr|amount }} {% evr %}{% endif %}</dd></div>
+        </dl>
+        {% endif %}
+    </section>
+
+    {% if is_ready %}
+    <div class="lucky-columns">
+        <section class="lucky-card">
+            <h2>Add to the bank</h2>
+            <p>With more in the bank, higher bets are possible. It comes from your wallet, and you pay a small network fee.{% if not can_withdraw %} It can't be taken out again.{% endif %}</p>
+            <form method="post" action="{% url 'lucky_deposit' house.pk %}" class="lucky-send">
+                {% csrf_token %}
+                <label for="deposit">{{ coin }} to add</label>
+                <div><input type="text" name="amount" id="deposit" inputmode="decimal" autocomplete="off" required><button type="submit">Add</button></div>
+            </form>
+        </section>
+        <section class="lucky-card">
+            <h2>Take from the bank</h2>
+            {% if not can_withdraw %}
+            <p>This bank can't be taken out. {% if house.source == 'new' %}It holds the whole supply of the coin{% else %}It came from the reward fund of a Quibloom game{% endif %}, and is only there to pay players.</p>
+            {% elif house.status != 'paused' %}
+            <p>Pause the casino first, so that nobody bets against a bank that is leaving. What belongs to players always stays.</p>
+            {% else %}
+            <p>Up to {{ free|amount }} {{ coin }} can go to your wallet. What belongs to players stays. You pay a small network fee.</p>
+            <form method="post" action="{% url 'lucky_withdraw' house.pk %}" class="lucky-send">
+                {% csrf_token %}
+                <label for="withdraw">{{ coin }} to take out</label>
+                <div><input type="text" name="amount" id="withdraw" inputmode="decimal" autocomplete="off" required><button type="submit" class="btn-secondary">Take out</button></div>
+            </form>
+            {% endif %}
+        </section>
+    </div>
+    {% endif %}
+    {% if moved %}
+    <section class="lucky-card">
+        <h2>In and out of the bank</h2>
+        <ul class="lucky-events">{% for one in moved %}
+            <li><span>{{ one.created_at|date:"M j, H:i" }}</span><span>{{ one.get_kind_display }}: {{ one.amount|amount }} {{ coin }}{% if one.action.status != 'confirmed' %}. {{ one.action.get_status_display }}{% endif %}</span><a href="{% url 'transaction_detail' one.action.txid %}?network={{ house.network_mode }}" aria-label="Look at this payment on the network">View</a></li>
+        {% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <section class="lucky-card lucky-fold-card">
+        <details class="lucky-more"><summary>Rules of this casino</summary>
+            <p class="lucky-note">Fixed since it was opened, so that nobody's odds or limits change halfway. For other rules, open a new casino. Slot machines have their own settings, which you can change.</p>
+            {% include "lucky/_manage_rules.html" %}
+        </details>
+    </section>
+</div>
+{% endblock %}

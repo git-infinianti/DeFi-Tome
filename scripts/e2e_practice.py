@@ -29,7 +29,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_regtest import CheckFailed, Node, World, check, configure_django  # noqa: E402
 
-SCENARIOS = ('core', 'tampering', 'pools', 'prices', 'lending', 'savings', 'together', 'quibloom')
+SCENARIOS = ('core', 'tampering', 'pools', 'prices', 'lending', 'savings', 'together', 'quibloom', 'casino')
 ROOT = 'PRACTICE'
 # A plain coin with 2 decimal places and one that only comes whole.
 COIN, WHOLE = 'APPLES', 'TICKETS'
@@ -156,7 +156,7 @@ def main():
                 except Exception as exc:
                     failures += 1
                     print(f'FAIL  {name}  {exc}', flush=True)
-                    if not isinstance(exc, CheckFailed):
+                    if not isinstance(exc, CheckFailed) or os.environ.get("E2E_TRACE"):
                         traceback.print_exc()
         print(f'\n{len(names) - failures} of {len(names)} scenarios passed')
         return 1 if failures else 0

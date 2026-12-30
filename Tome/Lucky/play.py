@@ -13,12 +13,13 @@ from django.utils import timezone
 from Casino.limits import SpendingLimitReached, check_player
 
 from Practice.chain import EVR
+from Practice.models import ChainAction
 
 from . import counter, quib_link, refill
 from .games import BY_SLUG, GAMES
 from .games.base import SLOTS, IllegalMove
 from .games.fair import Draw, commitment, new_secret
-from .models import Book, Entry, House, Machine, Purse, Round, Seat, Trophy
+from .models import Book, Entry, House, Machine, Purse, Round, Seat, Transfer, Trophy
 from .proof import hits_jackpot, part
 
 SATS = 100_000_000
@@ -83,6 +84,9 @@ def add_entry(seat, kind, sats, **data):
 def close_empty(seat):
     """Start with a clean slate when a locked seat has run empty: there is nothing left that a proof would be for."""
     if seat.balance_sats or seat.purses.filter(balance_sats__gt=0).exists() or seat.rounds.filter(is_done=False).exists():
+        return
+    if seat.transfers.filter(kind=Transfer.KIND_CASH_OUT, action__status__in=ChainAction.OPEN_STATUSES).exists():
+        # It could still fail. What it paid is then back at the seat, and its proof needs all that happened since.
         return
     end_book(seat)
     seat.books.filter(transfer=None, is_closed=False).update(is_closed=True)

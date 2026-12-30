@@ -1,6 +1,8 @@
-"""Play one hand of the dealer game: deal, choose, settle.
+"""Finish the hands of the dealer game: choose, settle, pay.
 
-A hand moves through these steps, each saved before the next one starts:
+The game is retired, so nobody can be dealt a new hand. Hands that were open are played
+out by the rules they were dealt under. A hand moves through these steps, each saved
+before the next one starts:
 
     accepted         the hand is recorded and its bet is being paid
     awaiting_choice  the bet is paid and the player sees two cards
@@ -16,15 +18,14 @@ field, and dealer_cards and result stay empty until then.
 
 import logging
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from API.models import MessageChannelPolicy
 from Casino.limits import check_spend, release_spend
-from Tome.rpc_client import get_current_network_mode, using_network_mode
+from Tome.rpc_client import using_network_mode
 from Wallet.rpc import (
     RPC,
     TRANSACTION_ABSENT,
@@ -40,40 +41,23 @@ from . import dec_rules
 from .dec_display import PRIZE_NEEDS_EVR
 from .dec_payments import build_evr_payment
 from .dec_service import (
-    DEC_CHOICE_SECONDS,
     DEC_INTERRUPTED_AFTER,
     DEC_PRIZE_CONFIRMATION_TIME,
     DEC_PRIZE_RETRY_AFTER,
-    DEC_REQUIRED_STAGES,
-    _active_dec_policy,
     _append_dec_poker_ledger_entry,
-    _claim_dec_poker_hand_slot,
     _decimal_string,
-    _ensure_instance_fairness_material,
     _hand_prize,
-    _new_server_seed,
-    _normalize_client_seed,
-    _normalize_dec_poker_idempotency_key,
-    _normalize_network_mode,
-    _normalize_positive_amount,
-    _pause_instance_for_insufficient_reward_reserve,
-    _payout_policy_snapshot,
     _primary_address_and_wif,
-    _sha256_hex,
     _wallet_for,
     broadcast_dec_stage,
-    dec_poker_maximum_wager,
-    ensure_dec_poker_payout_policy,
 )
-from .models import DecPokerGameInstance, DecPokerHand, DecPokerPayoutLedgerEntry
+from .models import DecPokerHand, DecPokerPayoutLedgerEntry
 
 
 logger = logging.getLogger(__name__)
 
 # How long a sent prize is watched, in case the network loses it.
 DEC_PRIZE_WATCH_TIME = timedelta(days=3)
-
-OPEN_HAND_MESSAGE = "You already have a hand at this table. Finish it before you deal again."
 
 
 # ---------- Payments ----------
@@ -193,40 +177,6 @@ def reserved_rewards(instance):
     return total or Decimal("0")
 
 
-def _largest_prize(instance, wager):
-    return dec_rules.largest_prize(
-        instance.reward_per_win, instance.entry_fee_evr, wager, instance.reward_asset_units,
-    )
-
-
-def _require_free_reserve(instance, balance, wager):
-    if balance - reserved_rewards(instance) < _largest_prize(instance, wager):
-        raise ValueError(
-            "This table's vault can't cover the biggest prize for that bet right now. "
-            "Try a smaller bet, or wait until other hands have finished."
-        )
-
-
-# ---------- Deal ----------
-
-
-def _playable_wager(instance, wager_evr):
-    try:
-        wager = _normalize_positive_amount(
-            instance.entry_fee_evr if wager_evr is None else wager_evr,
-            field_label="Your bet",
-            decimal_places=8,
-        )
-    except InvalidOperation as exc:
-        raise ValueError("Your bet is too large.") from exc
-    if wager < instance.entry_fee_evr:
-        raise ValueError(f"The smallest bet at this table is {instance.entry_fee_evr.normalize():f} EVR.")
-    maximum = dec_poker_maximum_wager(instance)
-    if wager > maximum:
-        raise ValueError(f"The biggest bet at this table is {maximum.normalize():f} EVR.")
-    return wager
-
-
 def open_hand_for(player, instance):
     """The player's hand that still needs a choice, or None."""
     return DecPokerHand.objects.filter(
@@ -234,158 +184,6 @@ def open_hand_for(player, instance):
         game_instance=instance,
         settlement_status=DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE,
     ).select_related("game_instance").first()
-
-
-def deal_dec_poker_hand(player, instance, wager_evr=None, client_seed=None, idempotency_key=None):
-    """Take the bet and deal. Returns a hand that awaits the player's choice."""
-    if instance.reconciliation_status == DecPokerGameInstance.RECONCILIATION_STATUS_REJECTED:
-        raise ValueError("This game instance was rejected during channel reconciliation.")
-    if not instance.is_active or instance.status != DecPokerGameInstance.STATUS_ACTIVE:
-        raise ValueError("This game instance is not active.")
-    if not instance.profile_tag_asset_name or not instance.profile_tag_txid:
-        raise ValueError("This game instance is missing a verified RIP10 vault profile and cannot accept play.")
-
-    key = _normalize_dec_poker_idempotency_key(idempotency_key)
-    existing = DecPokerHand.objects.filter(game_instance=instance, player=player, idempotency_key=key).first()
-    if existing is not None:
-        if existing.settlement_status in (
-            DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE,
-            DecPokerHand.SETTLEMENT_STATUS_SETTLING,
-            DecPokerHand.SETTLEMENT_STATUS_SETTLED,
-        ):
-            return existing
-        raise ValueError(
-            "This wager request already exists and requires settlement reconciliation before it can be retried."
-        )
-
-    wager = _playable_wager(instance, wager_evr)
-    normalized_client_seed = _normalize_client_seed(client_seed)
-    network_mode = _normalize_network_mode(instance.network_mode)
-    if network_mode != get_current_network_mode():
-        raise ValueError("This table is on the other network, so nobody can deal here now.")
-    channel_policy = _active_dec_policy(network_mode, required_stages=DEC_REQUIRED_STAGES)
-    if channel_policy is None:
-        raise ValueError("A verified shared DEC messaging channel is required before playing.")
-    if isinstance(channel_policy, MessageChannelPolicy) and instance.channel_policy_id != channel_policy.id:
-        instance.channel_policy = channel_policy
-        instance.save(update_fields=["channel_policy", "updated_at"])
-
-    finish_waiting_hands(instance)
-    if DecPokerHand.objects.filter(game_instance=instance, player=player).exclude(server_seed_secret="").exists():
-        raise ValueError(OPEN_HAND_MESSAGE)
-    # The bet, the prize and two public records of the hand.
-    _require_player_evr(instance, player, wager, transactions=4)
-    reservation = check_spend(player, wager)
-    try:
-        hand, wager_parts = _record_new_hand(player, instance, wager, normalized_client_seed, key)
-    finally:
-        # From here on the recorded hand is what counts against the player's limit.
-        release_spend(reservation)
-    return _pay_for_deal(hand, wager_parts)
-
-
-def _record_new_hand(player, instance, wager, client_seed, key):
-    """Reserve the prize, claim the table and deal from its seed. Nothing is paid yet."""
-    with using_network_mode(instance.network_mode):
-        # The table closes only when it can't even cover the smallest bet.
-        balance = _pause_instance_for_insufficient_reward_reserve(
-            instance, _largest_prize(instance, instance.entry_fee_evr),
-        )
-    _require_free_reserve(instance, balance, wager)
-
-    instance = _claim_dec_poker_hand_slot(instance)
-    payout_policy = ensure_dec_poker_payout_policy(instance)
-    _ensure_instance_fairness_material(instance)
-    _outputs, wager_parts = _wager_split(instance, wager)
-
-    server_seed = str(instance.active_server_seed_secret)
-    nonce = int(instance.next_hand_nonce or 1)
-    opening_cards = dec_rules.opening_cards(server_seed, client_seed, nonce)
-    try:
-        with transaction.atomic():
-            # This seed belongs to this hand from now on, whatever happens to the payment.
-            next_seed = _new_server_seed()
-            instance.active_server_seed_secret = next_seed
-            instance.active_server_seed_hash = _sha256_hex(next_seed)
-            instance.next_hand_nonce = nonce + 1
-            instance.save(update_fields=[
-                "active_server_seed_secret", "active_server_seed_hash", "next_hand_nonce", "updated_at",
-            ])
-            _require_free_reserve(instance, balance, wager)
-            hand = DecPokerHand.objects.create(
-                game_instance=instance,
-                player=player,
-                payout_policy=payout_policy,
-                payout_policy_version=payout_policy.version,
-                payout_policy_hash=payout_policy.policy_hash,
-                payout_policy_snapshot=_payout_policy_snapshot(payout_policy),
-                idempotency_key=key,
-                settlement_status=DecPokerHand.SETTLEMENT_STATUS_ACCEPTED,
-                wager_evr=wager,
-                opening_wager_evr=wager,
-                reserved_reward=_largest_prize(instance, wager),
-                dealt_cards=opening_cards,
-                player_cards=opening_cards,
-                outcome_detail={
-                    "rule_version": dec_rules.RULE_VERSION_2,
-                    "house_rule": payout_policy.house_rule,
-                },
-                client_seed=client_seed,
-                server_seed_hash=_sha256_hex(server_seed),
-                server_seed_secret=server_seed,
-                fairness_nonce=nonce,
-                fairness_digest=_sha256_hex(f"{server_seed}:{client_seed}:{nonce}"),
-                last_step_at=timezone.now(),
-            )
-            _append_dec_poker_ledger_entry(
-                hand, payout_policy, DecPokerPayoutLedgerEntry.EVENT_WAGER_ACCEPTED,
-                currency="EVR", stake_amount=wager, event_data=wager_parts,
-            )
-    except IntegrityError as exc:
-        raise ValueError(OPEN_HAND_MESSAGE) from exc
-    return hand, wager_parts
-
-
-def _pay_for_deal(hand, wager_parts):
-    """Pay the bet of a hand that was just recorded, and let the player choose."""
-    player, wager = hand.player, hand.wager_evr
-    instance, payout_policy = hand.game_instance, hand.payout_policy
-    try:
-        txid = _pay_wager(instance, player, wager)
-    except BroadcastUncertain as exc:
-        hand.spend_txid = exc.txid
-        _hold_for_a_person(hand, f"The outcome of the bet payment is unknown: {exc}")
-        raise ValueError(
-            "We couldn't confirm whether your bet was paid, so this hand is on hold. "
-            "It won't be paid again automatically."
-        ) from exc
-    except Exception as exc:
-        _reveal(hand, dec_rules.CHOICE_STAND)
-        hand.reward_amount = Decimal("0")
-        hand.reserved_reward = Decimal("0")
-        hand.settlement_status = DecPokerHand.SETTLEMENT_STATUS_FAILED
-        hand.settlement_error = str(exc)
-        hand.save()
-        raise ValueError(f"Your bet was not paid, so no hand was played. {exc}") from exc
-
-    now = timezone.now()
-    hand.spend_txid = txid
-    hand.settlement_status = DecPokerHand.SETTLEMENT_STATUS_AWAITING_CHOICE
-    hand.last_step_at = now
-    hand.choose_by = now + timedelta(seconds=DEC_CHOICE_SECONDS)
-    hand.save(update_fields=["spend_txid", "settlement_status", "last_step_at", "choose_by"])
-    try:
-        _append_dec_poker_ledger_entry(
-            hand, payout_policy, DecPokerPayoutLedgerEntry.EVENT_WAGER_SPEND_SETTLED,
-            currency="EVR", stake_amount=wager, balance_delta=-wager, external_txid=txid,
-            event_data=wager_parts,
-        )
-    except Exception as exc:
-        _hold_for_a_person(hand, f"The bet was paid but could not be recorded: {exc}")
-        raise ValueError(
-            "Your bet was paid, but the hand could not be recorded. It is on hold until someone has checked it."
-        ) from exc
-    return hand
 
 
 # ---------- Choose ----------

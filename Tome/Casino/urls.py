@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from django.http import HttpResponsePermanentRedirect
 from django.urls import path
+from django.views.generic import RedirectView
 
 from Listings import dec_views
 
@@ -22,7 +23,9 @@ def moved_to(prefix):
 urlpatterns = [
     path('', dec_views.dec_poker_lobby, name='dec_poker_lobby'),
     path('admin/', dec_views.dec_poker_admin, name='dec_poker_admin'),
-    path('dealer/practice/', dec_views.dec_poker_practice, name='dec_poker_practice'),
+    # The dealer game ended, and its practice table with it. Old links still lead somewhere.
+    path('dealer/practice/', RedirectView.as_view(pattern_name='dec_poker_lobby'), name='dec_poker_practice'),
+    path('dealer/hands/', dec_views.dec_poker_hands, name='dec_poker_hands'),
     path('dealer/<int:instance_id>/', dec_views.dec_poker_instance, name='dec_poker_instance'),
     path('dealer/verify/<int:hand_id>/', dec_views.dec_poker_hand_verify, name='dec_poker_hand_verify'),
     path('age/', age.age, name='arcade_age'),

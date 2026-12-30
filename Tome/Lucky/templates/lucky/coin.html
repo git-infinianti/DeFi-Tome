@@ -1,0 +1,118 @@
+{% extends "site/base.html" %}
+{% load static site_tags lightning_tags quibloom_tags %}
+{% block title %}How chips work at {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky money">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+        <h1>How chips work</h1>
+        <p class="lead">The chips here are called {{ coin }}. They are a coin on Evrmore, a public network that anyone can read, so you can keep them in your own wallet.</p>
+    </div></div>
+    {% include "lucky/_floor_bar.html" %}
+
+    <dl class="money-stats">
+        <div><dt>In the bank</dt><dd>{{ bank|amount }}</dd></div>
+        {% if has_chip_pools %}<div><dt>In slot machines</dt><dd>{{ in_chip_pools|amount }}</dd></div>{% endif %}
+        <div><dt>At players' seats</dt><dd>{{ players|amount }}</dd></div>
+        {% if jackpot %}<div><dt>Jackpot, in {% evr %}</dt><dd>{{ jackpot.evr|amount }}</dd></div>{% endif %}
+    </dl>
+
+    <section class="lucky-card">
+        <h2>Where chips go</h2>
+        <ol class="money-loop">
+            <li><img class="lucky-sprite" src="{% static 'lucky/sprites/chip.png' %}" alt="" width="48" height="48"><div><strong>You get chips</strong>
+                <p>{% if house.sells_chips %}The bank sells them for {{ rules.chip_price|amount }} {% evr %} each. You can also bring {{ coin }} from your wallet, for example from another player.{% else %}You bring {{ coin }} from your wallet to your seat.{% endif %}</p></div></li>
+            <li><img class="lucky-sprite" src="{% static 'lucky/sprites/seven.png' %}" alt="" width="48" height="48"><div><strong>You bet them</strong>
+                <p>One balance is good for every game. Bets on slot machines go to that machine, all others to the bank.</p></div></li>
+            <li><img class="lucky-sprite" src="{% static 'lucky/sprites/gem.png' %}" alt="" width="48" height="48"><div><strong>Wins come back to you</strong>
+                <p>From the same place that the bets go to. {% if has_other_pools %}Some machines pay another coin instead of chips. {% endif %}Over time every game pays back less than was bet, and that is what the casino keeps. <a href="{% url 'lucky_odds' house.pk %}">See the odds</a></p></div></li>
+            <li><img class="lucky-sprite" src="{% static 'lucky/sprites/lantern.png' %}" alt="" width="48" height="48"><div><strong>You move them out whenever you like</strong>
+                <p>To your wallet, with a proof of every round that you played. There you can keep them, bring them back or sell them to other people.</p></div></li>
+        </ol>
+    </section>
+
+    {% if house.sells_chips %}
+    <section class="lucky-card">
+        <h2>What happens to the {% evr %} you pay</h2>
+        <p>20% goes to the admins of this site, in equal parts and in the same payment. 80% goes into the jackpot, which only players can win. The casino never buys chips back and promises no value. Whether you can sell them, and for how much, depends on other people.</p>
+    </section>
+    {% endif %}
+
+    {% if jackpot %}
+    {% include "lucky/_money_jackpot.html" %}
+    <section class="lucky-card">
+        <h2>The rules of the jackpot</h2>
+        <ul>
+            <li>One spin wins all that is in it at that moment. Then it starts again from what is paid for chips after that.</li>
+            <li>The same secret and word that decide the reels decide the jackpot too, in a draw of its own. So every proof shows that it was won in the right spin.</li>
+            <li>It is the only prize in {% evr %}. It waits for the winner at the cashier, until they move it to their wallet.</li>
+            <li>All {% evr %} in it is at one address that anyone can look up, together with jackpots that were won and not moved yet: <code>{{ jackpot.address }}</code></li>
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if pools %}
+    <section class="lucky-card">
+        <h2>The slot machines and their pools</h2>
+        <p>Each machine pays its prizes from a pool of its own.</p>
+        <div class="lucky-table" role="region" aria-label="Pools of the slot machines" tabindex="0"><table>
+            <thead><tr><th scope="col">Machine</th><th scope="col" class="is-number">In its pool</th><th scope="col" class="is-number">At the start</th></tr></thead>
+            <tbody>{% for row in pools %}<tr>
+                <td><a href="{% url 'lucky_odds' house.pk %}#machine-{{ row.machine.pk }}">{{ row.machine.title }}</a>{% if row.machine.status == 'closed' %}<br><small>Closed until it's refilled</small>{% elif row.machine.status == 'paused' %}<br><small>Paused</small>{% endif %}</td>
+                <td class="is-number">{{ row.pool|amount }} {{ row.machine.coin_name }}</td><td class="is-number">{{ row.target|amount }}</td>
+            </tr>{% endfor %}</tbody>
+        </table></div>
+        <h3>How they are refilled</h3>
+        <ul>
+            {% if has_chip_pools %}<li>Machines that pay {{ coin }} keep the bets, so their pools grow over time. What is above {{ full }}% of the start goes to the bank. Below {{ low }}% the bank helps, with at most {{ most_a_day }} times the start a day and one {{ part_of_bank }}th of the bank at once.</li>{% endif %}
+            {% for row in pools %}{% if not row.machine.pays_chips %}<li><strong>{{ row.machine.title }}</strong> pays {{ row.machine.coin_name }}. While its pool isn't full, the chips bet on it are {% if row.swaps %}<a href="{% url 'swap' %}?pool={{ row.swaps.pk }}">swapped</a> for more {{ row.machine.coin_name }}, a little at a time, at most {{ trades_a_day }} times a day, and only at a fair price{% else %}used to buy {{ row.machine.coin_name }} from players at the <a href="{% url 'lucky_cashier' house.pk %}#counter">counter</a>{% endif %}.{% if row.waiting %} {{ row.waiting|amount }} {{ coin }} are set aside for that now.{% endif %}{% if row.for_sale %} {{ row.for_sale|amount }} {{ row.machine.coin_name }} of its pool are for sale at the counter.{% endif %}</li>{% endif %}{% endfor %}
+        </ul>
+        <p class="lucky-note">No coins are ever made to fill a pool.</p>
+    </section>
+    {% endif %}
+
+    <div class="money-halves">
+        <section class="lucky-card">
+            <h2>When something runs low</h2>
+            <ul>
+                <li><strong>A slot machine</strong> closes by itself when its pool can't pay its biggest win any more. It opens again when it's refilled, which can take a while, or may not happen at all.</li>
+                <li><strong>The bank</strong> takes lower bets, so that one round can never win more than {{ rules.risk_percent|amount }}% of it. When it can't take the smallest bet, those games wait.{% if house.sells_chips %} It then has fewer chips to sell, too.{% endif %}</li>
+                <li><strong>Your chips</strong> are never part of the bank or of a pool. What is at your seat stays there, and you can move it out even while the casino is paused.</li>
+            </ul>
+        </section>
+        <section class="lucky-card">
+            <h2>How many there are</h2>
+            {% if is_new_coin %}<p>All {{ coin }} started in the bank of this casino, and no more can ever be made. {% if not can_withdraw %}Nobody can take the bank out. It is there to pay players and to sell chips.{% endif %}</p>
+            {% else %}<p>{{ coin }} existed before this casino. The network shows how many there are and whether more can be made.{% if can_withdraw %} The admins can take what is in the bank out again, but only while the casino is paused, and never what belongs to players.{% endif %}</p>{% endif %}
+            {% if house.garden %}<p>It is also the coin of <a href="{% url 'quibloom' house.garden.pk %}">{{ house.garden.title }}</a>, a game about looking after a quib. What you earn there you can bet here, and what you win here you can spend there. <a href="{% url 'quibloom_coin' house.garden.pk %}">How it works in that game</a></p>{% endif %}
+            <p><a href="{% url 'explorer_asset_detail' house.coin %}?network={{ house.network_mode }}">Look up {{ house.coin }}</a></p>
+            <p class="lucky-note">All coins that this casino holds, yours too, are at one address: <code>{{ house.pot.address }}</code></p>
+        </section>
+    </div>
+
+    <section class="lucky-card is-bloom">
+        <h2>What you risk</h2>
+        <ul>
+            <li>This is gambling. The longer you play, the more likely you are to lose, and you can lose everything you bring.</li>
+            {% if house.network_mode == 'mainnet' %}<li>This is the main network. The EVR you pay is real money, and what you pay does not come back.</li>{% else %}<li>This is a test network. Nothing here has money value.</li>{% endif %}
+            <li>{{ coin }} can become worth less, or nothing at all. Nobody has to buy it from you.</li>
+            <li>This site keeps the keys to the casino and to your wallet, so you trust whoever runs it.</li>
+            <li>A proof shows that rounds were played by the rules. It can't show that the site picked its secrets by chance.</li>
+            <li>Moving chips in or out has a network fee, which you pay in {% evr %} from your wallet. Playing has none.</li>
+        </ul>
+        <div class="lucky-actions"><a class="btn" href="{% url 'casino_stats' %}">Set a limit or take a break</a></div>
+    </section>
+
+    <section class="lucky-card">
+        <h2>Outside the casino</h2>
+        <p>With {{ coin }} in your wallet you can:</p>
+        <div class="lucky-actions">
+            {% if pool %}<a class="btn" href="{% url 'swap' %}?pool={{ pool.pk }}">Swap it</a>{% endif %}
+            <a class="btn" href="{% url 'create_listing' %}?asset={{ house.coin|urlencode:'' }}">Offer it for sale</a>
+            <a class="btn" href="{% url 'send_funds' %}">Send it to a friend</a>
+        </div>
+        {% bitcoin_trade house.coin %}
+    </section>
+</div>
+{% endblock %}

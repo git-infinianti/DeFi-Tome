@@ -1,0 +1,12 @@
+{% load static site_tags %}
+{# Slot machines with their pools. Needs machines: from manage._described(). #}
+<ul class="lucky-machines">{% for one in machines %}
+    <li>
+        <span class="lucky-reels" aria-hidden="true">{% for sprite in one.sprites %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="32" height="32">{% endfor %}</span>
+        <div>
+            <h3><a href="{% url 'lucky_manage_machine' one.machine.pk %}">{{ one.machine.title }}</a></h3>
+            <p class="lucky-note">{{ one.game.name }}. Pays {{ one.machine.coin_name }}. <span class="lucky-state{% if one.is_open %} is-open{% elif one.machine.ran_empty %} is-empty{% endif %}">{{ one.status }}</span></p>
+            <p class="lucky-pool"><span>{{ one.pool|amount }} {{ one.machine.coin_name }}</span><progress max="100" value="{{ one.filled }}" aria-label="How full the pool is">{{ one.filled }}%</progress></p>
+        </div>
+    </li>
+{% endfor %}</ul>

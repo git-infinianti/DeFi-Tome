@@ -1,0 +1,92 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}The daily wheel at {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-daily.css' %}"><script src="{% static 'js/lucky-daily.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="container lucky daily">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+        <h1>The daily wheel</h1>
+        <p class="lead">One spin a day for every player. It costs nothing, and the prizes are real.</p>
+    </div>{% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'lucky_manage_daily' house.pk %}">Set up the wheel</a></div>{% endif %}</div>
+    {% include "lucky/_floor_bar.html" %}
+
+    <div class="lucky-table-top">
+        <section class="lucky-play" aria-label="The wheel" data-daily data-spin="{% url 'lucky_daily_spin' house.pk %}" data-seen="{{ seen }}" data-csrf="{{ csrf_token }}">
+            <div class="lucky-stage daily-stage">{% include "lucky/_daily_wheel.html" with label="The daily wheel. Its prizes and odds are in the table on this page." %}</div>
+            <div class="daily-below">
+                <div data-daily-result aria-live="polite" tabindex="-1">{% if today %}{% include "lucky/_daily_result.html" %}{% endif %}</div>
+                <p class="lucky-note is-warning" data-daily-problem role="alert" hidden></p>
+                {% if can_spin %}
+                <button type="button" class="btn-primary lucky-go" data-daily-go>Spin the wheel</button>
+                <noscript><p class="lucky-note is-warning">Turn on JavaScript in your browser to spin the wheel.</p></noscript>
+                {% elif not today %}
+                <div class="daily-wait">
+                    <p>{{ closed|default:obstacle.text }}</p>
+                    {% if not closed and obstacle.url %}<a class="btn btn-primary" href="{{ obstacle.url }}">{{ obstacle.label }}</a>{% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <div class="lucky-side">
+            <section class="lucky-card">
+                <h2>What you can win</h2>
+                {% if rows %}
+                <p>These are the odds as they are now. Each place on the wheel is as wide as it is likely.</p>
+                <table class="daily-odds"><thead><tr><th scope="col">Prize</th><th scope="col">Chance</th></tr></thead><tbody>{% for row in rows %}
+                    <tr><td><span class="daily-prize"><svg class="daily-swatch" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{ row.tone }}"/></svg><img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ row.place.sprite }}.png" alt="" width="32" height="32"><span>{{ row.words }}{% if row.place.is_single %}<small>Only one, so it leaves the wheel when it's won</small>{% endif %}</span></span></td><td>{% for part in row.odds %}<span>{{ part }}</span>{% endfor %}</td></tr>{% endfor %}
+                </tbody></table>
+                {% else %}<p>There is nothing on the wheel at the moment.</p>{% endif %}
+            </section>
+            <section class="lucky-card">
+                <h2>Who can spin</h2>
+                <ul class="daily-rules">
+                    <li>Everyone who is 18 or older, once a day. A new day starts at 00:00 UTC<span data-your-time="{{ next|date:'c' }}"></span>.</li>
+                    <li>Your account has to be {{ new_days }} days old, with a confirmed email address. That keeps one person from spinning with many accounts.</li>
+                    <li>All players together have {{ wheel.spins_a_day|amount }} spins a day. {{ spins_left|amount }} {% if spins_left == 1 %}is{% else %}are{% endif %} left today.</li>
+                    <li>You don't have to buy or bet anything, before or after.</li>
+                </ul>
+            </section>
+        </div>
+    </div>
+
+    {% if user.is_authenticated %}
+    <section class="lucky-card" id="checks">
+        <h2>How you can tell it's fair</h2>
+        <p>The site picked a secret before you spin, and shows its fingerprint here. You add a word. The two together decide where the wheel stops, so neither side can choose the result. Later the secret is shown, and every spin can be worked out again.</p>
+        {% if book %}
+        <dl class="lucky-fair"><div><dt>Fingerprint of the secret</dt><dd><code>{{ book.commitment }}</code></dd></div></dl>
+        <label for="daily-word">Your word</label>
+        <input type="text" id="daily-word" class="daily-word" maxlength="64" autocomplete="off" value="{{ book.word }}"{% if book.word %} readonly{% endif %} aria-describedby="daily-word-note">
+        <p class="lucky-note" id="daily-word-note">{% if book.word %}It's fixed until the secret is shown. After that you can choose a new one.{% else %}Change it to anything you like. It's fixed from your next spin or bet on.{% endif %}</p>
+        {% endif %}
+        {% if can_reveal %}<form method="post" action="{% url 'lucky_daily_reveal' house.pk %}">{% csrf_token %}<button type="submit" class="btn">Show the secret and check my spins</button></form>{% endif %}
+
+        {% if past %}
+        <h3>Your last spins</h3>
+        <ul class="daily-past">{% for one in past %}
+            <li>
+                <p><strong>{{ one.day|date:"F j, Y" }}:</strong> {{ one.words }}.
+                {% if one.is_right is None %}The secret comes later, when you cash out or ask for it above.
+                {% elif one.is_right %}<span class="lucky-check"><strong>Checked.</strong> The site just worked it out again, and it came out the same.</span>
+                {% else %}<span class="daily-wrong">This spin comes out differently when it is worked out again. Please tell the site admin.</span>{% endif %}</p>
+                {% if one.is_right is not None %}
+                <details><summary>See what decided it</summary>
+                    <dl class="lucky-fair">
+                        <div><dt>Secret</dt><dd><code>{{ one.spin.book.secret }}</code></dd></div>
+                        <div><dt>Your word</dt><dd><code>{{ one.spin.book.word }}</code></dd></div>
+                        <div><dt>Fingerprint, shown before the spin</dt><dd><code>{{ one.spin.book.commitment }}</code></dd></div>
+                        <div><dt>Day, counted from January 1, 1970</dt><dd>{{ one.spin.day }}</dd></div>
+                    </dl>
+                    <p>The wheel as it was, in the order in which the draw counts it:</p>
+                    <ol class="daily-was">{% for row in one.rows %}<li{% if row.is_hit %} class="is-hit"{% endif %}>{{ row.words }}, weight {{ row.weight }}{% if row.is_hit %}. It stopped here{% endif %}</li>{% endfor %}</ol>
+                </details>
+                {% endif %}
+            </li>{% endfor %}
+        </ul>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

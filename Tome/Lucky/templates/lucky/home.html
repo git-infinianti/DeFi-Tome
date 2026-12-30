@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags lucky_quibs %}
 {% block title %}{{ house.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
 {% block content %}
@@ -30,6 +30,8 @@
         <div class="lucky-actions"><a class="btn btn-primary" href="{% url 'lucky_cashier' house.pk %}">Go to the cashier</a></div>
     </section>
     {% endif %}
+
+    {% if not is_setting_up %}{% lucky_quib house user %}{% endif %}
 
     {% include "lucky/_floor_cabinets.html" %}
 

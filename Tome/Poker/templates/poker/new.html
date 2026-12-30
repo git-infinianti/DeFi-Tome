@@ -1,7 +1,7 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static %}
 
-{% block title %}Open a poker table{% endblock %}
+{% block title %}Open a free table{% endblock %}
 
 {% block head %}<link rel="stylesheet" href="{% static 'css/poker-table.css' %}">{% endblock %}
 
@@ -9,8 +9,8 @@
 <div class="wrap">
     <div class="page-head">
         <div>
-            <h1>Open a poker table</h1>
-            <p class="lead">Play Texas Hold'em against people you invite. Everyone starts with 1,000 table chips, and the last person with chips wins.</p>
+            <h1>Open a free table</h1>
+            <p class="lead">Play Texas Hold'em with friends, without stakes. Everyone starts with 1,000 table chips, and the last person with chips wins. The table chips are worth nothing, and there is no prize.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}">Back to the arcade</a></div>
     </div>
@@ -19,12 +19,6 @@
         {% csrf_token %}
         <label>Table name
             <input type="text" name="name" maxlength="60" value="{{ chosen.name }}" placeholder="{{ request.user.username }}'s table" autocomplete="off">
-        </label>
-        <label>Entry for each player
-            <select name="entry_evr">
-                {% for entry in entry_choices %}<option value="{{ entry }}"{% if entry == chosen.entry_evr %} selected{% endif %}>{% if entry %}{{ entry|amount }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR{% else %}Free{% endif %}</option>{% endfor %}
-            </select>
-            <small>The winner gets every entry, less the network fee. The site takes nothing. Free tables have no prize.</small>
         </label>
         <div class="form-pair">
             <label>Seats

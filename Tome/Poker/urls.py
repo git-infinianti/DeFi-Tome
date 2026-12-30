@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('new/', views.new_table, name='poker_new'),
+    path('new/casino/<int:house_id>/', views.new_house_table, name='poker_new_house'),
     path('<int:table_id>/', views.table, name='poker_table'),
     path('<int:table_id>/state/', views.state, name='poker_state'),
     path('<int:table_id>/join/', views.join, name='poker_join'),

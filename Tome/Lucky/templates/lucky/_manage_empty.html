@@ -1,0 +1,8 @@
+{# Which machines closed by themselves. Needs empty: from manage.ran_empty(). #}
+{% if empty %}
+<div class="lucky-note is-warning" role="status">
+    <strong>{% if empty|length == 1 %}A slot machine ran empty{% else %}{{ empty|length }} slot machines ran empty{% endif %}</strong>
+    <p>It closes by itself when it can't pay its biggest win, and opens again once it's refilled.</p>
+    <ul class="lucky-lines">{% for one in empty %}<li><a href="{% url 'lucky_manage_machine' one.pk %}">{{ one.title }}</a> in {{ one.house.title }}, which pays {{ one.coin_name }}</li>{% endfor %}</ul>
+</div>
+{% endif %}

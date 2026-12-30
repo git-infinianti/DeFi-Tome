@@ -1,5 +1,9 @@
+"""The arcade lobby, and what is left of the retired dealer game.
+
+The dealer game deals no new hands. What stays: open hands can be finished, past hands can be
+read and checked, and an admin can send back what is left in a table's vault.
+"""
 import logging
-import secrets
 from decimal import Decimal
 
 from django.contrib import messages
@@ -9,113 +13,47 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from Settings.access import FEATURE_DEC_GAME_INSTANCE, user_has_feature_access
 from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
-from Tome.rpc_client import get_current_network_mode, using_network_mode
+from Casino.age import adults_only
 from Poker.services import lobby_context
+from Practice.chain import PracticeError
+from Practice.page import announce, attempt
+from Quibloom.models import Garden
+from Tome.rpc_client import get_current_network_mode, using_network_mode
 from User.password_check import password_required
 
-from . import practice
-from Quibloom.models import Garden
+from .dec_closing import leftovers, returns_of, send_back
 from .dec_display import (
-    BEST_PLAY_TIP,
-    best_play_tip,
     bonus_rows,
     choice_felt,
-    dec_poker_win_percent,
+    closed_felt,
     describe_dec_poker_hand,
-    describe_practice_hand,
     finished_hands,
     parse_choice,
-    practice_advice,
     result_felt,
     table_result_hands,
-    waiting_felt,
 )
-from .dec_rules import best_play_report
-from .dec_hands import choose_dec_poker_hand, deal_dec_poker_hand, finish_waiting_hands, open_hand_for
+from .dec_hands import choose_dec_poker_hand, finish_waiting_hands, open_hand_for
 from .dec_service import (
     DEC_CHANNEL_ALLOWED_STAGES,
     DEC_CHANNEL_KEY,
-    DEC_DEFAULT_HAND_COOLDOWN_SECONDS,
     HandStillOpen,
-    create_dec_poker_valuation_bid,
-    create_dec_poker_instance,
-    dec_poker_hand_cooldown_remaining_seconds,
     dec_poker_house_rule_label,
     dec_poker_maximum_wager,
     ensure_dec_poker_payout_policy,
     ensure_shared_dec_channel,
-    preview_dec_poker_instance_plan,
-    publish_dec_poker_market_valuation,
-    resume_dec_poker_instance,
-    update_dec_instance_admin,
-    verify_dec_poker_hand,
     verify_dec_poker_audit_authority,
+    verify_dec_poker_hand,
     verify_dec_poker_payout_ledger,
 )
-from .models import (
-    DecPokerAuditAuthority,
-    DecPokerGameInstance,
-    DecPokerHand,
-    DecPokerMarketValuation,
-    DecPokerValuationBid,
-    PracticeHand,
-    TradingPair,
-)
+from .models import DecPokerAuditAuthority, DecPokerGameInstance, DecPokerHand
 
 
 logger = logging.getLogger(__name__)
 
-DEC_REWARD_SUPPLY_CHOICES = (
-    "1000",
-    "5000",
-    "10000",
-    "25000",
-)
-DEC_REWARD_UNIT_CHOICES = tuple(range(0, 9))
-DEC_ENTRY_FEE_CHOICES = (
-    "0.10",
-    "0.25",
-    "0.50",
-    "1.00",
-    "5.00",
-)
-DEC_REWARD_PER_WIN_CHOICES = (
-    "1",
-    "5",
-    "10",
-    "25",
-    "100",
-)
-DEC_TREASURY_SPLIT_CHOICES = (
-    (0, "0% treasury / 100% vault"),
-    (2500, "25% treasury / 75% vault"),
-    (5000, "50% treasury / 50% vault"),
-    (7500, "75% treasury / 25% vault"),
-    (10000, "100% treasury / 0% vault"),
-)
-DEC_INSTANCE_ADMIN_STATUS_CHOICES = (
-    (DecPokerGameInstance.STATUS_PAUSED, "Paused"),
-    (DecPokerGameInstance.STATUS_RETIRED, "Retired"),
-)
-DEC_HAND_COOLDOWN_CHOICES = (
-    (30, "30 seconds"),
-    (60, "1 minute"),
-    (120, "2 minutes"),
-    (180, "3 minutes"),
-    (300, "5 minutes"),
-    (600, "10 minutes"),
-    (900, "15 minutes"),
-    (1800, "30 minutes"),
-    (3600, "60 minutes"),
-)
-
-
-def _can_instance_games(user):
-    return user.is_staff or user.is_superuser or user_has_feature_access(user, FEATURE_DEC_GAME_INSTANCE)
+PAST_HANDS_SHOWN = 50
 
 
 def _can_manage_dec_admin(user):
@@ -144,29 +82,6 @@ def _shared_dec_channel_health(network_mode):
     }
 
 
-def _dec_creation_choices(channel_health, user):
-    active_policy = channel_health.get("active_policy")
-    channel_options = []
-    if active_policy is not None and channel_health.get("is_healthy"):
-        channel_options.append({
-            "asset_name": active_policy.channel_name,
-            "label": active_policy.channel_name,
-        })
-    with using_network_mode(get_current_network_mode()):
-        return {
-            "channel_options": channel_options,
-            "owned_admin_assets": get_owned_admin_assets(user, network_mode=get_current_network_mode()),
-            "reward_supply_choices": DEC_REWARD_SUPPLY_CHOICES,
-            "reward_unit_choices": DEC_REWARD_UNIT_CHOICES,
-            "entry_fee_choices": DEC_ENTRY_FEE_CHOICES,
-            "reward_per_win_choices": DEC_REWARD_PER_WIN_CHOICES,
-            "treasury_split_choices": DEC_TREASURY_SPLIT_CHOICES,
-            "status_choices": DEC_INSTANCE_ADMIN_STATUS_CHOICES,
-            "hand_cooldown_choices": DEC_HAND_COOLDOWN_CHOICES,
-            "default_hand_cooldown_seconds": DEC_DEFAULT_HAND_COOLDOWN_SECONDS,
-        }
-
-
 def _audit_authority_context(network_mode):
     authority = DecPokerAuditAuthority.objects.filter(
         network_mode=network_mode,
@@ -175,39 +90,6 @@ def _audit_authority_context(network_mode):
         "audit_authority": authority,
         "audit_authority_accounts": get_user_model().objects.order_by("username"),
     }
-
-
-def _attach_dec_valuation_context(instances):
-    instance_list = list(instances)
-    instance_ids = [instance.pk for instance in instance_list]
-    pair_by_key = {
-        pair.pair_key: pair
-        for pair in TradingPair.objects.filter(
-            network_mode=get_current_network_mode(),
-            pair_key__in=[
-                TradingPair.build_pair_key(instance.reward_asset_name, "EVR")
-                for instance in instance_list
-            ],
-        )
-    }
-    latest_valuations = {}
-    for valuation in DecPokerMarketValuation.objects.filter(
-        game_instance_id__in=instance_ids,
-    ).select_related("trading_pair").order_by("game_instance_id", "-created_at"):
-        latest_valuations.setdefault(valuation.game_instance_id, valuation)
-    latest_bids = {}
-    for bid in DecPokerValuationBid.objects.filter(
-        game_instance_id__in=instance_ids,
-    ).select_related("limit_order", "trading_pair").order_by("game_instance_id", "-created_at"):
-        latest_bids.setdefault(bid.game_instance_id, bid)
-
-    for instance in instance_list:
-        instance.valuation_pair = pair_by_key.get(
-            TradingPair.build_pair_key(instance.reward_asset_name, "EVR")
-        )
-        instance.latest_market_valuation = latest_valuations.get(instance.pk)
-        instance.latest_valuation_bid = latest_bids.get(instance.pk)
-    return instance_list
 
 
 def _payout_policy_display(policy):
@@ -234,17 +116,8 @@ def _payout_policy_display(policy):
     }
 
 
-def _dec_poker_idempotency_key(request, instance):
-    session_key = f"dec_poker_hand_idempotency_{instance.pk}"
-    idempotency_key = str(request.session.get(session_key) or "").strip()
-    if not idempotency_key:
-        idempotency_key = secrets.token_urlsafe(24)
-        request.session[session_key] = idempotency_key
-    return session_key, idempotency_key
-
-
 def _remember_stage(request, table_key, hand, stage):
-    """Let the next page view play the deal or the reveal, once."""
+    """Let the next page view play the reveal, once."""
     request.session[f"dec_poker_stage_{table_key}"] = [hand.pk, stage]
 
 
@@ -259,38 +132,60 @@ def _amount(value):
 
 @login_required
 def dec_poker_lobby(request):
-    network_mode = get_current_network_mode()
-
-    instances = DecPokerGameInstance.objects.filter(
-        network_mode=network_mode,
-        is_active=True,
-    ).select_related("vault_profile__address", "channel_policy").order_by("-created_at")
-    recent_hands = finished_hands().filter(
-        game_instance__network_mode=network_mode,
-    ).select_related("game_instance", "player").order_by("-created_at")[:20]
-
-    instances = list(instances)
-    for instance in instances:
-        instance.win_percent = dec_poker_win_percent(instance)
-
-    context = {
-        "network_mode": network_mode,
-        "instances": instances,
-        "live_instance_count": len(instances),
-        "prize_coins": [instance.reward_asset_name for instance in instances],
+    past_hands = finished_hands().filter(game_instance__network_mode=get_current_network_mode())
+    return render(request, "listings/dec_poker_lobby.html", {
+        "has_past_hands": past_hands.exists(),
         "game_coins": list(Garden.objects.here().filter(status=Garden.STATUS_OPEN).values_list("coin", flat=True)),
-        "recent_hands": [describe_dec_poker_hand(hand) for hand in recent_hands],
-        "ace_of_spades": {"rank": "A", "suit": "S"},
-        "king_of_hearts": {"rank": "K", "suit": "H"},
         "queen_of_hearts": {"rank": "Q", "suit": "H"},
         "jack_of_clubs": {"rank": "J", "suit": "C"},
         "ten_of_diamonds": {"rank": "10", "suit": "D"},
-        "eight_of_diamonds": {"rank": "8", "suit": "D"},
-        "seven_of_clubs": {"rank": "7", "suit": "C"},
         "show_admin_link": _can_manage_dec_admin(request.user),
         **lobby_context(request.user),
-    }
-    return render(request, "listings/dec_poker_lobby.html", context)
+    })
+
+
+@login_required
+def dec_poker_hands(request):
+    """Past hands of the dealer game, for reading and checking."""
+    network = get_current_network_mode()
+    hands = finished_hands().filter(
+        game_instance__network_mode=network,
+    ).select_related("game_instance", "player").order_by("-created_at")
+    is_mine = request.GET.get("whose") == "mine"
+    if is_mine:
+        hands = hands.filter(player=request.user)
+    return render(request, "listings/dec_poker_hands.html", {
+        "hands": [describe_dec_poker_hand(hand) for hand in hands[:PAST_HANDS_SHOWN]],
+        "is_mine": is_mine,
+        "shown": PAST_HANDS_SHOWN,
+        "tables": DecPokerGameInstance.objects.filter(network_mode=network).order_by("title"),
+    })
+
+
+def _closing_rows(instances):
+    """Every table with what is left in its vault. The network may not answer, so one table never hides another."""
+    returned = returns_of(instances)
+    rows = []
+    for instance in instances:
+        row = {"table": instance, "returned": returned[instance.pk]}
+        try:
+            row["left"] = leftovers(instance)
+        except PracticeError as exc:
+            row["problem"] = str(exc)
+        rows.append(row)
+    return rows
+
+
+def _send_back(request, network_mode):
+    instance = get_object_or_404(
+        DecPokerGameInstance.objects.select_related("vault_profile__address", "vault_profile__wallet", "creator"),
+        pk=request.POST.get("instance_id"), network_mode=network_mode,
+    )
+    # A hand that ran out of time first gets its prize.
+    finish_waiting_hands(instance)
+    action = attempt(request, send_back, request.user, instance)
+    if action is not None:
+        announce(request, action, f"What was left at {instance.title} goes back to {instance.creator.username}.")
 
 
 @login_required
@@ -301,7 +196,6 @@ def dec_poker_admin(request):
         return redirect("dec_poker_lobby")
 
     network_mode = get_current_network_mode()
-    preview = None
 
     if request.method == "POST":
         action = str(request.POST.get("action") or "").strip().lower()
@@ -374,48 +268,8 @@ def dec_poker_admin(request):
                 messages.info(request, "DEC audit authority was suspended.")
             return redirect("dec_poker_admin")
 
-        if action == "create_valuation_bid":
-            instance = get_object_or_404(
-                DecPokerGameInstance,
-                pk=request.POST.get("instance_id"),
-                network_mode=network_mode,
-            )
-            try:
-                bid = create_dec_poker_valuation_bid(
-                    request.user,
-                    instance,
-                    price_evr_per_reward_asset=request.POST.get("price_evr_per_reward_asset"),
-                    reward_asset_quantity=request.POST.get("reward_asset_quantity"),
-                )
-                messages.success(
-                    request,
-                    (
-                        f"Posted post-only valuation bid {bid.limit_order_id}: "
-                        f"{bid.reward_asset_quantity} {instance.reward_asset_name} at "
-                        f"{bid.price_evr_per_reward_asset} EVR."
-                    ),
-                )
-            except Exception as exc:
-                messages.error(request, f"Unable to create DEC valuation bid: {exc}")
-            return redirect("dec_poker_admin")
-
-        if action == "publish_market_valuation":
-            instance = get_object_or_404(
-                DecPokerGameInstance,
-                pk=request.POST.get("instance_id"),
-                network_mode=network_mode,
-            )
-            try:
-                valuation, policy = publish_dec_poker_market_valuation(request.user, instance)
-                messages.success(
-                    request,
-                    (
-                        f"Published payout policy v{policy.version} from valuation "
-                        f"{valuation.valuation_hash[:12]} at {valuation.rtp_percent}% RTP."
-                    ),
-                )
-            except Exception as exc:
-                messages.error(request, f"Unable to publish DEC market valuation: {exc}")
+        if action == "send_back":
+            _send_back(request, network_mode)
             return redirect("dec_poker_admin")
 
         if action == "create_shared_channel":
@@ -455,133 +309,27 @@ def dec_poker_admin(request):
                 messages.error(request, f"Unable to create shared DEC channel: {exc}")
             return redirect("dec_poker_admin")
 
-        if action == "preview_instance":
-            try:
-                preview = preview_dec_poker_instance_plan(request.user, {
-                    "network_mode": network_mode,
-                    "title": request.POST.get("title"),
-                    "reward_asset_name": request.POST.get("reward_asset_name"),
-                    "reward_supply": request.POST.get("reward_supply"),
-                    "reward_per_win": request.POST.get("reward_per_win"),
-                    "entry_fee_evr": request.POST.get("entry_fee_evr"),
-                    "reward_asset_units": request.POST.get("reward_asset_units"),
-                    "hand_cooldown_seconds": request.POST.get("hand_cooldown_seconds"),
-                })
-            except Exception as exc:
-                messages.error(request, f"Unable to preview DEC instance: {exc}")
-
-        if action == "create_instance":
-            try:
-                channel_result = ensure_shared_dec_channel(request.user, {
-                    "network_mode": network_mode,
-                    "channel_admin_asset": request.POST.get("channel_admin_asset"),
-                    "channel_tag": request.POST.get("channel_tag"),
-                    "channel_name": request.POST.get("channel_name"),
-                })
-                if channel_result["chain_metadata_status"] != MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED:
-                    messages.info(
-                        request,
-                        "The unified v5 channel is awaiting metadata verification before instancing can begin.",
-                    )
-                    return redirect("dec_poker_admin")
-                instance = create_dec_poker_instance(request.user, {
-                    "network_mode": network_mode,
-                    "title": request.POST.get("title"),
-                    "reward_asset_name": request.POST.get("reward_asset_name"),
-                    "reward_supply": request.POST.get("reward_supply"),
-                    "reward_per_win": request.POST.get("reward_per_win"),
-                    "entry_fee_evr": request.POST.get("entry_fee_evr"),
-                    "reward_asset_units": request.POST.get("reward_asset_units"),
-                    "hand_cooldown_seconds": request.POST.get("hand_cooldown_seconds"),
-                })
-                messages.info(
-                    request,
-                    (
-                        f"Created DEC instance \"{instance.title}\" and issued its reward main asset. "
-                        "Resume provisioning after the network confirms each stage."
-                    ),
-                )
-                if channel_result["created"]:
-                    messages.info(
-                        request,
-                        (
-                            f"Shared channel {channel_result['channel_name']} was created with "
-                            f"metadata status {channel_result['chain_metadata_status']}."
-                        ),
-                    )
-                return redirect("dec_poker_admin")
-            except Exception as exc:
-                messages.error(request, f"Unable to create DEC instance: {exc}")
-
-        if action == "resume_instance":
-            instance = get_object_or_404(
-                DecPokerGameInstance,
-                pk=request.POST.get("instance_id"),
-                network_mode=get_current_network_mode(),
-            )
-            try:
-                instance = resume_dec_poker_instance(instance)
-                if instance.is_active:
-                    messages.success(request, f"Activated DEC instance {instance.title}.")
-                else:
-                    messages.info(request, f"DEC instance {instance.title} remains pending: {instance.profile_tag_error}")
-            except Exception as exc:
-                messages.error(request, f"Unable to resume DEC instance: {exc}")
-            return redirect("dec_poker_admin")
-
-        if action == "update_instance":
-            instance = get_object_or_404(
-                DecPokerGameInstance,
-                pk=request.POST.get("instance_id"),
-                network_mode=get_current_network_mode(),
-            )
-            try:
-                update_dec_instance_admin(
-                    instance,
-                    treasury_bps=request.POST.get("wager_treasury_bps"),
-                    hand_cooldown_seconds=request.POST.get("hand_cooldown_seconds"),
-                    status=request.POST.get("status") or None,
-                )
-                messages.success(request, f"Updated DEC instance {instance.title}.")
-            except Exception as exc:
-                messages.error(request, f"Unable to update DEC instance: {exc}")
-            return redirect("dec_poker_admin")
-
-    instances = DecPokerGameInstance.objects.filter(
+    instances = list(DecPokerGameInstance.objects.filter(
         network_mode=network_mode,
-    ).select_related("vault_profile__address", "channel_policy").order_by("-created_at")
-    instances = _attach_dec_valuation_context(instances)
-
-    channel_health = _shared_dec_channel_health(network_mode)
+    ).select_related("vault_profile__address", "creator").order_by("-created_at"))
+    with using_network_mode(network_mode):
+        owned_admin_assets = get_owned_admin_assets(request.user, network_mode=network_mode)
     return render(request, "listings/dec_poker_admin.html", {
         "network_mode": network_mode,
-        "instances": instances,
-        "channel_health": channel_health,
-        "preview": preview,
+        "tables": _closing_rows(instances),
+        "channel_health": _shared_dec_channel_health(network_mode),
+        "owned_admin_assets": owned_admin_assets,
         "can_configure_audit_authority": _can_configure_dec_audit_authority(request.user),
         **_audit_authority_context(network_mode),
-        **_dec_creation_choices(channel_health, request.user),
     })
 
 
 def _spends_evr(request):
-    """Standing and swapping pay nothing, so they never wait for a password."""
-    return not (
+    """Only a double pays. Standing and swapping never wait for a password."""
+    return (
         request.POST.get("action") == "choose"
-        and str(request.POST.get("choice") or "").startswith(("stand", "swap"))
+        and not str(request.POST.get("choice") or "").startswith(("stand", "swap"))
     )
-
-
-def _deal_from_form(request, instance, session_key, idempotency_key):
-    hand = deal_dec_poker_hand(
-        request.user,
-        instance,
-        wager_evr=str(request.POST.get("wager_evr") or "").strip() or None,
-        client_seed=str(request.POST.get("client_seed") or "").strip(),
-        idempotency_key=request.POST.get("idempotency_key") or idempotency_key,
-    )
-    request.session[session_key] = secrets.token_urlsafe(24)
-    _remember_stage(request, instance.pk, hand, "deal")
 
 
 def _choose_from_form(request, instance):
@@ -608,8 +356,14 @@ def _choose_from_form(request, instance):
 
 
 @login_required
-@password_required('play this hand', recent_ok=True, when=_spends_evr)
 def dec_poker_instance(request, instance_id):
+    # Only a double costs anything, and only what costs something waits for the age question.
+    is_double = request.method == "POST" and request.POST.get("action") == "choose" and _spends_evr(request)
+    return (adults_only(_table_page) if is_double else _table_page)(request, instance_id)
+
+
+@password_required('play this hand', recent_ok=True, when=_spends_evr)
+def _table_page(request, instance_id):
     instance = get_object_or_404(
         DecPokerGameInstance.objects.select_related("vault_profile__address", "active_payout_policy"),
         pk=instance_id,
@@ -618,13 +372,12 @@ def dec_poker_instance(request, instance_id):
     # On the other network, only for those who have to finish a hand there, or see how it ended.
     if not is_here and not DecPokerHand.objects.filter(game_instance=instance, player=request.user).exists():
         raise Http404
-    idempotency_session_key, hand_idempotency_key = _dec_poker_idempotency_key(request, instance)
 
     if request.method == "POST":
         action = str(request.POST.get("action") or "").strip().lower()
         try:
             if action == "play_hand":
-                _deal_from_form(request, instance, idempotency_session_key, hand_idempotency_key)
+                messages.error(request, "The dealer game has ended, so no new hands are played. Nothing was paid.")
             elif action == "choose":
                 _choose_from_form(request, instance)
         except ValueError as exc:
@@ -639,13 +392,11 @@ def dec_poker_instance(request, instance_id):
     finish_waiting_hands(instance)
     instance.refresh_from_db()
     payout_display = _payout_policy_display(ensure_dec_poker_payout_policy(instance))
-    table_open = is_here and instance.is_active and instance.status == DecPokerGameInstance.STATUS_ACTIVE
     table_hands = finished_hands().filter(
         game_instance=instance,
     ).select_related("player").order_by("-created_at")
 
     open_hand = open_hand_for(request.user, instance)
-    last_hand = None
     if open_hand is not None:
         stage = _take_stage(request, instance.pk, open_hand)
         felt = choice_felt(
@@ -662,7 +413,7 @@ def dec_poker_instance(request, instance_id):
                 stage=_take_stage(request, instance.pk, last_hand),
             )
         else:
-            felt = waiting_felt(table_open)
+            felt = closed_felt()
 
     choose_seconds = 0
     if open_hand is not None and open_hand.choose_by is not None:
@@ -673,12 +424,8 @@ def dec_poker_instance(request, instance_id):
         "open_hand": open_hand,
         "choose_seconds": choose_seconds,
         "hands": [describe_dec_poker_hand(hand) for hand in table_hands[:25]],
-        "table_open": table_open,
         "maximum_wager": dec_poker_maximum_wager(instance),
         "bonuses": bonus_rows(),
-        "win_percent": dec_poker_win_percent(instance),
-        "best_play_tip": best_play_tip(payout_display["policy"].payout_table.get("strategy")),
-        "hand_cooldown_remaining_seconds": dec_poker_hand_cooldown_remaining_seconds(instance),
         "house_rule_label": dec_poker_house_rule_label(payout_display["policy"].house_rule),
         "treasury_split_percent": f"{(instance.wager_treasury_bps / 100):.2f}",
         "vault_split_percent": f"{((10000 - instance.wager_treasury_bps) / 100):.2f}",
@@ -686,66 +433,8 @@ def dec_poker_instance(request, instance_id):
         "payout_outcomes": payout_display["outcomes"],
         "payout_expected_return": payout_display["expected_return"],
         "payout_rtp": payout_display["rtp"],
-        "hand_idempotency_key": hand_idempotency_key,
     }
     return render(request, "listings/dec_poker_instance.html", context)
-
-
-@login_required
-def dec_poker_practice(request):
-    """The same game with pretend chips. Nothing here touches a wallet or the network."""
-    player = request.user
-    if request.method == "POST":
-        action = request.POST.get("action")
-        try:
-            if action == "play_hand":
-                hand = practice.deal_practice_hand(player, request.POST.get("bet"))
-                _remember_stage(request, "practice", hand, "deal")
-            elif action == "choose":
-                hand = get_object_or_404(PracticeHand, pk=request.POST.get("hand_id"), player=player)
-                hand = practice.choose_practice_hand(hand, *parse_choice(request.POST.get("choice")))
-                _remember_stage(request, "practice", hand, "reveal")
-            elif action == "refill":
-                practice.refill_practice_chips(player)
-                messages.success(request, "You have 1,000 practice chips again.")
-        except ValueError as exc:
-            messages.error(request, str(exc))
-        return redirect("dec_poker_practice")
-
-    chips = practice.bankroll_for(player).chips
-    open_hand = practice.open_practice_hand(player)
-    finished = list(PracticeHand.objects.filter(player=player, is_open=False)[:10])
-    advice = ""
-    if open_hand is not None:
-        felt = choice_felt(
-            open_hand.dealt_cards, second_bet=f"{open_hand.opening_bet} chips",
-            stage=_take_stage(request, "practice", open_hand),
-        )
-    elif finished:
-        last_hand = finished[0]
-        felt = result_felt(
-            describe_practice_hand(last_hand), f"{last_hand.prize} practice chips",
-            stage=_take_stage(request, "practice", last_hand),
-        )
-        advice = practice_advice(last_hand, practice.PRIZE_PER_WIN)
-    else:
-        felt = waiting_felt(True)
-    return render(request, "listings/dec_poker_practice.html", {
-        "felt": felt,
-        "advice": advice,
-        "open_hand": open_hand,
-        "chips": chips,
-        "minimum_bet": practice.MINIMUM_BET,
-        "maximum_bet": practice.MAXIMUM_BET,
-        "prize_per_win": practice.PRIZE_PER_WIN,
-        "can_refill": open_hand is None and chips < practice.REFILL_BELOW,
-        "win_percent": round(
-            best_play_report(str(practice.PRIZE_PER_WIN), 0)["win_probability"] * 100
-        ),
-        "bonuses": bonus_rows(),
-        "best_play_tip": BEST_PLAY_TIP,
-        "hands": [describe_practice_hand(hand) for hand in finished],
-    })
 
 
 @login_required

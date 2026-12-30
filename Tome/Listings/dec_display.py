@@ -24,12 +24,6 @@ BONUS_RULES = {
     dec_rules.BONUS_IN_A_ROW: 'Neighbours such as 7 and 8. An ace goes next to a king or a two',
     dec_rules.BONUS_SUITED: 'Two cards of the same suit',
 }
-# A short guide to the published best play. A test lists the few hands where it differs.
-BEST_PLAY_TIP = (
-    'Double with any pair, with an ace or king that makes a bonus, or with a queen and jack. '
-    'With almost anything else, swap your lower card. '
-    'Over many hands, this wins the most for every coin you bet.'
-)
 
 
 def card_name(card):
@@ -157,7 +151,7 @@ def describe_dec_poker_hand(hand):
 
 
 def result_felt(shown, prize, *, stage=''):
-    """The felt after a hand of either game. prize is the amount with its currency."""
+    """The felt after a hand. prize is the amount with its currency."""
     if shown.get('on_hold'):
         headline = 'This hand is on hold'
         reason = "We couldn't confirm one of its payments. Someone has to check it before anything else is paid."
@@ -210,14 +204,11 @@ def choice_felt(cards, *, second_bet, stage=''):
     }
 
 
-def waiting_felt(is_open):
+def closed_felt():
     return {
         'state': 'empty',
-        'headline': 'Ready when you are' if is_open else 'This table is closed',
-        'reason': (
-            'Your cards appear here after you press Deal.' if is_open
-            else 'No new hands can be played here right now.'
-        ),
+        'headline': 'This table is closed',
+        'reason': 'The dealer game has ended, so no new hands are played here.',
     }
 
 
@@ -225,42 +216,3 @@ def parse_choice(value):
     """Turn a choice button's value into (choice, card to swap)."""
     choice, _separator, index = str(value or '').partition('-')
     return choice, int(index) if index in ('0', '1') else None
-
-
-def dec_poker_win_percent(instance):
-    odds = dec_rules.best_play_report(f'{instance.reward_per_win:f}', instance.reward_asset_units)
-    return round(odds['win_probability'] * 100)
-
-
-def best_play_tip(strategy):
-    """The short advice, but only where the published best play is the usual one."""
-    standard = dec_rules.published_strategy(dec_rules.best_play_report('1', 8))
-    return BEST_PLAY_TIP if strategy == standard else ''
-
-
-def describe_practice_hand(hand):
-    won = hand.result == DecPokerHand.RESULT_WIN
-    player, dealer = _side(hand.player_cards), _side(hand.dealer_cards)
-    return {
-        'hand': hand,
-        'player': player,
-        'dealer': dealer,
-        'won': won,
-        'result_label': 'Won' if won else 'Lost',
-        'result_class': 'win' if won else 'lose',
-        'reason': _outcome_reason(player, dealer, won),
-        'choice': _choice_label(hand),
-        'bonus': bonus_label(hand.bonus),
-    }
-
-
-def practice_advice(hand, prize_per_win):
-    """What the exact odds would have advised for this practice hand."""
-    choice, index = dec_rules.best_choice(hand.dealt_cards, prize_per_win, 0)
-    if choice == hand.choice and index in (None, hand.swapped_index):
-        return 'That was the best choice for those cards.'
-    best = {
-        dec_rules.CHOICE_STAND: 'to stand',
-        dec_rules.CHOICE_DOUBLE: 'to double',
-    }.get(choice) or f'to swap the {card_name(hand.dealt_cards[index])}'
-    return f'Over many hands, the choice that wins the most for each chip you bet is {best}.'

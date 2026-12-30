@@ -1,0 +1,14 @@
+{% load static %}
+{# The picture of a wheel. pieces: from daily_pages.drawing. The table next to it tells the same in words. #}
+<svg class="daily-wheel" viewBox="-106 -112 212 218" {% if label %}role="img" aria-label="{{ label }}"{% else %}aria-hidden="true"{% endif %}>
+    <circle class="daily-rim" r="105"/>
+    <g class="daily-disc" data-disc>{% for one in pieces %}
+        <g class="daily-piece{% if one.is_gold %} is-gold{% endif %}" data-place="{{ one.place }}" data-start="{{ one.start }}" data-end="{{ one.end }}">
+            <path d="{{ one.path }}" fill="{{ one.tone }}"/>
+            <g transform="rotate({{ one.middle }})">{% if one.sprite %}<image href="{% static 'lucky/sprites/' %}{{ one.sprite }}.png" x="{{ one.left }}" y="{{ one.top }}" width="{{ one.size }}" height="{{ one.size }}"/>{% endif %}{% if one.text %}<text y="{{ one.text_at }}" text-anchor="middle">{{ one.text }}</text>{% endif %}</g>
+        </g>{% endfor %}
+    </g>
+    <circle class="daily-hub" r="22"/>
+    <image href="{% static 'lucky/sprites/lunquib.png' %}" x="-16" y="-16" width="32" height="32"/>
+    <path class="daily-pointer" d="M-8 -111H8L0 -90Z"/>
+</svg>

@@ -1,0 +1,17 @@
+{% load static site_tags %}
+{# One coin of a player, with the way to their wallet. row: from cashier._holdings. #}
+<div class="money-held">
+    <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{% if row.is_chips %}chip{% elif row.is_evr %}crown{% else %}coin{% endif %}.png" alt="" width="32" height="32"><span><strong>{{ row.held|amount }}</strong> <span>{{ row.name }}{% if row.is_evr %}, won in a jackpot{% endif %}</span></span></p>
+    {% if row.most %}
+    <form method="post" action="{% url 'lucky_cash_out' house.pk %}" data-money data-max="{{ row.most|amount|cut:',' }}" data-short="You can move at most {{ row.most|amount }}.">
+        {% csrf_token %}<input type="hidden" name="coin" value="{{ row.coin }}">
+        <div class="money-line">
+            <div><label for="out-{{ forloop.counter }}">Amount <span class="money-hidden">of {{ row.name }}</span></label><input type="number" inputmode="decimal" id="out-{{ forloop.counter }}" name="amount" value="{{ row.most|amount|cut:',' }}" min="{{ row.least }}" max="{{ row.most|amount|cut:',' }}" step="{{ row.step }}" required></div>
+            <button type="submit" class="btn-primary"{% if open_round or is_leaving or not can_pay_out or not is_ready %} disabled{% endif %}>Move to my wallet</button>
+        </div>
+        <p class="money-short" data-note role="status"></p>
+    </form>
+    {% if row.stays %}<p class="lucky-note">{{ row.stays|amount }} stays here for now, because a wallet can't hold parts of {{ row.name }} that small.</p>{% endif %}
+    {% elif row.held %}<p class="lucky-note">This is too little to be sent to a wallet. It stays here until there is more.</p>
+    {% else %}<p class="lucky-note">No {{ row.name }} here yet.</p>{% endif %}
+</div>

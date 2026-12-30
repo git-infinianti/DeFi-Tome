@@ -1,0 +1,35 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}The odds at {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky money">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+        <h1>The odds</h1>
+        <p class="lead">Every game pays back less than all players bet. In one evening you can win or lose. In the long run you lose, and more so the more you bet.</p>
+    </div></div>
+    {% include "lucky/_floor_bar.html" %}
+    {% if is_paused %}<p class="lucky-note is-warning">This casino is paused, so no game takes bets right now. The numbers are for when it opens again.</p>{% endif %}
+
+    {% if jackpot %}{% include "lucky/_money_jackpot.html" %}{% endif %}
+
+    <nav aria-label="Games on this page"><ul class="money-index">
+        {% for row in machines %}<li><a href="#{{ row.anchor }}">{{ row.name }}</a></li>{% endfor %}
+        {% for row in games %}<li><a href="#{{ row.anchor }}">{{ row.name }}</a></li>{% endfor %}
+    </ul></nav>
+
+    {% if machines %}<h2>Slot machines</h2>
+    {% for row in machines %}{% include "lucky/_money_odds.html" %}{% endfor %}{% endif %}
+
+    {% if games %}<h2>Games against the bank</h2>
+    {% for row in games %}{% include "lucky/_money_odds.html" %}{% endfor %}{% endif %}
+    {% if not games and not machines %}<p class="lucky-note">No games are open here right now.</p>{% endif %}
+
+    <section class="lucky-card">
+        <h2>Where these numbers come from</h2>
+        <p>They follow from the reels, cards and wheels alone, and don't change with how much you played, won or lost before. A quib never changes them either. After your rounds you can check each one yourself, under <a href="{% url 'lucky_rounds' house.pk %}">My rounds</a>.</p>
+        <div class="lucky-actions"><a class="btn" href="{% url 'casino_stats' %}">Set a limit or take a break</a></div>
+    </section>
+</div>
+{% endblock %}

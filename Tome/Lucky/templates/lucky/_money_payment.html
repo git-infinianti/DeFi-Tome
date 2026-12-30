@@ -1,0 +1,14 @@
+{% load site_tags quibloom_tags %}
+{# One payment between a wallet and the casino. one: from cashier._payments. #}
+{% with paid=one.transfer %}
+<li>
+    <div>
+        <strong>{% if paid.kind == 'buy' %}{{ paid.amount|amount }} {{ one.name }} bought{% elif paid.kind == 'bring' %}{{ paid.amount|amount }} {{ one.name }} brought in{% else %}{{ paid.amount|amount }} {{ one.name }} to your wallet{% endif %}</strong>
+        <small>{{ paid.created_at|date:"M j, H:i" }} UTC{% if paid.kind == 'buy' %}, for {{ paid.evr|amount }} {% evr %}{% endif %}{% if one.failed %}. <span class="is-failed">It did not go through, and nothing was paid.</span>{% endif %}</small>
+    </div>
+    <span class="money-links">
+        {% if paid.kind == 'cash_out' and not one.failed %}<a href="{% url 'lucky_proof' paid.pk %}">Proof</a>{% endif %}
+        {% if not one.failed %}<a href="{% url 'transaction_detail' paid.action.txid %}?network={{ paid.action.network_mode }}">On the network</a>{% endif %}
+    </span>
+</li>
+{% endwith %}

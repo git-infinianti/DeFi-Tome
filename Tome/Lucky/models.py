@@ -107,7 +107,8 @@ class Machine(models.Model):
     sale_sats = models.BigIntegerField(default=0)
     # Whether the rate follows what the bets bring in when they are traded.
     follows_price = models.BooleanField(default=False)
-    # {'day', 'sats': taken from the bank that day, 'prices': [the coins for one chip, once a day, newest last]}.
+    # {'day', 'sats': taken from the bank that day, 'prices': [the coins for one chip, once a day, newest last],
+    # 'problem': {'text', 'at'} of the last time that the regular job couldn't look after it}.
     refilled = models.JSONField(default=dict)
     # {'min_bet', 'max_bet', 'rate'} as text. rate: how much of its coin it pays where a win is one chip. Always 1 with chips.
     terms = models.JSONField()

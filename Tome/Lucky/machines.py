@@ -154,27 +154,42 @@ def fill(user, house, machine, amount):
     amount = parse_amount(amount, machine.coin)
     if machine.status not in (Machine.STATUS_OPEN, Machine.STATUS_PAUSED, Machine.STATUS_CLOSED):
         raise PracticeError('This machine is being set up. Try again in about a minute.')
+    if machine.owner_id is not None and machine.owner_id != user.pk:
+        raise PracticeError('What is left in this machine goes back to the admin who opened it, so only they can fill it.')
     if machine.status == Machine.STATUS_CLOSED:
-        filled = Machine(house=house, game=machine.game, coin=machine.coin, terms=machine.terms, pool_sats=machine.pool_sats + to_sats(amount))
-        _check_enough(filled)
-        # From now on it only waits for its prizes.
-        Machine.objects.filter(pk=machine.pk).update(ran_empty=True)
+        _check_enough(Machine(house=house, game=machine.game, coin=machine.coin, terms=machine.terms, pool_sats=machine.pool_sats + to_sats(amount)))
     if machine.owner_id is None:
         with transaction.atomic():
-            locked, _machine = _locked(machine)
+            locked, now = _locked(machine)
             _take_from_bank(locked, to_sats(amount))
+            _wait_for_prizes(now)
             add(machine.pk, to_sats(amount))
         return None
 
-    if machine.owner_id != user.pk:
-        raise PracticeError('What is left in this machine goes back to the admin who opened it, so only they can fill it.')
-
     def record(action):
+        _house, now = _locked(machine)
+        if _wait_for_prizes(now):
+            action.details = {**action.details, 'was_closed': True}
+            action.save(update_fields=['details'])
         Transfer.objects.create(house=house, machine=machine, kind=Transfer.KIND_FILL, coin=machine.coin, amount=amount, action=action)
     return perform(
         user, 'lucky_fill', f'Added {plain(amount)} {machine.coin} to the slot machine {machine.title}',
         _moving(user, house, machine.coin, amount), record=record,
     )
+
+
+def _wait_for_prizes(machine):
+    """A locked machine that an admin closed opens again as soon as it is filled. Returns whether it was one."""
+    return bool(Machine.objects.filter(pk=machine.pk, status=Machine.STATUS_CLOSED, ran_empty=False).update(ran_empty=True))
+
+
+@undo_for('lucky_fill')
+def _undo_fill(action):
+    """A machine that was closed for good stays closed, and what is left in it can go back."""
+    if action.details.get('was_closed'):
+        machine = Transfer.objects.select_related('machine__house').get(action=action).machine
+        _locked(machine)
+        Machine.objects.filter(pk=machine.pk, status=Machine.STATUS_CLOSED).update(ran_empty=False)
 
 
 def add(machine_id, sats):
@@ -237,8 +252,12 @@ def rest_of(machine):
 
 @on_its_network
 def return_rest(house, machine):
-    """Send what is left in a closed machine back to the wallet that filled it, which pays the network fee. Returns the ChainAction or None."""
-    amount = rest_of(machine)
+    """Send what is left in a closed machine back to the wallet that filled it, which pays the network fee. Returns the ChainAction or None.
+
+    What doesn't fit in one payment stays for the next time.
+    """
+    rest = rest_of(machine)
+    amount = min(rest, bank.fits_at_once(house.pot.address, machine.coin, machine.units) or rest) if rest else rest
     if machine.status != Machine.STATUS_CLOSED or machine.ran_empty or not amount:
         return None
     # Something is still on its way in, and may open the machine again.
@@ -252,7 +271,7 @@ def return_rest(house, machine):
 
     def record(action):
         _house, locked = _locked(machine)
-        if locked.status != Machine.STATUS_CLOSED or locked.ran_empty or rest_of(locked) != amount:
+        if locked.status != Machine.STATUS_CLOSED or locked.ran_empty or rest_of(locked) != rest:
             raise PracticeError('The machine changed in the meantime. Try again.')
         locked.pool_sats -= to_sats(amount)
         play.save(locked, 'pool_sats')
@@ -269,10 +288,13 @@ def _undo_return(action):
     add(transfer.machine_id, to_sats(transfer.amount))
 
 
-def return_all():
-    """Send back what is left in machines that an admin closed. For the regular job. Yields each machine with the problem, or ''."""
+def return_all(house=None):
+    """Send back what is left in machines that an admin closed, of one casino or of the network in use. For the regular job.
+
+    Yields each machine with the problem, or ''.
+    """
     waiting = Machine.objects.filter(
-        house__in=House.objects.here(), status=Machine.STATUS_CLOSED, ran_empty=False, owner__isnull=False, pool_sats__gt=0,
+        house__in=House.objects.filter(pk=house.pk) if house else House.objects.here(), status=Machine.STATUS_CLOSED, ran_empty=False, owner__isnull=False, pool_sats__gt=0,
     ).select_related('house__pot', 'owner')
     for machine in waiting:
         if rest_of(machine):

@@ -120,6 +120,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `reconcile_market_fills` | 5 minutes |
 | `refresh_practice` | 5 minutes |
 | `refresh_quibloom` | 5 minutes |
+| `refresh_lucky` | 5 minutes |
 | `reconcile_unique_mint_requests` | 5 minutes |
 | `purge_expired_swap_offers` | Hourly |
 | `reconcile_channel --channel <key>` | 15 minutes |
@@ -129,7 +130,8 @@ Rehearse this on a separate machine at least once a quarter.
 `deploy/jobs.py` runs all of these, each for both networks, as soon as that network's node has caught up.
 Docker runs it as a program of its own, and `runserver` and `public_site.py` run it beside the site. If you
 start the site in another way, run `python deploy/jobs.py` yourself. Without it, games, refunds and payments
-wait until somebody opens their page. By hand, each job but `refresh_quibloom` takes `--network`.
+wait until somebody opens their page, and slot machines don't refill. By hand, each job but `refresh_quibloom`
+and `refresh_lucky` takes `--network`.
 
 ## Daily checks
 

@@ -1,0 +1,24 @@
+{% load site_tags quibloom_tags %}
+<section class="lucky-card" id="buy" aria-labelledby="buy-title">
+    <h2 id="buy-title">Buy chips</h2>
+    <p>One {{ coin }} costs <strong>{{ offer.price|amount }} {% evr %}</strong>. {% if fees %}You have {{ fees.wallet_evr|amount }} {% evr %} in your wallet.{% endif %}</p>
+    {% if offer.can_buy %}
+    <form method="post" action="{% url 'lucky_buy' house.pk %}" data-money data-buy data-price="{{ offer.price|amount|cut:',' }}" data-min="{{ offer.least|amount|cut:',' }}" data-max="{{ offer.most|amount|cut:',' }}" data-admins="{{ offer.admin_percent }}" data-wallet="{{ fees.wallet_evr|amount|cut:',' }}" data-fee="{{ fees.buy|amount|cut:',' }}" data-short="The bank can sell at most {{ offer.most|amount }} right now." data-few="The fewest you can buy is {{ offer.least|amount }}.">
+        {% csrf_token %}
+        <div class="money-line">
+            <div><label for="buy-amount">How many</label><input type="number" inputmode="decimal" id="buy-amount" name="amount" value="{{ offer.first|amount|cut:',' }}" min="{{ offer.least|amount|cut:',' }}" max="{{ offer.most|amount|cut:',' }}" step="{{ step }}" required aria-describedby="buy-note"></div>
+        </div>
+        {% if offer.quick %}<div class="money-quick">{% for many in offer.quick %}<button type="button" data-fill="{{ many|amount|cut:',' }}" aria-pressed="false">{{ many|amount }}</button>{% endfor %}</div>{% endif %}
+        <dl class="money-sum" data-sum hidden>
+            <div><dt>You pay</dt><dd data-total></dd></div>
+            {% if offer.admin_percent %}<div class="is-part"><dt>{{ offer.admin_percent }}% to the {% if offer.sharing > 1 %}{{ offer.sharing }} admins of this site, in equal parts{% else %}admin of this site{% endif %}</dt><dd data-to-admins></dd></div>{% endif %}
+            <div class="is-part"><dt>{{ offer.jackpot_percent }}% into the jackpot of the slot machines</dt><dd data-to-jackpot></dd></div>
+            {% if fees %}<div><dt>Network fee, on top</dt><dd>about {{ fees.buy|amount }} {% evr %}</dd></div>{% endif %}
+        </dl>
+        <noscript><p class="lucky-note">Of what you pay, {% if offer.admin_percent %}{{ offer.admin_percent }}% goes to the admins of this site and {% endif %}{{ offer.jackpot_percent }}% into the jackpot. The network fee comes on top.</p></noscript>
+        <p class="money-short" id="buy-note" data-note role="status"></p>
+        <button type="submit" class="btn-primary money-go"{% if not can_bet %} disabled{% endif %}>Buy chips</button>
+    </form>
+    {% else %}<p class="lucky-note is-warning">The bank has no chips to sell right now. You can still bring {{ coin }} from your wallet.</p>{% endif %}
+    <p class="lucky-note">The casino never buys chips back, so only spend what you can lose. The jackpot now holds {{ jackpot|amount }} {% evr %}.</p>
+</section>

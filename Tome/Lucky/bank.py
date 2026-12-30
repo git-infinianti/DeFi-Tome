@@ -42,7 +42,7 @@ from Quibloom import coin as quibloom
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
 
-from . import machines, options as casino_options, play, proof
+from . import holdem, machines, options as casino_options, play, proof
 from .models import Entry, House, Machine, Purse, Transfer
 from .network import on_its_network
 from .proof import coins, plain
@@ -310,8 +310,8 @@ def check_money(house):
 
 
 def on_tables(house):
-    """Chips that lie on Hold'em tables, which belong to their players."""
-    return 0
+    """Chips that lie on Hold'em tables, which belong to their players. In satoshis."""
+    return holdem.on_tables(house)
 
 
 # ---------- What all payments need ----------
@@ -319,6 +319,11 @@ def on_tables(house):
 def _pot(house):
     # Not a vault_party: that would spend the whole pot each time, so only one player at once could.
     return Party(keys={house.pot.address: house.pot.wif}, change=house.pot.address)
+
+
+def fits_at_once(address, coin, units):
+    """How much of a coin one payment can take from an address. Many small payments lie there in many pieces, and only so many fit."""
+    return quibloom._round_down(quibloom._spendable([address], coin), units)
 
 
 def _twice(send):
@@ -379,8 +384,8 @@ ADMIN_PART = Decimal('0.2')
 
 
 def admins():
-    """Everyone who runs this site at the moment."""
-    return get_user_model().objects.filter(Q(is_staff=True) | Q(is_superuser=True), is_active=True).order_by('pk')
+    """Everyone who runs this site at the moment. The account of the site itself, which holds the pots and tills, is nobody."""
+    return get_user_model().objects.filter(Q(is_staff=True) | Q(is_superuser=True), is_active=True).exclude(username='system').order_by('pk')
 
 
 def split_sale(evr):
@@ -526,7 +531,11 @@ def _held(seat, coin):
 def most_out(seat, coin=None):
     """The most that can leave, in what the coin can be divided into."""
     held = _held(seat, coin or seat.house.coin)
-    return quibloom._round_down(coins(held.balance_sats), seat.house.units if held is seat else held.units) if held else Decimal(0)
+    return quibloom._round_down(coins(held.balance_sats), _units(seat, held)) if held else Decimal(0)
+
+
+def _units(seat, held):
+    return seat.house.units if held is seat else held.units
 
 
 def _pay_out(house, user, coin, typed):
@@ -534,7 +543,8 @@ def _pay_out(house, user, coin, typed):
     seat = play.seat_of(house, user)
     _check_out(seat, coin, typed)
     player = _payer(user)
-    proven = _prove(house, seat, coin, typed, player.change)
+    fits = fits_at_once(house.till.address if coin == EVR else house.pot.address, coin, _units(seat, _held(seat, coin)))
+    proven = _prove(house, seat, coin, typed, player.change, fits)
     is_right, _findings = proof.check_proof(proven.document)
     if not is_right:
         raise PracticeError('Your rounds don\'t add up when they are played again, so nothing was sent. Please tell the site admin.')
@@ -599,13 +609,18 @@ def _unproven(seat):
     )
 
 
-def _prove(house, seat, coin, typed, to_address):
+def _prove(house, seat, coin, typed, to_address, fits):
     with transaction.atomic():
         play.lock(house)
         seat = play.fresh(seat)
         _check_out(seat, coin, typed)
         play.end_book(seat)
         amount = most_out(seat, coin) if typed is None else typed
+        if 0 < fits < amount:
+            if typed is not None:
+                raise PracticeError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
+            # The rest stays at the seat for the next time.
+            amount = fits
         entries, books = _unproven(seat)
         if coin == EVR and amount < LEAST_EVR:
             raise PracticeError(f'The network does not send less than {LEAST_EVR} EVR.')

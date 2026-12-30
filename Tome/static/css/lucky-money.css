@@ -1,0 +1,121 @@
+/* The money pages of the casino: cashier, how chips work, odds and proofs. Everything else is in lucky.css. */
+
+.money .page-head { margin-bottom: 1.25rem; }
+.money p { max-width: 68ch; }
+.money .lucky-note.is-warning { max-width: none; }
+.money :is(h2, h3) { overflow-wrap: anywhere; }
+.money-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.money-columns { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; gap: 0 1.25rem; }
+
+/* ---------- Forms with an amount ---------- */
+
+.money form { margin: 0; }
+.money-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; margin-bottom: 0.6rem; }
+.money-line > div { flex: 1 1 9rem; min-width: 0; }
+.money-line label { display: block; margin-bottom: 0.3rem; color: var(--lucky-muted); font-size: 0.9rem; }
+.money-line input { min-height: 48px; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.money-line button { min-height: 48px; }
+.money input[aria-invalid] { border-color: var(--app-warning); }
+.money button:disabled { opacity: 0.45; cursor: not-allowed; }
+.money-short { margin: 0 0 0.75rem; color: var(--app-warning); }
+.money-short:empty, .money-total:empty { display: none; }
+.money-total { margin: 0 0 0.5rem; color: var(--lucky-gold); font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.money-quick { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.money-quick button { flex: 1; min-width: 0; min-height: 44px; padding: 0 0.25rem; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.money-quick button[aria-pressed="true"] { border-color: var(--lucky-gold); color: var(--lucky-gold); }
+.money-go { width: 100%; min-height: 54px; margin-bottom: 1rem; font-size: 1.1rem; }
+
+.money-sum { margin: 0 0 1rem; border-block: 1px solid var(--lucky-line); font-variant-numeric: tabular-nums; }
+.money-sum > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1.25rem; padding: 0.55rem 0; }
+.money-sum > div:not(.is-part) + div:not(.is-part), .money-sum > .is-part + div:not(.is-part) { border-top: 1px solid var(--lucky-line); }
+.money-sum > .is-part { padding: 0.2rem 0 0.4rem 1rem; color: var(--lucky-muted); font-size: 0.95rem; }
+.money-sum dd { flex: none; max-width: 55%; margin: 0; overflow-wrap: anywhere; text-align: right; }
+.money-sum [data-total] { color: var(--lucky-gold); font-size: 1.3rem; font-weight: 600; }
+
+/* ---------- What a player has, and payments ---------- */
+
+.money-held { padding-bottom: 1rem; }
+.money-held + .money-held { padding-top: 1rem; border-top: 1px solid var(--lucky-line); }
+.money-held .lucky-balance { margin-bottom: 0.75rem; }
+.money-held .lucky-note { margin: 0; }
+.money-trade { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--lucky-line); border-radius: var(--app-radius-sm); background: var(--lucky-raised); }
+.money-trade h3 small { color: var(--lucky-muted); font-size: 0.95rem; font-weight: 400; }
+.money-trade p { margin-bottom: 0.6rem; }
+.money-trade form + form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--lucky-line); }
+.money-trade > form:last-child > :last-child { margin-bottom: 0; }
+
+.money-list { margin: 0 0 1rem; padding: 0; list-style: none; }
+.money-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; padding: 0.6rem 0; }
+.money-list > li + li { border-top: 1px solid var(--lucky-line); }
+.money-list strong { font-weight: 600; overflow-wrap: anywhere; }
+.money-list small { display: block; color: var(--lucky-muted); font-size: 0.9rem; }
+.money-list .is-failed { color: var(--app-warning); }
+.money-links { display: flex; gap: 1.1rem; }
+.money-links a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ---------- The jackpot ---------- */
+
+.money-jackpot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: center; gap: 1rem 2rem; }
+.money-pot { display: flex; align-items: center; gap: 1rem; }
+.money-pot h2 { margin: 0 0 0.2rem; font-size: 1rem; }
+.money-pot p { margin: 0; color: var(--lucky-muted); }
+.money-pot strong { color: var(--lucky-gold); font: 600 clamp(1.7rem, 4.4vw, 2.5rem)/1.1 var(--app-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* ---------- How chips work ---------- */
+
+.money-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin: 0 0 1.25rem; }
+.money-stats > div { padding: 0.9rem 1rem; border: 1px solid var(--lucky-line); border-radius: var(--app-radius); background: var(--lucky-panel); }
+.money-stats dt { color: var(--lucky-muted); font-size: 0.9rem; }
+.money-stats dd { margin: 0.2rem 0 0; font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.money-loop { --size: 48px; display: grid; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+.money-loop > li { position: relative; display: grid; grid-template-columns: var(--size) minmax(0, 1fr); gap: 0 1rem; }
+.money-loop > li:not(:last-child)::before { position: absolute; top: calc(var(--size) + 4px); bottom: calc(-1.25rem + 4px); left: calc(var(--size) / 2 - 1px); width: 2px; background: var(--lucky-line-strong); content: ""; }
+.money-loop img { width: var(--size); height: var(--size); }
+.money-loop strong { display: block; font: 600 1.1rem/1.3 var(--app-display); }
+.money-loop p { margin: 0.15rem 0 0; color: var(--app-text-secondary); }
+.money ul:not([class]) { padding-left: 1.2rem; }
+.money ul:not([class]) > li { max-width: 68ch; margin-bottom: 0.5rem; }
+.money code { overflow-wrap: anywhere; }
+.money-halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 0 1.25rem; }
+
+/* ---------- The odds ---------- */
+
+.money-index { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.money-index a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9rem; border: 1px solid var(--lucky-line-strong); border-radius: 999px; color: var(--lucky-text); text-decoration: none; }
+.money-index a:hover { border-color: var(--lucky-gold); color: var(--lucky-gold); }
+.money-odds { scroll-margin-top: 80px; }
+.money-odds:target { border-color: var(--lucky-gold); }
+.money-odds > h3 { margin-bottom: 0.4rem; font-size: 1.25rem; }
+.money-odds .money-back { font-size: 1.05rem; }
+.money-odds .lucky-facts { margin-bottom: 0.75rem; }
+.money-odds details { margin-top: 0.75rem; border-top: 1px solid var(--lucky-line); }
+.money-odds summary { padding: 0.85rem 0; font-weight: 500; cursor: pointer; }
+.money-odds summary::marker { color: var(--lucky-gold); }
+.money-odds .lucky-table { width: fit-content; min-width: min(100%, 420px); }
+.money-odds details h3 { font-size: 1rem; }
+
+/* ---------- Proofs ---------- */
+
+.money-verdict { border-top: 4px solid var(--lucky-tide); }
+.money-verdict.is-wrong { border-top-color: var(--app-danger); }
+.money-findings { margin: 0; padding: 0; list-style: none; }
+.money-findings li { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 0.25rem 1rem; padding: 0.7rem 0; }
+.money-findings li + li { border-top: 1px solid var(--lucky-line); }
+.money-findings strong { font-weight: 600; overflow-wrap: anywhere; }
+.money-findings .is-right { color: var(--lucky-tide); font-weight: 600; }
+.money-findings .is-wrong { color: var(--app-danger); font-weight: 600; }
+.money-raw pre { max-height: 60vh; overflow: auto; padding: 0.9rem; border: 1px solid var(--lucky-line); border-radius: var(--app-radius-sm); background: var(--lucky-deep); font-size: 0.8rem; }
+
+@media (max-width: 900px) {
+    .money-columns, .money-halves, .money-jackpot { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+    .money-line > button { flex: 1 1 100%; }
+    .money-line > button[data-fill] { flex: 0 0 auto; }
+    .money-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .money-stats dd { font-size: 1.15rem; }
+    .money-findings li { grid-template-columns: minmax(0, 1fr) auto; }
+    .money-findings li > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+}

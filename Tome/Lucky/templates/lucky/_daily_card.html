@@ -1,0 +1,16 @@
+{# The daily wheel on the floor of a casino. Has its own small stylesheet. #}
+{% load static %}{% if wheel %}
+<link rel="stylesheet" href="{% static 'css/lucky-daily.css' %}">
+<section class="lucky-card is-tide daily-card" aria-labelledby="daily-card-title">
+    {% include "lucky/_daily_wheel.html" with label="" %}
+    <div>
+        <h2 id="daily-card-title">The daily wheel</h2>
+        {% if today %}<p>{% if today.is_win %}You won {{ today.words }} today.{% else %}Nothing this time.{% endif %} {% include "lucky/_daily_next.html" %}</p>
+        {% elif closed %}<p>{{ closed }}</p>
+        {% elif obstacle %}<p>One spin a day for every player, at no cost, with real prizes. {{ obstacle.text }}</p>
+        {% else %}<p>One spin a day for every player, at no cost, with real prizes. You haven't had yours today.</p>{% endif %}
+        <div class="lucky-actions"><a class="btn{% if not today and not closed and not obstacle %} btn-primary{% endif %}" href="{% url 'lucky_daily' house.pk %}">{% if today or closed or obstacle %}See the wheel and its odds{% else %}Go to the wheel{% endif %}</a></div>
+    </div>
+</section>
+<script src="{% static 'js/lucky-daily.js' %}" defer></script>
+{% endif %}

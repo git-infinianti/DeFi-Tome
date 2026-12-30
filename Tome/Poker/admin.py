@@ -16,7 +16,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(PokerTable)
 class PokerTableAdmin(ReadOnlyAdmin):
-    list_display = ('id', 'name', 'host', 'entry_evr', 'status', 'winner', 'prize_status', 'created_at')
+    list_display = ('id', 'name', 'host', 'house', 'buy_in_sats', 'entry_evr', 'status', 'winner', 'prize_status', 'created_at')
     list_filter = ('status', 'prize_status')
     search_fields = ('name', 'host__username', 'prize_txid')
     # The state holds everyone's hidden cards and the next seed while a game is on.
@@ -36,4 +36,4 @@ class PokerHandRecordAdmin(ReadOnlyAdmin):
 
     def get_queryset(self, request):
         # Folded cards stay hidden, even from staff who may be playing, until the game is over.
-        return super().get_queryset(request).filter(table__status=PokerTable.STATUS_FINISHED)
+        return super().get_queryset(request).filter(table__finished_at__isnull=False)

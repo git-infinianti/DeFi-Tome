@@ -1,0 +1,15 @@
+{% load static %}
+{# What a spin gave. today: from daily_pages.result. #}
+<div class="daily-result{% if today.is_win %} is-win{% endif %}">
+    <img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ today.sprite }}.png" alt="" width="64" height="64">
+    <div>
+        {% if today.is_win %}
+        <p class="daily-won">You won {{ today.words }}.</p>
+        <p>{% if today.is_chips %}It's in your balance here, good for every game.{% elif today.is_single %}There is only one of it, and it's yours. <a href="{% url 'lucky_cashier' house.pk %}">Move it to your wallet at the cashier</a>.{% else %}It's kept for you here. <a href="{% url 'lucky_cashier' house.pk %}">Move it to your wallet at the cashier</a>.{% endif %}</p>
+        {% else %}
+        <p class="daily-won">Nothing this time.</p>
+        <p>The spin cost you nothing.</p>
+        {% endif %}
+        <p>That was your spin for today. {% include "lucky/_daily_next.html" %}</p>
+    </div>
+</div>

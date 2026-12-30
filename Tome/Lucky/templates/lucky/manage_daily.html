@@ -1,0 +1,88 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Set up the daily wheel{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-daily.css' %}"><script src="{% static 'js/lucky-daily.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="container lucky daily">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'lucky_manage_house' house.pk %}">← Manage {{ house.title }}</a>
+        <h1>Set up the daily wheel</h1>
+        <p class="lead">{% if not wheel.is_open %}The wheel is closed. Players don't see it.{% elif closed %}{{ closed }}{% else %}The wheel is open.{% endif %}</p>
+    </div><div class="page-actions">
+        <form method="post" action="{% url 'lucky_daily_open' house.pk %}">{% csrf_token %}<input type="hidden" name="open" value="{% if wheel.is_open %}no{% else %}yes{% endif %}"><button type="submit" class="{% if wheel.is_open %}btn-secondary{% else %}btn-primary{% endif %}">{% if wheel.is_open %}Close the wheel{% else %}Open the wheel{% endif %}</button></form>
+        <a class="btn" href="{% url 'lucky_daily' house.pk %}">See it as a player</a>
+    </div></div>
+    {% if problem %}<p class="lucky-note is-warning">{{ problem }} You can still change prizes in {{ coin }}.</p>{% endif %}
+    {% if not sends_email %}<p class="lucky-note is-warning">This site doesn't send emails yet, so new players can't confirm their address. Only those who sign up with Google or Discord can spin. Set EMAIL_BACKEND and the EMAIL settings on the server to change that.</p>{% endif %}
+    {% if open_actions %}<section class="lucky-card" aria-label="Waiting for the network"><h2>Waiting for the next block</h2><ul>{% for action in open_actions %}<li>{{ action.summary }}</li>{% endfor %}</ul></section>{% endif %}
+
+    <section class="lucky-card">
+        <h2>On the wheel</h2>
+        <div class="daily-setup">
+            {% if pieces %}{% include "lucky/_daily_wheel.html" with label="The wheel as players see it" %}{% endif %}
+            <ul class="daily-places">{% for row in rows %}
+                <li>
+                    <form method="post" action="{% url 'lucky_daily_change' house.pk %}">
+                        {% csrf_token %}<input type="hidden" name="place" value="{{ row.place.id }}">
+                        <p class="daily-prize">{% if row.tone %}<svg class="daily-swatch" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{ row.tone }}"/></svg>{% endif %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ row.place.sprite }}.png" alt="" width="32" height="32"><span><strong>{{ row.words }}</strong><small>{% if row.place.waits %}On its way. Players don't see it yet.{% else %}{{ row.odds }}{% endif %}</small></span></p>
+                        {% if not row.is_fixed %}<label>{{ row.place.coin_name }}<input type="text" name="amount" inputmode="decimal" autocomplete="off" value="{{ row.amount }}" required></label>{% endif %}
+                        <label>Weight<input type="text" name="weight" inputmode="numeric" autocomplete="off" value="{{ row.place.weight }}" required></label>
+                        <button type="submit" class="btn-secondary">Save</button>
+                        <button type="submit" class="btn-secondary" formaction="{% url 'lucky_daily_remove' house.pk %}" formnovalidate aria-label="Take off: {{ row.words }}">Take off</button>
+                    </form>
+                </li>{% empty %}<li>Nothing yet. Add at least two places, one of them with a prize.</li>{% endfor %}
+            </ul>
+        </div>
+        <p class="lucky-note">A place with weight 20 comes up twice as often as one with weight 10. Players always see the chances that follow from it. When you take off a coin or a collectible, what is left of it goes back to the wallet that it came from, which pays the network fee.</p>
+    </section>
+
+    {% if has_room %}
+    <section class="lucky-card">
+        <h2>Add a place</h2>
+        <form method="post" action="{% url 'lucky_daily_add' house.pk %}" class="daily-form" data-daily-add>
+            {% csrf_token %}
+            <label>What can be won
+                <select name="coin">
+                    <option value="{{ house.coin }}" data-kind="chips">{{ house.coin_name }}, the chips of this casino</option>
+                    <option value="nothing" data-kind="nothing">Nothing</option>
+                    {% if coins %}<optgroup label="Coins in your wallet">{% for name, held in coins %}<option value="{{ name }}" data-kind="coin">{{ name }}, you have {{ held|amount }}</option>{% endfor %}</optgroup>{% endif %}
+                    {% if collectibles %}<optgroup label="Collectibles in your wallet">{% for name, held in collectibles %}<option value="{{ name }}" data-kind="single">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+                </select></label>
+            <label data-for="chips coin">Amount of one prize<input type="text" name="amount" inputmode="decimal" autocomplete="off"></label>
+            <label data-for="coin">How much to put in from your wallet<input type="text" name="pool" inputmode="decimal" autocomplete="off"><small>As much as you want to give away in all. Leave it empty if the wheel already has some.</small></label>
+            <label>Weight<input type="text" name="weight" inputmode="numeric" autocomplete="off" value="10" required></label>
+            <p class="lucky-note" data-for="chips">Chips come from the bank when somebody wins them.</p>
+            <p class="lucky-note" data-for="coin single">It goes from your wallet to the casino now, and you pay a small network fee.</p>
+            <button type="submit" class="btn-primary">Add it</button>
+        </form>
+    </section>
+    {% else %}<p class="lucky-note">The wheel is full. It has at most {{ most_places }} places.</p>{% endif %}
+
+    {% if pools %}
+    <section class="lucky-card">
+        <h2>Coins and collectibles</h2>
+        <ul class="daily-pools">{% for one in pools %}
+            <li><p><strong>{{ one.pool.coin_name }}</strong>: {{ one.held|amount }} left to give away.{% if one.is_coming %} More is on its way.{% endif %}{% if not one.is_used %} It's off the wheel and goes back by itself.{% endif %}{% if not one.is_mine %} Put in by {{ one.pool.owner.username }}.{% endif %}</p>
+                {% if one.is_used and not one.pool.is_single and one.is_mine or one.is_used and not one.pool.is_single and not one.held and not one.is_coming %}<form method="post" action="{% url 'lucky_daily_fill' house.pk %}">{% csrf_token %}<input type="hidden" name="pool" value="{{ one.pool.pk }}"><label>Add {{ one.pool.coin_name }}<input type="text" name="amount" inputmode="decimal" autocomplete="off" required></label><button type="submit" class="btn-secondary">Add</button></form>{% endif %}</li>{% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    <section class="lucky-card">
+        <h2>Limits</h2>
+        <dl class="lucky-facts">
+            <div><dt>Spins today</dt><dd>{{ spins_today|amount }} of {{ wheel.spins_a_day|amount }}</dd></div>
+            <div><dt>{{ coin }} won today</dt><dd>{{ given_today|amount }} of {{ chips_a_day|amount }}</dd></div>
+            <div><dt>One spin gives on average</dt><dd>{{ costs.average|amount }} {{ coin }}</dd></div>
+            <div><dt>A full day gives on average</dt><dd>{{ costs.day|amount }} {{ coin }}</dd></div>
+        </dl>
+        <form method="post" action="{% url 'lucky_daily_limits' house.pk %}" class="daily-form">
+            {% csrf_token %}
+            <label>Most {{ coin }} given away in a day<input type="text" name="chips" inputmode="decimal" autocomplete="off" value="{{ chips_a_day }}"></label>
+            <label>Most spins in a day, all players together<input type="text" name="spins" inputmode="numeric" autocomplete="off" value="{{ wheel.spins_a_day }}" required></label>
+            <button type="submit" class="btn-secondary">Save the limits</button>
+        </form>
+        <p class="lucky-note">Players need an account that is {{ new_days }} days old and a confirmed email address. Somebody with many accounts can still get past that, so these limits are what the wheel can cost you in a day at most, besides the coins and collectibles that you put on it.</p>
+    </section>
+</div>
+{% endblock %}

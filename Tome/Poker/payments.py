@@ -1,4 +1,4 @@
-"""Entry payments, refunds and prizes for paid poker tables, in EVR.
+"""Entry payments, refunds and prizes in EVR, for poker tables from before the casino had its own.
 
 Two rules keep anyone from being paid twice. A payment's transaction id is saved
 before it is sent, so an unknown outcome is looked up and never guessed. And a refund
@@ -13,14 +13,7 @@ from decimal import Decimal
 from django.db.models import Q
 from django.utils import timezone
 
-from Listings.dec_service import (
-    _ensure_external_address,
-    _ensure_system_user,
-    _ensure_wallet,
-    _next_external_index,
-    _primary_address_and_wif,
-    _wallet_for,
-)
+from Listings.dec_service import _primary_address_and_wif, _wallet_for
 from Wallet.rpc import (
     RPC,
     TRANSACTION_ABSENT,
@@ -57,13 +50,6 @@ WATCH_TIME = timedelta(days=3)
 
 class EntryNotSent(Exception):
     """The network certainly does not have this entry payment."""
-
-
-def new_escrow_address(network):
-    """A fresh address of the site's own wallet that holds one table's entries."""
-    wallet = _ensure_wallet(_ensure_system_user())
-    with using_network_mode(network):
-        return _ensure_external_address(wallet, network, _next_external_index(wallet, network))
 
 
 # ---------- Entries ----------
@@ -287,7 +273,7 @@ def move_payments_on(table_id):
     Returns a description of what went wrong, or an empty string.
     """
     table = PokerTable.objects.select_related('escrow_address__wallet').get(pk=table_id)
-    if table.is_free:
+    if not table.entry_evr:
         return ''
     errors = []
     with using_network_mode(table.network_mode):

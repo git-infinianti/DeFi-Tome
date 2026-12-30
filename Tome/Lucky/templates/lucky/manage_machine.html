@@ -1,0 +1,126 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Manage {{ machine.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
+{% block content %}
+{% with prize=machine.coin_name %}
+<div class="container lucky lucky-manage">
+    <a href="{% url 'lucky_manage_house' house.pk %}" class="back-link">← {{ house.title }}</a>
+    <div class="page-head">
+        <div class="lucky-machine-name">
+            <span class="lucky-reels" aria-hidden="true">{% for sprite in sprites %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="32" height="32">{% endfor %}</span>
+            <div><h1>{{ machine.title }}</h1><p class="lead">{{ game.name }}. Pays {{ prize }}. <span class="lucky-state{% if is_open %} is-open{% elif machine.ran_empty %} is-empty{% endif %}">{{ status }}</span></p></div>
+        </div>
+        <div class="page-actions">
+            {% if machine.status == 'open' or machine.status == 'paused' %}<form method="post" action="{% url 'lucky_pause_machine' machine.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if is_open %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if is_open %}Pause{% else %}Open it again{% endif %}</button></form>{% endif %}
+            {% if is_open %}<a class="btn" href="{% url 'lucky_machine' house.pk machine.pk %}">See it as a player</a>{% endif %}
+        </div>
+    </div>
+    {% if house.status == 'paused' %}<p class="lucky-note is-warning">The casino is paused, so nobody can play here and nothing is refilled.</p>{% endif %}
+    {% if machine.ran_empty %}<div class="lucky-note is-warning" role="status"><strong>This machine ran empty</strong><p>It holds {{ pool|amount }} {{ prize }}, and needs {{ needed|amount }} to pay the biggest win of the smallest bet. It opens again as soon as it has that. {% if machine.pays_chips %}The bank tries again every few minutes, up to a limit a day.{% else %}Bets that wait to be traded can still refill it. You can also fill it yourself, or leave it closed.{% endif %}</p></div>{% endif %}
+    {% if problem %}<div class="lucky-note is-problem"><strong>It couldn't be looked after at {{ problem.at|date:"M j, H:i" }}</strong><p>{{ problem.text }} It's tried again every few minutes.</p></div>{% endif %}
+    {% include "lucky/_manage_waiting.html" %}
+
+    <div class="lucky-columns">
+        <section class="lucky-card is-gold">
+            <h2>Pool</h2>
+            <p class="lucky-pool is-big"><strong>{{ pool|amount }}</strong> <span>{{ prize }}</span></p>
+            {% if in_use %}
+            <progress class="lucky-full" max="100" value="{{ filled }}" aria-label="How full the pool is">{{ filled }}%</progress>
+            <p class="lucky-note">Refilling aims for {{ target|amount }}.</p>
+            <dl class="quib-facts">
+                <div><dt>Biggest win of the smallest bet</dt><dd>{{ needed|amount }}</dd></div>
+                <div><dt>The pool can pay that</dt><dd>{{ covers|amount }} time{{ covers|pluralize }}</dd></div>
+                <div><dt>Highest bet now</dt><dd>{{ highest|amount }} {{ coin }}</dd></div>
+                {% if machine.pays_chips %}
+                {% if helped %}<div><dt>Added by the bank today</dt><dd>{{ helped|amount }}</dd></div>{% endif %}
+                {% else %}
+                <div><dt>Bets waiting to be traded</dt><dd>{{ waiting|amount }} {{ coin }}</dd></div>
+                <div><dt>For sale to players</dt><dd>{{ for_sale|amount }} {{ prize }}</dd></div>
+                {% endif %}
+            </dl>
+            {% endif %}
+            {% if machine.pays_chips %}<p class="lucky-note">Bets go into the pool. What is above one and a half times the target goes to the bank, and the bank helps when the pool runs low.</p>
+            {% elif is_traded %}<p class="lucky-note">Bets are traded for {{ prize }} in the swap pool of this site while the pool is below its target. {{ machine.owner }} opened this machine and pays the network fees of these trades.</p>
+            {% else %}<p class="lucky-note">Nobody trades {{ prize }} for {{ coin }} on this site yet. So the machine sells up to half of its pool to players, and buys {{ prize }} back with the chips that were bet. Coins for sale pay no prizes until the pool runs low. If a swap pool opens, {{ machine.owner }}, who opened this machine, pays the network fees of its trades.</p>{% endif %}
+        </section>
+
+        <div>
+            {% if is_ready %}
+            <section class="lucky-card">
+                <h2>Fill it</h2>
+                {% if is_mine %}
+                <p>{% if machine.pays_chips %}From the bank, which has {{ free|amount }} {{ coin }} for this. If the pool is then above its target, the target rises with it.{% else %}From your wallet. You pay a small network fee.{% endif %}</p>
+                <form method="post" action="{% url 'lucky_fill_machine' machine.pk %}" class="lucky-send">
+                    {% csrf_token %}
+                    <label for="fill">{{ prize }} to add</label>
+                    <div><input type="text" name="amount" id="fill" inputmode="decimal" autocomplete="off" required><button type="submit">Add</button></div>
+                </form>
+                {% else %}<p>Only {{ machine.owner }} can fill this machine, because what is left goes back to their wallet.</p>{% endif %}
+            </section>
+            {% endif %}
+            {% if not in_use and is_ready and rest %}
+            <section class="lucky-card is-tide">
+                <h2>What is left</h2>
+                <p>{{ rest|amount }} {{ prize }} goes back to the wallet of {{ machine.owner }}, who also pays the network fee. This happens by itself within minutes. You can send it now too.</p>
+                <form method="post" action="{% url 'lucky_return_rest' machine.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Send it back now</button></form>
+            </section>
+            {% endif %}
+            {% if in_use %}
+            <section class="lucky-card lucky-fold-card">
+                <details class="lucky-more"><summary>Close this machine</summary>
+                    <p>It leaves the floor for good. {% if machine.pays_chips %}What is in it goes back to the bank.{% else %}What is in it, with the coins for sale, goes back to the wallet of {{ machine.owner }}, who pays the network fee. Bets that were not traded yet go to the bank.{% endif %} What players won stays theirs.</p>
+                    <form method="post" action="{% url 'lucky_close_machine' machine.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Close it and take out what is left</button></form>
+                </details>
+            </section>
+            {% endif %}
+        </div>
+    </div>
+
+    <section class="lucky-card">
+        <h2>Settings</h2>
+        {% if in_use %}
+        <p class="lucky-note">Changes are for new spins. Spins that were made keep the settings they had.</p>
+        <form method="post" action="{% url 'lucky_machine_terms' machine.pk %}" id="lucky-terms" data-most="{{ game.exposure }}" data-pool="{{ pool }}" data-pays="{% if machine.pays_chips %}chips{% else %}coin{% endif %}" data-chips="{{ coin }}" data-prize="{{ prize }}" data-units="{{ house.units }}">
+            {% csrf_token %}
+            <div class="quib-grid">
+                <div class="quib-field"><label for="min_bet">Smallest bet</label><div class="quib-with-unit"><input type="text" name="min_bet" id="min_bet" inputmode="decimal" autocomplete="off" value="{{ typed.min_bet }}" required><span>{{ coin }}</span></div></div>
+                <div class="quib-field"><label for="max_bet">Highest bet</label><div class="quib-with-unit"><input type="text" name="max_bet" id="max_bet" inputmode="decimal" autocomplete="off" value="{{ typed.max_bet }}" required><span>{{ coin }}</span></div></div>
+                {% if not machine.pays_chips %}<div class="quib-field"><label for="rate">What a win of 1 {{ coin }} pays</label><div class="quib-with-unit"><input type="text" name="rate" id="rate" inputmode="decimal" autocomplete="off" value="{{ typed.rate }}" required><span>{{ prize }}</span></div></div>{% endif %}
+            </div>
+            {% if not machine.pays_chips %}<div class="quib-field quib-check"><label><input type="checkbox" name="follows_price" aria-describedby="follows-help"{% if typed.follows %} checked{% endif %}> Follow the price</label><small id="follows-help">{% if is_traded %}What a win pays then moves with the price in the swap pool, a small step a day.{% else %}This does something once there is a swap pool for {{ prize }} and {{ coin }} on this site.{% endif %}</small></div>{% endif %}
+            <p class="lucky-live" data-live role="status"></p>
+            <button type="submit">Save the settings</button>
+        </form>
+        {% else %}
+        <p>Bets from {{ machine.terms.min_bet|amount }} to {{ machine.terms.max_bet|amount }} {{ coin }}{% if not machine.pays_chips %}. A win of 1 {{ coin }} paid {{ machine.terms.rate|amount }} {{ prize }}{% endif %}.{% if is_ready and is_mine %} Fill the machine to open it again with these.{% endif %}</p>
+        {% endif %}
+        {% if past %}
+        <details class="lucky-more"><summary>Earlier settings ({{ past|length }})</summary>
+            <div class="lucky-table"><table>
+                <thead><tr><th scope="col">Until</th><th scope="col" class="is-number">Bets</th>{% if not machine.pays_chips %}<th scope="col" class="is-number">A win of 1 paid</th>{% endif %}</tr></thead>
+                <tbody>{% for one in past %}<tr><td>{{ one.until|date:"M j, Y, H:i" }}</td><td class="is-number">{{ one.min_bet|amount }} to {{ one.max_bet|amount }}</td>{% if not machine.pays_chips %}<td class="is-number">{{ one.rate|amount }} {{ prize }}</td>{% endif %}</tr>{% endfor %}</tbody>
+            </table></div>
+        </details>
+        {% endif %}
+    </section>
+
+    <section class="lucky-card">
+        <h2>What was bet and paid</h2>
+        {% if returns %}{% include "lucky/_manage_returns.html" %}{% if not machine.pays_chips %}<p class="lucky-note">A prize counts as the chips that it stood for when it was won.</p>{% endif %}{% else %}<p>Nobody has played here yet.</p>{% endif %}
+    </section>
+
+    {% if events or machine.open_action %}
+    <section class="lucky-card">
+        <h2>Trades and refills</h2>
+        <ul class="lucky-events">{% for one in events %}
+            <li><span>{{ one.created_at|date:"M j, H:i" }}</span><span>{% if one.kind == 'trade' %}Traded {{ one.amount|amount }} {{ coin }} for {{ one.got|amount }} {{ prize }}{% elif one.kind == 'fill' %}Filled by hand with {{ one.amount|amount }} {{ prize }}{% else %}Sent back {{ one.amount|amount }} {{ prize }}{% endif %}{% if one.action.status != 'confirmed' %}. {{ one.action.get_status_display }}{% endif %}</span><a href="{% url 'transaction_detail' one.action.txid %}?network={{ house.network_mode }}" aria-label="Look at this payment on the network">View</a></li>
+        {% endfor %}{% if machine.open_action and not machine.pays_chips %}<li><span>{{ machine.created_at|date:"M j, H:i" }}</span><span>Opened by {{ machine.owner }}{% if machine.open_action.status != 'confirmed' %}. {{ machine.open_action.get_status_display }}{% endif %}</span><a href="{% url 'transaction_detail' machine.open_action.txid %}?network={{ house.network_mode }}" aria-label="Look at this payment on the network">View</a></li>{% elif not events %}<li><span>{{ machine.created_at|date:"M j, H:i" }}</span><span>Opened from the bank</span></li>{% endif %}</ul>
+    </section>
+    {% endif %}
+</div>
+<script src="{% static 'js/lucky-create.js' %}"></script>
+{% endwith %}
+{% endblock %}

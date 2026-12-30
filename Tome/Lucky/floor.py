@@ -223,14 +223,23 @@ def about(one, at=None):
         ]}
     bet = at.term('min_bet')
 
-    def prize(cell):
+    def prize(cell, share):
         found = MULTIPLE.match(str(cell))
-        return f'{plain(Decimal(found[1].replace(",", "")) * at.term("rate") * bet)} {at.coin_name}' if found else cell
-    return {'game': one, 'returned': _pays_on_average(at), 'tables': [
-        {'title': f'{title}, for a bet of {plain(bet)} {at.house.coin_name}',
-         'headings': [heading.replace(', times the bet', '') for heading in headings], 'rows': [[prize(cell) for cell in row] for row in rows]}
-        for title, headings, rows in one.odds()
-    ]}
+        if not found:
+            return cell
+        won = Decimal(found[1].replace(',', '')) * at.term('rate') * bet / share
+        return f'{plain(won.quantize(Decimal("0.00000001"), ROUND_DOWN))} {at.coin_name}'
+    tables = []
+    for title, headings, rows in one.odds():
+        # Slots tell what one line or one way pays, which is only a share of the whole bet.
+        name = re.sub(r', times (?:the bet on one line|a 25th of the bet, for each way)$', ' on one line' if one.lines else ' for each way', title)
+        share = one.shares if name != title else 1
+        tables.append({
+            'title': f'{name}, for a bet of {plain(bet)} {at.house.coin_name}',
+            'headings': [heading.replace(', times the bet', '') for heading in headings],
+            'rows': [[prize(cell, share) for cell in row] for row in rows],
+        })
+    return {'game': one, 'returned': _pays_on_average(at), 'tables': tables}
 
 
 # ---------- Looking back ----------
