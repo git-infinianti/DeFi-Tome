@@ -9,6 +9,7 @@ from API.channel_event_protocol import (
     event_payload_checksum,
     validate_channel_event_payload,
 )
+from Wallet.addresses import public_address
 
 STRICT_STAGE_SEQUENCE = [
     'offer_created',
@@ -121,11 +122,12 @@ def validate_console_payload(payload, allowed_stages):
 def build_swap_transfer_payload(
     swap_offer,
     stage,
-    actor_username,
+    actor,
     txid='',
     details=None,
     aggregate_sequence=None,
 ):
+    """The public record of one step of a swap. It names people by wallet address, never by username."""
     now = datetime.now(timezone.utc).isoformat()
     sequence = int(aggregate_sequence or 0)
     if sequence < 1:
@@ -134,6 +136,7 @@ def build_swap_transfer_payload(
     if not aggregate_id:
         raise ValueError('Atomic swap channel events require a persisted reconciliation identifier.')
 
+    network_mode = str(swap_offer.network_mode or 'testnet').lower()
     payload = {
         'event_type': 'atomic_swap_transfer',
         'event_version': 1,
@@ -142,7 +145,7 @@ def build_swap_transfer_payload(
             f'defitome:{swap_offer.network_mode}:atomic_swap:{aggregate_id}:{sequence}',
         )),
         'created_at': now,
-        'network_mode': str(swap_offer.network_mode or 'testnet').lower(),
+        'network_mode': network_mode,
         'aggregate_type': 'atomic_swap',
         'aggregate_id': aggregate_id,
         'aggregate_sequence': sequence,
@@ -150,11 +153,11 @@ def build_swap_transfer_payload(
         'correlation_id': aggregate_id,
         'transaction_id': str(txid or ''),
         'details': {
-            'actor': str(actor_username or ''),
+            'actor': str(actor or ''),
             'legacy_swap_offer_id': int(swap_offer.id),
             'participants': {
-                'initiator_username': str(getattr(swap_offer.initiator, 'username', '') or ''),
-                'counterparty_username': str(getattr(swap_offer.counterparty, 'username', '') or ''),
+                'initiator_address': public_address(swap_offer.initiator, network_mode),
+                'counterparty_address': public_address(swap_offer.counterparty, network_mode),
             },
             'offer': {
                 'token': str(swap_offer.offer_token or ''),
@@ -170,7 +173,7 @@ def build_swap_transfer_payload(
     return add_payload_checksum(payload)
 
 
-def build_market_event_payload(trading_pair, stage, actor_username, order=None, details=None):
+def build_market_event_payload(trading_pair, stage, actor, order=None, details=None):
     now = datetime.now(timezone.utc)
     normalized_stage = str(stage or '').strip().lower()
     network_mode = str(trading_pair.network_mode or 'testnet').lower()
@@ -190,7 +193,7 @@ def build_market_event_payload(trading_pair, stage, actor_username, order=None, 
         f'defitome:{network_mode}:{aggregate_type}:{aggregate_id}:{aggregate_sequence}',
     ))
     event_details = {
-        'actor': str(actor_username or ''),
+        'actor': str(actor or ''),
         'market': {
             'trading_pair_id': int(trading_pair.id),
             'base_token': str(trading_pair.base_token or ''),

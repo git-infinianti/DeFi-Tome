@@ -101,7 +101,7 @@ def cancel_waiting(user, network):
             offer.save(update_fields=['status', 'updated_at'])
             offer.funding_locks.filter(status='locked').update(status='released', released_at=timezone.now())
             record_atomic_swap_stage_event(
-                offer, stage='swap_cancelled', actor_username=user.username, actor_user=user,
+                offer, stage='swap_cancelled', actor_user=user,
                 details={'reason': 'initiator_cancelled_swap'}, should_broadcast=False,
             )
         for order in orders:

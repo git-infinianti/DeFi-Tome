@@ -27,7 +27,7 @@ from API.unified_workflow_policy import (
 from Media.kubo_api import KuboAPIUploader
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, get_current_network_mode, using_network_mode
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
-from Wallet.addresses import store_wallet_address
+from Wallet.addresses import public_address, store_wallet_address
 from Wallet.node_keys import import_key_to_node
 from Wallet.rpc import (
     RPC,
@@ -1159,7 +1159,7 @@ def _build_dec_stage_payload(instance, stage, actor_user, details):
         "stage": normalized_stage,
         "correlation_id": aggregate_id,
         "details": {
-            "actor": str(getattr(actor_user, "username", "") or ""),
+            "actor": public_address(actor_user, network_mode),
             "game_instance": {
                 "id": int(instance_id),
                 "reward_asset_name": str(instance.reward_asset_name or ""),

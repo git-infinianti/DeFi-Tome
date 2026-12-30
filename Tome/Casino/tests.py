@@ -390,12 +390,18 @@ class CompanionLeaderboardTests(CasinoTestCase):
             headers={'X-Companion-Key': key},
         )
 
-    def test_shares_only_names_and_counts(self):
+    def test_shares_only_names_addresses_and_counts(self):
+        wallet = UserWallet.objects.create(user=self.user, entropy='alice-entropy', passphrase='')
+        WalletAddress.objects.create(
+            wallet=wallet, network_mode='testnet', address='mAliceAddress', wif='', account=0, index=0, is_change=False,
+        )
         self.hand(won=True, wager='7.5')
         self.game(self.user, self.other, entry='5')
         body = self.get().json()
-        self.assertEqual(body['dealer'], [{'place': 1, 'name': 'alice', 'won': 1, 'played': 1}])
-        self.assertEqual(body['holdem'], [{'place': 1, 'name': 'alice', 'won': 1, 'paid_won': 1, 'played': 1}])
+        self.assertEqual(body['dealer'], [{'place': 1, 'name': 'alice', 'won': 1, 'played': 1, 'address': 'mAliceAddress'}])
+        self.assertEqual(body['holdem'], [
+            {'place': 1, 'name': 'alice', 'won': 1, 'paid_won': 1, 'played': 1, 'address': 'mAliceAddress'},
+        ])
         self.assertEqual(body['path'], '/arcade/leaderboard/')
         self.assertEqual(set(body), {
             'success', 'network', 'period', 'starts_at', 'ends_at', 'dealer', 'holdem', 'casino', 'path',

@@ -117,7 +117,6 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         message = record_atomic_swap_stage_event(
             self.swap_offer,
             stage='offer_created',
-            actor_username=self.seller.username,
             actor_user=self.seller,
         )
 
@@ -148,7 +147,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
 
         for people in ({'actor_user': self.buyer}, {'actor_user': self.seller, 'payer': self.buyer}):
             message = record_atomic_swap_stage_event(
-                self.swap_offer, stage='offer_created', actor_username='someone', **people,
+                self.swap_offer, stage='offer_created', **people,
             )
             self.assertEqual(message.status, 'broadcasted')
             self.assertEqual(mock_raw_message.call_args.kwargs['fee_address'], 'EBuyerAddress')
@@ -156,7 +155,7 @@ class AtomicSwapAcceptanceTestCase(TestCase):
 
         # The channel address never steps in when nobody is there to pay.
         mock_raw_message.reset_mock()
-        message = record_atomic_swap_stage_event(self.swap_offer, stage='offer_created', actor_username='nobody')
+        message = record_atomic_swap_stage_event(self.swap_offer, stage='offer_created')
         self.assertEqual(message.status, 'failed')
         mock_raw_message.assert_not_called()
 
@@ -172,12 +171,44 @@ class AtomicSwapAcceptanceTestCase(TestCase):
         self.assertFalse(SwapFundingLock.objects.exists())
         self.mock_view_record_event.assert_not_called()
 
+    def test_public_records_name_people_by_wallet_address(self):
+        for user, address in ((self.seller, 'ESellerAddress'), (self.buyer, 'EBuyerAddress')):
+            wallet = UserWallet.objects.create(user=user, entropy=f'{user.username}-entropy', passphrase='')
+            # Only the address of the network of the swap may be named.
+            for network, prefix in (('testnet', ''), ('mainnet', 'Main')):
+                WalletAddress.objects.create(
+                    wallet=wallet, network_mode=network, address=f'{prefix}{address}', wif='',
+                    account=0, index=0, is_change=False,
+                )
+        self.swap_offer.counterparty = self.buyer
+        swap = record_atomic_swap_stage_event(
+            self.swap_offer, stage='offer_created', actor_user=self.seller, should_broadcast=False,
+        )
+        pair = TradingPair.objects.create(base_token='TOKEN', quote_token='EVR', network_mode='testnet')
+        with patch('DeFi.message_channels._broadcast_channel_message', side_effect=lambda message, *_: message):
+            market = record_market_stage_event(pair, 'market_created', self.buyer)[0]
+
+        self.assertEqual(swap.payload['details']['actor'], 'ESellerAddress')
+        self.assertEqual(swap.payload['details']['participants'], {
+            'initiator_address': 'ESellerAddress', 'counterparty_address': 'EBuyerAddress',
+        })
+        self.assertEqual(market.payload['details']['actor'], 'EBuyerAddress')
+        for message in (swap, market):
+            self.assertNotIn('seller', str(message.payload))
+            self.assertNotIn('buyer', str(message.payload))
+
+    def test_someone_without_a_wallet_is_not_named_at_all(self):
+        message = record_atomic_swap_stage_event(
+            self.swap_offer, stage='offer_created', actor_user=self.seller, should_broadcast=False,
+        )
+        self.assertEqual(message.payload['details']['actor'], '')
+        self.assertNotIn('seller', str(message.payload))
+
     @patch('DeFi.message_channels.create_and_send_transfer_with_message_transaction')
     def test_explicit_dry_run_records_stage_without_broadcast(self, mock_raw_message):
         message = record_atomic_swap_stage_event(
             self.swap_offer,
             stage='offer_created',
-            actor_username=self.seller.username,
             actor_user=self.seller,
             should_broadcast=False,
         )

@@ -21,7 +21,7 @@ import time
 import requests
 from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
 from .wallet import Wallet
-from .addresses import store_wallet_address
+from .addresses import store_wallet_address, stored_addresses
 from .asset_creation import ASSET_KINDS, create_asset_for_user, name_problem, possible_parents
 from .asset_details import AssetDetailsForm
 from .asset_names import normalize_asset_name
@@ -202,7 +202,13 @@ def _channel_event_console(network_mode, query_params):
                 })
 
     rows.sort(key=lambda row: row['created_at'], reverse=True)
-    return rows[:200], {
+    rows = rows[:200]
+    # People are named here as in the messages: by wallet address.
+    addresses = stored_addresses([row['actor'].pk for row in rows if row['actor']], network_mode)
+    for row in rows:
+        if row['actor']:
+            row['actor'] = addresses.get(row['actor'].pk, 'No wallet')
+    return rows, {
         'channel': channel_id,
         'status': status,
         'event_type': event_type,
