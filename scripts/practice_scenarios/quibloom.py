@@ -842,6 +842,69 @@ def moving(world):
     return moved.fee_evr, swapped.fee_evr
 
 
+def rerolling(world):
+    """A quib is burned for a new one in one transaction, also when others are faster, and nothing changes when it is refused."""
+    from Practice.chain import AtomicTransaction
+    from Quibloom import coin, options, quibs
+    from Quibloom.draw import check_draw
+    from Wallet.rpc import TransactionRejected
+    node, operator, uma, vic = world.node, world.operator, world.make_user('uma'), world.make_user('vic')
+    for account in (uma, vic):
+        world.send_evr(operator, account, Decimal(50))
+        world.mine()
+    garden = coin.create_garden(
+        operator.user, title='Phoenix', coin_choice='existing', coin='APPLES', deposit='20',
+        options={**options.to_json(options.defaults()), 'min_collect': '0.01'},
+    )
+    world.confirm('quibloom_open')
+    play = Play(world, coin.refresh_garden(garden))
+    garden = play.garden
+    old = play.adopt(uma)
+    play.act(uma, 'hatch', utc_offset=0)
+    Play.clock += timedelta(hours=1)
+
+    before = node.evr(uma.address)
+    with patch('Practice.actions.submit_signed_transaction', side_effect=TransactionRejected('no')):
+        refused('did not accept', quibs.reroll, garden, uma.user, old.asset, 'first')
+    old.refresh_from_db()
+    check(old.status == 'playing' and in_vault(play, old.asset) and node.evr(uma.address) == before, 'a refusal burned it')
+    check(play.state(uma)['pet']['stage'] == 1, 'the pet did not come back')
+    drawn = quibs.offer_reroll(garden, uma.user)[1]
+
+    # Someone else is faster with the owner token.
+    build, turns = AtomicTransaction.build, []
+
+    def overtaken(transaction):
+        signed = build(transaction)
+        if not turns:
+            turns.append(True)
+            turns.append(quibs.adopt(garden, vic.user, 'faster'))
+        return signed
+    said, burned = quibs.cost(garden, uma.user, old), node.asset(play.burn, old.asset)
+    with patch.object(AtomicTransaction, 'build', overtaken):
+        new = quibs.reroll(garden, uma.user, old.asset, 'second')
+    action = world.confirm('quibloom_reroll')
+    quibs.settle(garden)
+    old.refresh_from_db()
+    check((old.status, old.left_reason, new.status) == ('burned', 'reroll', 'playing'), f'they are {old.status} and {new.status}')
+    check((new.pk, new.traits, new.word) == (drawn.pk, drawn.traits, 'first'), 'trying again gave another draw')
+    check((burned, node.asset(play.burn, old.asset)) == (0, 1) and in_vault(play, new.asset), 'the assets are wrong')
+    check((node.evr(old.vault.address), node.evr(new.vault.address)) == (0, quibs.BURN_RESERVE), 'the reserve did not move')
+    check(before - node.evr(uma.address) == 5 + action.fee_evr, 'it cost something else')
+    check(action.fee_evr <= said['fee'] <= 2 * action.fee_evr, f'the fee was {action.fee_evr}, and {said["fee"]} was said')
+    record = play.message_of(action.txid)
+    check((record['asset'], record['replaced_by'], record['reason']) == (old.asset, new.asset, 'reroll'), f'the burn says {record}')
+    metadata = world.ipfs.json(node.rpc('getassetdata', new.asset)['ipfs_hash'])
+    check(check_draw(metadata['quibloom'], new.asset)[0], 'the draw is not right')
+    check(quibs.burn_departed(garden) == 0, 'it was burned twice')
+    # The new one lives, and can be taken out like any other.
+    play.act(uma, 'hatch', utc_offset=0)
+    quibs.take_out(garden, uma.user)
+    world.confirm('quibloom_take_out')
+    check(node.asset(uma.address, new.asset) == 1, 'the new one cannot be taken out')
+    return action.fee_evr
+
+
 def coin_supply(world, meadow, river):
     """A new coin with all its details, making more of it and of an admin's own coin, and the last time."""
     import base64
@@ -1180,6 +1243,7 @@ def run(world):
         upkeep_fees = upkeep_scene(world)
     with at_clock():
         move_fees = moving(world)
+        reroll_fee = rerolling(world)
     more_fee = coin_supply(world, meadow, river)
     outage(meadow)
     check([world.node.evr(play.pot) for play in (meadow, orchard)] == [BAIT, BAIT], 'a game paid a fee')
@@ -1190,6 +1254,6 @@ def run(world):
         f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
         f'bring in {quib_fees[3]}, burn {leaving_fee}; '
         f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}, dividend {upkeep_fees[3]}; '
-        f'to another game {move_fees[0]}, swap {move_fees[1]}; '
+        f'to another game {move_fees[0]}, swap {move_fees[1]}, burn for a new one {reroll_fee}; '
         f'making more of a coin {more_fee}'
     )

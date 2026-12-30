@@ -278,7 +278,7 @@ def _pet_of(quib):
     """The pet of a quib as it was seen last."""
     if quib.status == Quib.STATUS_PLAYING:
         return quib.keeper.pet
-    if quib.status == Quib.STATUS_OUT:
+    if quib.status == Quib.STATUS_OUT or quib.left_reason == Quib.LEFT_REROLL:
         return quib.pet
     if quib.status not in (Quib.STATUS_LEFT, Quib.STATUS_BURNED):
         return {}
@@ -356,6 +356,7 @@ def _card(keeper, movable=(), fees=None):
         'quib_cost': QUIB_COST, 'burn_rule': game.burn_rule(keeper.garden),
         'why_not_earning': why_not_earning, 'rates': rates,
         'why_not': game.why_not_out(_as_of_now(keeper), quib) if is_playing else '',
+        'can_reroll': is_playing and quib.status == Quib.STATUS_PLAYING and keeper.pet['stage'] != EGG,
     }
 
 
@@ -452,11 +453,64 @@ def new_quib(request, garden_id):
     except PracticeError as exc:
         problem = str(exc)
     return render(request, 'quibloom/new_quib.html', {
-        'garden': garden, 'offer': quib, 'word': quib.word or word, 'has_forgotten': has_forgotten,
-        'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(garden, movable, fees),
+        **_new_quib_terms(garden, quib, cost), 'word': quib.word or word, 'has_forgotten': has_forgotten,
+        'problem': problem, 'open_actions': _open_actions(request.user), **_bringing_in(garden, movable, fees),
+    })
+
+
+def _new_quib_terms(garden, quib, cost):
+    """What can come out of an egg, and all that a player pays for it. cost: from quibs.cost, or None while unknown."""
+    return {
+        'garden': garden, 'offer': quib, 'cost': cost, 'quib_cost': QUIB_COST, 'reserve': quibs.BURN_RESERVE,
         'has_power': rewards.has_power(garden.rules), 'average_quib': round(rewards.average_quib(garden.rules)),
         'missing': cost and max(cost['total'] - cost['wallet'], 0),
-        'levels': _levels(garden, quib), 'offers': _offers(garden), **_upkeep_terms(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
+        'levels': _levels(garden, quib), 'offers': _offers(garden), **_upkeep_terms(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden),
+    }
+
+
+def _burning(request):
+    """One line for the password prompt: which quib is lost for good, and what is paid."""
+    garden = _game(request.resolver_match.kwargs['garden_id'])
+    quib = garden.quibs.filter(
+        keeper__user=request.user, status=Quib.STATUS_PLAYING, asset=request.POST.get('asset', ''),
+    ).first()
+    if quib is None:
+        return ''
+    shown = _shown(quib)
+    earns = f', earns {shown["power"]}' if shown['power'] else ''
+    return (
+        f'{shown["name"]} ({shown["rarity"].lower()}{earns}) is burned for good. You get a new quib for '
+        f'{shown_amount(QUIB_COST)} {evr_name()} and a small network fee.'
+    )
+
+
+@login_required
+@never_cache
+@password_required('burn your quib for a new one', when=_has_agreed, summarize=_burning)
+@practice_view
+def reroll(request, garden_id):
+    """What a player loses and gets when they burn their quib for a new one, and then doing so."""
+    garden = _game(garden_id)
+    word = request.POST.get('word', '')
+    has_forgotten = request.method == 'POST' and not _has_agreed(request)
+    if request.method == 'POST' and not has_forgotten:
+        quib = _try(request, quibs.reroll, garden, request.user, request.POST.get('asset', ''), word)
+        if quib:
+            announce(request, quib.moves.last().action, 'Your old quib is burned, and you got a new one. Hatch its egg to see who is inside.')
+            return redirect('quibloom', garden.pk)
+    offered = _try(request, quibs.offer_reroll, garden, request.user)
+    if offered is None:
+        return redirect('quibloom', garden.pk)
+    old, quib = offered
+    cost, problem = None, ''
+    try:
+        cost = quibs.cost(garden, request.user, old)
+    except PracticeError as exc:
+        problem = str(exc)
+    return render(request, 'quibloom/new_quib.html', {
+        **_new_quib_terms(garden, quib, cost), 'word': quib.word or word, 'has_forgotten': has_forgotten,
+        'problem': problem, 'open_actions': _open_actions(request.user),
+        'old': _shown(old), 'old_upkeep': _upkeep(old.keeper),
     })
 
 
@@ -545,7 +599,7 @@ def swap(request, garden_id):
 
 def _public_quib(quib_id):
     """A quib that somebody paid for."""
-    found = Quib.objects.select_related('garden', 'origin', 'keeper', 'left_entry').exclude(status=Quib.STATUS_OFFERED)
+    found = Quib.objects.select_related('garden', 'origin', 'keeper', 'left_entry').exclude(status__in=Quib.UNPAID_STATUSES)
     return get_object_or_404(found, pk=quib_id)
 
 
@@ -569,7 +623,9 @@ def quib_page(request, quib_id):
         )
     if quib.saved and quib.saved['stage'] != 'Egg':
         context['saved'] = _saved(quib)
-    if quib.left_at:
+    if quib.left_reason == Quib.LEFT_REROLL:
+        context['document'] = json.dumps(quib.burn_proof, indent=1, sort_keys=True)
+    elif quib.left_at:
         document = quib.burn_proof or proofs.leaving_proof(quib)
         context['leaving'] = cache.get_or_set(
             f'quibloom-leaving-{quib.pk}-{quib.left_at.timestamp()}', lambda: proofs.check_leaving(document), CHECK_KEPT_SECONDS,
@@ -642,7 +698,7 @@ def gallery(request, garden_id):
     """All quibs of a game, and how rare each level is."""
     garden = _game(garden_id)
     _notice_absent(garden)
-    made = garden.quibs.exclude(status=Quib.STATUS_OFFERED)
+    made = garden.quibs.exclude(status__in=Quib.UNPAID_STATUSES)
     hatched = made.filter(HATCHED)
     count = dict(hatched.order_by().values_list('rarity').annotate(Count('pk')))
     chosen = request.GET.get('level', '')

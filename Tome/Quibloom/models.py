@@ -126,6 +126,7 @@ class Quib(models.Model):
     """
 
     STATUS_OFFERED = 'offered'
+    STATUS_NEXT = 'next'
     STATUS_MAKING = 'making'
     STATUS_PLAYING = 'playing'
     STATUS_LEFT = 'left'
@@ -133,12 +134,15 @@ class Quib(models.Model):
     STATUS_OUT = 'out'
     STATUS_CHOICES = (
         (STATUS_OFFERED, 'Not paid for yet'),
+        (STATUS_NEXT, 'Not paid for yet, while another one plays'),
         (STATUS_MAKING, 'Being made'),
         (STATUS_PLAYING, 'In the game'),
         (STATUS_LEFT, 'Left, about to be burned'),
         (STATUS_BURNED, 'Left and burned'),
         (STATUS_OUT, 'In a wallet'),
     )
+    # Nobody paid for these, so nothing about them is public.
+    UNPAID_STATUSES = (STATUS_OFFERED, STATUS_NEXT)
     # A player has at most one of these in a game.
     CURRENT_STATUSES = (STATUS_OFFERED, STATUS_MAKING, STATUS_PLAYING)
 
@@ -168,15 +172,16 @@ class Quib(models.Model):
     image_cid = models.CharField(max_length=100, blank=True)
     metadata_cid = models.CharField(max_length=100, blank=True)
 
-    # The pet while it is out: time stands still for it.
+    # The pet while it is out: time stands still for it. Also of one that was burned for a new one, as it was then.
     pet = models.JSONField(default=dict)
     left_at = models.DateTimeField(null=True, blank=True)
     # The care in which it left, which is played again before the asset is burned.
     left_entry = models.ForeignKey('ProofEntry', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     # What it left for. Empty while it has not.
-    LEFT_NEGLECT, LEFT_UNPAID = 'neglect', 'unpaid'
+    LEFT_NEGLECT, LEFT_UNPAID, LEFT_REROLL = 'neglect', 'unpaid', 'reroll'
     left_reason = models.CharField(
-        max_length=7, choices=((LEFT_NEGLECT, 'Neglect'), (LEFT_UNPAID, 'Unpaid upkeep')), blank=True,
+        max_length=7, blank=True,
+        choices=((LEFT_NEGLECT, 'Neglect'), (LEFT_UNPAID, 'Unpaid upkeep'), (LEFT_REROLL, 'Its player burned it for a new one')),
     )
     # Until when its upkeep is paid, in seconds since 1970. Empty for an egg, and where nothing has to be paid.
     paid_until = models.FloatField(null=True, blank=True)
@@ -196,6 +201,8 @@ class Quib(models.Model):
         constraints = [models.UniqueConstraint(
             fields=('keeper',), condition=models.Q(status__in=('offered', 'making', 'playing')),
             name='quibloom_one_current_quib',
+        ), models.UniqueConstraint(
+            fields=('keeper',), condition=models.Q(status='next'), name='quibloom_one_next_quib',
         )]
 
     def __str__(self):

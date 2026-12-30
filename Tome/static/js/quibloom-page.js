@@ -195,6 +195,7 @@
         if (quibloom === 'collect') collect();
         if (quibloom === 'upkeep') (upkeep.querySelector('form') ? upkeep : card).scrollIntoView({ block: 'start' });
         if (quibloom === 'adopt') location.href = root.dataset.new;
+        if (quibloom === 'reroll') location.href = root.dataset.reroll;
         if (quibloom === 'earned' && /^\d+(\.\d{1,8})?$/.test(event.data.earned)) {
             const isMore = read(event.data.earned) > earned;
             earned = read(event.data.earned);

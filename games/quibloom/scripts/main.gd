@@ -243,6 +243,8 @@ func _open_settings() -> void:
 	s.add_button("Sound: on" if Sfx.enabled else "Sound: off", "Button", func() -> void:
 		Sfx.enabled = not Sfx.enabled
 		_open_settings())
+	if Game.can_reroll():
+		s.add_button("Burn my quib for a new one", "Danger", Game.reroll)
 	s.add_button("Close", "Quiet", Callable())
 
 

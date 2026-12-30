@@ -273,6 +273,16 @@ func adopt() -> void:
 	site.tell({"quibloom": "adopt"})
 
 
+## The page around the game shows what is lost and what it costs, and asks before anything is burned.
+func reroll() -> void:
+	site.tell({"quibloom": "reroll"})
+
+
+## There is a hatched quib that could be burned for a new one.
+func can_reroll() -> bool:
+	return blocked() == "" and pet.is_alive() and quib.get("status") == "playing"
+
+
 ## The page around the game takes the upkeep.
 func pay_upkeep() -> void:
 	site.tell({"quibloom": "upkeep"})

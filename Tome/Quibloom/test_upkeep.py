@@ -278,7 +278,7 @@ class TakingOutTests(UpkeepMixin, TestCase):
             self.take_out()
         self.assertEqual(game.leave_timer(self.keeper(), self.quib()), 'neglect')
         with transaction.atomic():
-            game.stop_quib(game.locked_keeper(self.garden, self.user), undoing=True)
+            game.stop_quib(game.locked_keeper(self.garden, self.user), even_leaving=True)
 
     def test_an_egg_can_always_go(self):
         self.hatch()

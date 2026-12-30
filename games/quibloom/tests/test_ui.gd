@@ -897,6 +897,15 @@ func test_settings() -> void:
 	await tap(sheet_button("Close"))
 	await tap(main.screen.pet_area)
 	check(sfx.enabled and sfx.last_played == "pet", "sound back on")
+	await tap(main.screen.settings_button)
+	await audit("settings")
+	await tap(sheet_button("Burn my quib for a new one"))
+	check(site.told[-1] == {"quibloom": "reroll"} and game.pet.is_alive(), "the page asks before anything is burned")
+	game.pet.stage = 0
+	main._open_settings()
+	check(main.sheet.find_children("*", "Button", true, false).size() == 2, "an egg cannot be burned")
+	main.close_sheet()
+	game.pet.stage = 1
 
 
 ## The site refuses, or cannot be reached.

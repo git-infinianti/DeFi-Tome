@@ -5,7 +5,7 @@ quib plays, its asset is at an address of its own, its vault, with a little EVR 
 set aside for the day it leaves. When it leaves for good the asset is burned, together with the
 proof of how that came. That EVR pays the network fee, and the rest of it goes back to the
 player. Taking a quib out to a wallet, which carries a record of its stats, and bringing one in
-are separate from both. So is paying its upkeep from a wallet, which goes to the holders of the game's coin (see dividends.py).
+are separate from both. A player can also burn a quib for a new one, in one transaction (reroll). So is paying its upkeep from a wallet, which goes to the holders of the game's coin (see dividends.py).
 
 Every transaction is a QuibMove or an Upkeep, saved before it is sent. settle() puts it into effect
 in the game once the network has it, and the undo functions take it back when it never happened.
@@ -47,7 +47,7 @@ from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import _resolve_burn_address
 
 from . import art, coin, draw, fund, game, proof, upkeep, uptime
-from .care import DAY
+from .care import DAY, EGG
 from .models import Garden, Keeper, Quib, QuibMove, Upkeep
 from .network import on_its_network
 from .rules import RARITIES
@@ -62,6 +62,8 @@ BURN_RESERVE = Decimal('0.04')
 CRUMB = Decimal('0.01')
 # What a transaction that makes a quib gives, in bytes. The name of the main asset comes on top, twice.
 MAKING_BYTES = 270
+# What burning another quib for it adds, besides two more pieces to take in.
+REROLL_BYTES = 200
 # How many draws are tried until one gives a look that is not taken.
 MAX_TURNS = 1000
 # Everyone who gets a quib at the same moment needs the same owner token, one after the other.
@@ -102,20 +104,34 @@ def offer(garden, user):
         _check_moves_done(keeper)
         quib = game.current_quib(keeper)
         if quib is None and game.needs_quib(keeper):
-            secret = draw.new_secret()
-            return Quib.objects.create(garden=garden, keeper=keeper, secret=secret, commitment=draw.commitment(secret))
+            quib = _next_quib(keeper)
+            _set(quib, status=Quib.STATUS_OFFERED)
+            return quib
         if quib is None or quib.status != Quib.STATUS_OFFERED:
             raise PracticeError('You already look after a quib in this game.')
         return quib
 
 
+def _next_quib(keeper):
+    """The quib that a player gets next. It stays the same until it is paid for, so nobody can try for a better draw."""
+    quib = keeper.quibs.filter(status=Quib.STATUS_NEXT).first()
+    if quib is None:
+        secret = draw.new_secret()
+        quib = Quib.objects.create(
+            garden=keeper.garden, keeper=keeper, status=Quib.STATUS_NEXT, secret=secret, commitment=draw.commitment(secret),
+        )
+    return quib
+
+
 @on_its_network
-def cost(garden, user):
+def cost(garden, user, old=None):
     """What a new quib costs in EVR at most. Nothing is sent.
 
     reserve is set aside for its leaving, and what that does not use comes back.
+    old: the quib that is burned for it. What was set aside for that one is used again, which is `moved`.
     """
-    issue, reserve = to_amount(ISSUE_COSTS['unique'][1]), BURN_RESERVE
+    moved = min(coin._spendable([old.vault.address], EVR), BURN_RESERVE) if old else Decimal(0)
+    issue, reserve = to_amount(ISSUE_COSTS['unique'][1]), BURN_RESERVE - moved
     addresses = user_addresses(user)
     # Pays with the largest pieces first, as the transaction will.
     pieces, covered = 0, Decimal(0)
@@ -127,10 +143,11 @@ def cost(garden, user):
     if covered <= issue + 1:
         # What the player still has to add comes as another piece.
         pieces += 1
-    # Besides those pieces it takes in the owner token.
-    fee = coin.fee_for(MAKING_BYTES + 2 * len(require_issuer().root_name) + coin.INPUT_BYTES * (pieces + 1))
+    # Besides those pieces it takes in the owner token, and an old quib with what was set aside for it.
+    size = MAKING_BYTES + 2 * len(require_issuer().root_name) + coin.INPUT_BYTES * (pieces + 1)
+    fee = coin.fee_for(size + (REROLL_BYTES + 2 * coin.INPUT_BYTES if old else 0))
     total, wallet = issue + fee + reserve, to_amount(sum(output.sats for output in outputs))
-    return {'issue': issue, 'fee': fee, 'reserve': reserve, 'total': total, 'wallet': wallet, 'enough': wallet >= total}
+    return {'issue': issue, 'fee': fee, 'reserve': reserve, 'moved': moved, 'total': total, 'wallet': wallet, 'enough': wallet >= total}
 
 
 @on_its_network
@@ -167,11 +184,114 @@ def adopt(garden, user, word=''):
 def _undo_adopt(action):
     """The quib is on offer again, with the same draw."""
     [move] = _moves_of(action)
-    keeper = game.locked_keeper(move.keeper.garden, action.user)
+    _not_made(move, game.locked_keeper(move.keeper.garden, action.user), Quib.STATUS_OFFERED)
+
+
+def _not_made(move, keeper, status):
     move.quib.refresh_from_db()
     # It plays when the network had it at first, and lost it later.
     if move.quib.status == Quib.STATUS_MAKING or (move.quib.status == Quib.STATUS_PLAYING and _taken_back(keeper)):
-        _set(move.quib, status=Quib.STATUS_OFFERED)
+        _set(move.quib, status=status)
+
+
+# ---------- Burning one for a new one ----------
+
+@on_its_network
+def offer_reroll(garden, user):
+    """(the quib that plays, the one that a player can burn it for). The second is the same again until it is paid for."""
+    coin.require_open(garden)
+    game.visit(garden, user)
+    with transaction.atomic():
+        keeper = game.locked_keeper(garden, user)
+        _check_moves_done(keeper)
+        old = game.current_quib(keeper)
+        if old is None or old.status != Quib.STATUS_PLAYING:
+            raise PracticeError('You have no quib in this game that you could burn for a new one.')
+        if keeper.pet['stage'] == EGG:
+            raise PracticeError('Your egg has not hatched yet. Hatch it first, so that you know what you burn.')
+        return old, _next_quib(keeper)
+
+
+@on_its_network
+def reroll(garden, user, asset, word=''):
+    """Burn the quib that plays and make a new one, in one transaction: both happen, or neither does. Returns the new Quib.
+
+    asset: the quib that the player agreed to burn. It can be burned while it is about to leave. The new one is drawn and
+    paid for like any other. What was set aside for the old one goes to the new one, and its upkeep is lost.
+    """
+    issuer = require_issuer()
+    old, quib = offer_reroll(garden, user)
+    if old.asset != asset:
+        raise PracticeError('This is not the quib that you play with now, so nothing was burned. Look again and retry.')
+    price = cost(garden, user, old)
+    if not price['enough']:
+        # Before the draw, which can be read on IPFS from then on.
+        raise PracticeError(f'You need up to {proof.plain(price["total"])} EVR for this, and have {proof.plain(price["wallet"])}.')
+    quib = _fix_draw(quib, issuer, word)
+    _publish(quib)
+    _give_vault(quib, issuer)
+    player = user_party(user)
+
+    def send():
+        # Again for each try, because time went on for the old one.
+        _old, stats = _stats_now(garden, user, even_leaving=True)
+        document = {**stats, 'reason': Quib.LEFT_REROLL, 'replaced_by': quib.asset}
+        try:
+            cid = store_asset_metadata(document)
+        except StorageUnavailable as exc:
+            raise PracticeError(
+                'The record of your quib could not be saved, because file storage (IPFS) is off. Nothing was burned or paid.'
+            ) from exc
+        vault = Party(keys={old.vault.address: old.vault.wif}, change=player.change)
+        build = AtomicTransaction(player)
+        build.move(vault, _resolve_burn_address('global_burn_address'), old.asset, 1, message=cid)
+        build.issue_asset(
+            'unique', quib.asset, quib.vault.address, metadata_cid=quib.metadata_cid, owner=treasury_party(issuer),
+        )
+        rest = coin._spendable([old.vault.address], EVR)
+        for sender, address, amount in (
+            (vault, quib.vault.address, min(rest, BURN_RESERVE)), (vault, player.change, rest - BURN_RESERVE),
+            (player, quib.vault.address, BURN_RESERVE - rest),
+        ):
+            if amount > 0:
+                build.move(sender, address, EVR, amount)
+
+        def record(action):
+            keeper = game.locked_keeper(garden, user)
+            _check_moves_done(keeper)
+            current = game.current_quib(keeper)
+            if current != old:
+                raise PracticeError('This quib is not in the game any more.')
+            pet = _stop(keeper, at=stats['taken_out'], even_leaving=True)
+            if proof.stats_record(current, pet, stats['taken_out']) != stats:
+                raise PracticeError('Something happened to your quib in the meantime. Please try again.')
+            _set(
+                current, pet=pet, status=Quib.STATUS_LEFT, left_reason=Quib.LEFT_REROLL,
+                left_at=upkeep._moment(stats['taken_out']), burn_proof=document, burn_proof_cid=cid,
+            )
+            if not Quib.objects.filter(pk=quib.pk, status=Quib.STATUS_NEXT).update(status=Quib.STATUS_MAKING):
+                raise PracticeError('Your new quib is already being made.')
+            QuibMove.objects.create(quib=current, kind=QuibMove.KIND_BURN, keeper=keeper, action=action)
+            QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_MAKE, keeper=keeper, action=action)
+        return perform(user, 'quibloom_reroll', f'Burned {old.asset} for a new quib in {garden.title}', build, record=record)
+    _in_turn(send)
+    settle(garden, user)
+    _look_at_fund(garden)
+    quib.refresh_from_db()
+    return quib
+
+
+@undo_for('quibloom_reroll')
+def _undo_reroll(action):
+    """The old quib is back in the game as it was, and the new one is on offer again, with the same draw."""
+    made, burned = _moves_of(action)
+    keeper = game.locked_keeper(made.keeper.garden, action.user)
+    _not_made(made, keeper, Quib.STATUS_NEXT)
+    old = burned.quib
+    old.refresh_from_db()
+    if old.status == Quib.STATUS_LEFT and old.left_reason == Quib.LEFT_REROLL:
+        game.resume_quib(keeper, old)
+        _set(old, left_reason='', left_at=None, burn_proof={}, burn_proof_cid='')
 
 
 def _fix_draw(quib, issuer, word):
@@ -467,7 +587,8 @@ def burn_departed(garden=None, limit=20):
     On the network of each, also while the site is on the other one. Safe to run at any time and by several at once. What cannot be burned now waits, for example
     while the network asks for a higher fee than was set aside: nobody else pays for it.
     """
-    waiting = Quib.objects.filter(status=Quib.STATUS_LEFT).exclude(
+    # One that its player burned for another is burned already, or comes back.
+    waiting = Quib.objects.filter(status=Quib.STATUS_LEFT).exclude(left_reason=Quib.LEFT_REROLL).exclude(
         pk__in=_live_moves().filter(kind=QuibMove.KIND_BURN).values('quib'),
     ).select_related('garden', 'vault', 'keeper__user', 'left_entry')
     if garden is not None:
@@ -568,13 +689,13 @@ def _stats_stored(garden, user):
         ) from exc
 
 
-def _stats_now(garden, user):
-    """The quib that a player can take out, and its record. Its care is closed, so that the record is exact."""
+def _stats_now(garden, user, even_leaving=False):
+    """The quib that a player can take out or burn, and its record. Its care is closed, so that the record is exact."""
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)
         _check_moves_done(keeper)
         at, quib = game.bring_up_to_date(keeper), game.current_quib(keeper)
-        problem = game.why_not_out(keeper, quib)
+        problem = '' if even_leaving and quib else game.why_not_out(keeper, quib)
         if problem:
             raise PracticeError(problem)
         proof.seal_care(keeper)
@@ -744,9 +865,9 @@ def _as_saved(move, stopped_at):
             upkeep.remove_time(quib, line)
 
 
-def _stop(keeper, at):
+def _stop(keeper, at, even_leaving=False):
     try:
-        return game.stop_quib(keeper, at=at)
+        return game.stop_quib(keeper, at=at, even_leaving=even_leaving)
     except game.GameError as exc:
         raise PracticeError(str(exc)) from exc
 
@@ -755,15 +876,18 @@ def _taken_back(keeper):
     """The pet of a quib whose move failed after all, or None when it left in the meantime."""
     try:
         with transaction.atomic():
-            return game.stop_quib(keeper, undoing=True)
+            return game.stop_quib(keeper, even_leaving=True)
     except game.GameError:
         logger.exception('The quib of keeper %s could not be taken back.', keeper.pk)
         return None
 
 
 def _drop_offer(keeper):
-    """A quib that nobody paid for makes room for the one that comes in."""
+    """A quib that nobody paid for makes room for the one that comes in. A draw that was made waits for the next time."""
     for quib in keeper.quibs.filter(status=Quib.STATUS_OFFERED):
+        if quib.asset and quib.won_level is None:
+            _set(quib, status=Quib.STATUS_NEXT)
+            continue
         # Only attempts to pay that failed.
         quib.moves.all().delete()
         quib.delete()

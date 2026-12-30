@@ -108,6 +108,23 @@ out of one, bring it into another. Its look, level, luck and stats stay the same
 Each game sets its own chances. A quib from a game where ultra rare ones are common earns the same elsewhere as any
 other ultra rare one, so keep that in mind before you open such a game.
 
+### Burning a quib for a new one
+
+A player can burn the quib they play with and get a new random one at once: **Settings > Burn my quib for a new one** in the
+game, or the same button on the game's page. The page first names the quib, its rarity and earning power, the paid days that are
+lost and the cost, and always asks for the password.
+
+- **One transaction** (`quibs.reroll`) burns the old asset and makes the new one. Both happen or neither does. If it is refused
+  or gets lost, the old quib is back as it was.
+- **Cost**: 5 EVR for the new asset and the network fee. The EVR set aside for burning the old quib moves to the new one.
+- **Upkeep** that was paid ahead for the old quib is lost. The new one gets the usual first days. The player is told before paying.
+- **Stats** of the old quib go to IPFS, and the burn carries the hash of that record. The new quib starts as an egg.
+- **When**: also while the quib is about to leave. Not as an egg, and not while an earlier move is on its way.
+- **The draw** uses the game's normal chances. It is made once and kept (`Quib.STATUS_NEXT`) until it is paid for, so a
+  failed try can't be used to get a better one.
+- **The fund**: a new quib brings no second starter bag or daily gift, and what the player earned today still counts for the
+  diminishing rewards. The growing-up reward has to be earned again with the whole time of good care.
+
 ## Rewards
 
 A reward is what the options say, times the power of the quib, less two kinds of damping. All of it can be changed
