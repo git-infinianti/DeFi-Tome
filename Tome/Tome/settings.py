@@ -64,6 +64,9 @@ PUBLIC_SITE_URL = config('PUBLIC_SITE_URL', default=next(
     (origin for origin in CSRF_TRUSTED_ORIGINS if origin.startswith('https://') and '*' not in origin), '',
 ))
 
+# How people reach whoever runs this site: an email address or a link. Shown on the terms and privacy pages.
+SITE_CONTACT = config('SITE_CONTACT', default='').strip()
+
 SESSION_COOKIE_SECURE = config('DJANGO_SECURE_COOKIES', default=not DEBUG, cast=bool)
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SECURE_SSL_REDIRECT = config('DJANGO_SECURE_SSL_REDIRECT', default=False, cast=bool)

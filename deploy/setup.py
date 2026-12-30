@@ -28,6 +28,9 @@ COMPANION_BOT_INVITE_URL=
 # Channel id for the weekly arcade leaderboard. Empty turns it off.
 LEADERBOARD_CHANNEL_ID=
 
+# An email address or link for questions, shown to everyone on the terms and privacy pages.
+SITE_CONTACT=
+
 # Sign-in with Google and Discord. Steps: .github/docs/SOCIAL_SIGN_IN.md
 GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=

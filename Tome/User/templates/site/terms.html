@@ -1,0 +1,77 @@
+{% extends "site/base.html" %}
+
+{% block title %}Terms of service{% endblock %}
+
+{% block styles %}{% include "site/legal_style.html" %}{% endblock %}
+
+{% block content %}
+    <div class="legal">
+        <div class="page-head">
+            <div>
+                <h1>Terms of service</h1>
+                <p class="lead">The rules for using DeFi Tome and Evrmore Bot, its companion on Discord. By using either one, you agree to them. Last changed on December 30, 2026.</p>
+            </div>
+        </div>
+
+        <section>
+            <h2>What this is</h2>
+            <p>DeFi Tome is a website where you can hold, swap, sell and create coins and digital items on the Evrmore network, and play games. Evrmore Bot gives you a separate wallet on Discord and can show your DeFi Tome account there. "We" means the person who runs this site and this bot.</p>
+            <p>Both are early test versions. They have not had an independent security review, and they can have mistakes, stop working or change without notice. Nothing here is a bank, an investment service or financial advice.</p>
+        </section>
+
+        <section>
+            <h2>Who can use it</h2>
+            <ul>
+                <li>You must be allowed to use services like this where you live, and follow the law there.</li>
+                <li>Games with bets are only for people who are 18 or older, or older than that where the law asks for it.</li>
+                <li>On Discord, you must also follow Discord's own terms.</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Your account and wallets</h2>
+            <ul>
+                <li><strong>We hold the keys.</strong> The site and the bot store what is needed to open the wallets they make for you, so that they can send when you ask. You are trusting us with them. Don't keep savings here.</li>
+                <li><strong>Keep your recovery words.</strong> Write them down once you can see them, and never share them. New accounts may only see them after some EVR from outside has come in. Without them, a wallet may be lost if this site or bot is lost.</li>
+                <li><strong>Look after your sign-in.</strong> Keep your password, codes and Discord account to yourself. Tell us if someone else got in.</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Coins, items and fees</h2>
+            <ul>
+                <li><strong>Transactions are final.</strong> Once a payment, swap or new item is on the network, nobody can undo it, including us. Check the address and the amount first.</li>
+                <li><strong>Real or test coins.</strong> The site is on one network at a time and shows which one. On Testnet, coins have no value. On Mainnet, they are real and you can lose them. Prices can fall to nothing.</li>
+                <li><strong>You pay the costs.</strong> Network fees are yours. Some actions have further costs or a smallest amount, which are shown before you agree.</li>
+                <li><strong>Offers.</strong> What you offer is held at an address of this site until the offer is taken or you take it down.</li>
+                <li><strong>Other people.</strong> Coins, items, news and offers come from other users. We don't check them and don't promise that they are real, legal or worth anything.</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Games</h2>
+            <p>Some games use coins that cost money. You can lose everything you put in, and no result is promised. Use only what you can afford to lose. If playing stops being fun, <a href="https://www.gamblingtherapy.org" rel="noopener noreferrer" target="_blank">Gambling Therapy</a> gives free help.</p>
+        </section>
+
+        <section>
+            <h2>What you may not do</h2>
+            <ul>
+                <li>Break the law, launder money, cheat, or trick other people.</li>
+                <li>Post or create things that are illegal, that harass someone, or that belong to someone else.</li>
+                <li>Attack or overload the site or the bot, get into other people's accounts, or use many accounts to collect gifts or rewards.</li>
+            </ul>
+            <p>We can limit or close an account that does this. We can also stop the site or the bot. If we do, we try to give people time to take out what is theirs, unless the law stops us.</p>
+        </section>
+
+        <section>
+            <h2>What we are responsible for</h2>
+            <p>The site and the bot come as they are, with no promises. As far as the law allows, we are not responsible for losses from using them, such as lost coins, mistakes, downtime, stolen keys or what other users do. Rights that the law gives you and that can't be given up stay yours.</p>
+        </section>
+
+        <section>
+            <h2>Changes and questions</h2>
+            <p>We can change these terms, and the date at the top changes with them. If you keep using the site or the bot after that, the new terms apply. How we treat your information is in the <a href="{% url 'privacy' %}">privacy policy</a>.</p>
+            <p>Questions? {% include "site/contact.html" %}</p>
+        </section>
+    </div>
+{% endblock %}

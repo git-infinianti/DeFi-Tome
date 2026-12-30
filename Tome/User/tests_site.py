@@ -106,3 +106,14 @@ class BackgroundRefreshTests(TestCase):
         self.assertContains(self.client.get(reverse('portfolio')), 'data-refresh-balances')
         WalletPreferences.objects.update(auto_sync_balance=False)
         self.assertNotContains(self.client.get(reverse('portfolio')), 'data-refresh-balances')
+
+
+class LegalPageTests(TestCase):
+    def test_terms_and_privacy_are_public_and_linked_from_every_page(self):
+        home = self.client.get('/')
+        for name in ('terms', 'privacy'):
+            with self.subTest(name):
+                self.assertContains(home, f'href="/{name}/"')
+                self.assertContains(self.client.get(f'/{name}/'), 'Ask the person who runs this site')
+                with self.settings(SITE_CONTACT='help@example.com'):
+                    self.assertContains(self.client.get(f'/{name}/'), 'help@example.com')
