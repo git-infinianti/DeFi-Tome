@@ -13,7 +13,7 @@ to the relay. Only a game needs an address, because it runs on the site that ope
 - Nothing else. `python Tome/manage.py runserver` does the work in the background. If you start the
   site another way, also run `python Tome/manage.py run_lightning`. In Docker, the `sharing` service does it.
 - The same network, Testnet or Mainnet, as the copies you want to see. Admins choose it in Settings.
-  In Docker, sending real coins is switched off, so a Docker copy on Mainnet sees others but shares no swaps and orders.
+  With `MAINNET_BROADCAST_ENABLED=False`, a copy on Mainnet sees others but shares no swaps and orders.
 
 If something is missing, wait a minute or two and run `python Tome/manage.py site_status`, or `./test-site.sh status`
 in Docker. The line **Other copies** says whether the relay answers, what this copy sent in the last 15 minutes,
