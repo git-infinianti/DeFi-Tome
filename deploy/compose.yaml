@@ -13,6 +13,20 @@ x-common: &common
     driver: json-file
     options: {max-size: 10m, max-file: "3"}
 
+x-node: &node
+  <<: *common
+  # Lets the node also use an Evrmore node that runs on this computer outside Docker, if there is one.
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  # "unhealthy" in Docker means that the node has no peers or doesn't answer. Nothing is restarted for it.
+  healthcheck:
+    test: [CMD-SHELL, '[ "$$(evrmore-cli -datadir=/data getconnectioncount)" -gt 0 ]']
+    interval: 1m
+    timeout: 30s
+    retries: 5
+    start_period: 10m
+  # The node writes its index to disk when it stops; cutting that short can corrupt it.
+  stop_grace_period: 5m
+
 x-site: &site
   <<: *common
   build: ..
@@ -78,7 +92,7 @@ services:
       site: {condition: service_healthy}
 
   node:
-    <<: *common
+    <<: *node
     build:
       context: ./node
       args:
@@ -86,14 +100,13 @@ services:
     image: defitome-node-testnet
     environment:
       EVRMORE_NETWORK: testnet
+      EXTRA_PEERS: ${TESTNET_PEERS:-}
       RPC_USER: defitome
       RPC_PASSWORD: ${RPC_PASSWORD}
     volumes: [node-data:/data]
-    # The node writes its index to disk when it stops; cutting that short can corrupt it.
-    stop_grace_period: 5m
 
   node-mainnet:
-    <<: *common
+    <<: *node
     build:
       context: ./node
       args:
@@ -101,10 +114,10 @@ services:
     image: defitome-node-mainnet
     environment:
       EVRMORE_NETWORK: mainnet
+      EXTRA_PEERS: ${MAINNET_PEERS:-}
       RPC_USER: defitome
       RPC_PASSWORD: ${RPC_PASSWORD}
     volumes: [node-mainnet-data:/data]
-    stop_grace_period: 5m
 
   ipfs:
     <<: *common

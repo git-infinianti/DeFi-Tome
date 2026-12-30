@@ -40,6 +40,11 @@ LIGHTNING_NETWORK=
 # Relays that show chosen offers in other EvrLight apps. Shared offers are public.
 EVRLIGHT_RELAYS=
 
+# Optional extra Evrmore nodes to sync with, separated by commas: an address, or address:port.
+# The nodes find others by themselves; this only helps when they don't.
+MAINNET_PEERS=
+TESTNET_PEERS=
+
 # Emergency stop: True keeps every transaction from being sent
 CHAIN_BROADCAST_PAUSED=False
 
