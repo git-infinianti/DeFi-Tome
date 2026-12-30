@@ -1,6 +1,7 @@
 """Quibs as assets: paid for, burned, taken out and brought in. The network is replaced by a small ledger."""
 import json
 from datetime import timedelta
+from decimal import Decimal
 from io import StringIO
 from itertools import count
 from types import SimpleNamespace
@@ -20,7 +21,7 @@ from . import coin, draw, game, options, proof, quibs, upkeep
 from .care import DAY, EGG, GONE
 from .models import Keeper, Quib, QuibMove, Upkeep
 from .test_coin import AHEAD, CID, FEE, SPARK, CoinTestCase
-from .test_game import NOON
+from .test_game import NOON, UPKEEP_IN_COIN
 
 COST = 5 + FEE + quibs.BURN_RESERVE
 PICTURE = 'QmPictureJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPb'
@@ -51,7 +52,14 @@ class QuibTestCase(CoinTestCase):
         self.garden = self.create()
         self.ledger['anna', EVR] = to_sats(20)
 
-    def upload(self, content, **options):
+    def before_evr(self):
+        """As if the game had been opened when upkeep was in its own coin."""
+        self.garden.options = options.to_json({**self.garden.rules, **UPKEEP_IN_COIN})
+        self.garden.upkeep_vault = None
+        self.garden.save()
+        self.garden = type(self.garden).objects.get(pk=self.garden.pk)
+
+    def upload(self, content, **_options):
         self.pictures.append(content)
         return SimpleNamespace(cid=PICTURE)
 
@@ -457,6 +465,7 @@ class MoveTests(QuibTestCase):
         self.wait(hours=3)
         with patch('Quibloom.quibs.store_asset_metadata', side_effect=StorageUnavailable('off')):
             self.refuses('still in the game', quibs.take_out, self.garden, self.anna)
+        self.before_evr()
         self.earn(self.anna, 100)
         for meanwhile in (
             lambda: game.act(self.garden, self.anna, 'feed', {'kind': 'sun'}),
@@ -512,26 +521,38 @@ class UpkeepTests(QuibTestCase):
         return round((self.quib.paid_until - self.moment.timestamp()) / DAY, 6)
 
     def test_paying_from_the_wallet(self):
-        pot, evr = self.held('pot1'), self.held('anna', EVR)
+        fund, evr = self.held('pot1'), self.held('anna', EVR)
         payment = self.pay('week', 2)
-        self.assertEqual((payment.amount, payment.quib, payment.entry), (120, self.quib, None))
+        price = Decimal('1.2')
+        self.assertEqual((payment.amount, payment.quib, payment.entry), (price, self.quib, None))
         self.assertIsNotNone(payment.settled_at)
-        self.assertEqual((self.held('anna'), self.held('pot1') - pot, self.held('burn')), (880, 120, 0))
-        self.assertEqual((self.payers, evr - self.held('anna', EVR), self.days()), (['anna'], FEE, 17))
-        self.assertEqual(self.quib.upkeep_log[-1][1:], ['paid', 14 * DAY, 'week', 2, '120', payment.action.txid])
+        self.assertEqual((self.held('upkeep1', EVR), self.held('anna'), self.held('pot1')), (price, 1000, fund))
+        self.assertEqual((self.payers, evr - self.held('anna', EVR), self.days()), (['anna'], price + FEE, 17))
+        self.assertEqual(self.quib.upkeep_log[-1][1:], ['paid', 14 * DAY, 'week', 2, '1.2', payment.action.txid])
         quibs.settle()
         self.assertEqual(self.days(), 17)
         self.confirm()
-        self.assertEqual(coin.garden_stats(self.garden)['upkeep'], 120)
+        stats = coin.garden_stats(self.garden)
+        self.assertEqual((stats['upkeep'], stats['upkeep_held']), (price, price))
+
+    def test_a_game_from_before_it_was_in_evr(self):
+        self.before_evr()
+        fund, evr = self.held('pot1'), self.held('anna', EVR)
+        self.assertEqual(self.pay('week', 2).amount, 120)
+        self.assertEqual((self.held('anna'), self.held('pot1') - fund, self.held('upkeep1', EVR)), (880, 120, 0))
+        self.assertEqual((evr - self.held('anna', EVR), self.days()), (FEE, 17))
+        self.confirm()
+        stats = coin.garden_stats(self.garden)
+        self.assertEqual((stats['upkeep'], stats['upkeep_held']), (120, 0))
 
     def test_what_cannot_be_paid(self):
         self.refuses('for how long', self.pay, 'hour')
         self.refuses('from 1 to 12', self.pay, 'day', 13)
         self.refuses('2 years', self.pay, 'year', 2)
-        self.refuses('This costs 2400 Spark, and you have 1000', self.pay, 'year')
+        self.refuses('This costs 24 test EVR, and you have', self.pay, 'year')
         self.refuses('no quib here', quibs.pay_upkeep, self.garden, self.ben, 'day', 1)
         self.ledger['anna', EVR] = 0
-        self.refuses('and you have none', self.pay)
+        self.refuses('and you have 0', self.pay)
         self.assertEqual((self.payers, Upkeep.objects.count()), ([], 0))
 
     def test_a_refused_and_a_lost_payment(self):
@@ -592,6 +613,7 @@ class UpkeepTests(QuibTestCase):
         self.assertEqual((quibs.leave_unpaid_quibs(), self.status(self.quib)), (1, 'left'))
 
     def test_paying_from_earned_coins_while_collecting(self):
+        self.before_evr()
         self.earn(self.anna, 25)
         build = AtomicTransaction.build
 

@@ -25,7 +25,7 @@
         const part = digits.slice(-PLACES).replace(/0+$/, '');
         return BigInt(digits.slice(0, -PLACES)).toLocaleString('en-US') + (part && `.${part}`);
     };
-    const show = (amount) => `${plain(amount)} ${coin}`;
+    const show = (amount, name = coin) => `${plain(amount)} ${name}`;
 
     const least = read(root.dataset.least);
     let ready = !wasSettingUp;
@@ -45,6 +45,8 @@
         input.value = Math.max(0, Math.min(Number(input.max), Math.floor(count) || 0));
     }
 
+    // Only there where upkeep is paid in the coin that players earn.
+    const fromEarnedButton = () => upkeep.querySelector('[name=from][value=earned]');
     const canPay = (what) => !fees || fees.wallet_evr >= fees[what];
 
     // What the network asks for something, or how much is missing for it.
@@ -52,9 +54,9 @@
         const place = root.querySelector(`[data-fee="${what}"]`);
         place.classList.toggle('is-short', !canPay(what));
         if (!fees) {
-            place.textContent = what === 'upkeep' ? 'From your wallet, you pay the network fee.' : 'You pay the network fee.';
+            place.textContent = what === 'upkeep' && fromEarnedButton() ? 'From your wallet, you pay the network fee.' : 'You pay the network fee.';
         } else if (canPay(what)) {
-            const from = what === 'upkeep' ? 'Network fee from your wallet' : 'Network fee';
+            const from = what === 'upkeep' && fromEarnedButton() ? 'Network fee from your wallet' : 'Network fee';
             place.textContent = `${from}: about ${plain(fees[what])} test EVR, paid by you.`;
         } else {
             place.textContent = `You need about ${plain(fees[what])} test EVR for the network fee, and you have ${plain(fees.wallet_evr)}. `;
@@ -112,7 +114,7 @@
     function updateUpkeep() {
         const form = upkeep.querySelector('form');
         if (!form) return;
-        const { until, owed } = upkeep.querySelector('.quib-upkeep').dataset;
+        const { until, owed, coin: money, isEvr: inEvr } = upkeep.querySelector('.quib-upkeep').dataset;
         const { days, price } = form.querySelector('[name=period]:checked').dataset;
         const input = form.elements.count;
         const count = Number(input.value);
@@ -124,16 +126,19 @@
         const sum = form.querySelector('[data-upkeep-sum]');
         sum.classList.toggle('is-short', isRight && isLate);
         if (!isRight) sum.textContent = `Choose a number from 1 to ${input.max}.`;
-        else if (isLate) sum.textContent = `${show(total)} for ${days * count} of the ${owed} days you need. Your quib would still leave unless you pay more.`;
-        else sum.textContent = `${show(total)}, and your quib is paid until ${date}.`;
+        else if (isLate) sum.textContent = `${show(total, money)} for ${days * count} of the ${owed} days you need. Your quib would still leave unless you pay more.`;
+        else sum.textContent = `${show(total, money)}, and your quib is paid until ${date}.`;
 
+        // In EVR the network fee comes out of the same money.
+        const inWallet = inEvr === undefined ? held : fees && fees.wallet_evr;
+        const costs = inEvr !== undefined && fees ? total + fees.upkeep : total;
+        const isShort = inWallet !== null && inWallet < costs;
+        const fromEarned = fromEarnedButton();
         const hasEarned = earned >= total;
-        const costs = isEvr && fees ? total + fees.upkeep : total;
-        const [fromEarned, fromWallet] = form.querySelectorAll('[name=from]');
-        fromEarned.disabled = !isRight || !hasEarned;
-        fromWallet.disabled = !isRight || held === null || held < costs || !canPay('upkeep');
-        form.querySelector('[data-upkeep-note]').textContent = `You have earned ${show(earned)}${hasEarned ? '. Paying from it has no network fee.' : ', which is not enough for this.'}`
-            + (held === null ? '' : ` In your wallet: ${show(held)}.`);
+        form.querySelector('[value=wallet]').disabled = !isRight || inWallet === null || isShort || !canPay('upkeep');
+        if (fromEarned) fromEarned.disabled = !isRight || !hasEarned;
+        form.querySelector('[data-upkeep-note]').textContent = (!fromEarned ? '' : `You have earned ${show(earned)}${hasEarned ? '. Paying from it has no network fee.' : ', which is not enough for this.'} `)
+            + (inWallet === null ? '' : `In your wallet: ${show(inWallet, money)}${isShort ? ', which is not enough from there' : ''}.`);
         showFee('upkeep');
     }
 

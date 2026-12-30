@@ -2,7 +2,7 @@
 
 Each game has one coin and one address, the fund. Collecting moves earned coins from the fund
 to a player, and that payment carries the proof of what they were earned with. Buying burns
-part of the price and returns the rest to the fund, and upkeep (see quibs.py) returns all of it.
+part of the price and returns the rest to the fund, while upkeep is EVR that goes to the holders of the coin (see dividends.py).
 The player pays the network fee of each: the fund is for rewards only. Balances are always read
 from the network.
 """
@@ -44,7 +44,7 @@ from Practice.issuer import METADATA_VERSION, get_issuer, require_issuer, treasu
 from Practice.models import ChainAction
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
-from . import game, options as game_options, proof, rules
+from . import game, options as game_options, proof, rules, upkeep
 from .models import Garden, Order, Payout, Upkeep
 
 # Together with the main asset this stays within the 30 characters of an Evrmore name.
@@ -114,11 +114,13 @@ def create_garden(
         raise PracticeError(str(exc)) from exc
 
     payer, pot = user_party(user), new_vault()
+    # With EVR as the coin of the game, upkeep goes to the fund. See dividends.py.
+    upkeep_vault = None if coin == EVR else new_vault()
     rules_hash, cid = proof.rules_hash(values, coin), ''
     build = AtomicTransaction(payer)
     if is_new:
         details = default_details(title, coin) if details is None else details
-        cid = _publish(coin, details, _economy(title, pot.address, amount, values, rules_hash, reissuable))
+        cid = _publish(coin, details, _economy(title, pot.address, upkeep_vault.address, amount, values, rules_hash, reissuable))
         build.issue_asset(
             'sub', coin, pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer),
             reissuable=reissuable,
@@ -131,10 +133,10 @@ def create_garden(
     def record(action):
         Garden.objects.create(
             title=title, coin=coin, coin_name=coin_title(coin), units=units, is_new_coin=is_new, options=values,
-            rules_hash=rules_hash, metadata_cid=cid, pot=pot, created_by=user, open_action=action,
+            rules_hash=rules_hash, metadata_cid=cid, pot=pot, upkeep_vault=upkeep_vault, created_by=user, open_action=action,
         )
     action = perform(user, 'quibloom_open', summary, build, record=record)
-    return Garden.objects.select_related('pot', 'open_action').get(open_action=action)
+    return Garden.objects.select_related('pot', 'upkeep_vault', 'open_action').get(open_action=action)
 
 
 @undo_for('quibloom_open')
@@ -217,7 +219,7 @@ def _store_metadata(metadata):
         ) from exc
 
 
-def _economy(title, pot_address, supply, values, rules_hash, reissuable):
+def _economy(title, pot_address, upkeep_address, supply, values, rules_hash, reissuable):
     """The rules of a new coin, for its metadata."""
     burned = values['burn_percent']
     burning = {'spending': 'Everything that players pay for items goes back to the fund.'}
@@ -240,7 +242,13 @@ def _economy(title, pot_address, supply, values, rules_hash, reissuable):
             'until coins come back to it. What was earned stays earned until then.'
         ),
         **burning,
-        'upkeep': 'What players pay to keep their pet goes back to the fund, all of it.',
+        'upkeep': 'Players pay EVR to keep their pet. It goes to an address of the game that is only for that, not to the fund.',
+        'dividends': (
+            f'Every {upkeep.PERIODS[values["dividend_every"]]} days or a little later, the EVR from upkeep goes to the holders '
+            'of this coin, each by how much they hold. The network fee comes out of it. Coins in the fund and at other '
+            'addresses of the site get none, and shares that are too small to send wait.'
+        ),
+        'upkeep_address': upkeep_address,
         'options': values,
         'rules_hash': rules_hash,
     }
@@ -315,8 +323,9 @@ def garden_stats(garden):
         'pot': balance(garden.pot.address, garden.coin),
         'burned': Order.objects.filter(**confirmed).aggregate(sum=Sum('burned'))['sum'] or Decimal(0),
         'paid_out': Payout.objects.filter(**confirmed).aggregate(sum=Sum('amount'))['sum'] or Decimal(0),
-        # From wallets. Upkeep paid from earned coins never left the fund.
+        # From wallets, in what upkeep.coin_of says. What was paid from earned coins never left the fund.
         'upkeep': Upkeep.objects.filter(**confirmed).aggregate(sum=Sum('amount'))['sum'] or Decimal(0),
+        'upkeep_held': balance(garden.upkeep_vault.address, EVR) if garden.upkeep_vault else Decimal(0),
         'players': garden.keepers.count(),
     }
 
@@ -507,12 +516,22 @@ def fee_estimates(garden, user):
     per_kb = fee_for(1000)
     # Paying with a few pieces is normal.
     paying = 1 + max(1, min(len(coins), 3))
+    keeping = (paying, 195)
+    if upkeep.coin_of(garden) == EVR and garden.coin != EVR:
+        # Only EVR moves then, the largest pieces first.
+        price = min((to_sats(offer['price']) for offer in upkeep.offered(garden.rules)), default=0)
+        total = pieces = 0
+        for output in evr[:MAX_INPUTS_PER_COIN]:
+            if total > price:
+                break
+            total, pieces = total + output.sats, pieces + 1
+        keeping = max(1, pieces), 90
 
     def about(inputs, output_bytes):
         return to_amount(to_sats(per_kb) * (INPUT_BYTES * inputs + output_bytes) // 1000)
     return {
         # EVR for the fee, and the coins that move.
-        'collect': about(2 + joined, 260), 'buy': about(paying, 260), 'upkeep': about(paying, 195),
+        'collect': about(2 + joined, 260), 'buy': about(paying, 260), 'upkeep': about(*keeping),
         'take_out': about(2, 175), 'bring_in': about(2, 165),
         'wallet_evr': to_amount(sum(output.sats for output in evr)),
     }
@@ -693,12 +712,12 @@ def _buy(garden, user, items):
     return Order.objects.select_related('action').get(action=action)
 
 
-def _payer_of(garden, user, total):
+def _payer_of(garden, user, total, coin=None, name=''):
     """The wallet of a player who has enough for a payment."""
-    held = _spendable(user_addresses(user), garden.coin)
+    held = _spendable(user_addresses(user), coin or garden.coin)
     if held < total:
         raise PracticeError(
-            f'This costs {proof.plain(total)} {garden.coin_name}, and you have {proof.plain(held)} in your wallet.'
+            f'This costs {proof.plain(total)} {name or garden.coin_name}, and you have {proof.plain(held)} in your wallet.'
         )
     player = user_party(user)
     _check_can_pay(player)
