@@ -1265,6 +1265,7 @@ def scenario_other_sites(world):
 
         # Whoever made an item can sell it from the transaction that made it.
         fresh = f'{ROOT}#SHAREDNEW'
+        world.metadata.clear()  # of the items before
         world.issue('unique', fresh, ipfs_hash=STUB_CID)
         world.offer(fresh, amount='3', owner=world.operator)
         lies = node.rpc('getaddressutxos', {'addresses': [world.operator.address], 'assetName': fresh})[0]
