@@ -100,6 +100,12 @@ def _counted_payments(user, now):
             kind=Transfer.KIND_BUY, seat__user=user, house__network_mode=network, created_at__gt=since,
         ).exclude(action__status=ChainAction.STATUS_FAILED).values_list('created_at', 'evr')
     ]
+    # The same, at a casino on another copy of this site.
+    counted += [
+        (created_at, Decimal(details['evr'])) for created_at, details in ChainAction.objects.filter(
+            kind='casino_elsewhere', user=user, network_mode=network, created_at__gt=since,
+        ).exclude(status=ChainAction.STATUS_FAILED).values_list('created_at', 'details')
+    ]
     counted += SpendReservation.objects.filter(
         user=user, created_at__gt=now - timedelta(seconds=RESERVATION_SECONDS),
     ).values_list('created_at', 'amount_evr')

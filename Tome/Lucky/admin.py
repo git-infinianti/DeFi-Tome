@@ -23,10 +23,10 @@ class MachineAdmin(ReadOnlyAdmin):
 
 @admin.register(models.Seat)
 class SeatAdmin(ReadOnlyAdmin):
-    list_display = ('id', 'house', 'user', 'guest', 'balance_sats', 'updated_at')
+    list_display = ('id', 'house', 'user', 'balance_sats', 'updated_at')
     list_select_related = ('house', 'user')
     list_filter = ('house',)
-    search_fields = ('user__username', 'guest')
+    search_fields = ('user__username',)
 
 
 @admin.register(models.Purse)
@@ -88,3 +88,16 @@ class QuibGiftAdmin(ReadOnlyAdmin):
     list_display = ('id', 'house', 'quib', 'kind', 'amount_sats', 'item', 'day')
     list_select_related = ('house', 'quib')
     list_filter = ('kind', 'house')
+
+
+@admin.register(models.Guest)
+class GuestAdmin(ReadOnlyAdmin):
+    list_display = ('address', 'network_mode', 'home', 'user', 'created_at')
+    list_select_related = ('user',)
+    search_fields = ('address', 'home')
+
+
+@admin.register(models.SharedCasino)
+class SharedCasinoAdmin(ReadOnlyAdmin):
+    list_display = ('title', 'url', 'network_mode', 'coin', 'seen_at')
+    search_fields = ('title', 'url')

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, cashier, daily_pages, floor, manage, quib_link, trophy_pages
+from . import api, cashier, daily_pages, floor, guests, manage, quib_link, trophy_pages
 
 urlpatterns = [
     path('manage/', manage.manage, name='lucky_manage'),
@@ -28,6 +28,10 @@ urlpatterns = [
     path('trophy/<int:trophy_id>/', trophy_pages.trophy_page, name='lucky_trophy'),
     path('trophy/<int:trophy_id>/picture.png', trophy_pages.trophy_picture, name='lucky_trophy_picture'),
     path('trophy/<int:trophy_id>/make/', trophy_pages.make_trophy, name='lucky_make_trophy'),
+    path('guest/paid/<str:token>/', guests.paid, name='lucky_guest_paid'),
+    path('<int:house_id>/guest/', guests.arrive, name='lucky_guest'),
+    path('<int:house_id>/guest/in/', guests.come_in, name='lucky_guest_in'),
+    path('<int:house_id>/guest/fees/', guests.add_fees, name='lucky_guest_fees'),
     path('<int:house_id>/', floor.home, name='lucky'),
     path('<int:house_id>/play/<slug:slug>/', floor.game, name='lucky_game'),
     path('<int:house_id>/machine/<int:machine_id>/', floor.machine, name='lucky_machine'),

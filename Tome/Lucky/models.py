@@ -142,9 +142,7 @@ class Seat(models.Model):
     """One player in one casino, with chips that are good for every game in it."""
 
     house = models.ForeignKey(House, on_delete=models.PROTECT, related_name='seats')
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='lucky_seats')
-    # The wallet address of a player who has no account here, but plays from another copy of this site.
-    guest = models.CharField(max_length=64, blank=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lucky_seats')
     balance_sats = models.BigIntegerField(default=0)
     # The balance after the last time that chips were paid out. The next proof starts there.
     carried_sats = models.BigIntegerField(default=0)
@@ -154,13 +152,11 @@ class Seat(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=('house', 'user'), name='lucky_one_seat_per_player'),
-            models.UniqueConstraint(fields=('house', 'guest'), condition=~models.Q(guest=''), name='lucky_one_seat_per_guest'),
-            models.CheckConstraint(condition=models.Q(user__isnull=False) | ~models.Q(guest=''), name='lucky_seat_has_a_player'),
             models.CheckConstraint(condition=models.Q(balance_sats__gte=0), name='lucky_balance_not_below_zero'),
         ]
 
     def __str__(self):
-        return f'Seat(house_id={self.house_id}, user_id={self.user_id}, guest={self.guest})'
+        return f'Seat(house_id={self.house_id}, user_id={self.user_id})'
 
 
 class Purse(models.Model):
@@ -188,15 +184,15 @@ class Transfer(models.Model):
 
     KIND_BUY, KIND_BRING, KIND_CASH_OUT = 'buy', 'bring', 'cash_out'
     KIND_DEPOSIT, KIND_WITHDRAW, KIND_FILL, KIND_EMPTY = 'deposit', 'withdraw', 'fill', 'empty'
-    KIND_TRADE = 'trade'
+    KIND_TRADE, KIND_FEES = 'trade', 'fees'
     KIND_CHOICES = (
         (KIND_BUY, 'Chips bought'), (KIND_BRING, 'Chips brought in'), (KIND_CASH_OUT, 'Moved to the wallet'),
         (KIND_DEPOSIT, 'Added to the bank'), (KIND_WITHDRAW, 'Taken from the bank'),
         (KIND_FILL, 'Added to a slot machine'), (KIND_EMPTY, 'Left in a closed slot machine'),
-        (KIND_TRADE, 'Bets traded for the coin of a slot machine'),
+        (KIND_TRADE, 'Bets traded for the coin of a slot machine'), (KIND_FEES, 'EVR set aside for network fees'),
     )
     # They count once they are in a block. Before that the sender could still take them back.
-    INCOMING = (KIND_BUY, KIND_BRING, KIND_DEPOSIT, KIND_FILL, KIND_TRADE)
+    INCOMING = (KIND_BUY, KIND_BRING, KIND_DEPOSIT, KIND_FILL, KIND_TRADE, KIND_FEES)
 
     house = models.ForeignKey(House, on_delete=models.PROTECT, related_name='transfers')
     # Empty for the bank.
@@ -232,10 +228,10 @@ class Entry(models.Model):
     """Something other than a round that changed the chips of a seat."""
 
     KIND_BUY, KIND_BRING, KIND_HOLDEM, KIND_GIFT = 'buy', 'bring', 'holdem', 'gift'
-    KIND_WHEEL, KIND_COUNTER = 'wheel', 'counter'
+    KIND_WHEEL, KIND_COUNTER, KIND_FEES = 'wheel', 'counter', 'fees'
     KIND_CHOICES = (
         (KIND_BUY, 'Chips bought'), (KIND_BRING, 'Chips brought in'), (KIND_HOLDEM, "Hold'em"), (KIND_GIFT, 'Chips for a happy quib'),
-        (KIND_WHEEL, 'Daily wheel'), (KIND_COUNTER, 'Traded at the counter'),
+        (KIND_WHEEL, 'Daily wheel'), (KIND_COUNTER, 'Traded at the counter'), (KIND_FEES, 'EVR set aside for network fees'),
     )
 
     seat = models.ForeignKey(Seat, on_delete=models.PROTECT, related_name='entries')
@@ -461,3 +457,73 @@ class QuibClaim(models.Model):
 
     def __str__(self):
         return f'QuibClaim {self.pk}'
+
+
+# ---------- Players of other copies of this site ----------
+
+class Guest(models.Model):
+    """Someone who plays here with the wallet that they have on another copy. Their account here has no password and no wallet."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='casino_guest')
+    network_mode = models.CharField(max_length=10)
+    # They showed that this address is theirs. Whatever they take out goes there.
+    address = models.CharField(max_length=64)
+    home = models.CharField(max_length=200)
+    # When their last pass was written, in milliseconds. Each pass lets them in once.
+    last_pass = models.BigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('network_mode', 'address'), name='lucky_one_guest_per_address')]
+
+    def __str__(self):
+        return f'Guest({self.address})'
+
+
+class Bill(models.Model):
+    """What a guest is asked to pay from their own site. It counts once the network has a payment that carries its token."""
+
+    token = models.CharField(max_length=32, unique=True)
+    seat = models.ForeignKey(Seat, on_delete=models.PROTECT, related_name='bills')
+    kind = models.CharField(max_length=8, choices=Transfer.KIND_CHOICES)
+    amount = models.DecimalField(max_digits=20, decimal_places=8)
+    evr = models.DecimalField(max_digits=20, decimal_places=8, default=0)
+    to_admins_sats = models.BigIntegerField(default=0)
+    # EVR for the network fees of what the guest takes out later. It stays theirs.
+    fees_sats = models.BigIntegerField(default=0)
+    # [[address, coin, amount as text], ...]
+    outputs = models.JSONField()
+    transfer = models.OneToOneField(Transfer, on_delete=models.PROTECT, null=True, blank=True, related_name='bill')
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-id',)
+
+    def __str__(self):
+        return f'Bill({self.token})'
+
+
+class SharedCasino(models.Model):
+    """A casino on another copy of this site, as it describes itself. Its pot has signed that."""
+
+    site = models.CharField(max_length=64)
+    number = models.PositiveIntegerField()
+    network_mode = models.CharField(max_length=10)
+    title = models.CharField(max_length=60)
+    url = models.CharField(max_length=200)
+    pot = models.CharField(max_length=64, unique=True)
+    coin = models.CharField(max_length=32)
+    coin_name = models.CharField(max_length=32)
+    games = models.PositiveIntegerField(default=0)
+    # What the site says. Nobody can check it from here.
+    jackpot = models.DecimalField(max_digits=20, decimal_places=8, default=0)
+    chip_price = models.DecimalField(max_digits=20, decimal_places=8, default=0)
+    seen_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ('title', 'id')
+        constraints = [models.UniqueConstraint(fields=('site', 'network_mode', 'number'), name='lucky_shared_casino_once')]
+
+    def __str__(self):
+        return f'SharedCasino({self.title}, {self.url})'

@@ -1,0 +1,23 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Pay a casino{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div><a class="back-link" href="{% if casino %}{% url 'casino_elsewhere' casino.pk %}{% else %}{% url 'dec_poker_lobby' %}{% endif %}">← {% if casino %}{{ casino.title }}{% else %}Arcade{% endif %}</a><h1>{% if problem %}This can't be paid{% else %}Pay {{ casino.title }}{% endif %}</h1></div></div>
+    {% if problem %}<section class="lucky-card"><p>{{ problem }}</p></section>
+    {% else %}
+    <section class="lucky-card is-gold">
+        <h2>{% if content.kind == 'buy' %}Buy {{ amount|amount }} {{ casino.coin_name }}{% elif content.kind == 'bring' %}Bring {{ amount|amount }} {{ casino.coin_name }}{% else %}Set EVR aside for network fees{% endif %}</h2>
+        <dl class="lucky-facts">
+            <div><dt>You pay</dt><dd>{{ words }}</dd></div>
+            <div><dt>Network fee, on top</dt><dd>about {{ fee|amount }} {% evr %}</dd></div>
+            <div><dt>To</dt><dd>{{ casino.title }} at {{ casino.url }}</dd></div>
+            <div><dt>In your wallet</dt><dd>{{ evr|amount }} {% evr %}{% if needs_coin %} and {{ coins|amount }} {{ casino.coin_name }}{% endif %}</dd></div>
+        </dl>
+        <p>That site holds it from then on, and this one can't get it back for you. The casino never buys chips back.{% if content.kind != 'fees' %} The amount can have a little EVR in it that stays yours, for the network fees when you move things out.{% endif %}</p>
+        <form method="post" action="{% url 'casino_elsewhere_pay' %}">{% csrf_token %}<input type="hidden" name="bill" value="{{ bill }}"><button type="submit" class="btn-primary">Pay</button></form>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

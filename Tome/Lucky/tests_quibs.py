@@ -220,10 +220,6 @@ class TableTests(QuibTestCase):
         with self.assertNumQueries(3):
             quib_link.extras(house, seat)
 
-    def test_a_guest_has_none(self):
-        seat = self.house.seats.create(guest='address')
-        self.assertEqual(quib_link.extras(self.house, seat), {})
-
 
 class TreatTests(QuibTestCase):
     def setUp(self):

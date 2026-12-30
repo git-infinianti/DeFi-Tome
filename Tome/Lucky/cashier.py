@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from datetime import datetime
 from decimal import ROUND_DOWN, ROUND_UP, Decimal, InvalidOperation
+from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -29,7 +30,7 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import bank, counter, play, refill
+from . import bank, counter, guests, play, refill
 from .floor import _bar, _house, _seat, about
 from .games import BY_SLUG
 from .models import House, Machine, Transfer
@@ -81,7 +82,7 @@ def _holdings(house, seat):
         for purse in seat.purses.filter(balance_sats__gt=0)
     ]
     for row in rows:
-        most = bank.quibloom._round_down(coins(row['sats']), row['units'])
+        most = bank.most_out(seat, row['coin']) if row['sats'] else Decimal(0)
         if row['coin'] == EVR and most < bank.LEAST_EVR:
             most = Decimal(0)
         row.update(held=coins(row['sats']), most=most, stays=coins(row['sats']) - most, step=plain(_smallest(row['units'])),
@@ -139,21 +140,32 @@ def cashier(request, house_id):
     house = _house(house_id)
     bank.settle(house, request.user)
     seat = play.seat_of(house, request.user)
+    guest, fees, problem, guest_fee = guests.guest_of(request.user), None, '', None
     try:
-        fees, problem = bank.fees(house, request.user), ''
+        if guest:
+            # Their wallet is on another site. What they set aside here pays for taking things out.
+            guest_fee = guests.fee_for(house, house.coin)
+        else:
+            fees = bank.fees(house, request.user)
     except PracticeError as exc:
-        fees, problem = None, str(exc)
+        problem = str(exc)
     waiting, payments = _payments(house, seat)
     limits = limits_for(request.user)
     return render(request, 'lucky/cashier.html', {
         **_bar(house, seat, 'cashier'), **_places(house), 'holdings': _holdings(house, seat), 'fees': fees, 'problem': problem,
-        'can_pay_out': not fees or fees['wallet_evr'] >= fees['cash_out'],
+        'can_pay_out': _guest_can_pay(seat, guest_fee) if guest else not fees or fees['wallet_evr'] >= fees['cash_out'],
+        'guest': guest, 'guest_fee': guest_fee, 'kept_for_fees': guests.KEPT_FOR_FEES,
         'is_ready': house.status in (House.STATUS_OPEN, House.STATUS_PAUSED), 'is_open': house.status == House.STATUS_OPEN,
         'open_round': seat.rounds.filter(is_done=False).first(), 'is_leaving': any(one['transfer'].kind == Transfer.KIND_CASH_OUT for one in waiting),
         'offer': _offer(house) if house.sells_chips else None, 'jackpot': coins(house.till_sats), 'step': plain(_smallest(house.units)),
         'waiting': waiting, 'payments': payments, 'counter': _counter(house, seat), 'limits': limits,
         'can_bet': house.status == House.STATUS_OPEN and not limits['break_until'],
     })
+
+
+def _guest_can_pay(seat, fee):
+    purse = seat.purses.filter(coin=EVR).first()
+    return fee is None or bool(purse) and coins(purse.balance_sats) >= fee
 
 
 def _typed(request):
@@ -210,9 +222,28 @@ def _try(request, function, *args):
         return None
 
 
+def _guests_pay_at_home(kind):
+    """Guests from another copy of this site pay there, where their wallet and their password are."""
+    def decorator(view):
+        @wraps(view)
+        def wrapped(request, house_id):
+            if guests.guest_of(request.user) is None:
+                return view(request, house_id)
+            house = _house(house_id)
+            address = _try(request, guests.send_to_pay, house, request.user, kind, request.POST.get('amount', ''))
+            return redirect(address) if address else redirect('lucky_cashier', house.pk)
+        return practice_view(wrapped)
+    return decorator
+
+
+def _is_no_guest(request):
+    return guests.guest_of(request.user) is None
+
+
 @login_required
 @require_POST
 @adults_only
+@_guests_pay_at_home(Transfer.KIND_BUY)
 @password_required('buy chips', recent_ok=True, summarize=_buying)
 @practice_view
 def buy(request, house_id):
@@ -226,6 +257,7 @@ def buy(request, house_id):
 @login_required
 @require_POST
 @adults_only
+@_guests_pay_at_home(Transfer.KIND_BRING)
 @password_required('bring chips to the casino', recent_ok=True, summarize=_bringing)
 @practice_view
 def bring(request, house_id):
@@ -238,7 +270,7 @@ def bring(request, house_id):
 
 @login_required
 @require_POST
-@password_required('move this to your wallet', recent_ok=True, summarize=_leaving)
+@password_required('move this to your wallet', recent_ok=True, when=_is_no_guest, summarize=_leaving)
 @practice_view
 def cash_out(request, house_id):
     """Also open to somebody on a break, and while the casino is paused."""

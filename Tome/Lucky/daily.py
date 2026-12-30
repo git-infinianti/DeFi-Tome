@@ -40,7 +40,7 @@ from Quibloom.rules import RARITIES
 from User.models import EmailVerification
 from Wallet.asset_names import normalize_asset_name
 
-from . import bank, play
+from . import bank, guests, play
 from .games.fair import commitment
 from .models import DailyPool, DailySpin, DailyWheel, Entry, House, QuibClaim, Transfer
 from .network import on_its_network
@@ -320,6 +320,8 @@ def why_not_you(user, back=''):
     """What this player has to do first, as {'text', 'url', 'label'}, or None. back: the page to come back to."""
     if not user.is_authenticated:
         return {'text': 'Sign in to spin the wheel.', 'url': f'{settings.LOGIN_URL}?{urlencode({"next": back})}', 'label': 'Sign in'}
+    if guests.guest_of(user):
+        return {'text': 'The daily wheel is for accounts of this site. You play here as a guest from another one.', 'url': '', 'label': ''}
     if not is_adult(user):
         return {'text': 'The casino is only for adults. Confirm first that you are 18 or older.',
                 'url': f'{reverse("arcade_age")}?{urlencode({"next": back})}', 'label': 'Answer the question'}

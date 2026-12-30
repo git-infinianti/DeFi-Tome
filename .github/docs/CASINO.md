@@ -79,6 +79,32 @@ Tables with friends without a stake are still in the arcade. New tables with an 
 
 The dealer game is closed. Open hands finish and pay. An admin can send what is left in a table back to whoever made it, in Arcade admin.
 
+## Players of other DeFi Tome copies
+
+Each copy tells the others about its open casinos over the relays that also carry [swaps and markets](SHARED_SWAPS.md). They are in the
+arcade under **Casinos on other sites**. The site that opened a casino runs its games and holds the money. The others only show it.
+
+To be seen, a site needs an `https://` address. `scripts/public_site.py` sets it. Otherwise it is the first one in
+`DJANGO_CSRF_TRUSTED_ORIGINS`, or `PUBLIC_SITE_URL`. Players don't need that: their own copy can run on their own computer.
+
+1. A player looks at the casino on their own site, which says whose site holds their chips, and goes there. Their browser carries a
+   **pass**, signed with the key of their address and good for 10 minutes and one use. They become a guest there: an account without
+   a password or a wallet, for that address only. They confirm their age there too, and can open nothing but the arcade.
+2. When they buy or bring chips, the casino writes a **bill** and sends them back to their own site. That site checks that the pot of the
+   casino signed it, shows what it asks for, and pays from their wallet after they entered their password. The payment carries a fingerprint of the bill,
+   so nobody can claim the payment of somebody else. The casino finds it on its own node and counts it once it is in a block.
+3. What they move out goes to their address, with the usual proof.
+
+The casino can't use a guest's wallet, so guests pay network fees in advance: their first payment has 0.1 EVR more in it. It lies at the
+address of the jackpot, counts as theirs, pays the fee of each payment out, and can be moved out. If too little is left, the cashier
+offers to add some.
+
+One bill sells at most 1% of the bank to a guest, and each has at most 5 unpaid ones. An old bill brings what the EVR buys at the
+price of that day. Guests don't get the daily wheel, since addresses cost nothing. Their quibs stay on their own site.
+
+If a payment doesn't show up, the page of the casino on the player's own site has **Tell the casino again**. It never counts twice.
+Nothing can force the owner of another site to pay out, and the pages say so. Code: `Lucky/letters.py`, `guests.py` and `elsewhere.py`.
+
 ## Fairness and proofs
 
 Before a player bets, the site shows the fingerprint of a secret. The player adds a word. Secret, word and the number of the round
@@ -95,8 +121,10 @@ what is left of closed ones. `deploy/jobs.py` runs it every 5 minutes. A page th
 `python manage.py test Lucky` needs no node. With real transactions on a private network:
 
 ```
-python scripts/e2e_practice.py --evrmored <path> --only casino
+python scripts/e2e_practice.py --evrmored <path> --only casino,elsewhere
 ```
+
+`elsewhere` starts a second copy of the site, whose player buys chips here, plays and moves them out.
 
 Add `--mainnet` with a node that was built with `scripts/evrmore-mainnet-style-regtest.patch`. Not tried: the public networks, Evrmore 2.0,
 Safari and real phones. The daily wheel and Hold'em with chips are tested without a node only.

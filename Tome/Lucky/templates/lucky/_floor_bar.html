@@ -1,4 +1,5 @@
 {% load site_tags %}
+{% with guest=user.casino_guest %}{% if guest %}<p class="lucky-note">You play here as a guest from <a href="{{ guest.home }}/arcade/" rel="noopener">{{ guest.home }}</a>. This site runs the games and holds what you have here until you move it to your wallet.</p>{% endif %}{% endwith %}
 <div class="lucky-bar">
     {% if user.is_authenticated %}
     <p class="lucky-balance"><img class="lucky-sprite" src="{% load static %}{% static 'lucky/sprites/chip.png' %}" alt="" width="32" height="32"><span><strong data-balance>{{ balance|amount }}</strong> <span data-coin>{{ coin }}</span></span></p>

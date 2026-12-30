@@ -42,7 +42,7 @@ from Quibloom import coin as quibloom
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
 
-from . import daily, holdem, machines, options as casino_options, play, proof
+from . import daily, guests, holdem, machines, options as casino_options, play, proof
 from .models import DailyPool, Entry, House, Machine, Purse, Transfer
 from .network import on_its_network
 from .proof import coins, plain
@@ -484,6 +484,8 @@ def settle(house=None, user=None):
 def _settle(transfer):
     with transaction.atomic():
         house = play.lock(transfer.house)
+        if not guests.can_settle(house, transfer):
+            return
         # Someone else may have settled it before the lock.
         if not Transfer.objects.filter(pk=transfer.pk, settled_at=None).update(settled_at=timezone.now()):
             return
@@ -503,6 +505,10 @@ def _settle(transfer):
             return
         seat = play.fresh(transfer.seat)
         play.close_empty(seat)
+        if guests.is_from_guest(transfer):
+            guests.settle(house, seat, transfer)
+        if transfer.kind == Transfer.KIND_FEES:
+            return
         play.add_entry(seat, Entry.KIND_BUY if transfer.evr else Entry.KIND_BRING, sats, txid=transfer.action.txid)
         if transfer.evr and house.till:
             house.till_sats += to_sats(transfer.evr) - transfer.to_admins_sats
@@ -536,7 +542,13 @@ def _held(seat, coin):
 def most_out(seat, coin=None):
     """The most that can leave, in what the coin can be divided into."""
     held = _held(seat, coin or seat.house.coin)
-    return quibloom._round_down(coins(held.balance_sats), _units(seat, held)) if held else Decimal(0)
+    if not held:
+        return Decimal(0)
+    most = coins(held.balance_sats)
+    if coin == EVR and guests.guest_of(seat.user):
+        # The network fee comes out of the same EVR.
+        most = max(most - guests.fee_for(seat.house, EVR), Decimal(0))
+    return quibloom._round_down(most, _units(seat, held))
 
 
 def _units(seat, held):
@@ -547,9 +559,13 @@ def _pay_out(house, user, coin, typed):
     typed = None if typed in (None, '') else parse_amount(typed, coin)
     seat = play.seat_of(house, user)
     _check_out(seat, coin, typed)
-    player = _payer(user)
+    guest = guests.require_here(user)
+    # A guest has no wallet here. The till pays the network fee for them, out of what they set aside.
+    player, to_address = (guests.payer(house), guest.address) if guest else ((party := _payer(user)), party.change)
     fits = fits_at_once(house.till.address if coin == EVR else house.pot.address, coin, _units(seat, _held(seat, coin)))
-    proven = _prove(house, seat, coin, typed, player.change, fits)
+    if guest and coin == EVR:
+        fits -= guests.fee_for(house, EVR)
+    proven = _prove(house, seat, coin, typed, to_address, fits)
     is_right, _findings = proof.check_proof(proven.document)
     if not is_right:
         raise PracticeError('Your rounds don\'t add up when they are played again, so nothing was sent. Please tell the site admin.')
@@ -565,11 +581,11 @@ def _pay_out(house, user, coin, typed):
     if coin == EVR:
         # Only assets can carry a message, so with a jackpot the same 32 bytes go in an output of their own.
         build = quibloom.GameTransaction(player, quibloom.cid_digest(cid))
-        till = Party(keys={house.till.address: house.till.wif}, change=house.till.address)
-        build.move(till, player.change, EVR, proven.amount)
+        till = player if guest else Party(keys={house.till.address: house.till.wif}, change=house.till.address)
+        build.move(till, to_address, EVR, proven.amount)
     else:
         build = AtomicTransaction(player)
-        build.move(_pot(house), player.change, coin, proven.amount, message=cid)
+        build.move(_pot(house), to_address, coin, proven.amount, message=cid)
 
     def record(action):
         play.lock(house)
@@ -580,6 +596,8 @@ def _pay_out(house, user, coin, typed):
         held = _held(now, coin)
         held.balance_sats -= to_sats(proven.amount)
         play.save(held, 'balance_sats')
+        if guest:
+            guests.charge(now, action.fee_evr)
         # The next proof starts from here, for every coin.
         now.refresh_from_db()
         now.carried_sats = now.balance_sats
@@ -648,5 +666,7 @@ def _undo_cash_out(action):
     held = _held(seat, transfer.coin)
     held.balance_sats += to_sats(transfer.amount)
     play.save(held, 'balance_sats')
+    if guests.guest_of(seat.user):
+        guests.give_back(seat, action.fee_evr)
     transfer.entries.update(transfer=None)
     transfer.books.update(transfer=None)

@@ -1,6 +1,6 @@
 from django import template
 
-from Lucky import play
+from Lucky import elsewhere, play
 from Lucky.manage import ran_empty
 from Lucky.models import House
 from Lucky.proof import coins
@@ -18,6 +18,12 @@ def _names(house):
     """Which games there are, slot machines first. Machines are called after what admins named them."""
     machines = play.machines_of(house).filter(status='open').values_list('title', flat=True)
     return list(machines), [game.name for game in play.games_of(house)]
+
+
+@register.simple_tag
+def casinos_elsewhere():
+    """Casinos on other copies of this site."""
+    return list(elsewhere.open_elsewhere()[:12])
 
 
 @register.inclusion_tag('lucky/_lobby.html')

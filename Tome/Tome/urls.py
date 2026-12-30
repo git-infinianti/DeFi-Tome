@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include, re_path
 from Casino.urls import moved_to
+from Lucky import elsewhere
 from User import views as user_views
 
 urlpatterns = [
@@ -27,6 +28,8 @@ urlpatterns = [
     path('wallet/', include('Wallet.urls')),
     path('settings/', include('Settings.urls')),
     path('announcements/', include('Announcements.urls')),
+    path('arcade/elsewhere/<int:casino_id>/', elsewhere.visit, name='casino_elsewhere'),
+    path('arcade/elsewhere/pay/', elsewhere.pay, name='casino_elsewhere_pay'),
     path('arcade/lucky/', include('Lucky.urls')),
     path('arcade/quibloom/', include('Quibloom.urls')),
     path('arcade/holdem/', include('Poker.urls')),

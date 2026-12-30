@@ -30,10 +30,19 @@
                 <h2 id="yours-title">What you have here</h2>
                 {% if open_round %}<p class="lucky-note is-warning">Finish your open round first. Then you can move things out. <a href="{% url 'lucky_game' house.pk open_round.game %}">Go on with it</a></p>
                 {% elif is_leaving %}<p class="lucky-note is-warning">Your last payment is still on its way. You can move more out when it's through, in about a minute.</p>
+                {% elif not can_pay_out and guest %}{% if seat.balance_sats %}<p class="lucky-note is-warning">Moving things out costs a network fee of about {{ guest_fee|amount }} {% evr %}, and you have less than that set aside here.</p>{% endif %}
                 {% elif not can_pay_out %}<p class="lucky-note is-warning">Moving things out costs a network fee of about {{ fees.cash_out|amount }} {% evr %}, and you have {{ fees.wallet_evr|amount }} in your wallet. <a href="{% url 'recieve_funds' %}">Receive some first</a></p>{% endif %}
                 {% for row in holdings %}{% include "lucky/_money_holding.html" %}{% endfor %}
-                <p class="lucky-note">{% if fees %}Network fee: about {{ fees.cash_out|amount }} {% evr %} each time, from your wallet. {% else %}You pay the network fee from your wallet. {% endif %}Each payment carries a proof of the rounds you played since the last one. It shows their secrets, so your next bet starts a new row.</p>
+                <p class="lucky-note">{% if fees %}Network fee: about {{ fees.cash_out|amount }} {% evr %} each time, from your wallet. {% elif guest %}Network fee: about {{ guest_fee|amount }} {% evr %} each time, out of the {% evr %} that you set aside here with your first payment. You can move out what is left of it too. {% else %}You pay the network fee from your wallet. {% endif %}Each payment carries a proof of the rounds you played since the last one. It shows their secrets, so your next bet starts a new row.</p>
             </section>
+
+            {% if guest %}
+            <section class="lucky-card">
+                <h2>How you pay from {{ guest.home }}</h2>
+                <p>When you buy or bring chips, you go to your own site to pay, and come back here. Your first payment has {{ kept_for_fees|amount }} {% evr %} more in it, set aside for the network fees when you move things out. It stays yours.</p>
+                <form method="post" action="{% url 'lucky_guest_fees' house.pk %}">{% csrf_token %}<button type="submit"{% if not can_bet %} disabled{% endif %}>Set {{ kept_for_fees|amount }} {% evr %} more aside</button></form>
+            </section>
+            {% endif %}
 
             {% if offer %}{% include "lucky/_money_buy.html" %}{% endif %}
 
@@ -68,12 +77,14 @@
             <section class="lucky-card" aria-labelledby="others-title">
                 <h2 id="others-title">Trade {{ coin }} with others</h2>
                 <p>The casino never buys chips back. You can sell them to other people, for whatever they want to pay. Nobody promises that you'll find a buyer, or a price.</p>
+                {% if guest %}<p>You can do that on your own site, once they are in your wallet.</p>{% else %}
                 <div class="lucky-actions">
                     {% if pool %}<a class="btn" href="{% url 'swap' %}?pool={{ pool.pk }}">Swap for another coin</a>{% endif %}
                     <a class="btn" href="{% url 'create_listing' %}?asset={{ house.coin|urlencode:'' }}">Offer them for sale</a>
                     <a class="btn" href="{% url 'markets' %}">See the market</a>
                 </div>
                 {% bitcoin_trade house.coin %}
+                {% endif %}
                 <p class="lucky-note">Only {{ coin }} in your wallet can be traded, so move it out first.</p>
             </section>
 

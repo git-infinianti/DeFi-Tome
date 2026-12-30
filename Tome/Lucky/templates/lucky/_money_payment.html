@@ -3,7 +3,7 @@
 {% with paid=one.transfer %}
 <li>
     <div>
-        <strong>{% if paid.kind == 'buy' %}{{ paid.amount|amount }} {{ one.name }} bought{% elif paid.kind == 'bring' %}{{ paid.amount|amount }} {{ one.name }} brought in{% else %}{{ paid.amount|amount }} {{ one.name }} to your wallet{% endif %}</strong>
+        <strong>{% if paid.kind == 'buy' %}{{ paid.amount|amount }} {{ one.name }} bought{% elif paid.kind == 'bring' %}{{ paid.amount|amount }} {{ one.name }} brought in{% elif paid.kind == 'fees' %}{{ paid.amount|amount }} {{ one.name }} set aside for network fees{% else %}{{ paid.amount|amount }} {{ one.name }} to your wallet{% endif %}</strong>
         <small>{{ paid.created_at|date:"M j, H:i" }} UTC{% if paid.kind == 'buy' %}, for {{ paid.evr|amount }} {% evr %}{% endif %}{% if one.failed %}. <span class="is-failed">It did not go through, and nothing was paid.</span>{% endif %}</small>
     </div>
     <span class="money-links">

@@ -59,6 +59,10 @@ WALLET_ENCRYPTION_ALLOW_DERIVED_KEY = DEBUG
 
 ALLOWED_HOSTS = _csv('DJANGO_ALLOWED_HOSTS', default='localhost,127.0.0.1,[::1]')
 CSRF_TRUSTED_ORIGINS = _csv('DJANGO_CSRF_TRUSTED_ORIGINS')
+# Where other people reach this site. scripts/public_site.py puts its address first. Without one, casinos are not shown elsewhere.
+PUBLIC_SITE_URL = config('PUBLIC_SITE_URL', default=next(
+    (origin for origin in CSRF_TRUSTED_ORIGINS if origin.startswith('https://') and '*' not in origin), '',
+))
 
 SESSION_COOKIE_SECURE = config('DJANGO_SECURE_COOKIES', default=not DEBUG, cast=bool)
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
@@ -106,6 +110,7 @@ MIDDLEWARE = [
     'User.sign_in_limit.KnownBrowserMiddleware',
     'Settings.middleware.SiteNetworkMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'Lucky.guests.GuestMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 

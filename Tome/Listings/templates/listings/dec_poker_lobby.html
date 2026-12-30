@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="{% static 'css/poker-table.css' %}">
 <link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
 <link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">
 <link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
 
 {% block content %}
@@ -43,6 +44,7 @@
     </ul>
 
     {% lucky_lobby show_admin_link %}
+    {% include "lucky/_elsewhere.html" %}
 
     {% quibloom_lobby show_admin_link %}
 
