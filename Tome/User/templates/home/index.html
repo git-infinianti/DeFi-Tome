@@ -156,7 +156,7 @@
         <ol>
             <li><h3>Create your wallet</h3><p>It holds your coins and items. You only need to choose a name.</p><a class="btn btn-primary" href="{% url 'portfolio' %}">Create wallet</a></li>
             <li><h3>Save your recovery words</h3><p>Twelve words that can restore your wallet. Write them on paper.</p></li>
-            <li><h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p></li>
+            <li>{% if network_mode == 'testnet' %}<h3>Get practice coins</h3><p>Share your address with someone who has test EVR, and they can send you some.</p>{% else %}<h3>Get some EVR</h3><p>Share your address with someone who has EVR. These are real coins, so start small.</p>{% endif %}</li>
         </ol>
     </section>
     {% else %}

@@ -111,6 +111,17 @@
         color: var(--app-danger);
     }
 
+    @media (max-width: 760px) {
+        .settings-network {
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .settings-network > div {
+            flex: 1 0 100%;
+        }
+    }
+
     .network-toggle-form {
         display: flex;
         align-items: center;
@@ -177,7 +188,7 @@
             <div class="page-head">
                 <div>
                     <h1>Settings</h1>
-                    <p class="lead">Your account, how the app looks, and which network you use.</p>
+                    <p class="lead">Your account, how the app looks, and which network the site is on.</p>
                 </div>
             </div>
 
@@ -245,7 +256,7 @@
                     </div>
                     <span class="not-ready">Not available yet</span>
                 </div>
-                <div class="settings-item">
+                <div class="settings-item settings-network">
                     <div>
                         <label>Network</label>
                         <div class="description">{% if user_network_mode == 'mainnet' %}This site is on Mainnet, where coins are real.{% else %}This site is on Testnet, where coins are for practice and have no value.{% endif %} It is the same for everyone{% if not user.is_superuser %}, and an admin of the site chooses it{% endif %}.</div>
