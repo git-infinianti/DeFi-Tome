@@ -535,3 +535,25 @@ button.vp-card:hover { background: none; }
 .lucky-jackpot { display: flex; align-items: center; gap: 0.9rem; margin: 0 0 1.25rem; padding: 0.75rem 1rem; border: 1px solid var(--lucky-gold); border-radius: var(--app-radius-sm); text-align: left; }
 .lucky-jackpot img { flex: none; }
 .lucky-jackpot strong { display: block; color: var(--lucky-gold); font-size: 1.25rem; }
+
+/* ---------- The casino as an app ---------- */
+
+.lucky-app-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1.25rem; margin-bottom: 0.4rem; }
+.lucky-app-head nav { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
+.lucky-app-head h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.lucky-app-head a { display: inline-flex; align-items: center; min-height: 44px; }
+.lucky-app { margin-bottom: 1rem; }
+.lucky-app iframe {
+    display: block;
+    width: 100%;
+    height: clamp(560px, 100svh - 170px, 860px);
+    border: 1px solid var(--lucky-line-strong);
+    border-radius: 18px;
+    background: var(--lucky-deep);
+}
+
+@media (max-width: 600px) {
+    /* Edge to edge. A strip of the page stays in view below, because a finger on the game doesn't scroll. */
+    .lucky-app { width: 100vw; margin-inline: calc(50% - 50vw); }
+    .lucky-app iframe { height: clamp(480px, 100svh - 130px, 860px); border-inline: 0; border-radius: 0; }
+}

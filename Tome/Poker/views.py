@@ -92,7 +92,7 @@ def new_house_table(request, house_id):
         )
     except ValueError as exc:
         messages.error(request, str(exc))
-        return redirect(f'{reverse("lucky", args=[house.pk])}#holdem')
+        return redirect(f'{reverse("lucky_pages", args=[house.pk])}#holdem')
     return redirect('poker_table', table_id=table.pk)
 
 

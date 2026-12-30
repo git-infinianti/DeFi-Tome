@@ -622,7 +622,7 @@ class PageTests(DailyCase):
         self.assertIn('Go to the wheel', card(self.anna))
         self.turn(stop=1)
         self.assertIn('You won 50 Chip today', card(self.anna))
-        self.assertContains(self.client.get(reverse('lucky', args=[self.house.pk])), 'The daily wheel')
+        self.assertContains(self.client.get(reverse('lucky_pages', args=[self.house.pk])), 'The daily wheel')
         daily.set_open(self.house, False)
         self.assertEqual(card(self.anna).strip(), '')
         self.assertRedirects(self.client.get(self.url), reverse('lucky', args=[self.house.pk]))

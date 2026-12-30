@@ -135,7 +135,7 @@ class ComingInTests(ElsewhereCase):
         self.arrive()
         self.assertEqual((self.guest.address, self.guest.home), ('ben', HOME))
         self.assertFalse(self.guest.user.has_usable_password())
-        self.assertContains(self.said('lucky'), 'You play here as a guest from')
+        self.assertContains(self.said('lucky_pages'), 'You play here as a guest from')
         # Later they are the same guest again.
         self.arrive()
 

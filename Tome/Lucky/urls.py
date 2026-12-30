@@ -1,6 +1,8 @@
 from django.urls import path
 
-from . import api, cashier, daily_pages, floor, guests, manage, quib_link, trophy_pages
+from Practice.page import practice_view
+
+from . import api, app, cashier, daily_pages, floor, guests, manage, quib_link, trophy_pages
 
 urlpatterns = [
     path('manage/', manage.manage, name='lucky_manage'),
@@ -32,7 +34,9 @@ urlpatterns = [
     path('<int:house_id>/guest/', guests.arrive, name='lucky_guest'),
     path('<int:house_id>/guest/in/', guests.come_in, name='lucky_guest_in'),
     path('<int:house_id>/guest/fees/', guests.add_fees, name='lucky_guest_fees'),
-    path('<int:house_id>/', floor.home, name='lucky'),
+    path('<int:house_id>/', app.page, name='lucky'),
+    path('<int:house_id>/app/', app.frame, name='lucky_frame'),
+    path('<int:house_id>/pages/', floor.home, name='lucky_pages'),
     path('<int:house_id>/play/<slug:slug>/', floor.game, name='lucky_game'),
     path('<int:house_id>/machine/<int:machine_id>/', floor.machine, name='lucky_machine'),
     path('<int:house_id>/daily/', daily_pages.daily_page, name='lucky_daily'),
@@ -54,4 +58,10 @@ urlpatterns = [
     path('<int:house_id>/api/start/', api.start, name='lucky_start'),
     path('<int:house_id>/api/move/', api.move, name='lucky_move'),
     path('<int:house_id>/api/reveal/', api.reveal, name='lucky_reveal'),
+    path('<int:house_id>/api/floor/', practice_view(app.floor), name='lucky_app_floor'),
+    path('<int:house_id>/api/adult/', app.adult, name='lucky_app_adult'),
+    path('<int:house_id>/api/quib/', app.quib_chips, name='lucky_app_quib'),
+    path('<int:house_id>/api/daily/', app.daily_wheel, name='lucky_app_daily'),
+    path('<int:house_id>/api/tables/', app.tables, name='lucky_app_tables'),
+    path('<int:house_id>/api/tables/<int:table_id>/', app.table, name='lucky_app_table'),
 ]

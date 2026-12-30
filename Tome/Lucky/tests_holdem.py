@@ -214,14 +214,14 @@ class RefusalTests(HoldemTestCase):
         House.objects.filter(pk=self.house.pk).update(options={**self.house.options, 'holdem': False})
         self.house = House.objects.get()
         self.refused("no Hold'em tables", seats=2)
-        self.assertNotContains(self.client.get(reverse('lucky', args=[self.house.pk])), 'id="holdem"')
+        self.assertNotContains(self.client.get(reverse('lucky_pages', args=[self.house.pk])), 'id="holdem"')
 
 
 class PageTests(HoldemTestCase):
     def setUp(self):
         super().setUp()
         self.client.force_login(self.anna)
-        self.floor = reverse('lucky', args=[self.house.pk])
+        self.floor = reverse('lucky_pages', args=[self.house.pk])
 
     def test_from_the_floor_to_the_table_and_back(self):
         response = self.client.get(self.floor)

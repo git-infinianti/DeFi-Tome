@@ -1,0 +1,21 @@
+{% extends "site/base.html" %}
+{% load static %}
+{% block title %}{{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="lucky-app-head">
+        {# For screen readers: the game shows its name itself. #}
+        <h1>{{ house.title }}</h1>
+        <a href="{% url 'dec_poker_lobby' %}">← Arcade</a>
+        <nav aria-label="Casino">
+            {% if user.is_authenticated %}<a href="{% url 'lucky_cashier' house.pk %}">Cashier</a>
+            <a href="{% url 'lucky_rounds' house.pk %}">My rounds</a>{% endif %}
+            <a href="{% url 'lucky_frame' house.pk %}">Full screen</a>
+            {% if can_manage %}<a href="{% url 'lucky_manage_house' house.pk %}">Manage</a>{% endif %}
+        </nav>
+    </div>
+    <div class="lucky-app"><iframe src="{% url 'lucky_frame' house.pk %}{% if at %}?at={{ at }}{% endif %}" title="{{ house.title }}, the casino" allow="autoplay; clipboard-write"></iframe></div>
+    <p class="lucky-note">The casino keeps a little of all bets in the long run, so play for fun and only with what you can lose. Here you find <a href="{% url 'lucky_odds' house.pk %}">all odds</a> and <a href="{% url 'lucky_coin' house.pk %}">how chips work</a>. Does the game not start, or do you use a screen reader? <a href="{% url 'lucky_pages' house.pk %}">The same casino as plain pages</a>.</p>
+</div>
+{% endblock %}

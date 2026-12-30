@@ -6,7 +6,7 @@
 <div class="container lucky lucky-game is-{{ game.kind }}" data-csrf="{{ csrf_token }}">
     <div class="lucky-top">
         <div>
-            <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+            <a class="back-link" href="{% url 'lucky_pages' house.pk %}">← {{ house.title }}</a>
             <h1>{{ name }}</h1>
         </div>
         <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/chip.png' %}" alt="" width="32" height="32"><span><strong data-balance>{{ balance|amount }}</strong> <span>{{ coin }}</span></span></p>

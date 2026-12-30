@@ -24,10 +24,10 @@ GODOT_VERSION = '4.7.2.stable'
 SCRIPTS = ('index.js', 'index.audio.worklet.js', 'index.audio.position.worklet.js')
 
 
-def godot(program, *arguments):
-    """Run Godot on the game and return what it printed; stop here if it fails."""
+def godot(program, *arguments, game=GAME):
+    """Run Godot on a game and return what it printed; stop here if it fails."""
     result = subprocess.run(
-        [program, '--headless', '--path', str(GAME), *arguments],
+        [program, '--headless', '--path', str(game), *arguments],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     if result.returncode or 'SCRIPT ERROR' in result.stdout:
@@ -43,22 +43,27 @@ def version_of(*files):
     return digest.hexdigest()[:12]
 
 
-def build(program):
-    if not godot(program, '--version').startswith(GODOT_VERSION):
+def export(program, out, game=GAME):
+    """Export a game for the browser into the folder out."""
+    if not godot(program, '--version', game=game).startswith(GODOT_VERSION):
         sys.exit(f'This needs Godot {GODOT_VERSION}.')
-    godot(program, '--import')
+    godot(program, '--import', game=game)
+    godot(program, '--export-release', 'Web', str(out / 'index.html'), game=game)
+    if not (out / 'index.pck').exists() or not (out / 'index.wasm').exists():
+        sys.exit('Godot exported nothing. Is its Web export template installed?')
+
+
+def build(program):
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder)
-        godot(program, '--export-release', 'Web', str(out / 'index.html'))
-        if not (out / 'index.pck').exists() or not (out / 'index.wasm').exists():
-            sys.exit('Godot exported nothing. Is its Web export template installed?')
+        export(program, out)
         # Packed, the engine is a quarter of the size. Without a time in it, the same engine gives the same file.
         (out / 'engine.bin').write_bytes(gzip.compress((out / 'index.wasm').read_bytes(), 9, mtime=0))
         STATIC.mkdir(parents=True, exist_ok=True)
         for name in (*SCRIPTS, 'engine.bin', 'index.pck'):
             shutil.copyfile(out / name, STATIC / name)
     shutil.copyfile(GAME / 'ENGINE_LICENSE.txt', STATIC / 'LICENSE')
-    # frame.html includes these two.
+    # The pages of the games include these two.
     engine = version_of(*(STATIC / name for name in (*SCRIPTS, 'engine.bin')))
     (TEMPLATES / 'engine_version.html').write_text(engine)
     (TEMPLATES / 'game_version.html').write_text(version_of(STATIC / 'index.pck'))

@@ -337,7 +337,7 @@ class PageTests(QuibTestCase):
     def setUp(self):
         super().setUp()
         self.client.force_login(self.anna)
-        self.floor = reverse('lucky', args=[self.house.pk])
+        self.floor = reverse('lucky_pages', args=[self.house.pk])
         self.collect = reverse('lucky_quib_chips', args=[self.house.pk])
         self.garden_page = reverse('quibloom', args=[self.garden.pk])
 
@@ -345,10 +345,19 @@ class PageTests(QuibTestCase):
         self.assertContains(self.client.get(self.floor), 'Collect 3 Chip')
         response = self.client.post(self.collect, follow=True)
         self.assertContains(response, 'Your quib brought you 3 Chip.')
+        response = self.client.get(self.floor)
         self.assertContains(response, 'It has new ones tomorrow')
         self.assertNotContains(response, self.collect)
         self.assertContains(self.client.post(self.collect, follow=True), 'It has new ones tomorrow')
         self.assertEqual(QuibGift.objects.count(), 1)
+
+    def test_collecting_in_the_app(self):
+        floor, collect = (reverse(f'lucky_app_{name}', args=[self.house.pk]) for name in ('floor', 'quib'))
+        quib = self.client.get(floor).json()['quib']
+        self.assertEqual((quib['chips'], quib['can_collect'], quib['garden']['url']), ('3', True, self.garden_page))
+        self.assertEqual(self.client.post(collect, '{}', content_type='application/json').json(), {'ok': True, 'problem': '', 'amount': '3'})
+        self.assertIn('tomorrow', self.client.post(collect, '{}', content_type='application/json').json()['problem'])
+        self.assertIn('tomorrow', self.client.get(floor).json()['quib']['note'])
 
     def test_only_by_a_form_of_this_site(self):
         self.assertEqual(self.client.get(self.collect).status_code, 405)
@@ -373,7 +382,7 @@ class PageTests(QuibTestCase):
     def test_from_quibloom_to_the_casino(self):
         response = self.client.get(self.garden_page)
         self.assertContains(response, 'Take it to the casino')
-        self.assertContains(response, self.floor)
+        self.assertContains(response, reverse('lucky', args=[self.house.pk]))
         self.assertContains(response, 'Collect 3 Chip')
         self.assertContains(response, 'There is no fixed rate between them')
         take_break(self.anna, 'day')

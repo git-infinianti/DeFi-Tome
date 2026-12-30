@@ -1,0 +1,90 @@
+{% load static %}{% comment %}A Godot game that fills its page. Quibloom and the casino share the engine; each has a package of its own.
+   Blocks: name, night (the colour behind it), package and package_version, and site: a script with what the game talks to.{% endcomment %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>{% block name %}{% endblock %}</title>
+<style>
+html, body { margin: 0; height: 100%; }
+body { background: {% block night %}#080812{% endblock %}; color: #f4f2ff; font: 16px/1.4 system-ui, sans-serif; overflow: hidden; touch-action: none; }
+canvas { display: block; outline: none; }
+#cover { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; padding: 24px; background: inherit; text-align: center; }
+#cover p { margin: 0; max-width: 32ch; }
+#cover progress { width: min(240px, 60%); height: 8px; accent-color: #ffe39a; }
+#cover button { font: inherit; min-height: 48px; padding: 0 20px; color: #1c1730; background: #ffe39a; border: 0; border-radius: 6px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="cover" role="status">
+    <p id="cover-text">Loading</p>
+    <progress id="cover-bar"></progress>
+    <button id="cover-retry" type="button" hidden>Try again</button>
+    <noscript><p>The game needs JavaScript. Please turn it on for this site.</p></noscript>
+</div>
+<script src="{% static 'quibloom/index.js' %}?v={% include 'quibloom/engine_version.html' %}"></script>
+{% block site %}{% endblock %}
+<script>
+(() => {
+    const cover = document.getElementById("cover");
+    const text = document.getElementById("cover-text");
+    const bar = document.getElementById("cover-bar");
+    const retry = document.getElementById("cover-retry");
+    text.textContent = `Loading ${document.title}`;
+    retry.addEventListener("click", () => location.reload());
+
+    function stop(line, again) {
+        text.textContent = line;
+        bar.hidden = true;
+        retry.hidden = !again;
+    }
+
+    if (!window.Engine) {
+        stop(`${document.title} could not be loaded. Check your connection and try again.`, true);
+        return;
+    }
+    if (!window.WebAssembly || !window.DecompressionStream || !AbortSignal.timeout || Engine.getMissingFeatures({ threads: false }).length) {
+        stop(`${document.title} does not run in this browser. Please update it, or try a recent Chrome, Edge, Firefox or Safari.`);
+        return;
+    }
+
+    // The engine is stored packed, because it is large. Both files carry a version, so that
+    // a browser never keeps an old game.
+    const FILES = {
+        "index.wasm": "{% static 'quibloom/engine.bin' %}?v={% include 'quibloom/engine_version.html' %}",
+        "index.pck": "{% block package %}{% endblock %}?v={% block package_version %}{% endblock %}",
+    };
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+        const name = String(url.url || url).split("/").pop();
+        if (!FILES[name]) return plainFetch(url, options);
+        const response = await plainFetch(FILES[name], options);
+        if (name !== "index.wasm" || !response.ok) return response;
+        return new Response(response.body.pipeThrough(new DecompressionStream("gzip")), {
+            headers: { "Content-Type": "application/wasm" },
+        });
+    };
+
+    new Engine({
+        args: [],
+        canvasResizePolicy: 2,
+        executable: "{% static 'quibloom/index.js' %}".replace(/\.js$/, ""),
+        focusCanvas: false,
+        gdextensionLibs: [],
+    }).startGame({
+        onProgress(current, total) {
+            if (total > 0) {
+                bar.max = total;
+                bar.value = current;
+            }
+        },
+    }).then(() => cover.remove(), (error) => {
+        console.error(error);
+        stop(`${document.title} could not be loaded. Check your connection and try again.`, true);
+    });
+})();
+</script>
+</body>
+</html>
