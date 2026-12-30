@@ -142,8 +142,7 @@ def remember(events):
         fields = {name: note[name] for name in ('title', 'url', 'pot', 'coin', 'coin_name', 'games')}
         fields.update(jackpot=Decimal(note['jackpot']), chip_price=Decimal(note['chip_price']), seen_at=at)
         if known is None or (known.url, known.pot, known.coin) != (note['url'], note['pot'], note['coin']):
-            # A pot belongs to the site that showed it first, and nobody can sign for the pot of somebody else.
-            if checks >= MAX_CHECKS or SharedCasino.objects.filter(pot=note['pot']).exclude(mine).exists() or shared_swaps._is_resting(network):
+            if checks >= MAX_CHECKS or shared_swaps._is_resting(network):
                 continue
             if known is None and SharedCasino.objects.filter(site=event['pubkey']).count() >= MAX_FROM_ONE_SITE:
                 continue
@@ -152,6 +151,13 @@ def remember(events):
             with using_network_mode(network):
                 if not letters.is_signed('note', signed, note['proof'], note['pot']):
                     continue
+            # Only the owner of a pot can sign for it, and the signature names the site. So this is the same casino,
+            # and its site has a new key or the casino has a new number. What people paid there stays with it.
+            moved = SharedCasino.objects.filter(pot=note['pot']).exclude(mine).first()
+            if moved:
+                if moved.seen_at >= at or known:
+                    continue
+                SharedCasino.objects.filter(pk=moved.pk).update(site=event['pubkey'], network_mode=network, number=note['number'])
         SharedCasino.objects.update_or_create(site=event['pubkey'], network_mode=network, number=note['number'], defaults=fields)
     SharedCasino.objects.filter(seen_at__lt=timezone.now() - FORGET_AFTER).delete()
 

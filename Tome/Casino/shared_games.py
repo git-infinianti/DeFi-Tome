@@ -1,0 +1,162 @@
+"""The arcade games of other copies of DeFi Tome, so that every copy sees what there is to play.
+
+Each copy lists its open games in one note on the relays (DeFi/shared_swaps.py), also a copy on somebody's own computer without
+a public address. The game runs on the copy that opened it, so people elsewhere can only play when they can reach that copy.
+Casinos with a public address have more to say and take guests: see Lucky/elsewhere.py.
+"""
+import hashlib
+import json
+import time
+from datetime import UTC, datetime, timedelta
+
+from django.core.cache import cache
+from django.db import transaction
+from django.utils import timezone
+
+from DeFi import shared_swaps
+from DeFi.shared_swaps import NodeAway
+from Lightning import nostr, relays
+from Lucky import letters
+from Lucky.models import House
+from Poker.models import PokerTable
+from Quibloom.models import Garden
+from Settings.networks import site_network
+from Tome.rpc_client import get_current_network_mode, using_network_mode
+
+from .models import SharedGame
+
+VERSION = 1
+TOPIC = 'defi-tome-game'
+NOTE_FIELDS = {'v', 'network', 'url', 'games'}
+MAX_GAMES, MAX_NOTE, MAX_SITES, SHOWN = 30, 12_000, 200, 30
+
+
+# ---------- What this copy tells the others ----------
+
+def _own_games(network):
+    """(kind, number, title, coin, name of the coin) of each open game."""
+    gardens = Garden.objects.filter(network_mode=network, status=Garden.STATUS_OPEN)
+    games = [(SharedGame.QUIBLOOM, one.pk, one.title, one.coin, one.coin_name) for one in gardens[:MAX_GAMES]]
+    if not (letters.own_url() and shared_swaps.can_send(network)):  # else Lucky/elsewhere.py tells about them
+        houses = House.objects.filter(network_mode=network, status=House.STATUS_OPEN)
+        games += [(SharedGame.CASINO, one.pk, one.title, one.coin, one.coin_name) for one in houses[:MAX_GAMES]]
+    # Old tables that were played for EVR take nobody new.
+    tables = PokerTable.objects.filter(
+        network_mode=network, status=PokerTable.STATUS_WAITING, entry_evr=0,
+    ).select_related('house')
+    for one in tables[:MAX_GAMES]:
+        coin = (one.house.coin, one.house.coin_name) if one.house else ('', '')
+        games.append((SharedGame.HOLDEM, one.pk, one.name, *coin))
+    return [game for game in map(list, games) if _is_game(game)][:MAX_GAMES]
+
+
+def own_events():
+    """The note about the games of this site when it is due, and what to call with the ids that arrived."""
+    network = site_network()
+    told_key, shown_key = f'shared-games-told-{network}', f'shared-games-shown-{network}'
+    content = {'v': VERSION, 'network': network, 'url': letters.own_url(), 'games': _own_games(network)}
+    text, shown = json.dumps(content, separators=(',', ':')), cache.get(shown_key)
+    now_is = hashlib.sha256(text.encode()).hexdigest()
+    # Without games there is only something to say while the relays still have the last ones.
+    if cache.get(told_key) == now_is or not (content['games'] or shown):
+        return [], lambda accepted: None
+    event = nostr.make_event(
+        shared_swaps.site_key(), shared_swaps.KIND_SWAP, text,
+        [['d', f'defi-tome/games/{network}'], ['t', TOPIC], ['client', 'defi-tome']],
+        # Of two notes from the same second, a relay may keep the older one.
+        created_at=max(time.time(), (shown or 0) + 2),
+    )
+
+    def arrived(accepted):
+        if event['id'] in accepted:
+            cache.set(told_key, now_is, shared_swaps.PUBLISH_AGAIN.total_seconds())
+            cache.set(
+                shown_key, event['created_at'] if content['games'] else None, shared_swaps.OFFER_LIFETIME.total_seconds(),
+            )
+    return [event], arrived
+
+
+# ---------- What the others tell this copy ----------
+
+def _is_text(text, longest):
+    return isinstance(text, str) and 1 <= len(text) <= longest and text.isprintable()
+
+
+def _is_game(game):
+    if not isinstance(game, list) or len(game) != 5:
+        return False
+    kind, number, title, coin, coin_name = game
+    if kind not in list(SharedGame.KINDS) or type(number) is not int or not 0 < number < 2 ** 31 or not _is_text(title, 60):
+        return False
+    if (coin, coin_name) == ('', ''):
+        return kind == SharedGame.HOLDEM  # a table where nothing is paid
+    return _is_text(coin, 32) and shared_swaps._is_name(coin) and _is_text(coin_name, 32)
+
+
+def parse_note(text):
+    """The content of a note, or None when its form is wrong."""
+    try:
+        note = json.loads(text) if len(text) <= MAX_NOTE else None
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(note, dict) or set(note) != NOTE_FIELDS or note['v'] != VERSION or note['network'] not in shared_swaps.NETWORKS:
+        return None
+    if note['url'] != '' and (not isinstance(note['url'], str) or letters.clean_url(note['url']) != note['url']):
+        return None
+    games = note['games']
+    if not isinstance(games, list) or len(games) > MAX_GAMES or not all(map(_is_game, games)):
+        return None
+    return note if len({(game[0], game[1]) for game in games}) == len(games) else None
+
+
+def _coin_exists(coin, network):
+    key = f'shared-games-coin-{network}-{coin}'
+    known = cache.get(key)
+    if known is None:
+        found = shared_swaps._ask('getassetdata', coin)
+        known = isinstance(found, dict) and found.get('name') == coin
+        cache.set(key, known, 3600 if known else 60)
+    return known
+
+
+def remember(events):
+    """Keep the newest list of each other copy. The coins have to exist, and the rest is what that copy says."""
+    now, network, seen = time.time(), site_network(), set()
+    for event in events:  # newest first
+        site = event['pubkey']
+        if site == shared_swaps._site() or event['created_at'] > now + 600:
+            continue
+        note = parse_note(event['content'])
+        if note is None or note['network'] != network or site in seen:
+            continue
+        seen.add(site)
+        at = datetime.fromtimestamp(event['created_at'], tz=UTC)
+        mine = SharedGame.objects.filter(site=site, network_mode=network)
+        if mine.filter(seen_at__gte=at).exists() or shared_swaps._is_resting(network):
+            continue
+        if not mine.exists() and SharedGame.objects.values('site').distinct().count() >= MAX_SITES:
+            continue
+        with using_network_mode(network):
+            try:
+                games = [game for game in note['games'] if not game[3] or _coin_exists(game[3], network)]
+            except NodeAway as exc:
+                shared_swaps._rest(network, exc)
+                continue
+        with transaction.atomic():
+            mine.delete()
+            SharedGame.objects.bulk_create([
+                SharedGame(
+                    site=site, network_mode=network, url=note['url'], seen_at=at,
+                    kind=kind, number=number, title=title, coin=coin, coin_name=coin_name,
+                ) for kind, number, title, coin, coin_name in games
+            ])
+    SharedGame.objects.filter(seen_at__lt=timezone.now() - timedelta(days=1)).delete()
+
+
+def open_elsewhere():
+    """Games of other copies on the network in use that were told about a short while ago."""
+    if not relays.is_configured():
+        return SharedGame.objects.none()
+    return SharedGame.objects.filter(
+        network_mode=get_current_network_mode(), seen_at__gte=timezone.now() - shared_swaps.OFFER_LIFETIME,
+    )

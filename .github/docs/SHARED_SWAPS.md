@@ -3,14 +3,24 @@
 Anyone can run DeFi Tome from this repository. Open swaps, markets and market orders on one copy show up
 on all the others.
 
-Open casinos are told about in the same way. See [the casino](CASINO.md#players-of-other-defi-tome-copies).
+This works between all copies, also those without a public address: each one only talks to its own node and
+to the relay. Only a game needs an address, because it runs on the site that opened it.
 
 ## What you need
 
 - An Evrmore node of your own for the network, as for the rest of the site. Offers from other copies
   are checked on it, so without one none are shown.
 - Nothing else. `python Tome/manage.py runserver` does the work in the background. If you start the
-  site another way, also run `python Tome/manage.py run_lightning`.
+  site another way, also run `python Tome/manage.py run_lightning`. In Docker, the `sharing` service does it.
+- The same network, Testnet or Mainnet, as the copies you want to see. Admins choose it in Settings.
+  In Docker, sending real coins is switched off, so a Docker copy on Mainnet sees others but shares no swaps and orders.
+
+If something is missing, wait a minute or two and run `python Tome/manage.py site_status`, or `./test-site.sh status`
+in Docker. The line **Other copies** says whether the relay answers, what this copy sent in the last 15 minutes,
+and what others sent, also on the other network.
+
+Each database has its own identity on the relay. Don't start a second site from a copy of a database: the two
+would take each other for themselves and show nothing of each other.
 
 `EVRLIGHT_RELAYS=off` in `.env` turns sharing off. Use the same relay as the copies you want to reach.
 
@@ -22,6 +32,8 @@ Open casinos are told about in the same way. See [the casino](CASINO.md#players-
 | Anything for test bitcoin, if the seller allows it | Yes, on Testnet | Yes, see [LIGHTNING.md](LIGHTNING.md) |
 | Open limit orders, to buy and to sell | Yes, the best 40 of each side of a market | Yes, all of it or a part |
 | Markets and their latest price | Yes | |
+| Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies), if it has a public address |
+| Quibloom games and Hold'em tables that wait for players | Yes | On the site that opened it, with an account there, if it has a public address |
 | Stop-loss orders | No | No |
 | Offers to one person | No | No |
 

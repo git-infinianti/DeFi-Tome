@@ -1,7 +1,11 @@
+import json
+from collections import Counter
+
 import requests
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 
 from API.models import MessageChannelPolicy
 from Settings.networks import site_network
@@ -32,6 +36,56 @@ def ipfs_report():
         return False, f'no usable answer ({type(exc).__name__})'
 
 
+def sharing_report(network):
+    """Whether this site and other copies of DeFi Tome can see each other's swaps, markets and games."""
+    from Casino import shared_games
+    from DeFi import shared_swaps
+    from Lightning import relays
+    from Lightning.models import WorkerState
+    from Listings import shared_markets
+    from Lucky import elsewhere
+
+    if not relays.is_configured():
+        return False, 'off, because of EVRLIGHT_RELAYS in .env'
+    if not WorkerState.objects.filter(name='main', held_until__gt=timezone.now()).exists():
+        return False, 'the background worker is not running; start the site the usual way, or run_lightning'
+    names = {
+        shared_swaps.TOPIC: 'swap', shared_markets.TOPIC: 'market', elsewhere.TOPIC: 'casino', shared_games.TOPIC: 'game list',
+    }
+    now = timezone.now()
+    since = int((now - shared_swaps.OFFER_LIFETIME).timestamp())
+    found = relays.exchange([], [
+        {'kinds': [shared_swaps.KIND_SWAP], '#t': [topic], 'limit': 200, 'since': since} for topic in names
+    ])
+    if not found.answered:
+        return False, f'no answer from {", ".join(settings.EVRLIGHT_RELAYS)}'
+    counts, others, elsewhere_too = {True: Counter(), False: Counter()}, set(), 0
+    for event in found.events:
+        try:
+            note = json.loads(event['content'])
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(note, dict) or note.get('ended') or note.get('games') == []:
+            continue
+        topic = next((tag[1] for tag in event['tags'] if len(tag) > 1 and tag[0] == 't' and tag[1] in names), None)
+        is_own = event['pubkey'] == shared_swaps._site()
+        if topic is None:
+            continue
+        if note.get('network') != network:
+            elsewhere_too += not is_own
+            continue
+        counts[is_own][names[topic]] += 1
+        if not is_own:
+            others.add(event['pubkey'])
+
+    def in_words(counter):
+        return ', '.join(f'{count} {name}{"" if count == 1 else "s"}' for name, count in counter.items()) or 'nothing'
+    text = f'sent from here: {in_words(counts[True])}; from {len(others)} other cop{"y" if len(others) == 1 else "ies"} on {network.title()}: {in_words(counts[False])}'
+    if elsewhere_too:
+        text += f'; {elsewhere_too} more on the other network, which are not shown while this site is on {network.title()}'
+    return True, text
+
+
 class Command(BaseCommand):
     help = 'Show whether the node, IPFS and the optional parts of this site are ready.'
 
@@ -55,6 +109,7 @@ class Command(BaseCommand):
             return
 
         ipfs_ok, ipfs = ipfs_report()
+        sharing_ok, sharing = sharing_report(network)
         channel = MessageChannelPolicy.objects.filter(
             status='active',
             network_mode=network,
@@ -66,6 +121,7 @@ class Command(BaseCommand):
             ('Network', True, f'the site is on {site_network().title()}'),
             (f'{network.title()} node', synced, node),
             ('IPFS', ipfs_ok, ipfs),
+            ('Other copies', sharing_ok, sharing),
             ('Sending', not settings.CHAIN_BROADCAST_PAUSED, 'paused' if settings.CHAIN_BROADCAST_PAUSED else 'on'),
             ('Admin account', User.objects.filter(is_superuser=True).exists(), ''),
             ('Swap channel', channel, 'active' if channel else 'not set up; swaps are refused until it is'),

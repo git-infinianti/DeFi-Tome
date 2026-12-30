@@ -59,7 +59,7 @@ WALLET_ENCRYPTION_ALLOW_DERIVED_KEY = DEBUG
 
 ALLOWED_HOSTS = _csv('DJANGO_ALLOWED_HOSTS', default='localhost,127.0.0.1,[::1]')
 CSRF_TRUSTED_ORIGINS = _csv('DJANGO_CSRF_TRUSTED_ORIGINS')
-# Where other people reach this site. scripts/public_site.py puts its address first. Without one, casinos are not shown elsewhere.
+# Where other people reach this site. scripts/public_site.py puts its address first. Without one, nobody elsewhere can play at its casinos.
 PUBLIC_SITE_URL = config('PUBLIC_SITE_URL', default=next(
     (origin for origin in CSRF_TRUSTED_ORIGINS if origin.startswith('https://') and '*' not in origin), '',
 ))

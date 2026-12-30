@@ -84,7 +84,8 @@ The dealer game is closed. Open hands finish and pay. An admin can send what is 
 Each copy tells the others about its open casinos over the relays that also carry [swaps and markets](SHARED_SWAPS.md). They are in the
 arcade under **Casinos on other sites**. The site that opened a casino runs its games and holds the money. The others only show it.
 
-To be seen, a site needs an `https://` address. `scripts/public_site.py` sets it. Otherwise it is the first one in
+A site without an `https://` address is listed under **Games on other sites**, where its casino can be seen but not played.
+For players from elsewhere, a site needs an `https://` address. `scripts/public_site.py` sets it. Otherwise it is the first one in
 `DJANGO_CSRF_TRUSTED_ORIGINS`, or `PUBLIC_SITE_URL`. Players don't need that: their own copy can run on their own computer.
 
 1. A player looks at the casino on their own site, which says whose site holds their chips, and goes there. Their browser carries a

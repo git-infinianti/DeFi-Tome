@@ -1,6 +1,8 @@
 import importlib.util
+import json
 import sqlite3
 import tempfile
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -8,7 +10,8 @@ from unittest.mock import patch
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 STATUS = 'Settings.management.commands.site_status'
 
@@ -48,9 +51,41 @@ class SiteStatusTests(TestCase):
             call_command('site_status', stdout=output)
         self.assertIn('[--] Testnet node', output.getvalue())
         self.assertIn('[--] IPFS', output.getvalue())
+        self.assertIn('[--] Other copies: off', output.getvalue())
+
+    @override_settings(EVRLIGHT_RELAYS=['wss://relay.invalid'])
+    def test_status_says_what_copies_share(self):
+        from DeFi import shared_swaps
+        from Lightning import nostr, relays
+        from Lightning.models import WorkerState
+        from Settings.management.commands.site_status import sharing_report
+
+        def note(key, network, **more):
+            return nostr.make_event(
+                key, shared_swaps.KIND_SWAP, json.dumps({'network': network, **more}), [['t', shared_swaps.TOPIC]],
+            )
+        self.assertIn('worker is not running', sharing_report('testnet')[1])
+        WorkerState.objects.create(name='main', held_until=timezone.now() + timedelta(seconds=30))
+        with patch('Lightning.relays.exchange', return_value=relays.Exchange()):
+            self.assertEqual(sharing_report('testnet'), (False, 'no answer from wss://relay.invalid'))
+        other = nostr.new_key()
+        events = [
+            note(shared_swaps.site_key(), 'testnet'), note(other, 'testnet'), note(other, 'testnet', x=1), note(other, 'mainnet'),
+            note(other, 'testnet', ended=True),
+        ]
+        with patch('Lightning.relays.exchange', return_value=relays.Exchange(events, set(), {'wss://relay.invalid'})):
+            is_ready, text = sharing_report('testnet')
+        self.assertTrue(is_ready)
+        self.assertIn('sent from here: 1 swap; from 1 other copy on Testnet: 2 swaps; 1 more on the other network', text)
 
 
 class DeployScriptTests(SimpleTestCase):
+    def test_docker_always_shares_with_other_copies(self):
+        text = (settings.PROJECT_ROOT / 'deploy' / 'compose.yaml').read_text()
+        service = text.split('\n  sharing:\n')[1].split('\n\n')[0]
+        self.assertIn('run_lightning', service)
+        self.assertNotIn('profiles', service)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
