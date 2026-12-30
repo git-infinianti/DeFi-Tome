@@ -83,9 +83,18 @@ def begin_fill(
     buyer_order=None,
     seller_order=None,
     stop_loss_order=None,
+    txid='',
+    signed_tx='',
 ):
-    """Hold the matched quantity durably, or return None if it is no longer available."""
+    """Hold the matched quantity durably, or return None if it is no longer available.
+
+    Someone on another copy of DeFi Tome is None. Their transaction is known beforehand, as txid.
+    """
     with transaction.atomic():
+        if txid and MarketFillSettlement.objects.filter(txid=txid).exclude(
+            status=MarketFillSettlement.STATUS_RELEASED,
+        ).exists():
+            return None  # the same transaction, sent here twice
         if stop_loss_order is not None:
             stop_loss_order = StopLossOrder.objects.select_for_update().get(pk=stop_loss_order.pk)
             if stop_loss_order.status != 'triggered' or stop_loss_order.executable_quantity < quantity:
@@ -103,7 +112,7 @@ def begin_fill(
             order.save(update_fields=['held_quantity', 'updated_at'])
 
         taker_lock = None
-        if buyer_order is None or seller_order is None:
+        if (buyer_order is None and buyer) or (seller_order is None and seller):
             taker_buys = buyer_order is None
             taker_lock = BalanceLock.objects.create(
                 user=buyer if taker_buys else seller,
@@ -121,6 +130,8 @@ def begin_fill(
             seller_order=seller_order,
             stop_loss_order=stop_loss_order,
             taker_lock=taker_lock,
+            txid=txid,
+            signed_tx=signed_tx,
         )
 
 
@@ -191,7 +202,7 @@ def settle_reconciled_fill(settlement, txid):
     """Settle a fill found after its request ended, adding the taker's order record."""
     with transaction.atomic():
         settled = settle_fill(settlement, txid)
-        if settled.buyer_order_id is None or settled.seller_order_id is None:
+        if (settled.buyer_order_id is None and settled.buyer) or (settled.seller_order_id is None and settled.seller):
             taker_buys = settled.buyer_order_id is None
             market_order = MarketOrder.objects.create(
                 user=settled.buyer if taker_buys else settled.seller,

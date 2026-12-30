@@ -1,0 +1,125 @@
+{% extends "site/base.html" %}
+{% load market_tags site_tags %}
+
+{% block title %}Order from another site{% endblock %}
+
+{% block styles %}
+<style>
+    .lead,
+    .form-group label {
+        overflow-wrap: anywhere;
+    }
+
+    .confirmation-card {
+        padding: 2rem;
+    }
+
+    .swap-summary {
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
+
+    @media (max-width: 760px) {
+        .confirmation-card,
+        .swap-summary {
+            padding: 1rem;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+    <div class="container confirmation-container">
+        <div class="confirmation-card">
+            <div class="page-head">
+                <div>
+                    <h1>{% if is_open and can_take %}Check this trade before you agree{% else %}Order from another site{% endif %}</h1>
+                    <p class="lead">Someone on another site that runs DeFi Tome wants to {% if order.side == 'sell' %}sell{% else %}buy{% endif %} up to {{ order.quantity|amount }} {{ order.base_token }}. You and they trade at the same moment. If either side can't go through, neither does.</p>
+                </div>
+            </div>
+
+            <form method="post" id="trade-form">
+                {% csrf_token %}
+                <input type="hidden" name="terms" value="{{ terms }}">
+                {% if is_open and can_take %}
+                <div class="form-group">
+                    <label for="quantity">How much {{ order.base_token }} do you want to {{ order.side_here }}?</label>
+                    <input type="number" id="quantity" name="quantity" value="{{ quantity_value }}" min="{{ quantity_step }}" max="{{ quantity_max }}" step="{{ quantity_step }}" inputmode="decimal" required>
+                    <small>You can take all of it or only a part.</small>
+                    <noscript><button type="submit" name="update" value="1" class="btn btn-secondary btn-small">Update the totals</button></noscript>
+                </div>
+                {% endif %}
+
+                <div class="swap-summary">
+                    <div class="swap-visual">
+                        <div class="token-box">
+                            {% if order.side_here == 'buy' %}
+                            <div class="token-amount" data-total>{{ total|amount }}</div>
+                            <div class="token-symbol">{{ order.quote_token }}</div>
+                            {% else %}
+                            <div class="token-amount" data-quantity>{{ quantity|amount }}</div>
+                            <div class="token-symbol">{{ order.base_token }}</div>
+                            {% endif %}
+                            <div class="detail-label">You give</div>
+                        </div>
+                        <div class="token-box">
+                            {% if order.side_here == 'buy' %}
+                            <div class="token-amount" data-quantity>{{ quantity|amount }}</div>
+                            <div class="token-symbol">{{ order.base_token }}</div>
+                            {% else %}
+                            <div class="token-amount" data-total>{{ total|amount }}</div>
+                            <div class="token-symbol">{{ order.quote_token }}</div>
+                            {% endif %}
+                            <div class="detail-label">You get</div>
+                        </div>
+                    </div>
+                    <div class="detail-row"><span class="detail-label">Price for one</span><span class="detail-value">{{ order.price|amount }} {{ order.quote_token }}</span></div>
+                    <div class="detail-row"><span class="detail-label">Coin</span><span class="detail-value"><a href="{% url 'explorer_asset_detail' order.base_token %}">{{ order.base_token }}</a></span></div>
+                    {% if order.quote_token != 'EVR' %}<div class="detail-row"><span class="detail-label">Paid in</span><span class="detail-value"><a href="{% url 'explorer_asset_detail' order.quote_token %}">{{ order.quote_token }}</a></span></div>{% endif %}
+                    <div class="detail-row"><span class="detail-label">{% if order.side == 'sell' %}Seller's{% else %}Buyer's{% endif %} address</span><span class="detail-value">{{ order.address }}</span></div>
+                    {% if can_take %}<div class="detail-row"><span class="detail-label">Network fee, paid by you</span><span class="detail-value">Usually under 0.02 EVR</span></div>{% endif %}
+                </div>
+
+                {% if not is_open %}
+                <p class="alert alert-warning">This order has ended, or the site it is on has gone offline.</p>
+                <a href="{{ market_url }}" class="btn">Back to the market</a>
+                {% elif not can_take %}
+                <p class="alert alert-warning">You can only look at this one here, because sending is switched off on this site{% if order.network_mode == 'mainnet' %} for real coins{% endif %}.</p>
+                <a href="{{ market_url }}" class="btn">Back to the market</a>
+                {% else %}
+                <p class="help-text">You sign your half now, and the other site adds the other half. This usually takes less than a minute, and you can follow it under My orders. If the other site doesn't answer, nothing is paid. A late answer can still finish the trade, on these same terms, unless you withdraw it.</p>
+                <div class="warning-box">{% if order.network_mode == 'mainnet' %}<strong>This is a trade with real coins.</strong> {% endif %}We don't know who the {% if order.side == 'sell' %}seller{% else %}buyer{% endif %} is. Take a moment to check both sides, because a finished trade can't be undone.</div>
+                <div class="form-actions">
+                    <a href="{{ market_url }}" class="btn btn-secondary">Cancel</a>
+                    <button type="submit" class="btn btn-primary">Agree and {{ order.side_here }}</button>
+                </div>
+                {% endif %}
+            </form>
+        </div>
+    </div>
+    {% if is_open and can_take %}
+    <script>
+        // Work out the totals while typing, in whole hundred-millionths so that nothing is rounded off.
+        (() => {
+            const units = (text) => {
+                const [whole, part = ''] = text.split('.');
+                return /^\d*$/.test(whole) && /^\d{0,8}$/.test(part) ? BigInt((whole || '0') + part.padEnd(8, '0')) : null;
+            };
+            const show = (value) => {
+                const text = value.toString().padStart(9, '0');
+                const part = text.slice(-8).replace(/0+$/, '');
+                return text.slice(0, -8).replace(/\B(?=(\d{3})+$)/g, ',') + (part && `.${part}`);
+            };
+            const price = units('{{ price_value }}');
+            const input = document.getElementById('quantity');
+            const update = () => {
+                const quantity = input.value && input.validity.valid ? units(input.value) : null;
+                document.querySelector('[data-quantity]').textContent = quantity === null ? '?' : show(quantity);
+                document.querySelector('[data-total]').textContent = quantity === null ? '?' : show((quantity * price + 50000000n) / 100000000n);
+            };
+            input.addEventListener('input', update);
+            update();
+        })();
+    </script>
+    {% endif %}
+{% endblock %}

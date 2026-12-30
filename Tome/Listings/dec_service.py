@@ -700,6 +700,9 @@ def publish_dec_poker_market_valuation(actor_user, instance, *, now=None):
     candidate_executions = OrderExecution.objects.filter(
         trading_pair=pair,
         created_at__gte=execution_cutoff,
+        # Strangers on other copies of the site can pick any order, so their trades don't set a price.
+        buyer__isnull=False,
+        seller__isnull=False,
     ).exclude(tx_hash="").order_by("created_at", "pk")
     executions = [
         execution

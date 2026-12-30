@@ -1,6 +1,7 @@
-# Swaps on every copy of DeFi Tome
+# Swaps and markets on every copy of DeFi Tome
 
-Anyone can run DeFi Tome from this repository. Open swaps on one copy show up on all the others.
+Anyone can run DeFi Tome from this repository. Open swaps, markets and market orders on one copy show up
+on all the others.
 
 ## What you need
 
@@ -13,16 +14,20 @@ Anyone can run DeFi Tome from this repository. Open swaps on one copy show up on
 
 ## What is shared
 
-| Kind of swap | Seen on other copies | Can be taken there |
+| What | Seen on other copies | Can be taken there |
 |---|---|---|
 | Item for EVR or a coin | Yes, on copies that are on the same network | Yes |
 | Anything for test bitcoin, if the seller allows it | Yes, on Testnet | Yes, see [LIGHTNING.md](LIGHTNING.md) |
+| Open limit orders, to buy and to sell | Yes, the best 40 of each side of a market | Yes, all of it or a part |
+| Markets and their latest price | Yes | |
+| Stop-loss orders | No | No |
 | Offers to one person | No | No |
 
-Market orders are not shared. They are filled by the site they are on.
+An order from another copy is filled by picking it. Limit, market and stop-loss orders are only matched with
+orders on the same site, because a site can't promise an answer for another one.
 
 An offer on the relay names the item, the price, the end date and the seller's address, never a
-username. The relay is public, and anyone can keep a copy.
+username. An order names the coins, the price, the open amount and the address. The relay is public, and anyone can keep a copy.
 
 ## How it stays safe
 
@@ -36,16 +41,31 @@ username. The relay is public, and anyone can keep a copy.
 - The buyer pays the network fee. A copy that has been silent for 15 minutes disappears from the list,
   because it could not answer.
 
+For market orders, the same rules hold, and:
+
+- **An amount is sold once.** The site with the order puts the amount on hold before it sends the trade. Of two
+  people who want the same amount, the first one gets it, and the other one pays nothing.
+- **Whoever fills the order pays the network fee.** The person who placed it gets and gives exactly what the
+  order says.
+- **A trade without an answer can be withdrawn** under My orders. That sends a coin the trade needs back to its
+  owner, so the other site can't finish the trade later. The same order can't be tried again before that.
+- **A trade that may not have arrived is cleared up by itself.** The site with the order looks for it, sends it
+  again, or frees the amount once the trade can no longer happen.
+- Trades with people elsewhere don't set off stop-loss orders and don't count for the value of game coins.
+  A stranger can pick any order, however far from the market.
+- The latest price of a market elsewhere is what that site says. A transaction must exist for it, but people
+  can trade with themselves at any price.
+
 A copy is on Testnet or on Mainnet, as its admin chose in Settings. It shows, shares and settles swaps
 of that network only, so test coins and real coins never meet. On Mainnet, it signs away a seller's real
-item by itself once another copy sends a valid payment. `MAINNET_BROADCAST_ENABLED=False` in `.env` and
+item or coins by itself once another copy sends a valid payment. `MAINNET_BROADCAST_ENABLED=False` in `.env` and
 a restart stop everything that sends real coins; offers can then only be looked at.
 
 ## Test
 
 ```bash
-python scripts/e2e_regtest.py --evrmored PATH --only other-sites
+python scripts/e2e_regtest.py --evrmored PATH --only other-sites,other-markets
 ```
 
-This runs two copies with their own databases on a private network, with a relay on this computer. Add `--mainnet` to
+This runs two copies, or three for the markets, with their own databases on a private network, with a relay on this computer. Add `--mainnet` to
 put both copies on Mainnet, still on that private network with worthless coins.
