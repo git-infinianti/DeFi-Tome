@@ -1,0 +1,27 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize site_tags %}
+{% block title %}Blocks{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Blocks</h1>
+    <p class="lead">Each block is one page of the public record. A new one is added about once a minute.</p>
+</div></div>
+<form class="actions" method="get">
+    {% if network %}<input type="hidden" name="network" value="{{ network }}">{% endif %}
+    <label for="date">Go to a day</label>
+    <input type="date" id="date" name="date" value="{{ day }}" style="width:auto" required>
+    <button type="submit" class="btn-secondary secondary">Show</button>
+    {% if day %}<a href="{% look 'explorer_blocks' %}">Back to the newest</a>{% endif %}
+</form>
+{% if not_a_day %}<p class="alert">That is not a day we can look up.</p>{% endif %}
+<br>
+<div class="table-wrap"><table>
+    <thead><tr><th>Block</th><th>Added</th><th>Transactions</th><th>Size</th></tr></thead>
+    <tbody>
+    {% for item in blocks %}
+    <tr><td><a href="{% look 'block_detail' item.height %}">{{ item.height|intcomma }}</a></td><td title="{{ item.time|unix_time|date:'M j, Y, H:i:s' }} UTC">{{ item.time|ago }}</td><td>{{ item.tx_count }}</td><td>{{ item.size|filesizeformat }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+{% include "explorer/_pager.html" %}
+{% endblock %}

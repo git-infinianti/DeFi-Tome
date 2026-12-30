@@ -417,6 +417,51 @@ def scenario_issue(world):
     return name
 
 
+def scenario_explorer(world):
+    """The explorer tells a payment, an asset, its holders and an address as the node has them"""
+    from django.core.cache import cache
+    from django.test import Client
+    from django.urls import reverse
+    from Explorer import directory
+
+    def page(url_name, /, *args, **query):
+        cache.clear()
+        response = visitor.get(reverse(url_name, args=args), query)
+        check(response.status_code == 200, f'{url_name} {args} returned HTTP {response.status_code}')
+        return response
+
+    visitor = Client()
+    directory.forget()
+    name = world.seller_unique('EXPLORED')
+    txid = world.send_evr(world.buyer, world.other, Decimal('3.25'))
+    waiting = page('explorer_api_transaction', txid).json()
+    check(waiting['confirmations'] == 0, 'a payment in the mempool counts as confirmed')
+    check(page('explorer_api_waiting').json()['count'] == 1, 'the waiting payment is not listed')
+    world.mine()
+
+    sent = page('explorer_api_transaction', txid).json()
+    check((sent['title'], sent['confirmations']) == ('Sent', 1), f'a payment reads {sent["title"]}')
+    check(sent['got'] == [{'address': world.other.address, 'amounts': {'EVR': '3.25'}}], f'received: {sent["got"]}')
+    paid = Decimal(sent['gave'][0]['amounts']['EVR'])
+    check(paid == Decimal('3.25') + Decimal(sent['fee']), f'the sender has {paid} less with a fee of {sent["fee"]}')
+    check('Sent' in page('transaction_detail', txid).content.decode(), 'the page does not say what happened')
+
+    asset = page('explorer_api_asset', name=name).json()
+    check(asset['holders'] == [{'address': world.seller.address, 'amount': '1'}], f'holders: {asset["holders"]}')
+    check(asset['kind'] == 'unique' and asset['txid'], 'the page does not know how the asset was made')
+    made = page('explorer_api_transaction', asset['txid']).json()
+    check(made['title'] == 'Made a unique asset', f'making an asset reads {made["title"]}')
+    page('explorer_asset_detail', name)
+    listed = page('explorer_api_assets', q='explored', kind='unique').json()['assets']
+    check([entry['name'] for entry in listed] == [name], f'search found {listed}')
+
+    known = page('explorer_api_address', world.buyer.address).json()
+    check(Decimal(known['balances']['EVR']) == world.node.evr(world.buyer.address), 'the balance differs from the node')
+    check(known['history'][0]['txid'] == txid, 'the newest payment is not on top of the history')
+    for name in ('explorer', 'explorer_blocks', 'explorer_waiting', 'explorer_assets', 'explorer_network', 'explorer_tools'):
+        page(name)
+
+
 def listed_swap(world, tag):
     """List ROOT#tag on the site, accept it as the buyer, and check both sides."""
     from django.urls import reverse
@@ -1593,6 +1638,7 @@ def scenario_other_markets(world):
 SCENARIOS = {
     'transfer': scenario_transfer,
     'issue': scenario_issue,
+    'explorer': scenario_explorer,
     'create': scenario_create,
     'new-account': scenario_new_account,
     'swap-evr': scenario_swap_evr,

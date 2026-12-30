@@ -1,0 +1,49 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags %}
+{% block title %}Explorer tools{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Tools</h1>
+    <p class="lead">For checking who signed something, and for transactions made in another wallet. You don't need these for normal use.</p>
+</div></div>
+
+<section class="card" id="verify">
+    <h2>Check a signed message</h2>
+    <p class="muted">Someone can sign a text to prove that an address is theirs. Fill in what they gave you.</p>
+    {% if verify_error %}<p class="alert">{{ verify_error }}</p>
+    {% elif is_valid %}<div class="verdict"><strong>The signature is right</strong><span>Whoever holds the keys of this address signed exactly this text.</span></div>
+    {% elif is_valid is False %}<div class="verdict is-waiting"><strong>The signature does not match</strong><span>{{ verify_note|default:"The text, the address or the signature differs from what was signed." }}</span></div>{% endif %}
+    <form method="post" action="{% url 'explorer_tools' %}#verify">{% csrf_token %}<input type="hidden" name="action" value="verify">
+        <div class="field"><label for="verify-address">Address</label><input id="verify-address" name="address" value="{{ address }}" required maxlength="100" autocomplete="off"></div>
+        <div class="field"><label for="verify-message">Text</label><textarea id="verify-message" name="message" rows="3" required>{{ message }}</textarea></div>
+        <div class="field"><label for="verify-signature">Signature</label><input id="verify-signature" name="signature" value="{{ signature }}" required maxlength="300" autocomplete="off"></div>
+        <button type="submit">Check</button>
+    </form>
+</section>
+
+<section class="card" id="raw">
+    <h2>Read or send a signed transaction</h2>
+    <p class="muted">Paste a raw transaction from another wallet to see what it would do. Reading it sends nothing.</p>
+    {% if raw_error %}<p class="alert" role="alert">{{ raw_error }}</p>{% endif %}
+    <form method="post" action="{% url 'explorer_tools' %}#raw">{% csrf_token %}<input type="hidden" name="action" value="read">
+        <div class="field"><label for="raw-text">Raw transaction</label><textarea id="raw-text" name="raw" rows="4" required spellcheck="false">{{ raw }}</textarea></div>
+        <button type="submit">Read it</button>
+    </form>
+    {% if transaction %}
+    <br><h3>{{ transaction.title }}{% for part in transaction.amounts %} {% coins part.coin part.sats %}{% endfor %} {{ transaction.tail }}</h3>
+    {% if transaction.inputs_known %}{% include "explorer/_sides.html" %}<p>Network fee: {% if transaction.fee is not None %}{% coins 'EVR' transaction.fee %}{% else %}not enough coins to pay one{% endif %}</p>{% endif %}
+    <details class="explain"><summary>Technical details</summary><div>{% include "explorer/_parts.html" %}</div></details>
+    {% if user.is_authenticated %}
+    <form method="post" action="{% url 'explorer_tools' %}#raw">{% csrf_token %}<input type="hidden" name="action" value="send"><input type="hidden" name="raw" value="{{ raw }}">
+        <p>Once it is sent, it can't be taken back. {% if user_network_mode == 'mainnet' %}These are real coins.{% else %}These are test coins.{% endif %}</p>
+        <button type="submit">Send it to {{ user_network_display }}</button>
+    </form>
+    {% else %}<p><a href="{% url 'login' %}?next={% url 'explorer_tools' %}">Sign in</a> to send it.</p>{% endif %}
+    {% endif %}
+</section>
+
+<section class="card">
+    <h2>For developers</h2>
+    <p>Everything the explorer shows can also be read by other programs. <a href="{% url 'explorer_api' %}">See the data addresses</a></p>
+</section>
+{% endblock %}

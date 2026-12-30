@@ -1,0 +1,12 @@
+{% load explorer_tags humanize %}
+<div class="card sides">
+    <section><h2>{% if transaction.kind == 'trade' %}Gave{% else %}From{% endif %}</h2>
+        <ul>{% for row in gave %}<li>{% for part in row.amounts %}{% coins part.coin part.sats %}{% endfor %}{% address row.address %}</li>{% empty %}<li>{% if transaction.is_coinbase %}New coins, made by the network{% else %}Each address got back what it put in, except the fee{% endif %}</li>{% endfor %}
+        {% if more_gave %}<li>and {{ more_gave|intcomma }} more</li>{% endif %}</ul>
+    </section>
+    <span aria-hidden="true">→</span>
+    <section><h2>{% if transaction.kind == 'trade' %}Got{% else %}To{% endif %}</h2>
+        <ul>{% for row in got %}<li>{% for part in row.amounts %}{% coins part.coin part.sats %}{% endfor %}{% if row.burn %}Destroyed: {{ row.burn }}{% else %}{% address row.address %}{% endif %}</li>{% empty %}<li>Nobody else</li>{% endfor %}
+        {% if more_got %}<li>and {{ more_got|intcomma }} more</li>{% endif %}</ul>
+    </section>
+</div>

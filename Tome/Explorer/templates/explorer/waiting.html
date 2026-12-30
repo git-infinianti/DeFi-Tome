@@ -1,0 +1,18 @@
+{% extends "explorer/base.html" %}
+{% load explorer_tags humanize %}
+{% block title %}Waiting payments{% endblock %}
+{% block page %}
+<div class="page-head"><div>
+    <h1>Waiting payments</h1>
+    <p class="lead">These were sent but are not in a block yet. That usually takes about a minute.</p>
+</div></div>
+<div id="waiting" data-live="15">
+    {% if transactions %}
+    <p>{{ count|intcomma }} waiting now. This list updates by itself.</p>
+    {% include "explorer/_transactions.html" %}
+    {% include "explorer/_pager.html" %}
+    {% else %}
+    <div class="empty-state"><h2>Nothing is waiting</h2><p>Every payment this site knows of is in a block. New ones show up here by themselves.</p></div>
+    {% endif %}
+</div>
+{% endblock %}
