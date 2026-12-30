@@ -55,6 +55,8 @@ class OutageTests(UptimeMixin, TestCase):
         self.hatch()
         set_site_network('mainnet')
         self.run_for(minutes=60 * 24)
+        with patch.object(uptime, 'is_serving', return_value=True):
+            self.assertEqual(uptime.now(), Heartbeat.objects.get().beat_at)
         set_site_network('testnet')
         self.assertIsNotNone(self.beat())
         self.assertAlmostEqual(self.state()['pet']['food'], 100)
