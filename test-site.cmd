@@ -45,6 +45,25 @@ goto failed
 %COMPOSE% up -d --build --remove-orphans
 if errorlevel 1 goto failed
 echo DeFi Tome is starting at http://localhost:8000
+
+rem The bot comes after the site, and nothing that goes wrong with it stops the site.
+set "BOT="
+for /f "usebackq tokens=1,* delims==" %%A in ("deploy\.env") do if "%%A"=="DISCORD_BOT_TOKEN" if not "%%B"=="" set "BOT=1"
+if not defined BOT goto nobot
+echo Getting the newest Discord bot from GitHub...
+%COMPOSE% build bot
+if errorlevel 1 echo The Discord bot could not be updated. Using the copy from last time, if there is one.
+%COMPOSE% up -d --no-build --pull never bot
+if errorlevel 1 goto botfailed
+echo The Discord bot is starting. To follow it: test-site.cmd logs bot
+goto done
+
+:botfailed
+echo The Discord bot did not start. The site runs without it.
+goto done
+
+:nobot
+%COMPOSE% rm -sf bot >nul 2>&1
 goto done
 
 :stop

@@ -140,3 +140,17 @@ class DeployScriptTests(SimpleTestCase):
         self.assertEqual(folders[0], '2020-01-03')
         with sqlite3.connect(backups / folders[-1] / 'db.sqlite3') as copy:
             self.assertEqual(copy.execute('SELECT name FROM wallets').fetchall(), [('kept',)])
+
+    def test_docker_starts_the_bot_by_name_after_the_site(self):
+        text = (settings.PROJECT_ROOT / 'deploy' / 'compose.yaml').read_text()
+        service = text.split('\n  bot:\n')[1].split('\n\n')[0]
+        self.assertIn('Evrmore-Bot.git#main', service)
+        # Without a profile the first "up" builds the bot too, and a failed download stops the site.
+        self.assertIn('profiles: [started-by-name]', service)
+        for name in ('test-site.sh', 'test-site.cmd'):
+            script = (settings.PROJECT_ROOT / name).read_text()
+            with self.subTest(name):
+                site = script.index('up -d --build --remove-orphans')
+                if name.endswith('.cmd'):
+                    self.assertLess(site, script.index('build bot'))
+                self.assertLess(script.index('build bot'), script.index('up -d --no-build --pull never bot'))

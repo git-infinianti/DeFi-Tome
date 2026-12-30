@@ -2,8 +2,8 @@
 # Optional parts, switched on with COMPOSE_PROFILES in deploy/.env:
 #   domain     your own domain through Cloudflare
 #   public     a free public https address through Tailscale
-#   bot        the Discord bot
 #   lightning  sales paid with test bitcoin; also needs LIGHTNING_NETWORK=signet
+# The Discord bot has no switch here: the start files run it whenever DISCORD_BOT_TOKEN is set.
 # Guide: .github/docs/TEST_SITE.md
 name: defitome
 
@@ -155,7 +155,9 @@ services:
 
   bot:
     <<: *common
-    profiles: [bot]
+    # Not "bot", which older deploy/.env files switch on: the start files build and start the bot by
+    # name after the site, so a failed download or build of the bot cannot keep the site from starting.
+    profiles: [started-by-name]
     build: ${BOT_SOURCE:-https://github.com/git-infinianti/Evrmore-Bot.git#main}
     image: defitome-bot
     environment:

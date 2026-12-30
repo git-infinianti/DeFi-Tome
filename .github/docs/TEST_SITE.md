@@ -134,8 +134,7 @@ anything in the router and without a certificate to manage.
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com/), go to **Networking >
    Tunnels**, create a tunnel named `defitome` and choose **Docker**. Copy only the long
    token at the end of the command it shows. Treat it like a password.
-2. In `deploy/.env`, set these three values. Add a line if it is missing, and keep `bot` in
-   the first one if you use the bot:
+2. In `deploy/.env`, set these three values. Add a line if it is missing:
 
    ```ini
    COMPOSE_PROFILES=domain
@@ -199,8 +198,16 @@ without a domain or router changes. Its free plan is for non-commercial use.
 1. Create an application and bot in the
    [Discord Developer Portal](https://discord.com/developers/applications). Under **Bot**,
    turn on all three **Privileged Gateway Intents**, or the bot cannot start.
-2. In `deploy/.env`, set `DISCORD_BOT_TOKEN`, and add `bot` to the profiles, for example
-   `COMPOSE_PROFILES=domain,bot`. Start the site again.
+2. In `deploy/.env`, set `DISCORD_BOT_TOKEN`. Start the site again.
+
+Every start gets the newest version of the bot from the
+[Evrmore-Bot repository](https://github.com/git-infinianti/Evrmore-Bot), so there is nothing to
+download by hand. If that fails, the version from last time runs, and the site starts either way.
+The bot's wallets are kept in the volume `defitome_bot-data`, which updates do not touch. Stopping
+the site stops the bot. To run the site without it, empty `DISCORD_BOT_TOKEN` and start again.
+
+Run the bot in one place only: two copies with the same token both answer in Discord. The bot uses
+the testnet node, also when the site is switched to mainnet.
 
 The link between the bot and the site is already set up. The bot's channel is in
 `configuration.json` in the Evrmore-Bot repository. To run your own copy of the bot, set
@@ -247,5 +254,6 @@ except files people uploaded, which are in `defitome_ipfs-data`.
 
 Site, jobs, node, IPFS and backups were run together on Linux with the released Evrmore
 1.1.0 node on a private chain: sign-up, wallet, sending, upload, swap channel, restart.
-The Windows and Mac start files were run on Linux with stand-ins. Not yet tried:
+The Windows and Mac start files were run on Linux with stand-ins. The Discord bot was
+downloaded, built, updated and stopped with real Docker on Linux, without a real token. Not yet tried:
 the live testnet, a real Windows or Mac computer, Cloudflare, Tailscale, and real Discord.
