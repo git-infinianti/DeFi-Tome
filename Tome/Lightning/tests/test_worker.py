@@ -9,7 +9,8 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.utils import timezone
 
-from Lightning import buyer, nostr, offers, seller, worker
+from Lightning import buyer, market, nostr, offers, seller, worker
+from Lightning.errors import LightningError
 from Lightning.models import LightningPurchase, LightningSale, SharedOffer, WorkerState
 
 from .fakes import TradeTestCase, make_invoice
@@ -185,6 +186,7 @@ class RelayOfferTests(TradeTestCase):
     def setUp(self):
         super().setUp()
         self.key = nostr.new_key()
+        self.facts = self.enterContext(patch('Lightning.chain.asset_facts', return_value=(0, 1000)))
 
     def show(self, key=None, age=0, **changes):
         """A seller elsewhere puts an offer on the relay. Returns its content."""
@@ -231,7 +233,7 @@ class RelayOfferTests(TradeTestCase):
     def test_only_the_seller_can_say_that_an_offer_is_taken(self):
         offer = self.show(age=60)
         self.tell('offer_taken', offer['offer_id'], key=nostr.new_key())
-        self.tell('something_else', offer['offer_id'])
+        self.tell('funding_failed', offer['offer_id'], age=30)
         self.work()
         self.assertTrue(self.known().is_open)
         self.tell('offer_taken', offer['offer_id'])
@@ -243,6 +245,49 @@ class RelayOfferTests(TradeTestCase):
         self.show(age=5)
         self.work()
         self.assertTrue(self.known().is_open)
+
+    def repeat(self, content, age=0, tags=()):
+        self.relay.events.append(
+            nostr.make_event(self.key, nostr.KIND_OFFER, json.dumps(content), tags, time.time() - age),
+        )
+
+    def test_statuses_mean_the_same_as_in_evrlight_desktop(self):
+        for status, stays_open, opens_when_repeated in (
+            ('funding_failed', True, True), ('buyer_never_paid', True, True), ('offer_taken', False, True),
+            ('something_new', False, True), ('offer_withdrawn', False, False), ('purchase_delivered', False, False),
+        ):
+            with self.subTest(status):
+                self.key, self.relay.events = nostr.new_key(), []
+                offer = self.show(age=60)
+                self.tell(status, offer['offer_id'], age=30)
+                self.work()
+                self.assertEqual(self.known().is_open, stays_open)
+                self.repeat(offer, age=10)
+                self.work()
+                self.assertEqual(self.known().is_open, opens_when_repeated)
+
+    def test_offers_that_run_out(self):
+        offer = self.show(age=60, offer_id='ab' * 32)
+        self.repeat(offer, 30, [['client', 'evrlight-desktop'], ['expiration', str(int(time.time()) + 100)]])
+        self.work()
+        self.assertTrue(market.current_shared_offers().exists())
+        self.repeat(offer, 10, [['expiration', str(int(time.time()) - 5)]])
+        self.work()
+        self.assertFalse(market.current_shared_offers().exists())
+
+    def test_offers_of_what_does_not_exist(self):
+        self.facts.side_effect = LightningError('GOLD does not exist on the test network yet.')
+        self.show(age=60)
+        self.work()
+        self.assertFalse(SharedOffer.objects.exists())
+        self.facts.side_effect = None
+        self.show(age=30, asset_min_amount=1001, asset_max_amount=2000)
+        self.work()
+        self.assertFalse(SharedOffer.objects.exists())
+        self.show(age=10, asset_min_amount=1.5, asset_max_amount=3.5)
+        self.work()
+        card = market.shared_card(self.known())
+        self.assertEqual((card['smallest'], card['largest']), (2, 3))
 
     def test_offer_number_of_someone_else(self):
         offer = self.show(age=60)

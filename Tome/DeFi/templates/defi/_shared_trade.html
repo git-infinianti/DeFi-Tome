@@ -1,0 +1,25 @@
+{% load site_tags %}
+<div class="swap-card">
+    <div class="swap-header">
+        <div class="swap-date">{{ trade.created_at|date:"M d, Y H:i" }}</div>
+        <div class="swap-badge">{{ trade.get_status_display }}</div>
+    </div>
+    <div class="swap-visual">
+        <div class="token-box">
+            <div class="token-amount">{{ trade.price|amount }}</div>
+            <div class="token-symbol">{{ trade.want }}</div>
+            <div class="role-label">You {% if trade.status == "completed" %}gave{% else %}give{% endif %}</div>
+        </div>
+        <div class="token-box">
+            <div class="token-amount">1</div>
+            <div class="token-symbol">{{ trade.item }}</div>
+            <div class="role-label">You {% if trade.status == "completed" %}got{% else %}get{% endif %}</div>
+        </div>
+    </div>
+    <div class="swap-details">
+        <div class="detail-item"><span class="detail-label">Traded with: </span><span class="detail-value">Someone on another DeFi Tome site</span></div>
+        <div class="detail-item"><span class="detail-label">You: </span><span class="detail-value">Accepted the offer</span></div>
+    </div>
+    {% if trade.error %}<p class="alert alert-warning">{{ trade.error }}</p>{% endif %}
+    {% if trade.txid %}<div class="tx-hash">Transaction ID: {{ trade.txid }}</div>{% endif %}
+</div>

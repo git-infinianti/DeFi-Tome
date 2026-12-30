@@ -1,0 +1,69 @@
+{% extends "site/base.html" %}
+{% load market_tags site_tags %}
+
+{% block title %}Swap from another site{% endblock %}
+
+{% block styles %}
+<style>
+    .confirmation-card {
+        padding: 2rem;
+    }
+
+    .swap-summary {
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+    <div class="container confirmation-container">
+        <div class="confirmation-card">
+            <div class="page-head">
+                <div>
+                    <h1>{% if is_open and can_take %}Check this swap before you agree{% else %}Swap from another site{% endif %}</h1>
+                    <p class="lead">This offer was made on another site that runs DeFi Tome. Our own node confirms that the seller has the item. If either side can't go through, neither does.</p>
+                </div>
+            </div>
+
+            <div class="swap-summary">
+                <div class="swap-visual">
+                    <div class="token-box">
+                        <div class="token-amount">{{ shared.price|amount }}</div>
+                        <div class="token-symbol" title="{{ shared.want|asset_tooltip }}">{{ shared.want|market_symbol }}</div>
+                        <div class="detail-label">You give</div>
+                    </div>
+                    <div class="token-box">
+                        <div class="token-amount">1</div>
+                        <div class="token-symbol" title="{{ shared.item|asset_tooltip }}">{{ shared.item|market_symbol }}</div>
+                        <div class="detail-label">You get</div>
+                    </div>
+                </div>
+                <div class="detail-row"><span class="detail-label">Item</span><span class="detail-value"><a href="{% url 'explorer_asset_detail' shared.item %}">{{ shared.item }}</a></span></div>
+                <div class="detail-row"><span class="detail-label">Seller's address</span><span class="detail-value">{{ shared.address }}</span></div>
+                <div class="detail-row"><span class="detail-label">Offer ends</span><span class="detail-value">{{ shared.expires_at|date:"M d, Y H:i" }}</span></div>
+                {% if can_take %}<div class="detail-row"><span class="detail-label">Network fee, paid by you</span><span class="detail-value">Usually under 0.02 EVR</span></div>{% endif %}
+            </div>
+
+            {% if not is_open %}
+            <p class="alert alert-warning">This offer has ended, or the site it is on has gone offline.</p>
+            {% elif not can_take %}
+            <p class="alert alert-warning">You can only look at this one here. Swaps from other sites can be taken with test coins, not with real ones yet.</p>
+            {% else %}
+            <p class="help-text">You sign your half now, and the other site adds the seller's half. This usually takes less than a minute, and you can follow it under My swaps. If the other site doesn't answer, nothing is paid. A late answer can still finish the swap, on these same terms.</p>
+            <div class="warning-box">We don't know who the seller is. Take a moment to check both sides, because a finished swap can't be undone.</div>
+            {% endif %}
+            {% if is_open and can_take %}
+            <form method="post">
+                {% csrf_token %}
+                <div class="form-actions">
+                    <a href="{% url 'available_swap_offers' %}" class="btn btn-secondary">Cancel</a>
+                    <button type="submit" class="btn btn-primary">Agree and swap</button>
+                </div>
+            </form>
+            {% else %}
+            <a href="{% url 'available_swap_offers' %}" class="btn">All swaps</a>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

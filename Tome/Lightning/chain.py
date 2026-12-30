@@ -9,6 +9,7 @@ import re
 import struct
 from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 
 from base58 import b58decode_check
 from coincurve import PrivateKey, PublicKey
@@ -298,12 +299,17 @@ def check_asset_name(name, shared=False):
 
 def asset_units(name):
     """The asset's decimal places. Refuses assets that charge a toll, because the lock cannot pay it."""
+    return asset_facts(name)[0]
+
+
+def asset_facts(name):
+    """The asset's decimal places, and how many of it exist."""
     name = check_asset_name(name)
     with _network():
         data = coin_data(name)
         if to_sats(data.get('toll_amount') or 0) > 0:
             raise LightningError(f'{name} charges a toll each time it moves, so it cannot be sold for bitcoin here.')
-        return int(data.get('units') or 0)
+        return int(data.get('units') or 0), Decimal(str(data.get('amount') or 0))
 
 
 @dataclass(frozen=True)

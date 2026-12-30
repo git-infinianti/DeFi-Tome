@@ -70,7 +70,7 @@
                         </div>
                         <div class="offer-details">
                             <div class="detail-row"><span class="detail-label">People can buy</span><span class="detail-value">{{ listing.min_quantity|amount }}{% if listing.min_quantity != listing.max_quantity %} to {{ listing.max_quantity|amount }}{% endif %} at a time</span></div>
-                            <div class="detail-row"><span class="detail-label">Offered to</span><span class="detail-value">Anyone{% if listing.is_shared %}, also in other EvrLight apps{% endif %}</span></div>
+                            <div class="detail-row"><span class="detail-label">Offered to</span><span class="detail-value">Anyone{% if listing.is_shared and is_sharing %}, also in EvrLight apps and on other DeFi Tome sites{% endif %}</span></div>
                             <div class="detail-row"><span class="detail-label">Created:</span><span class="detail-value">{{ listing.created_at|date:"M d, Y H:i" }}</span></div>
                         </div>
                         {% if listing.ended_reason %}<p class="alert alert-warning">{{ listing.ended_reason }}</p>{% endif %}
@@ -79,6 +79,7 @@
                             <a class="btn" href="{% url 'lightning_offer' listing.token %}">Open</a>
                             <button type="button" class="btn" data-copy="{{ item.url }}">Copy link</button>
                             <form method="post" action="{% url 'lightning_end' listing.token %}">{% csrf_token %}<button type="submit" class="btn btn-cancel">Take down</button></form>
+                            {% if is_sharing and not listing.is_shared and '/' not in listing.asset_name %}<form method="post" action="{% url 'lightning_share' listing.token %}">{% csrf_token %}<button type="submit" class="btn">Show it outside this site</button></form>{% endif %}
                         </div>
                         {% endif %}
                     </div>
@@ -111,7 +112,7 @@
                             {% else %}
                                 <div class="detail-row">
                                     <span class="detail-label">Offered to</span>
-                                    <span class="detail-value">Anyone</span>
+                                    <span class="detail-value">Anyone{% if is_sharing and offer.status == 'pending' %}, also on other DeFi Tome sites{% endif %}</span>
                                 </div>
                             {% endif %}
                             <div class="detail-row">

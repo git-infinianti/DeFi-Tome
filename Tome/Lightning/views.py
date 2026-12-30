@@ -413,6 +413,18 @@ def end_listing(request, token):
 
 
 @login_required
+@require_POST
+@lightning_view
+def share_listing(request, token):
+    """Show a listing outside this site too. It was made before that was possible, or without choosing it."""
+    listing = get_object_or_404(LightningListing, token=token, seller=request.user)
+    if listing.is_active and '/' not in listing.asset_name:
+        LightningListing.objects.filter(pk=listing.pk).update(is_shared=True)
+        messages.success(request, f'{listing.asset_name} now also shows in EvrLight apps and on other DeFi Tome sites.')
+    return redirect('my_swap_offers')
+
+
+@login_required
 def mine(request):
     """Old links. Sales and purchases are listed together with the other swaps."""
     return redirect('my_swap_history')

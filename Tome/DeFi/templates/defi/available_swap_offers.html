@@ -63,7 +63,7 @@
 
         {% if items %}
             <div class="offers-grid">
-                {% for item in items %}{% if item.bitcoin %}{% include "lightning/_offer_card.html" with card=item.bitcoin %}{% else %}{% with offer=item.swap %}
+                {% for item in items %}{% if item.bitcoin %}{% include "lightning/_offer_card.html" with card=item.bitcoin %}{% elif item.shared %}{% include "defi/_shared_card.html" with shared=item.shared %}{% else %}{% with offer=item.swap %}
                     <div class="offer-card">
                         <div class="offer-header">
                             <div class="initiator">Offered by {{ offer.initiator.username }}</div>

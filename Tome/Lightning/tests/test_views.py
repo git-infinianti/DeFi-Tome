@@ -376,7 +376,8 @@ class SellTests(PageTestCase):
         self.client.post(reverse('lightning_sell'), {**self.form, 'is_shared': 'on'})
         self.assertFalse(self.create.call_args.kwargs['is_shared'])
         self.has_relays.return_value = True
-        self.assertContains(self.client.get(reverse('lightning_sell')), 'servers outside this site')
+        self.assertContains(self.client.get(reverse('lightning_sell')), 'other sites that run DeFi Tome')
+        self.assertContains(self.client.get(reverse('lightning_sell')), 'id_is_shared" checked')
         self.client.post(reverse('lightning_sell'), {**self.form, 'is_shared': 'on'})
         self.assertTrue(self.create.call_args.kwargs['is_shared'])
 

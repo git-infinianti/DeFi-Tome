@@ -3,6 +3,7 @@
 These pages have other things to show too, so nothing here asks a node: a silent one would hold
 them up. How many are really left is checked when someone opens an offer.
 """
+import math
 import re
 from datetime import timedelta
 
@@ -37,7 +38,10 @@ def shared_card(shared):
     """What the pages need from an offer made in another app, or None when it makes no sense."""
     try:
         content = shared.content
-        smallest, largest = int(content['asset_min_amount']), int(content['asset_max_amount'])
+        # Other apps may sell parts of a coin. This site only buys whole ones.
+        smallest, largest = math.ceil(content['asset_min_amount']), math.floor(content['asset_max_amount'])
+        if largest < smallest:
+            return None
         return {
             'offer': shared,
             'smallest': smallest,
@@ -51,8 +55,9 @@ def shared_card(shared):
 
 def current_shared_offers():
     """Offers from other apps that can be bought now, without the ones this site put there itself."""
-    return SharedOffer.objects.filter(
-        is_open=True, event_at__gte=timezone.now() - SHARED_OFFER_LIFETIME,
+    now = timezone.now()
+    return SharedOffer.objects.filter(is_open=True, event_at__gte=now - SHARED_OFFER_LIFETIME).exclude(
+        expires_at__lte=now,
     ).exclude(offer_id__in=LightningListing.objects.values('offer_id')).exclude(
         offer_id__in=LightningSale.objects.values('offer_id'),
     )
@@ -120,9 +125,10 @@ def trade_context(user, asset):
 
 # ---------- Together with swaps for coins ----------
 
-def with_swaps(swap_offers, cards):
-    """Swaps for coins and offers for bitcoin in one list, newest first."""
+def with_swaps(swap_offers, cards, shared=()):
+    """Swaps for coins, those on other copies of DeFi Tome, and offers for bitcoin in one list, newest first."""
     items = [{'swap': offer, 'at': offer.created_at} for offer in swap_offers]
+    items += [{'shared': offer, 'at': offer.created_at} for offer in shared]
     items += [{'bitcoin': card, 'at': card['at']} for card in cards]
     return sorted(items, key=lambda item: item['at'], reverse=True)
 

@@ -23,7 +23,7 @@ from .models import (
 )
 from Wallet.models import TrackedAssetHolding, WalletAddress
 from Wallet.wallet import Wallet
-from Lightning import market as bitcoin_market
+from Lightning import market as bitcoin_market, relays
 from Lightning.holdings import can_be_sold
 from User.password_check import password_required
 from Wallet.addresses import store_wallet_address
@@ -721,6 +721,7 @@ def create_listing(request):
             'recent_mint_requests': recent_mint_requests,
             'media_upload_options': media_upload_options,
             'mint_detail_fields': _mint_detail_fields(request.POST),
+            'is_sharing': relays.is_configured(),
         }
         if extra_context:
             context.update(extra_context)

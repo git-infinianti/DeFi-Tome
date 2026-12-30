@@ -716,11 +716,11 @@ def own_settings(node):
 
 
 def relay_setting(relays):
-    """Return the value for EVRLIGHT_RELAYS, or None to leave it alone. "off" clears it."""
+    """Return the value for EVRLIGHT_RELAYS, or None to leave it alone. "off" stops sharing."""
     if not relays:
         return None
     if relays == ['off']:
-        return ''
+        return 'off'
     for relay in relays:
         if not re.fullmatch(r'wss://[A-Za-z0-9.\-]+(:\d+)?(/[^\s,\'"]*)?', relay):
             raise SetupError('A relay must look like wss://relay.example.com')
@@ -753,7 +753,7 @@ def run_setup(node, args):
     changes = own_settings(node)
     if relays is not None:
         changes['EVRLIGHT_RELAYS'] = relays
-        if relays:
+        if relays != 'off':
             print('Offers you choose to share will be public, for anyone on these relays to see.')
     save_env(changes)
     remembered = home() / 'network'

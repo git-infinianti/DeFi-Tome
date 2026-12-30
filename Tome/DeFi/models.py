@@ -230,6 +230,8 @@ class SwapOffer(models.Model):
     settlement_offer_was_public = models.BooleanField(default=False, editable=False)
     settlement_error = models.TextField(blank=True)
     settlement_started_at = models.DateTimeField(null=True, blank=True)
+    # When other copies of DeFi Tome last heard about it. Empty = they don't know it, or know it has ended.
+    shared_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -282,7 +284,10 @@ class P2PSwapTransaction(models.Model):
     """Completed P2P swap transaction record"""
     swap_offer = models.OneToOneField(SwapOffer, on_delete=models.CASCADE, related_name='transaction')
     initiator = models.ForeignKey(User, on_delete=models.CASCADE, related_name='p2p_swaps_as_initiator')
-    counterparty = models.ForeignKey(User, on_delete=models.CASCADE, related_name='p2p_swaps_as_counterparty')
+    # Empty when the other person uses another copy of DeFi Tome.
+    counterparty = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='p2p_swaps_as_counterparty', null=True, blank=True,
+    )
     
     initiator_token = models.CharField(max_length=255)
     initiator_amount = models.DecimalField(max_digits=20, decimal_places=8)
@@ -293,7 +298,66 @@ class P2PSwapTransaction(models.Model):
     completed_at = models.DateTimeField(auto_now_add=True)
     
     def __str__(self):
-        return f"P2PSwapTransaction({self.initiator.username} <-> {self.counterparty.username})"
+        return f"P2PSwapTransaction({self.initiator.username} <-> {self.counterparty.username if self.counterparty else 'another site'})"
+
+
+class SharedSwap(models.Model):
+    """An offer on another copy of DeFi Tome, checked on this site's own node before it was saved."""
+
+    site = models.CharField(max_length=64)
+    offer_id = models.CharField(max_length=36)
+    network_mode = models.CharField(max_length=10)
+    item = models.CharField(max_length=255)
+    want = models.CharField(max_length=255)
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    address = models.CharField(max_length=100)
+    expires_at = models.DateTimeField()
+    is_open = models.BooleanField(default=True)
+    seen_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', 'item']
+        constraints = [models.UniqueConstraint(fields=['site', 'offer_id'], name='one_shared_swap_per_offer')]
+
+    def __str__(self):
+        return f'SharedSwap({self.item} for {self.price} {self.want})'
+
+
+class SharedSwapTrade(models.Model):
+    """Someone here taking an offer from another copy of DeFi Tome."""
+
+    STATUS_ASKED = 'asked'
+    STATUS_COMPLETED = 'completed'
+    STATUS_FAILED = 'failed'
+    STATUS_UNANSWERED = 'unanswered'
+    STATUS_CHOICES = [
+        (STATUS_ASKED, 'Waiting for the other site'),
+        (STATUS_COMPLETED, 'Completed'),
+        (STATUS_FAILED, 'Did not happen'),
+        (STATUS_UNANSWERED, 'No answer'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='shared_swap_trades')
+    site = models.CharField(max_length=64)
+    offer_id = models.CharField(max_length=36, db_index=True)
+    network_mode = models.CharField(max_length=10)
+    item = models.CharField(max_length=255)
+    want = models.CharField(max_length=255)
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    seller_address = models.CharField(max_length=100)
+    address = models.CharField(max_length=100)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ASKED, db_index=True)
+    txid = models.CharField(max_length=64, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'SharedSwapTrade({self.item}, {self.status})'
 
 class PriceFeedSource(models.Model):
     """Oracle source for price feeds"""

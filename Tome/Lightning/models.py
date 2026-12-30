@@ -274,6 +274,10 @@ class SharedOffer(models.Model):
     content = models.JSONField()
     is_open = models.BooleanField(default=True)
     event_at = models.DateTimeField(db_index=True)
+    # The newest thing the seller's app said about this offer, such as offer_taken.
+    status = models.CharField(max_length=40, blank=True)
+    status_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ('asset_name', '-event_at')

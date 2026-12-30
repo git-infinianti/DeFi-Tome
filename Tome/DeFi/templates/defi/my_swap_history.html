@@ -64,7 +64,7 @@
 
         {% if trades %}
             <div class="swaps-list">
-                {% for trade in trades %}{% if not trade.swap %}{% include "lightning/_my_trade.html" %}{% else %}{% with swap=trade.swap %}
+                {% for trade in trades %}{% if trade.shared %}{% include "defi/_shared_trade.html" with trade=trade.shared %}{% elif not trade.swap %}{% include "lightning/_my_trade.html" %}{% else %}{% with swap=trade.swap %}
                     <div class="swap-card">
                         <div class="swap-header">
                             <div class="swap-date">{{ swap.completed_at|date:"M d, Y H:i" }}</div>
@@ -102,7 +102,7 @@
                                 <span class="detail-label">Traded with: </span>
                                 <span class="detail-value">
                                     {% if swap.initiator == request.user %}
-                                        {{ swap.counterparty.username }}
+                                        {% if swap.counterparty %}{{ swap.counterparty.username }}{% else %}Someone on another DeFi Tome site{% endif %}
                                     {% else %}
                                         {{ swap.initiator.username }}
                                     {% endif %}
