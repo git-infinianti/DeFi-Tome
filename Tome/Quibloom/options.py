@@ -1,14 +1,18 @@
 """What an admin chooses when creating a game. Fixed from then on, so that nobody's rewards change halfway.
 
 Defaults are those of Quibloom 0.6.0, for a coin of which a player earns about a hundred a day.
-Amounts of the coin are Decimal in Python and strings in the database.
+Amounts of the coin or of EVR are Decimal in Python and strings in the database.
 """
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from . import rules
 
-COIN, WHOLE, PERCENT, YES_NO = 'coin', 'whole', 'percent', 'yes_no'
+COIN, EVR, WHOLE, PERCENT, YES_NO, CHOICE = 'coin', 'evr', 'whole', 'percent', 'yes_no', 'choice'
+# What upkeep is paid in, stored next to the options. Games from before it was EVR have no such key.
+UPKEEP_IN = 'upkeep_in'
+# The network refuses to send a tiny amount of EVR.
+LEAST_EVR = Decimal('0.001')
 
 
 @dataclass(frozen=True)
@@ -25,10 +29,12 @@ class Option:
     missing: object = None
     # Decimal places of a percentage. One that has them is a Decimal, like an amount.
     places: int = 0
+    # What can be chosen: value -> how it is called.
+    choices: tuple = ()
 
     @property
     def is_decimal(self):
-        return self.kind == COIN or self.places > 0
+        return self.kind in (COIN, EVR) or self.places > 0
 
 
 REWARDS, SHOP, PET, QUIBS, UPKEEP = 'Rewards', 'Shop', 'Pet', 'Quibs', 'Upkeep'
@@ -56,11 +62,14 @@ OPTIONS = (
     Option('chance_rare', QUIBS, 'Chance of a rare quib', PERCENT, 13, 0, 100),
     Option('chance_epic', QUIBS, 'Chance of an epic quib', PERCENT, 6, 0, 100),
     Option('chance_ultra', QUIBS, 'Chance of an ultra rare quib', PERCENT, 1, 0, 100),
-    *(Option(f'upkeep_{period}', UPKEEP, label, COIN, Decimal(price), help=text, missing=Decimal(0))
+    *(Option(f'upkeep_{period}', UPKEEP, label, EVR, Decimal(price), help=text, missing=Decimal(0))
       for period, label, price, text in (
-          ('day', 'To keep a quib for a day', 10, 'All upkeep goes to the reward fund. 0 means that this is not offered.'),
-          ('week', 'For a week', 60, ''), ('month', 'For 30 days', 220, ''), ('year', 'For 365 days', 2400, ''),
+          ('day', 'To keep a quib for a day', '0.1', '0 means that this is not offered.'),
+          ('week', 'For a week', '0.6', ''), ('month', 'For 30 days', '2.2', ''), ('year', 'For 365 days', '24', ''),
       )),
+    Option('dividend_every', UPKEEP, 'Pay dividends', CHOICE, 'month', choices=(
+        ('day', 'Daily'), ('week', 'Weekly'), ('month', 'Monthly (every 30 days)'), ('year', 'Annually (every 365 days)'),
+    ), help='To everyone who holds the coin of the game, by how much they hold. A game with EVR as its coin has none.'),
     Option('upkeep_first_days', UPKEEP, 'Days included with a new quib', WHOLE, 3, 0, 30, help='Counted from when it hatches.'),
     Option('upkeep_grace_days', UPKEEP, 'Days to pay late', WHOLE, 3, 1, 30,
            help='A quib that is still not paid for after these leaves for good, and its asset is destroyed.'),
@@ -73,15 +82,16 @@ class OptionError(ValueError):
 
 
 def defaults():
-    return {option.key: option.default for option in OPTIONS}
+    return {**{option.key: option.default for option in OPTIONS}, UPKEEP_IN: 'EVR'}
 
 
 def read(values, units):
     """Options typed into the form (key -> text), checked. units: decimal places of the coin."""
     chosen = {option.key: _read_one(option, values.get(option.key), units) for option in OPTIONS}
+    chosen[UPKEEP_IN] = 'EVR'
     if sum(chosen[option.key] for option in OPTIONS if option.group == QUIBS) > 100:
         raise OptionError('Quibs: the four chances cannot be more than 100 together.')
-    if not any(chosen[option.key] > 0 for option in OPTIONS if option.group == UPKEEP and option.kind == COIN):
+    if not any(chosen[option.key] > 0 for option in OPTIONS if option.group == UPKEEP and option.kind == EVR):
         raise OptionError('Upkeep: set a price for at least one of day, week, month or year.')
     return chosen
 
@@ -89,6 +99,10 @@ def read(values, units):
 def _read_one(option, value, units):
     if option.kind == YES_NO:
         return value in (True, 'on', '1', 'true')
+    if option.kind == CHOICE:
+        if value not in dict(option.choices):
+            raise OptionError(f'{option.label}: choose one of these.')
+        return value
     try:
         number = Decimal(str(value if value is not None else '').strip())
     except InvalidOperation:
@@ -102,14 +116,18 @@ def _read_one(option, value, units):
             raise OptionError(f'{option.label}: use at most {option.places} decimal places.')
         # 2.50 and 2.5 are the same rule, so they are stored the same.
         return Decimal(f'{number.normalize():f}')
-    if option.kind != COIN:
+    if option.kind == EVR:
+        units = 8
+        if 0 < number < LEAST_EVR:
+            raise OptionError(f'{option.label}: ask for at least {LEAST_EVR} EVR, or 0 to leave it out.')
+    elif option.kind != COIN:
         if number != int(number):
             raise OptionError(f'{option.label}: enter a whole number.')
         return int(number)
     if number != round(number, units):
         raise OptionError(
             f'{option.label}: this coin only comes in whole numbers.' if units == 0
-            else f'{option.label}: this coin has at most {units} decimal places.'
+            else f'{option.label}: {"EVR" if option.kind == EVR else "this coin"} has at most {units} decimal places.'
         )
     return number
 
@@ -124,6 +142,7 @@ def from_json(stored):
         option.key: stored.get(option.key, option.default if option.missing is None else option.missing)
         for option in OPTIONS
     }
-    return {
+    values = {
         option.key: Decimal(chosen[option.key]) if option.is_decimal else chosen[option.key] for option in OPTIONS
     }
+    return {**values, UPKEEP_IN: stored.get(UPKEEP_IN, 'coin')}

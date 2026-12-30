@@ -10,10 +10,12 @@ from Practice.models import ChainAction
 from . import game, proof, test_proof, upkeep
 from .care import DAY, GONE, HOUR
 from .models import Quib, Upkeep
-from .test_game import PlayerMixin
+from .test_game import UPKEEP_IN_COIN, PlayerMixin, open_garden
 
 
 class UpkeepMixin(PlayerMixin):
+    options = UPKEEP_IN_COIN
+
     def now(self):
         return self.moment.timestamp()
 
@@ -86,6 +88,17 @@ class PayingTests(UpkeepMixin, TestCase):
         game.pause(self.garden)
         self.assertIn('paused', self.cannot_pay())
         self.assertEqual(Upkeep.objects.count(), 1)
+
+    def test_what_was_earned_is_no_evr(self):
+        self.garden = open_garden()
+        self.hatch()
+        self.earn(100)
+        self.assertIn('test EVR, from your wallet', self.cannot_pay())
+        self.garden = open_garden(coin='EVR', units=8)
+        self.hatch()
+        self.earn(1)
+        self.assertEqual((self.pay().amount, self.state()['earned']), (Decimal('0.1'), '0.9'))
+        self.assertIsNone(self.garden.upkeep_vault)
 
     def test_only_what_is_offered(self):
         self.garden = game_without(self.garden, 'upkeep_day')
@@ -309,7 +322,7 @@ class TakingOutTests(UpkeepMixin, TestCase):
 
 
 class UpkeepProofTests(PlayerMixin, TestCase):
-    options = test_proof.ProofTests.options
+    options = {**test_proof.ProofTests.options, **UPKEEP_IN_COIN}
     collect = test_proof.ProofTests.collect
     play_a_day = test_proof.ProofTests.play_a_day
     assertRight = test_proof.ProofTests.assertRight

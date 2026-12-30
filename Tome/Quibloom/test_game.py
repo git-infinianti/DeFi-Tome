@@ -24,6 +24,13 @@ NOON = datetime(2026, 12, 28, 12, tzinfo=datetime_timezone.utc)
 _numbers = count(1)
 
 
+# How a game was opened before upkeep was in EVR.
+UPKEEP_IN_COIN = {
+    'upkeep_in': 'coin', 'upkeep_day': Decimal(10), 'upkeep_week': Decimal(60), 'upkeep_month': Decimal(220),
+    'upkeep_year': Decimal(2400),
+}
+
+
 def open_garden(*, units=0, coin='PRACTICE/SPARK', **values):
     """An open game, without a network. values: options that are not the default."""
     number = next(_numbers)

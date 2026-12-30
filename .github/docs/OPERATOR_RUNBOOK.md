@@ -120,6 +120,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `reconcile_swap_settlements --network testnet` | 5 minutes |
 | `reconcile_market_fills --network testnet` | 5 minutes |
 | `refresh_practice` | 5 minutes |
+| `refresh_quibloom` | 5 minutes |
 | `reconcile_unique_mint_requests --network testnet` | 5 minutes |
 | `purge_expired_swap_offers --network testnet` | Hourly |
 | `reconcile_channel --channel <key> --network testnet` | 15 minutes |

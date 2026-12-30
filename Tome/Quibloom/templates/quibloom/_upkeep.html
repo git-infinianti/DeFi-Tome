@@ -1,7 +1,7 @@
 {% load site_tags %}
 {# How far the player's quib is paid, and paying for more. Needs upkeep and garden. See _upkeep in views.py. #}
 {% if upkeep %}
-<div class="quib-upkeep{% if upkeep.overdue %} is-overdue{% elif upkeep.is_soon %} is-soon{% endif %}" data-until="{{ upkeep.paid_until|floatformat:"0u" }}" data-owed="{{ upkeep.days_owed }}">
+<div class="quib-upkeep{% if upkeep.overdue %} is-overdue{% elif upkeep.is_soon %} is-soon{% endif %}" data-until="{{ upkeep.paid_until|floatformat:"0u" }}" data-owed="{{ upkeep.days_owed }}" data-coin="{{ upkeep.coin }}"{% if upkeep.is_evr %} data-is-evr{% endif %}>
 <h2>Upkeep</h2>
 {% if garden.status == 'paused' %}
 <p>The game is paused, so time stands still for your quib. {% if upkeep.overdue %}Its upkeep was not paid when the game was paused.{% else %}It has {{ upkeep.days_left }} full day{{ upkeep.days_left|pluralize }} of upkeep left.{% endif %} You can pay when the game is open again.</p>
@@ -16,18 +16,18 @@
 <form method="post" action="{% url 'quibloom_upkeep' garden.pk %}">
     {% csrf_token %}
     <div class="picks" role="radiogroup" aria-label="Pay for">{% for offer in upkeep.offers %}
-        <label class="pick"><input type="radio" name="period" value="{{ offer.period }}" data-days="{{ offer.days }}" data-price="{{ offer.plain }}"{% if forloop.first %} checked{% endif %}><span class="pick-text"><strong>{{ offer.name }}</strong><small>{{ offer.price|amount }} {{ garden.coin_name }}</small></span></label>
+        <label class="pick"><input type="radio" name="period" value="{{ offer.period }}" data-days="{{ offer.days }}" data-price="{{ offer.plain }}"{% if forloop.first %} checked{% endif %}><span class="pick-text"><strong>{{ offer.name }}</strong><small>{{ offer.price|amount }} {{ upkeep.coin }}</small></span></label>
     {% endfor %}</div>
     <div class="quib-times"><label for="upkeep-count">How many times</label><input type="number" name="count" id="upkeep-count" value="{{ upkeep.count }}" min="1" max="{{ upkeep.most }}" step="1" inputmode="numeric"></div>
     <p class="quib-sum-line" data-upkeep-sum role="status"></p>
     <div class="page-actions">
-        <button type="submit" name="from" value="earned">Pay from what you earned</button>
-        <button type="submit" name="from" value="wallet" class="btn-secondary">Pay from your wallet</button>
+        {% if upkeep.can_use_earned %}<button type="submit" name="from" value="earned">Pay from what you earned</button>{% endif %}
+        <button type="submit" name="from" value="wallet"{% if upkeep.can_use_earned %} class="btn-secondary"{% endif %}>Pay from your wallet</button>
     </div>
-    <small data-upkeep-note>From what you earned there is no network fee.</small>
+    <small data-upkeep-note>{% if upkeep.can_use_earned %}From what you earned there is no network fee.{% endif %}</small>
     <small data-fee="upkeep"></small>
 </form>
-<p class="quib-rule">Nothing is ever taken by itself. All upkeep goes to the reward fund.</p>
+<p class="quib-rule">Nothing is ever taken by itself. {% if upkeep.to_fund %}All upkeep goes to the reward fund.{% else %}What you pay from your wallet goes to the holders of {{ garden.coin_name }}, as <a href="{% url 'quibloom_coin' garden.pk %}#dividends">dividends</a>.{% endif %}</p>
 {% endif %}
 </div>
 {% endif %}

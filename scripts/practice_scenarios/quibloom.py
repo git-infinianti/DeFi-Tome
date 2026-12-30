@@ -882,15 +882,15 @@ def coin_supply(world, meadow, river):
 
 
 def upkeep_scene(world):
-    """Paying to keep a quib, from the wallet and from earned coins, its stats in a wallet, and not paying."""
+    """Paying EVR to keep a quib, its stats in a wallet, not paying, and the dividends from what was paid."""
     from Practice.models import ChainAction
     from Quibloom import coin, game, quibs, upkeep
     from Quibloom.models import Keeper
     from Quibloom.proof import check_leaving, check_stats
     node, operator = world.node, world.operator
     garden = coin.create_garden(
-        operator.user, title='Boarding house', coin_choice='existing', coin='APPLES', deposit='20', options=values(
-            per_catch='0.25', care_per_hour='0', grown_bonus='0', min_collect='1', upkeep_day='1', upkeep_week='5.25',
+        operator.user, title='Boarding house', coin_choice='existing', coin='APPLES', deposit='40', options=values(
+            per_catch='0.25', care_per_hour='0', grown_bonus='0', min_collect='1', upkeep_day='0.2', upkeep_week='1.05',
             upkeep_first_days='1', upkeep_grace_days='1',
         ),
     )
@@ -916,27 +916,26 @@ def upkeep_scene(world):
     play.play(ann)
     quib = game.current_quib(play.keeper(ann))
     before = paid_for()
-    held, evr, shown = play.held(ann.address), node.evr(ann.address), coin.fee_estimates(garden, ann.user)
+    vault = garden.upkeep_vault.address
+    held, evr, fund, shown = play.held(ann.address), node.evr(ann.address), play.held(play.pot), coin.fee_estimates(garden, ann.user)
     with at_clock():
         payment = quibs.pay_upkeep(garden, ann.user, 'week', 1)
     paid = world.confirm('quibloom_upkeep')
     check(payment.settled_at and paid_for() - before == 7, f'the quib is paid for {paid_for()} days')
-    check((held - play.held(ann.address), play.held(play.pot)) == (Decimal('5.25'), Decimal('25.25')), 'the price is wrong')
-    check(evr - node.evr(ann.address) == paid.fee_evr and node.evr(play.pot) == 0, 'the fee is wrong')
+    check((play.held(ann.address), play.held(play.pot), node.evr(play.pot)) == (held, fund, 0), 'upkeep moved the coin')
+    check((evr - node.evr(ann.address) - paid.fee_evr, node.evr(vault)) == (Decimal('1.05'), Decimal('1.05')), 'the price is wrong')
     check_estimates(shown, upkeep=paid.fee_evr)
 
-    # Two days from what was earned, without a transaction. The next proof shows it.
+    # What was earned is another coin, so it can't pay for it.
     while play.earned(ann) < 4:
         play.play(ann)
-    earned, before, sent = play.earned(ann), paid_for(), ChainAction.objects.count()
+    earned = play.earned(ann)
     with at_clock():
-        upkeep.pay_from_earned(garden, ann.user, 'day', 2)
-    check((earned - play.earned(ann), ChainAction.objects.count() - sent) == (2, 0), 'it was not taken from what was earned')
-    check(abs(paid_for() - before - 2) < Decimal('0.001'), f'the quib is paid for {paid_for()} days')
+        refused('from your wallet', upkeep.pay_from_earned, garden, ann.user, 'day', 2)
     payout = play.collect(ann)
     world.confirm('quibloom_collect')
-    check(payout.amount == earned - 2, f'{payout.amount} was paid')
-    check('upkeep' in {entry['kind'] for entry in play.check_payout(payout, ann)['entries']}, 'the proof hides the upkeep')
+    check(payout.amount == earned, f'{payout.amount} was paid')
+    play.check_payout(payout, ann)
 
     # The transfer to the wallet carries the stats. Someone else goes on from them, a month later.
     keep_well(ann, 0)
@@ -976,8 +975,9 @@ def upkeep_scene(world):
     check((leave(), paid_for(), play.held(play.pot)) == (0, 0, 0), 'it was not held while the fund was empty')
     check(quib.upkeep_log[-1][1] == 'held' and quib.status == 'playing', f'the log is {quib.upkeep_log}')
     with at_clock():
-        upkeep.pay_from_earned(garden, bea.user, 'day', 2)
-    check((paid_for(), play.earned(bea)) == (2, 3), 'it was not saved with earned coins')
+        quibs.pay_upkeep(garden, bea.user, 'day', 2)
+    world.confirm('quibloom_upkeep')
+    check((paid_for(), play.earned(bea), node.evr(vault)) == (2, 5, Decimal('1.45')), 'it was not saved')
 
     # With coins in the fund again, not paying ends it.
     coin.deposit(operator.user, garden, '10')
@@ -994,8 +994,57 @@ def upkeep_scene(world):
     check(ok and document['reason'] == 'unpaid', f'the proof is not right: {findings}')
     document['upkeep_log'][1][5] = '0.01'
     check(not check_leaving(document)[0], 'another price was believed')
-    check(coin.garden_stats(garden)['upkeep'] == Decimal('5.25'), 'the upkeep is not in the numbers')
-    return paid.fee_evr, taken.fee_evr, burned.fee_evr
+    check(coin.garden_stats(garden)['upkeep'] == Decimal('1.45'), 'the upkeep is not in the numbers')
+    return paid.fee_evr, taken.fee_evr, burned.fee_evr, dividends_scene(world, play)
+
+
+def dividends_scene(world, play):
+    """The upkeep goes to whoever holds the coin, to the last satoshi. Returns the network fee."""
+    from Practice.models import ChainAction
+    from Quibloom import dividends
+    from Quibloom.models import Garden
+    from Wallet.models import WalletAddress
+    node, garden = world.node, play.garden
+    vault = garden.upkeep_vault.address
+    # Someone without a wallet on this site, at an address of a script.
+    outside = SimpleNamespace(address=node.rpc('decodescript', '51')['p2sh'])
+    world.send_asset(world.operator, outside, garden.coin, 10000)
+    world.mine()
+    check(dividends.pay_due(garden) == 0, 'a dividend came too early')
+
+    held = node.rpc('listaddressesbyasset', garden.coin)
+    site = garden.upkeep_vault.wallet
+    ours = set(WalletAddress.objects.filter(wallet=site, address__in=held).values_list('address', flat=True))
+    check({play.pot} <= ours and play.burn in held, f'the scene has no coins of nobody: {held}')
+    people = {address: Decimal(str(amount)) for address, amount in held.items() if address not in ours | {play.burn}}
+    before = {address: node.evr(address) for address in [*held, vault]}
+    due = dividends.next_at(garden) + timedelta(minutes=1)
+    with patch('Quibloom.dividends.timezone.now', lambda: due):
+        check(dividends.pay_due(garden) == 1, 'the dividend was not sent')
+        check(dividends.pay_due(garden) == 0, 'the dividend was sent twice')
+    paid = world.confirm('quibloom_dividend')
+    got = {address: node.evr(address) - before[address] for address in before}
+    check(before[vault] == sum(amount for address, amount in got.items() if address != vault) + paid.fee_evr + node.evr(vault),
+          'EVR appeared or disappeared')
+    check(all(got[address] == 0 for address in ours | {play.burn} if address != vault), 'the site or nobody got a dividend')
+    # Each address belongs to someone else here, so shares can be read address by address.
+    divided, everything = garden.dividends.get(), sum(people.values())
+    check(divided.holders == len(people), f'{divided.holders} of {len(people)} have a share')
+    waiting = {}
+    for address, amount in people.items():
+        share = divided.total * amount / everything
+        if share < Decimal('0.001'):
+            # Too small to send, and still owed.
+            waiting[address], share = share, 0
+        check(abs(got[address] - share) < Decimal('0.0000001'), f'{address} got {got[address]} instead of {share}')
+    check(waiting and got[outside.address] > 0, 'the scene has no share that is too small, or none for someone outside')
+    owed = Decimal(dividends.owed(garden)) / 10 ** 8
+    check(abs(owed - sum(waiting.values())) < Decimal('0.0000001') and node.evr(vault) >= owed, f'{owed} is owed')
+    total = divided.total
+    check(before[vault] - total < Decimal('0.05'), f'only {total} of {before[vault]} was paid')
+    check(Garden.objects.get(pk=garden.pk).next_dividend_at > due, 'the date did not move on')
+    check(ChainAction.objects.filter(kind='quibloom_dividend').count() == 1, 'there is more than one')
+    return paid.fee_evr
 
 
 def at_clock():
@@ -1053,6 +1102,6 @@ def run(world):
         f'{stats["burned"].normalize():f} Spark burned; '
         f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
         f'bring in {quib_fees[3]}, burn {leaving_fee}; '
-        f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}; '
+        f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}, dividend {upkeep_fees[3]}; '
         f'making more of a coin {more_fee}'
     )
