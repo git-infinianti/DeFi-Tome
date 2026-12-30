@@ -38,7 +38,7 @@ if "%ACTION%"=="admin" goto admin
 if "%ACTION%"=="backup" goto backup
 if "%ACTION%"=="logs" goto logs
 if "%ACTION%"=="node" goto node
-echo Use: test-site.cmd [start^|stop^|status^|admin^|backup^|logs^|node]
+echo Use: .\test-site.cmd [start^|stop^|status^|admin^|backup^|logs^|node]
 goto failed
 
 :start
@@ -55,7 +55,7 @@ echo Getting the newest Discord bot from GitHub...
 if errorlevel 1 echo The Discord bot could not be updated. Using the copy from last time, if there is one.
 %COMPOSE% up -d --no-build --pull never bot
 if errorlevel 1 goto botfailed
-echo The Discord bot is starting. To follow it: test-site.cmd logs bot
+echo The Discord bot is starting. To follow it: .\test-site.cmd logs bot
 goto done
 
 :botfailed
