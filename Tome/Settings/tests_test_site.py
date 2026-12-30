@@ -65,6 +65,28 @@ class DeployScriptTests(SimpleTestCase):
         self.assertEqual((self.folder / '.env').read_text(), first)
         self.assertRegex(first, r'WALLET_ENCRYPTION_KEYS=[\w-]{43}=\n')
 
+    def test_jobs_run_beside_a_site_without_docker(self):
+        jobs = load_deploy_script('jobs')
+        source, log = self.folder / 'db.sqlite3', self.folder / 'jobs.log'
+        with sqlite3.connect(source) as connection:
+            connection.execute('CREATE TABLE wallets (name TEXT)')
+        done = []
+
+        def stop(_seconds):
+            # The first wait ends the first round, and the jobs go on in the second.
+            if len(done) == 2:
+                raise SystemExit
+        def manage(*command):
+            done.append(command)
+            return False, 'no node'
+        with patch.object(jobs.time, 'sleep', stop), patch.object(jobs, 'manage', manage):
+            jobs.start_beside_site([source], self.folder / 'backups', log).join(10)
+        self.assertEqual(done, [('site_status', '--synced', '--network', name) for name in ('testnet', 'mainnet')])
+        self.assertIn('waiting for the mainnet node: no node', log.read_text())
+        copies = list((self.folder / 'backups').glob('*/db.sqlite3'))
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(copies[0].parent.stat().st_mode & 0o77, 0)
+
     def test_backup_copies_data_and_drops_only_the_oldest_days(self):
         jobs = load_deploy_script('jobs')
         source = self.folder / 'db.sqlite3'

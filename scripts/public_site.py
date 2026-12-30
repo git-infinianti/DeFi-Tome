@@ -261,11 +261,14 @@ def serve(host):
     from Tome.wsgi import application
     from Lightning.worker import start_in_background
     from Quibloom import uptime
+    from Settings.jobs import start_in_background as start_jobs
 
     # Sales for bitcoin must go on while nobody has a page open.
     start_in_background()
     # The pets have to know that players can visit, even before anybody does.
     uptime.start()
+    # Games, refunds and payments are finished, and the database is backed up every day.
+    start_jobs()
     print(f'Serving https://{host} from http://localhost:8000. Press Control-C to stop.', flush=True)
     # Only this computer can connect. The tunnel says whether the visitor used https.
     tunnel = make_tunnel(host)

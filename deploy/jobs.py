@@ -1,7 +1,12 @@
-"""Run the scheduled jobs from the operator runbook, one at a time, and daily backups."""
+"""Run the scheduled jobs from the operator runbook, one at a time, and daily backups.
+
+In Docker this is a program of its own. Without Docker, runserver and public_site.py start it beside the site.
+"""
+import os
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from contextlib import closing
 from datetime import datetime, timezone
@@ -33,17 +38,20 @@ DATABASES = [
 ]
 BACKUPS = Path('/backups')
 KEEP_DAYS = 14
+MANAGE = Path(__file__).resolve().parent.parent / 'Tome' / 'manage.py'
+log_file = None
 
 
 def log(message):
-    print(f'{datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} {message}', flush=True)
+    print(f'{datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} {message}', file=log_file, flush=True)
 
 
 def manage(*command):
     """Run a manage.py command; return whether it worked and its last line of output."""
     try:
         result = subprocess.run(
-            [sys.executable, 'manage.py', *command], capture_output=True, text=True, timeout=600,
+            [sys.executable, MANAGE.name, *command], cwd=MANAGE.parent, capture_output=True, text=True, timeout=600,
+            stdin=subprocess.DEVNULL
         )
     except subprocess.TimeoutExpired:
         return False, 'stopped after 10 minutes'
@@ -55,7 +63,9 @@ def back_up(databases=None, folder=None):
     """Copy each database into today's folder and drop folders older than KEEP_DAYS."""
     folder = folder or BACKUPS
     today = folder / f'{datetime.now(timezone.utc):%Y-%m-%d}'
-    today.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    # These hold people's wallets, so only the owner of the site may read them.
+    today.mkdir(mode=0o700, exist_ok=True)
     for source in databases or DATABASES:
         if not source.exists():
             continue
@@ -96,6 +106,26 @@ def run_due(jobs, next_run, *options):
         # Until the swap or poker channel exists there is nothing to reconcile.
         outcome = 'ok' if worked else 'skipped' if 'No active' in line else 'FAILED'
         log(f'{" ".join([command[0], *options[1:]])}: {outcome}. {line}')
+
+
+def start_beside_site(databases, backups, log_path):
+    """Run the jobs for as long as this process runs. What they do is written to log_path."""
+    global BACKUPS, DATABASES, log_file
+    BACKUPS, DATABASES = Path(backups), [Path(database) for database in databases]
+    descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    log_file = open(descriptor, 'w', encoding='utf-8')
+    thread = threading.Thread(target=keep_running, name='jobs', daemon=True)
+    thread.start()
+    return thread
+
+
+def keep_running():
+    while True:
+        try:
+            main()
+        except Exception as exc:
+            log(f'THE JOBS STOPPED, and start again: {exc!r}')
+            time.sleep(MINUTE)
 
 
 def main():

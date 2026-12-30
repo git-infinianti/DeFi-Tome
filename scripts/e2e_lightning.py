@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_regtest import MODE, ROOT, CheckFailed, Node, World, configure_django  # noqa: E402
 from lightning_scenarios.lightning_network import LightningNetwork  # noqa: E402
 
-SCENARIOS = ('chain_lock', 'trades', 'attacks', 'wallet_bitcoin', 'seller_payout')
+# seller_payout needs a node without coins of its own, and wallet_bitcoin brings some.
+SCENARIOS = ('chain_lock', 'trades', 'attacks', 'seller_payout', 'wallet_bitcoin')
 
 
 def prepare(world):

@@ -116,17 +116,20 @@ Rehearse this on a separate machine at least once a quarter.
 | --- | --- |
 | `run_poker_tables` | 2 minutes |
 | `finish_dealer_hands` | 2 minutes |
-| `reconcile_swap_settlements --network testnet` | 5 minutes |
-| `reconcile_market_fills --network testnet` | 5 minutes |
+| `reconcile_swap_settlements` | 5 minutes |
+| `reconcile_market_fills` | 5 minutes |
 | `refresh_practice` | 5 minutes |
 | `refresh_quibloom` | 5 minutes |
-| `reconcile_unique_mint_requests --network testnet` | 5 minutes |
-| `purge_expired_swap_offers --network testnet` | Hourly |
-| `reconcile_channel --channel <key> --network testnet` | 15 minutes |
-| `reconcile_dec_channel --network testnet` | 15 minutes |
+| `reconcile_unique_mint_requests` | 5 minutes |
+| `purge_expired_swap_offers` | Hourly |
+| `reconcile_channel --channel <key>` | 15 minutes |
+| `reconcile_dec_channel` | 15 minutes |
 | Backups | Daily |
 
-Run the jobs that name a network for each network you use. The others look after both.
+`deploy/jobs.py` runs all of these, each for both networks, as soon as that network's node has caught up.
+Docker runs it as a program of its own, and `runserver` and `public_site.py` run it beside the site. If you
+start the site in another way, run `python deploy/jobs.py` yourself. Without it, games, refunds and payments
+wait until somebody opens their page. By hand, each job but `refresh_quibloom` takes `--network`.
 
 ## Daily checks
 

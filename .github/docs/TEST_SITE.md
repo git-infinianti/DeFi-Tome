@@ -129,8 +129,9 @@ If the page does not open, run `./test-site.sh logs domain`.
 
 #### Without Docker
 
-A copy you run with Python can use the same tunnel, but the node, IPFS, scheduled jobs and
-daily backups are then yours to run. The site reads the blockchain only through your own Evrmore node, so
+A copy you run with Python can use the same tunnel, but the node and IPFS are then yours to run.
+The scheduled jobs and a daily backup run beside the site. They write to `jobs.log` and
+`backups/` in the project folder. The site reads the blockchain only through your own Evrmore node, so
 fill in the `RPC_` settings in `.env`. The site starts on Testnet; an admin
 switches it to Mainnet in Settings, unless `.env` says `MAINNET_BROADCAST_ENABLED=False`.
 
