@@ -216,6 +216,16 @@ class RelayTests(SimpleTestCase):
         dead.server_close()
         self.assertEqual(self.exchange(dead, self.relay(polite([good]))).events, [good])
 
+    def test_a_dead_relay_is_left_alone_while_another_works(self):
+        dead = self.relay(lambda connection, message: None, handshake=lambda connection: None)
+        good = self.relay(lambda connection, message: connection.send(['EOSE', message[1]]))
+        for _ in range(3):
+            self.assertEqual(len(self.exchange(dead, good).answered), 1)
+        self.assertEqual((dead.connections, good.connections), (1, 3))
+        # Alone, it is asked again each time.
+        self.exchange(dead)
+        self.assertEqual(dead.connections, 2)
+
     def test_a_redirect_is_not_followed(self):
         target = self.relay(polite([offer()]))
 

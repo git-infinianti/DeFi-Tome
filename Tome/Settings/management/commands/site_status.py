@@ -59,6 +59,7 @@ def sharing_report(network):
     ])
     if not found.answered:
         return False, f'no answer from {", ".join(settings.EVRLIGHT_RELAYS)}'
+    silent = [url for url in settings.EVRLIGHT_RELAYS if url not in found.answered]
     counts, others, elsewhere_too = {True: Counter(), False: Counter()}, set(), 0
     for event in found.events:
         try:
@@ -83,6 +84,8 @@ def sharing_report(network):
     text = f'sent from here: {in_words(counts[True])}; from {len(others)} other cop{"y" if len(others) == 1 else "ies"} on {network.title()}: {in_words(counts[False])}'
     if elsewhere_too:
         text += f'; {elsewhere_too} more on the other network, which are not shown while this site is on {network.title()}'
+    if silent:
+        text += f'; no answer from {", ".join(silent)}'
     return True, text
 
 

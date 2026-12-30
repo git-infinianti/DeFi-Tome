@@ -319,8 +319,11 @@ CACHES = {'default': {
     'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'OPTIONS': {'MAX_ENTRIES': 50_000},
 }}
 # Relays carry offers between copies of DeFi Tome and EvrLight apps: comma-separated wss:// addresses.
-# Empty = the relay EvrLight Desktop uses too. "off" = this site only. Tests never use a public one.
-EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS') or ['wss://nostr4evr.evrmorecoin.org']
+# Empty = the relay EvrLight Desktop uses, and two large general ones, because copies see nothing of each other
+# while the only relay they have in common is down. "off" = this site only. Tests never use a public one.
+EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS') or [
+    'wss://nostr4evr.evrmorecoin.org', 'wss://nos.lol', 'wss://relay.primal.net',
+]
 if EVRLIGHT_RELAYS == ['off'] or sys.argv[1:2] == ['test']:
     EVRLIGHT_RELAYS = []
 
