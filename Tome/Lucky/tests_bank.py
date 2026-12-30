@@ -188,7 +188,8 @@ class ChipTests(BankTestCase):
 
     def test_changed_proofs_are_not_right(self):
         self.give(self.house, 100)
-        self.spin(self.house, 10)
+        for _spin in range(12):
+            self.spin(self.house, 1)
         document = bank.cash_out(self.house, self.anna, 5).proof
         for change in (
             lambda fake: fake.update(end={CHIP: '1000'}, amount='1000'),
@@ -541,7 +542,7 @@ class RefillTests(MachineCase):
         with self.assertRaisesMessage(PracticeError, 'You have 0'):
             counter.sell(self.house, self.anna, machine, 1)
         self.check_books(self.house)
-        transfer = bank.cash_out(self.house, self.anna)
+        transfer = bank.cash_out(self.house, self.anna, 5)
         self.assertTrue(proof.check_proof(transfer.proof)[0])
         # What is for sale pays prizes again when the rest runs low.
         machine.refresh_from_db()
