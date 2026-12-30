@@ -408,8 +408,6 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
     metadata: details to store on IPFS and attach, instead of an ``ipfs_hash`` parameter.
     """
     network_mode = get_current_network_mode()
-    if network_mode != 'testnet':
-        raise ValueError('The asset creation wizard is restricted to testnet.')
 
     parameters = dict(parameters or {})
     request_record = AssetCreationRequest.objects.create(

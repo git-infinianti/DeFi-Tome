@@ -3,7 +3,7 @@
     <ul>
         <li><strong>Hold coins and digital items</strong>Your wallet shows what you own and how to receive more.</li>
         <li><strong>Swap with other people</strong>Both sides trade in one step, or nothing changes hands.</li>
-        <li><strong>Practise first</strong>New accounts start on a practice network where coins have no value.</li>
+        {% if user_network_mode == 'mainnet' %}<li><strong>Real coins</strong>This site is on Mainnet, where coins have real value. Start small.</li>{% else %}<li><strong>Practise first</strong>This site is on a practice network where coins have no value.</li>{% endif %}
     </ul>
     <p style="margin-top: 1rem"><a href="{% url 'learn' %}">New to all this? Read the guide</a></p>
 </aside>

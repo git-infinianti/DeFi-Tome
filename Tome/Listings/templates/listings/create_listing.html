@@ -31,7 +31,7 @@
         {% include "lightning/_kind.html" with here="coins" %}
         <details class="explain">
             <summary>What can I offer?</summary>
-            <div><p>Only unique items work here. They have a # in their name, such as GALLERY#SUNSET, and only one of each exists. An item without a description or picture works too. You can ask for EVR or for another coin in return. To trade ordinary coins, use <a href="{% url 'markets' %}">Markets</a>{% if features_open.bitcoin %}, or <a href="{% url 'lightning_sell' %}">offer them for Bitcoin</a>{% endif %}.</p></div>
+            <div><p>Only unique items work here. They have a # in their name, such as GALLERY#SUNSET, and only one of each exists. An item without a description or picture works too. You can ask for EVR or for another coin in return. To trade ordinary coins, use <a href="{% url 'markets' %}">Markets</a>, or <a href="{% url 'lightning_sell' %}">offer them for Bitcoin</a>.</p></div>
         </details>
 
         <div class="form-container">

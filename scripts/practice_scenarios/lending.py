@@ -4,7 +4,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from e2e_regtest import check
+from e2e_regtest import BURN_ADDRESS, check
 
 
 class Clock:
@@ -172,7 +172,7 @@ def _pay_back(world, market, loan, clock):
     check(node.asset(seller.address, 'APPLES') == apples - 510, 'the wrong amount was paid')
     check(node.evr(seller.address) == evr + 2000 - action.fee_evr, 'the collateral did not go to the ticket holder')
     check(node.asset(vault, 'APPLES') == 1026, 'the pot is wrong')
-    burn = 'n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP'
+    burn = BURN_ADDRESS
     check(node.asset(burn, loan.ticket_asset) == 1, 'the ticket still exists')
     world.post(seller, 'repay_loan', {'loan': loan.pk, 'everything': '1'}, expect='already ended')
     check('Paid back' in world.page(buyer, 'manage_positions'), 'the borrower does not see how it ended')

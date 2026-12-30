@@ -15,7 +15,7 @@ from User.social_auth import PROVIDERS
 from Lightning import relays
 
 from .models import UserProfile
-from .networks import node_problem, set_site_network, waiting_on
+from .networks import left_open, node_problem, set_site_network, waiting_on
 from API.models import APIKey
 
 logger = logging.getLogger(__name__)
@@ -153,6 +153,7 @@ def change_network_mode(request):
         return render(request, 'settings/switch_network.html', {
             'account_count': User.objects.filter(is_active=True).count(),
             'waiting': waiting_on('mainnet'),
+            'left_open': left_open('testnet'),
             'is_blocked': not django_settings.MAINNET_BROADCAST_ENABLED,
             'is_sharing': relays.is_configured(),
         })

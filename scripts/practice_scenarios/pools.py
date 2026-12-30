@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from unittest.mock import patch
 
-from e2e_regtest import check
+from e2e_regtest import MODE, check
 
 ONE = 100_000_000
 MOVED_ON = 'the numbers changed'
@@ -70,7 +70,7 @@ def snapshot(pool, *accounts):
 
 
 def run(world):
-    from Practice.chain import practice_network
+    from Tome.rpc_client import using_network_mode
     from Practice.models import PoolEntry, TokenPool
     from Practice.pools import list_pools, pool_price
     from Wallet.rpc import TransactionRejected
@@ -136,7 +136,7 @@ def run(world):
         if pool is evr_pool:
             spent[0] -= action.fee_evr
         check(spent == list(map(Decimal, amounts)), f'the first deposit took {spent}')
-    with practice_network():
+    with using_network_mode(MODE):
         check(pool_price('APPLES') == Decimal('0.25'), 'the EVR price of APPLES is wrong')
         check(pool_price('TICKETS') is None, 'TICKETS has an EVR price without an EVR pool')
 
@@ -209,7 +209,7 @@ def run(world):
     # Two transactions worked out from the same amounts, in opposite directions: only one can happen.
     from Practice import pools
     from Practice.chain import PracticeError
-    with practice_network():
+    with using_network_mode(MODE):
         loaded = pools.load_state(evr_pool.pool)
         pools.swap(seller.user, evr_pool.pool, 'EVR', Decimal(1), Decimal(1))
         late = pools.PoolTransaction(pools.user_party(buyer.user), loaded)
@@ -289,7 +289,7 @@ def run(world):
             check(pool.shares(account) == 0, 'the shares were not given back')
             check(not PoolEntry.objects.filter(pool=pool.pool, user=account.user).exists(), 'an old entry stayed')
         check(pool.reserves() == (0, 0) and pool.out() == 0, f'the pool still holds {pool.reserves()}')
-    with practice_network():
+    with using_network_mode(MODE):
         check(all(state.price is None for state in list_pools() if state.pool.pk in (evr_pool.pool.pk, item_pool.pool.pk)),
               'an empty pool has a price')
 

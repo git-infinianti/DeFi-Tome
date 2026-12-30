@@ -296,16 +296,16 @@
         <section class="card" aria-labelledby="bitcoin-title" data-bitcoin-card="{% url 'lightning_bitcoin_card' %}">
             <div class="section-heading">
                 <div>
-                    <h2 id="bitcoin-title">Test bitcoin</h2>
-                    <p>For trying out sales in bitcoin. It has no value.</p>
+                    <h2 id="bitcoin-title">{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}</h2>
+                    <p>{% if user_network_mode == 'mainnet' %}Real bitcoin, for buying and selling here.{% else %}For trying out sales in bitcoin. It has no value.{% endif %}</p>
                 </div>
                 <div class="actions"><a class="asset-action" href="{% url 'lightning_bitcoin' %}">Send, receive and history</a></div>
             </div>
             <div data-bitcoin-state aria-live="polite"><p class="muted">Looking up your balance...</p></div>
         </section>
-        {% elif request.user.is_staff and features_open.bitcoin %}
+        {% elif request.user.is_staff %}
         <section class="card" aria-labelledby="bitcoin-title">
-            <h2 id="bitcoin-title">Test bitcoin</h2>
+            <h2 id="bitcoin-title">{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}</h2>
             <p>To have a bitcoin address in this wallet, run <code>python scripts/setup_lightning.py</code> in the project folder and restart the site. Only staff see this note.</p>
         </section>
         {% endif %}
@@ -345,9 +345,9 @@
                         {% if asset.is_administrator %}
                         <a href="{% url 'announcement_create' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Post an update</a>
                         {% endif %}
-                        {% if features_open.bitcoin %}{% if asset.asset_type == 'main' or asset.asset_type == 'sub' or asset.asset_type == 'unique' %}
+                        {% if asset.asset_type == 'main' or asset.asset_type == 'sub' or asset.asset_type == 'unique' %}
                         <a href="{% url 'lightning_sell' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Sell for Bitcoin</a>
-                        {% endif %}{% endif %}
+                        {% endif %}
                         {% if asset.is_messaging and request.user.is_staff %}
                         <a href="{% url 'messaging_channel_management' %}" class="asset-action">Manage channel</a>
                         {% elif asset.is_administrator %}
@@ -481,7 +481,7 @@
         <div class="card">
             <h2>What happens next</h2>
             <p>You will get an address, which others use to send you things, and twelve recovery words, which restore the wallet. Write the words on paper as soon as the wallet is ready.</p>
-            <p class="muted">DeFi Tome is a test version and stores this wallet's keys on its server. Use it for practice, not for anything valuable.</p>
+            <p class="muted">DeFi Tome is an early version and stores this wallet's keys on its server.{% if user_network_mode == 'mainnet' %} The coins in it are real, so keep only what you need here.{% else %} Use it for practice, not for anything valuable.{% endif %}</p>
         </div>
         {% endif %}
 

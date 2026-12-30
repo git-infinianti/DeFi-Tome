@@ -4,9 +4,14 @@ A controlled testnet release needs every **Required** item met. Record the commi
 date and evidence next to each one. Status as of 2026-12-27.
 
 **Current verdict: not ready.** No run against the live Evrmore testnet has been
-recorded, and there has been no independent audit. Fourteen scenarios pass on a
+recorded, and there has been no independent audit. Eighteen scenarios pass on a
 private Evrmore 1.1.0 regtest node (`scripts/e2e_regtest.py`), which shows the
-transactions are valid but does not replace a testnet run.
+transactions are valid but does not replace a testnet run. On 2026-12-30 the same
+scenarios, and those of pools, lending, savings and prices, also passed in real-coin
+mode (`--mainnet`) on a private node that uses Mainnet's addresses.
+
+These are advice for whoever runs the site, not a lock: the site can be switched to
+Mainnet at any time in Settings.
 
 ## Required for testnet
 
@@ -42,9 +47,9 @@ For each: no funds lost, no swap both settled and cancelled, no lock left behind
 ## Also required for mainnet
 
 - [ ] Independent audit of key custody and transaction code, with high findings fixed
-- [ ] Keys held outside the web server's reach, or custody risk accepted in writing
+- [x] Keys held outside the web server's reach, or custody risk accepted in writing (accepted by the owner, 2026-12-29)
 - [ ] A production database in place of SQLite
 - [ ] Monitoring and alerting on stuck settlements, node sync and failed logins
 - [ ] 30 days on testnet meeting the criteria above
 - [ ] A pilot with a fixed value limit, named operators and a rehearsed pause
-- [ ] Legal review of custody and of the poker game
+- [ ] Legal review of custody, the paid games, the age of players, lending, and Quibloom's dividends to coin holders
