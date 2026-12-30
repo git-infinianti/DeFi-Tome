@@ -25,7 +25,7 @@ TAILSCALE_AUTH_KEY=
 # Discord bot
 DISCORD_BOT_TOKEN=
 COMPANION_BOT_INVITE_URL=
-# Channel id for the weekly casino leaderboard. Empty turns it off.
+# Channel id for the weekly arcade leaderboard. Empty turns it off.
 LEADERBOARD_CHANNEL_ID=
 
 # Sign-in with Google and Discord. Steps: .github/docs/SOCIAL_SIGN_IN.md

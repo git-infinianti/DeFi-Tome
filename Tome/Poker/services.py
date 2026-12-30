@@ -690,7 +690,7 @@ def verify_record(record, previous=None):
 
 
 def lobby_context(user):
-    """Tables to show in the casino lobby: the user's own games and those with a free seat."""
+    """Tables to show in the arcade: the user's own games and those with a free seat."""
     tables = PokerTable.objects.select_related('host').annotate(
         taken=Count('seats', filter=Q(seats__left_at__isnull=True)),
     )

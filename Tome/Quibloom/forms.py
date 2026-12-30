@@ -71,7 +71,7 @@ def _option_field(option):
 class GameForm(forms.Form):
     """user pays for the game. held: what held_coins() found."""
 
-    title = _text('Title', 'Quibloom', help_text='What players see in the casino.')
+    title = _text('Title', 'Quibloom', help_text='What players see in the arcade.')
     coin_choice = forms.ChoiceField(
         choices=((NEW, 'A new coin'), (EXISTING, 'A coin you have')), initial=NEW, widget=forms.RadioSelect,
         error_messages={'required': 'Choose a new coin or one you have.'},

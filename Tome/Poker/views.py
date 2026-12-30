@@ -75,7 +75,7 @@ def new_table(request):
             messages.error(request, str(exc))
         except Exception:
             logger.exception('A poker table could not be opened.')
-            messages.error(request, 'The table could not be opened. Look at your games in the casino before you try again.')
+            messages.error(request, 'The table could not be opened. Look at your games in the arcade before you try again.')
     return render(request, 'poker/new.html', {
         'entry_choices': services.ENTRY_CHOICES,
         'turn_choices': services.TURN_CHOICES,
