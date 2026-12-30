@@ -8,8 +8,14 @@ register = template.Library()
 
 @register.inclusion_tag('quibloom/_lobby.html')
 def quibloom_lobby(can_manage=False):
-    """The open pet games, for the casino lobby."""
+    """The open pet games, for the arcade lobby."""
     return {'games': Garden.objects.filter(status=Garden.STATUS_OPEN), 'can_manage': can_manage}
+
+
+@register.simple_tag
+def open_pet_games():
+    """Whether there is a pet game to play."""
+    return Garden.objects.filter(status=Garden.STATUS_OPEN).exists()
 
 
 @register.filter

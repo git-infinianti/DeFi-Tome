@@ -344,6 +344,37 @@ class LeaderboardTests(CasinoTestCase):
         self.assertFalse(PlayerSettings.objects.get(user=self.user).hide_from_leaderboard)
 
 
+class OldAddressTests(CasinoTestCase):
+    def test_old_links_lead_to_the_same_page(self):
+        for old, new in (
+            ('/casino/stats/', reverse('casino_stats')),
+            ('/casino/leaderboard/?period=all', reverse('casino_leaderboard') + '?period=all'),
+            ('/casino/quibloom/3/api/state/', reverse('quibloom_state', args=[3])),
+            ('/casino/', reverse('dec_poker_lobby')),
+            ('/poker/7/', reverse('poker_table', args=[7])),
+            ('/poker/new/', reverse('poker_new')),
+            ('/listings/dec/', reverse('dec_poker_lobby')),
+            ('/listings/dec/admin/', reverse('dec_poker_admin')),
+            ('/listings/dec/practice/', reverse('dec_poker_practice')),
+            ('/listings/dec/5/', reverse('dec_poker_instance', args=[5])),
+            ('/listings/dec/verify/9/', reverse('dec_poker_hand_verify', args=[9])),
+        ):
+            with self.subTest(old=old):
+                response = self.client.get(old)
+                self.assertEqual((response.status_code, response['Location']), (308, new))
+
+    def test_old_links_stay_on_this_site(self):
+        response = self.client.get('/casino///example.com/')
+        self.assertTrue(response['Location'].startswith('/arcade/'))
+
+    def test_the_new_name_and_look_are_on_arcade_pages_only(self):
+        page = self.client.get(reverse('dec_poker_lobby'))
+        self.assertContains(page, '<h1>Arcade</h1>')
+        self.assertContains(page, 'in-arcade')
+        self.assertNotContains(page, '>Casino')
+        self.assertNotContains(self.client.get(reverse('learn')), 'in-arcade')
+
+
 @override_settings(COMPANION_BOT_KEY='key')
 class CompanionLeaderboardTests(CasinoTestCase):
     def get(self, key='key', **params):
@@ -358,7 +389,7 @@ class CompanionLeaderboardTests(CasinoTestCase):
         body = self.get().json()
         self.assertEqual(body['dealer'], [{'place': 1, 'name': 'alice', 'won': 1, 'played': 1}])
         self.assertEqual(body['holdem'], [{'place': 1, 'name': 'alice', 'won': 1, 'paid_won': 1, 'played': 1}])
-        self.assertEqual(body['path'], '/casino/leaderboard/')
+        self.assertEqual(body['path'], '/arcade/leaderboard/')
         self.assertEqual(set(body), {
             'success', 'network', 'period', 'starts_at', 'ends_at', 'dealer', 'holdem', 'path',
         })

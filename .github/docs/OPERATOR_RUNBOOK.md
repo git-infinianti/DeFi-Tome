@@ -247,7 +247,7 @@ the hidden cards.
 
 ## Player-against-player tables
 
-People play Texas Hold'em against each other at `/poker/`. Each paid table has its
+People play Texas Hold'em against each other in the arcade (`/arcade/`). Each paid table has its
 own address, which holds every entry until the game ends. The winner gets all of
 them, minus the network fee. Paid tables work on testnet only.
 

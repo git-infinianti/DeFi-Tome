@@ -1,4 +1,4 @@
-"""Plain-English descriptions of poker hands for the casino pages."""
+"""Plain-English descriptions of poker hands for the arcade pages."""
 
 from itertools import combinations
 

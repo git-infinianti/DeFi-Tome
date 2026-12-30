@@ -690,7 +690,7 @@ def proof(request, payout_id):
 # ---------- Running games ----------
 
 def admins_only(view):
-    """As for the other games of the casino."""
+    """As for the other games of the arcade."""
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         if not _can_manage_dec_admin(request.user):

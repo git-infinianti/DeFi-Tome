@@ -15,7 +15,8 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+from Casino.urls import moved_to
 from User import views as user_views
 
 urlpatterns = [
@@ -26,8 +27,12 @@ urlpatterns = [
     path('wallet/', include('Wallet.urls')),
     path('settings/', include('Settings.urls')),
     path('announcements/', include('Announcements.urls')),
-    path('casino/quibloom/', include('Quibloom.urls')),
-    path('casino/', include('Casino.urls')),
+    path('arcade/quibloom/', include('Quibloom.urls')),
+    path('arcade/holdem/', include('Poker.urls')),
+    path('arcade/', include('Casino.urls')),
+    # Where these pages were before the arcade. People have saved and shared the links.
+    re_path(r'^casino/(?P<rest>.*)$', moved_to('/arcade/')),
+    re_path(r'^poker/(?P<rest>.+)$', moved_to('/arcade/holdem/')),
     path('companion/', include('Companion.urls')),
     path('lightning/', include('Lightning.urls')),
     path('listings/', include('Listings.urls')),
@@ -36,5 +41,4 @@ urlpatterns = [
     path('api/', include('API.urls')),
     path('defi/', include('DeFi.urls')),
     path('media/', include('Media.urls')),
-    path('poker/', include('Poker.urls')),
 ]
