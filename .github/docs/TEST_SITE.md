@@ -65,8 +65,10 @@ docker compose -f deploy/compose.yaml exec site python manage.py site_status --n
 docker compose -f deploy/compose.yaml exec site python manage.py site_status --network testnet
 ```
 
-The nodes look up peers by themselves and try Evrmore's seed servers again every minute until
-they are connected, so nothing has to be opened in your router. They also use an Evrmore node
+The nodes connect to public Evrmore nodes by themselves and try again every minute until that
+works, so nothing has to be opened in your router. The addresses they start with are in
+`deploy/node/entrypoint.sh`: Evrmore's own seed servers did not answer on 30 December 2026, so
+it also lists nodes that did. For testnet only one was found. The nodes also use an Evrmore node
 that runs on the same computer outside Docker, if there is one, but do not need it.
 
 If a node stays "connected to no other node", Docker shows it as `unhealthy`. Check its logs and

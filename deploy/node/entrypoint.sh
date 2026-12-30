@@ -8,26 +8,31 @@ case "${EVRMORE_NETWORK:-testnet}" in
         rpc_port=18819
         peer_port=18820
         seed=seed-testnet-evr.evrmorecoin.org
+        # The only public testnet node found that accepts connections.
+        known_peers="74.208.127.203"
         ;;
     mainnet)
         network_setting=
         rpc_port=8819
         peer_port=8820
         seed=seed-mainnet-evr.evrmorecoin.org
+        known_peers="86.107.103.192 156.67.100.207 185.32.162.191 206.74.190.155 188.243.98.30
+            208.69.79.37 208.69.79.201 91.219.63.20 208.113.135.64"
         ;;
     *)
         echo "EVRMORE_NETWORK must be testnet or mainnet" >&2
         exit 64
         ;;
 esac
-# By itself the node asks Evrmore's seed servers for peers only once, when it starts. If they are busy or
-# unreachable then, it stays alone until a restart. It tries every "addnode" again each minute, for as long as needed.
-# A node on this computer is an extra source of blocks; the sync does not depend on it.
-peers="addnode=${seed}
-addnode=host.docker.internal:${peer_port}"
-for peer in $(echo "${EXTRA_PEERS:-}" | tr ',' ' '); do
-    peers="${peers}
-addnode=${peer}"
+# Evrmore's own seed servers did not answer on 2026-12-30, and the node knows no other way in. So it also gets
+# public nodes that did answer that day; one is enough, because it tells the node about the others.
+# "addnode" is tried again every minute, while the node by itself asks the seed servers only once, when it starts.
+# At most 12 are connected at a time, so your own (EXTRA_PEERS) come first.
+# A node on this computer, outside Docker, is an extra source of blocks; the sync does not depend on it.
+peers=
+for peer in $(echo "${EXTRA_PEERS:-}" | tr ',' ' ') $known_peers "$seed" "host.docker.internal:${peer_port}"; do
+    peers="${peers}addnode=${peer}
+"
 done
 cat > /data/evrmore.conf <<CONF
 ${network_setting}

@@ -41,7 +41,7 @@ LIGHTNING_NETWORK=
 EVRLIGHT_RELAYS=
 
 # Optional extra Evrmore nodes to sync with, separated by commas: an address, or address:port.
-# The nodes find others by themselves; this only helps when they don't.
+# The nodes start from a built-in list; this helps when those no longer answer.
 MAINNET_PEERS=
 TESTNET_PEERS=
 
