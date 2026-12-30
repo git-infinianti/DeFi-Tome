@@ -61,10 +61,12 @@ class Relay(socketserver.ThreadingTCPServer):
 
     @staticmethod
     def matches(event, wanted):
-        tags = [tag[1] for tag in event['tags'] if tag[0] == 'p']
         return (
             event['kind'] in wanted.get('kinds', [event['kind']])
             and event['pubkey'] in wanted.get('authors', [event['pubkey']])
             and event['created_at'] >= wanted.get('since', 0)
-            and ('#p' not in wanted or any(tag in wanted['#p'] for tag in tags))
+            and all(
+                any(tag[0] == name[1:] and tag[1] in values for tag in event['tags'])
+                for name, values in wanted.items() if name.startswith('#')
+            )
         )

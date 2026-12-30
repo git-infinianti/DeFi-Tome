@@ -95,7 +95,7 @@ def _sold_and_paid_out(world, listing, node):
     check(Decimal('0.9') < world.node.evr(world.buyer.address) - evr < 1, 'the EVR did not come along')
     costs = sellers_evr - world.node.evr(world.seller.address), 1 - (world.node.evr(world.buyer.address) - evr)
 
-    page, move = reverse('lightning_mine'), reverse('lightning_payout')
+    page, move = reverse('my_swap_history'), reverse('lightning_payout')
     check('<strong>6,931</strong> sats' in client.get(page).content.decode(), 'the page shows another balance')
     # Nobody else can move it. The site has no coins outside its channel yet, so nor can the seller.
     world.client(world.buyer).post(move, {'fee': '1000'})

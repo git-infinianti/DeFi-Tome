@@ -1,6 +1,7 @@
 # Selling for bitcoin over Lightning
 
-People can sell Evrmore assets for bitcoin at `/lightning/`. It follows
+People can buy and sell Evrmore assets for bitcoin wherever the site trades them: under Swaps, in Markets,
+in the arcade for the coins of its games, in the coin pools and on the page of each asset. It follows
 [EvrLight](https://github.com/EvrmoreOrg/EvrLight), a way to trade an Evrmore asset against a
 Lightning payment so that either both change hands or neither does. The
 [Lightning Network](https://lightning.network/) sends small bitcoin payments in seconds.
@@ -44,7 +45,7 @@ a sale, or a deadline can pass. The [threat model](THREAT_MODEL.md) covers the w
 ## Paying sellers
 
 Anyone can sell without setting anything up. The site's own node receives the bitcoin, and the site
-owes it to the seller. Under **My sales and purchases** they see the amount and move all of it, from
+owes it to the seller. Under **Swaps → My swaps** they see the amount and move all of it, from
 1,000 sats, to the bitcoin address in their wallet.
 
 - **The seller pays the network fee**, usually about 300 sats. It is taken from the amount, and shown before they agree.
@@ -178,16 +179,29 @@ their own LND at `/lightning/node/`:
 
 ## Share offers with other EvrLight apps
 
-This is off by default. To turn it on:
+This is on by default, through `wss://nostr4evr.evrmorecoin.org`, the relay
+[EvrLight Desktop](https://github.com/cdonnachie/evrlight-desktop) uses too. Offers made there show
+up under Swaps and Markets, and offers made here show up there. **Shared offers are public**, and
+relays may keep them. Sellers see a box for it, which is ticked, when they make an offer. For an
+older offer, "Show it outside this site" is under My offers.
+
+- An offer from outside is shown only if it is signed and well formed, is less than 15 minutes old, is
+  not taken or withdrawn, and names an asset this site's own Evrmore node knows. Nobody can check
+  beforehand that the seller has it. The payment returns if it doesn't arrive.
+- An offer doesn't say which Bitcoin test network its seller uses, and a payment works only if both
+  sides use the same one. This site sets up signet. EvrLight Desktop offers signet and testnet4.
+- Offers of others are not sent out again. Their app does that itself every 5 minutes, and one that
+  went quiet can't be bought, because its seller has to answer.
+
+To use other relays, or none:
 
 ```bash
-python scripts/setup_lightning.py --relay wss://nostr4evr.evrmorecoin.org
+python scripts/setup_lightning.py --relay wss://relay.example.com
+python scripts/setup_lightning.py --relay off
 ```
 
-That is the relay of the EvrLight reference demo. Only offers whose seller chooses it are shared.
-**Shared offers are public**, and relays may keep them. The offers of others appear on the
-site too, but a payment works only if both sides use the same Bitcoin test network.
-`--relay off` turns it off again.
+Without the setup script, set `EVRLIGHT_RELAYS` in `.env`. Swaps for EVR and coins travel the same
+way between copies of this site: see [SHARED_SWAPS.md](SHARED_SWAPS.md).
 
 ## When something goes wrong
 
@@ -221,8 +235,8 @@ Start the site again, then create the wallet once and write its words down:
 docker compose -f deploy/compose.yaml run --rm lightning-setup
 ```
 
-Add `status`, `address`, `connect` or `open` to that command for the rest. To share offers, set
-`EVRLIGHT_RELAYS` in `deploy/.env`. The daily backups do not include the Lightning wallet, which is
+Add `status`, `address`, `connect` or `open` to that command for the rest. To stop sharing
+offers, set `EVRLIGHT_RELAYS=off` in `deploy/.env`. The daily backups do not include the Lightning wallet, which is
 in the Docker volume `defitome_lightning-data`.
 
 ## Test it all on private networks

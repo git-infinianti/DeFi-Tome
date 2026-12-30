@@ -1,0 +1,13 @@
+{% load market_tags site_tags %}{% if trades %}
+<section class="panel" id="bitcoin">
+    <div class="section-heading"><div><h2>Game coins for Bitcoin</h2><p>Buy a coin that these games use, or sell what you won. Prices are in sats, a tiny part of a bitcoin. Only test coins are used here.</p></div></div>
+    <ul class="bitcoin-coins">
+        {% for trade in trades %}
+        <li>
+            <span><strong title="{{ trade.asset|asset_tooltip }}">{{ trade.asset|market_symbol }}</strong><br><span class="muted">{% if trade.best %}from {{ trade.best.each|floatformat:"-2g" }} sats each{% else %}Nobody is selling it right now{% endif %}</span></span>
+            <span class="page-actions">{% include "lightning/_trade_buttons.html" %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}

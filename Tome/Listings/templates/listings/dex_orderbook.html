@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static market_tags %}
+{% load static market_tags site_tags lightning_tags %}
 
 {% block title %}Decentralized exchange trading{% endblock %}
 
@@ -257,6 +257,19 @@
                 <div class="price-level"><div class="price-amount">No open buy orders</div></div>
                 {% endfor %}
             </div>
+            {% if has_bitcoin %}
+            <div class="price-ladder" id="bitcoin-offers">
+                <div class="muted">Selling for Bitcoin, each</div>
+                {% for card in bitcoin_offers %}
+                <a class="price-level" href="{{ card.url }}" style="text-decoration: none">
+                    <div class="price-sell">{{ card.each|floatformat:"-2g" }} sats</div>
+                    <div class="price-amount">{{ card.smallest|amount }}{% if card.smallest != card.largest %} to {{ card.largest|amount }}{% endif %}{% if card.is_own %} · Yours{% endif %}</div>
+                </a>
+                {% empty %}
+                <div class="price-level"><div class="price-amount">Nobody right now</div></div>
+                {% endfor %}
+            </div>
+            {% endif %}
             <div class="panel-title" style="margin-top: 1rem">Items offered for swap</div>
             <div class="price-ladder">
                 {% for offer in atomic_listings %}
@@ -318,6 +331,7 @@
                 <button class="tab-btn active" onclick="switchTab('limit')">Limit</button>
                 <button class="tab-btn" onclick="switchTab('market')">Market</button>
                 <button class="tab-btn" onclick="switchTab('stop')">Stop loss</button>
+                {% if has_bitcoin %}<button class="tab-btn" onclick="switchTab('bitcoin')">Bitcoin</button>{% endif %}
             </div>
 
             <!-- Limit Order Tab -->
@@ -414,6 +428,14 @@
                     <button type="submit" class="order-btn sell">Set stop loss</button>
                 </form>
             </div>
+
+            {% if has_bitcoin %}
+            <!-- Bitcoin Tab -->
+            <div id="bitcoin" class="tab-content">
+                {% bitcoin_trade selected_pair.base_token %}
+                <p class="muted">The payment and the coins change hands together, or not at all. You pay from a Lightning wallet app set to the Bitcoin test network.</p>
+            </div>
+            {% endif %}
 
             <!-- Recent Trades -->
             {% if recent_trades %}
@@ -573,7 +595,7 @@
             document.getElementById(tab).classList.add('active');
             // Activate the corresponding tab button
             const tabBtns = document.querySelectorAll('.tab-btn');
-            const tabIndex = ['limit', 'market', 'stop'].indexOf(tab);
+            const tabIndex = ['limit', 'market', 'stop', 'bitcoin'].indexOf(tab);
             if (tabIndex >= 0 && tabBtns[tabIndex]) {
                 tabBtns[tabIndex].classList.add('active');
             }

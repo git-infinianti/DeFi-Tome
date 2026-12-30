@@ -1577,3 +1577,50 @@ tbody tr:hover {
 .picks ~ input {
     margin-top: 0.75rem;
 }
+
+/* ---------- Buying and selling for bitcoin, on any page ---------- */
+
+.bitcoin-trade {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--app-line);
+}
+
+.bitcoin-trade p {
+    margin: 0 0 0.75rem;
+}
+
+.bitcoin-trade + p {
+    margin-top: 0.75rem;
+}
+
+.bitcoin-coins {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bitcoin-coins li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 1rem 0;
+    border-top: 1px solid var(--app-line);
+    overflow-wrap: anywhere;
+}
+
+/* Which kind of offer: used on several swap pages. */
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 25px;
+}
+
+.filters span {
+    color: var(--app-muted);
+    font-weight: 600;
+}

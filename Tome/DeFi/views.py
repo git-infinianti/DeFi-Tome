@@ -3,9 +3,12 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.urls import reverse
 from django.utils import timezone
 from decimal import Decimal, InvalidOperation
-from .models import P2PSwapTransaction, SwapFundingLock, SwapOffer
+from . import shared_swaps
+from .models import P2PSwapTransaction, SharedSwap, SharedSwapTrade, SwapFundingLock, SwapOffer
+from Lightning import earnings, market as bitcoin_market, relays
 from User.password_check import password_required
 from Wallet.addresses import store_wallet_address
 from Wallet.asset_names import normalize_asset_name
@@ -444,6 +447,26 @@ def accept_swap_offer(request, offer_id):
     return render(request, 'defi/accept_swap_offer.html', context)
 
 @login_required
+@password_required('make this swap', recent_ok=True)
+def accept_shared_swap(request, shared_id):
+    """Look at an offer from another copy of DeFi Tome, and take it."""
+    shared = get_object_or_404(SharedSwap, pk=shared_id, network_mode=get_current_network_mode())
+    if request.method == 'POST':
+        try:
+            shared_swaps.take(request.user, shared)
+        except shared_swaps.SharedSwapError as exc:
+            messages.error(request, str(exc))
+            return redirect('accept_shared_swap', shared_id=shared.pk)
+        messages.success(request, 'Your half of the swap is signed and on its way to the other site.')
+        return redirect('my_swap_history')
+    return render(request, 'defi/shared_swap.html', {
+        'shared': shared,
+        'is_open': shared_swaps.current(shared.network_mode).filter(pk=shared.pk).exists(),
+        'can_take': shared_swaps.can_take(shared.network_mode),
+    })
+
+
+@login_required
 def cancel_swap_offer(request, offer_id):
     """Allow the creator to manually remove a cancellable atomic swap."""
     swap_offer = get_object_or_404(
@@ -511,6 +534,11 @@ def my_swap_offers(request):
     
     context = {
         'offers': offers,
+        'is_sharing': relays.is_configured(),
+        'bitcoin_listings': [
+            {'listing': listing, 'url': request.build_absolute_uri(reverse('lightning_offer', args=[listing.token]))}
+            for listing in bitcoin_market.own_listings(request.user)
+        ],
     }
     return render(request, 'defi/my_swap_offers.html', context)
 
@@ -534,8 +562,22 @@ def available_swap_offers(request):
         initiator=request.user
     ).order_by('-created_at')
     
+    pay = request.GET.get('pay')
+    pay = pay if pay in ('coins', 'bitcoin') else ''
+    coin = normalize_asset_name(request.GET.get('coin'))
+    if coin:
+        offers = offers.filter(offer_token=coin)
+    # Bitcoin swaps always use test coins, whichever network is selected, and say so.
+    cards = [] if pay == 'coins' else bitcoin_market.for_sale(request.user, coin)
+
     context = {
         'offers': offers,
+        'items': bitcoin_market.with_swaps(
+            [] if pay == 'bitcoin' else offers, cards,
+            [] if pay == 'bitcoin' else shared_swaps.current(current_network, coin)[:200],
+        ),
+        'pay': pay,
+        'coin': coin,
     }
     return render(request, 'defi/available_swap_offers.html', context)
 
@@ -547,7 +589,13 @@ def my_swap_history(request):
         swap_offer__network_mode=get_current_network_mode(),
     ).order_by('-completed_at')
     
+    trades = [{'swap': swap, 'at': swap.completed_at} for swap in swaps] + bitcoin_market.own_trades(request.user)
+    trades += [{'shared': trade, 'at': trade.created_at} for trade in SharedSwapTrade.objects.filter(
+        user=request.user, network_mode=get_current_network_mode(),
+    )]
     context = {
         'swaps': swaps,
+        'trades': sorted(trades, key=lambda trade: trade['at'], reverse=True),
+        **earnings.page_context(request.user),
     }
     return render(request, 'defi/my_swap_history.html', context)

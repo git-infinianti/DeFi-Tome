@@ -19,7 +19,9 @@ from .evrmore_auth import (
 from django.utils import timezone
 from Settings.views import send_verification_email
 from .next_url import requested_next_url
+from DeFi import shared_swaps
 from DeFi.models import SwapOffer
+from Lightning import market as bitcoin_market
 from Listings.models import LimitOrder, TradingPair
 from Tome.rpc_client import get_current_network_mode
 
@@ -353,7 +355,9 @@ def home(request):
         status__in=('pending', 'settling'),
     ).count()
     return render(request, 'home/index.html', {
-        'available_swaps': available_swaps,
+        'available_swaps': bitcoin_market.with_swaps(
+            available_swaps, bitcoin_market.for_sale(request.user), shared_swaps.current(network_mode)[:4],
+        )[:4],
         'markets': markets,
         'open_order_count': open_order_count,
         'open_offer_count': open_offer_count,

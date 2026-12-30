@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags casino_tags %}
+{% load static site_tags poker_tags casino_tags lightning_tags %}
 
 {% block title %}{{ instance.title }}{% endblock %}
 
@@ -62,6 +62,8 @@
             <p>This table isn't taking bets at the moment. <a href="{% url 'dec_poker_lobby' %}">See the open tables</a>.</p>
             {% endif %}
         </section>
+
+        {% bitcoin_trade instance.reward_asset_name title="Trade your prizes" %}
 
         {% include "listings/_dealer_rules.html" %}
         </div>

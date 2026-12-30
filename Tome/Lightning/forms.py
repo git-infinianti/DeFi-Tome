@@ -70,7 +70,7 @@ class SellForm(forms.Form):
         help_text='Everyone can read this, so leave out private details.',
         widget=forms.Textarea(attrs={'rows': 2}),
     )
-    is_shared = forms.BooleanField(label='Also offer it in other EvrLight apps', required=False)
+    is_shared = forms.BooleanField(label='Also offer it outside this site', required=False, initial=True)
 
     def __init__(self, *args, held, can_share, **kwargs):
         super().__init__(*args, **kwargs)
@@ -89,6 +89,8 @@ class SellForm(forms.Form):
             self.add_error('max_quantity', f'You have {self.held[asset]:,} of these.')
         if price and smallest and price * smallest > MAX_SATS:
             self.add_error('price_sats', f'One sale can cost at most {MAX_SATS:,} sats.')
+        if asset and '/' in asset:
+            data['is_shared'] = False  # other apps can't show such a name
         return data
 
 

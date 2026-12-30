@@ -83,7 +83,7 @@ class EnvFileTests(SetupScriptTestCase):
 
     def test_sharing_is_left_alone_unless_asked_for(self):
         self.assertIsNone(self.script.relay_setting(None))
-        self.assertEqual(self.script.relay_setting(['off']), '')
+        self.assertEqual(self.script.relay_setting(['off']), 'off')
         self.assertEqual(self.script.relay_setting(['wss://a.example', 'wss://b.example/x']),
                          'wss://a.example,wss://b.example/x')
         for bad in ('ws://a.example', 'https://a.example', 'wss://a.example,b', 'wss://a.example/ x'):

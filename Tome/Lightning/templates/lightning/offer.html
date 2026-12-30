@@ -46,7 +46,7 @@
             {% endif %}
             {% else %}
             <p>This is your listing. Buyers can take {% if smallest == largest %}{{ smallest|amount }}{% else %}{{ smallest|amount }} to {{ largest|amount }}{% endif %} at a time.</p>
-            <a class="btn btn-secondary" href="{% url 'lightning_mine' %}">Manage my listings</a>
+            <a class="btn btn-secondary" href="{% url 'my_swap_offers' %}">Manage my offers</a>
             {% endif %}
         </form>
         {% endif %}

@@ -1,5 +1,5 @@
 {% extends "practice/base.html" %}
-{% load market_tags site_tags %}
+{% load market_tags site_tags lightning_tags %}
 {% block title %}Swap coins{% endblock %}
 {% block heading %}Swap coins{% endblock %}
 {% block lead %}Give one coin and get another from a shared pool, in a single step.{% endblock %}
@@ -34,6 +34,8 @@
         <button type="submit" class="btn">See what you get</button>
         <p><small>Nothing is sent yet. The network also charges a small fee in EVR.</small></p>
     </form>
+    {% bitcoin_trade pool.coin_a %}
+    {% bitcoin_trade pool.coin_b %}
 </section>
 {% endwith %}{% elif is_ready and not node_problem %}
 <section class="panel">

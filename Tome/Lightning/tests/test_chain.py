@@ -225,6 +225,8 @@ class AssetTests(NodeCase):
     def test_units(self):
         self.node(getassetdata={'name': 'APPLES', 'units': 2, 'toll_amount': 0})
         self.assertEqual(chain.asset_units('APPLES'), 2)
+        self.node(getassetdata={'name': 'APPLES', 'units': 0, 'amount': 500})
+        self.assertEqual(chain.asset_facts('APPLES'), (0, 500))
         self.node(getassetdata={'name': 'APPLES', 'units': 2, 'toll_amount': 0.0001})
         with self.assertRaisesMessage(LightningError, 'toll'):
             chain.asset_units('APPLES')

@@ -174,6 +174,8 @@ def configure_django(node, workdir):
         'RPC_TESTNET_USER': node.user,
         'RPC_TESTNET_PASSWORD': node.password,
         'RPC_TIMEOUT_SECONDS': '60',
+        # Never a public relay in a test.
+        'EVRLIGHT_RELAYS': 'off',
         'EVRMORE_AUTH_DATABASE_PATH': str(workdir / 'auth.sqlite3'),
     })
     sys.path.insert(0, str(TOME_DIR))
@@ -959,6 +961,147 @@ def scenario_create(world):
     return f'highest network fee {max(fees)} EVR'
 
 
+class SecondSite:
+    """Another copy of the site: its own process, database, users and key, on the same network."""
+
+    def __init__(self, node, relay, workdir):
+        workdir.mkdir()
+        self.process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).with_name('second_site.py')), str(workdir)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            env={**os.environ, 'E2E_NODE': json.dumps([node.url, node.user, node.password]), 'E2E_RELAY': relay.url},
+        )
+        self.address = self.ask('address')
+
+    def ask(self, *command):
+        self.process.stdin.write(json.dumps(command) + '\n')
+        self.process.stdin.flush()
+        answer = self.process.stdout.readline()
+        check(answer, 'the second site stopped')
+        return json.loads(answer)
+
+    def stop(self):
+        self.process.stdin.close()
+        self.process.wait(timeout=20)
+
+
+def scenario_other_sites(world):
+    """Swaps seen on, and taken from, another copy of the site"""
+    from django.conf import settings
+    from django.core.cache import cache
+    from DeFi import shared_swaps
+    from DeFi.models import SwapOffer
+    from Wallet.rpc import create_raw_atomic_asset_evr_swap_transaction
+
+    from lightning_scenarios.relay import Relay
+
+    node, relay = world.node, Relay()
+    SwapOffer.objects.all().delete()
+    settings.EVRLIGHT_RELAYS = [relay.url]
+    other = None
+    try:
+        other = SecondSite(node, relay, node.datadir / 'second-site')
+        world.send_evr(world.operator, SimpleNamespace(address=other.address), Decimal('100'))
+        world.mine()
+        world.send_asset(world.operator, SimpleNamespace(address=other.address), COIN, Decimal('30'))
+        world.mine()
+
+        def work():
+            cache.delete('shared-swaps-read')
+            shared_swaps.exchange()
+
+        first, second, third = (world.seller_unique(tag) for tag in ('SHARED1', 'shared2', 'SHARED3'))
+        for_evr = world.offer(first, amount='12.5')
+        for_coin = world.offer(second, token=COIN, amount='7.25')
+        private = world.offer(third)
+        SwapOffer.objects.filter(pk=private.pk).update(counterparty=world.other.user)
+        # A swap whose item the seller no longer has must not appear anywhere.
+        gone = world.offer(f'{ROOT}#NOTHERE')
+        work()
+        seen = other.ask('look')
+        check(sorted(seen) == sorted([[first, '12.5', 'EVR'], [second, '7.25', COIN]]), f'the other site shows {seen}')
+
+        # Someone changes the price, or claims an item that isn't theirs, and republishes it.
+        event = next(event for event in relay.events if first in event['content'])
+        from Lightning import nostr
+        stranger = nostr.new_key()
+        for changes in ({'price': '0.001'}, {}, {'address': world.other.address}):
+            relay.events.append(nostr.make_event(
+                stranger, event['kind'], json.dumps({**json.loads(event['content']), **changes}), event['tags'],
+            ))
+        check(len(other.ask('look')) == 2, 'a false offer was believed')
+
+        before, evr = world.snapshot(first), node.evr(other.address)
+        check(other.ask('take', first) == 'asked', 'the swap was not asked for')
+        work()
+        world.mine()
+        check(other.ask('state', first) == ['completed', ''], f'the buyer sees {other.ask("state", first)}')
+        for_evr.refresh_from_db()
+        check(for_evr.status == 'completed' and node.confirmations(for_evr.settlement_txid) == 1, 'the swap did not settle')
+        after = world.snapshot(first)
+        check(after.seller_evr - before.seller_evr == Decimal('12.5'), 'the seller got another amount')
+        check(node.asset(other.address, first) == 1, 'the item did not arrive')
+        fee = evr - node.evr(other.address) - Decimal('12.5')
+        check(0 < fee < MAX_FEE, f'the buyer paid a fee of {fee}')
+
+        had = node.asset(world.seller.address, COIN)
+        other.ask('take', second)
+        work()
+        world.mine()
+        check(other.ask('state', second)[0] == 'completed', f'the buyer sees {other.ask("state", second)}')
+        check(node.asset(other.address, second) == 1, 'the second item did not arrive')
+        check(node.asset(world.seller.address, COIN) - had == Decimal('7.25'), 'the seller got another number of coins')
+        work()
+        check(other.ask('look') == [], 'swaps that are done are still shown')
+
+        # What a dishonest site could send to the seller's side.
+        offer = world.offer(third, amount='10')
+        built = create_raw_atomic_asset_evr_swap_transaction(
+            seller_address=world.seller.address, buyer_address=world.buyer.address, asset_name=third,
+            asset_quantity=1, payment_evr=Decimal('9.99'),
+        )
+        cheap = node.rpc('signrawtransaction', built['raw_tx'], None, [world.buyer.wif])['hex']
+        own = node.rpc('getaddressutxos', {'addresses': [world.seller.address]})
+        coin = max(own, key=lambda item: int(item['satoshis']))
+        full = create_raw_atomic_asset_evr_swap_transaction(
+            seller_address=world.seller.address, buyer_address=world.buyer.address, asset_name=third,
+            asset_quantity=1, payment_evr=Decimal('10'),
+        )
+        greedy = node.rpc('createrawtransaction', [
+            *({'txid': item['txid'], 'vout': item['vout']} for item in full['inputs']),
+            {'txid': coin['txid'], 'vout': coin['outputIndex']},
+        ], {**{key: value for output in full['outputs'] for key, value in output.items()}})
+        for wrong, reason in ((cheap, 'price'), (greedy, 'exactly the item'), (full['raw_tx'], 'signed'), ('zz', 'read')):
+            try:
+                shared_swaps.settle(str(offer.reconciliation_id), wrong)
+            except shared_swaps.SharedSwapError as exc:
+                check(reason in str(exc), f'refused because: {exc}')
+            else:
+                raise CheckFailed(f'a swap that should fail on {reason!r} was signed')
+        check(world.reload(offer).status == 'pending', 'a refused swap changed the offer')
+        check(node.asset(world.seller.address, third) == 1, 'the item is gone')
+
+        # Taken down here means gone there, and a late order is refused.
+        work()
+        check([row[0] for row in other.ask('look')] == [third], 'the new offer is not shown')
+        other.ask('take', third)
+        SwapOffer.objects.filter(pk=offer.pk).update(status='cancelled')
+        work()
+        check(other.ask('state', third)[0] == 'failed', 'an ended offer could still be taken')
+        check(other.ask('look') == [] and node.asset(world.seller.address, third) == 1, 'an ended offer is still shown')
+        text = json.dumps(relay.events)
+        check('"tx"' not in text and world.seller.wif not in text, 'the relay saw something private')
+        check(gone.pk and world.reload(gone).shared_at is None, 'an offer without its item was shared')
+    finally:
+        settings.EVRLIGHT_RELAYS = []
+        SwapOffer.objects.all().delete()
+        if other:
+            other.stop()
+        relay.shutdown()
+        relay.server_close()
+    return f'the buyer on the other site paid {fee} EVR in fees'
+
+
 SCENARIOS = {
     'transfer': scenario_transfer,
     'issue': scenario_issue,
@@ -977,6 +1120,7 @@ SCENARIOS = {
     'announce': scenario_announce,
     'own-fees': scenario_own_fees,
     'dealer-fees': scenario_dealer_fees,
+    'other-sites': scenario_other_sites,
 }
 
 

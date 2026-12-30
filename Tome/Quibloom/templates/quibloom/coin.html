@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags lightning_tags %}
 {% block title %}How {{ garden.coin_name }} works{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
@@ -65,6 +65,7 @@
                 <li><a href="{% url 'send_funds' %}">Send</a> it to a friend.</li>
                 {% if not is_evr %}<li><a href="{% url 'markets' %}">Sell</a> it on the market.</li>{% endif %}
             </ul>
+            {% bitcoin_trade garden.coin %}
         </section>
         <section class="panel">
             <h2>Good to know</h2>

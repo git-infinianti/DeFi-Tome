@@ -1,8 +1,9 @@
 {% extends "site/base.html" %}
 {% load static site_tags %}
 
-{% block title %}Swap history{% endblock %}
+{% block title %}My swaps{% endblock %}
 
+{% block head %}<link rel="stylesheet" href="{% static 'css/lightning.css' %}">{% endblock %}
 {% block styles %}
 <style>
     .swaps-list {
@@ -53,15 +54,17 @@
     <div class="container">
         <div class="page-head">
             <div>
-                <h1>Past swaps</h1>
-                <p class="lead">Every swap you have completed, with what you gave and what you got.</p>
+                <h1>My swaps</h1>
+                <p class="lead">What you traded, with what you gave and what you got. Bitcoin swaps are here from the start, until they are done.</p>
             </div>
-            <div class="page-actions"><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a><a class="btn" href="{% url 'my_swap_offers' %}">My offers</a></div>
+            <div class="page-actions"><a class="btn" href="{% url 'available_swap_offers' %}">All swaps</a><a class="btn" href="{% url 'my_swap_offers' %}">My offers</a>{% if has_own_node %}<a class="btn" href="{% url 'lightning_node' %}">My Lightning node</a>{% endif %}</div>
         </div>
 
-        {% if swaps %}
+        {% include "lightning/_earnings.html" %}
+
+        {% if trades %}
             <div class="swaps-list">
-                {% for swap in swaps %}
+                {% for trade in trades %}{% if trade.shared %}{% include "defi/_shared_trade.html" with trade=trade.shared %}{% elif not trade.swap %}{% include "lightning/_my_trade.html" %}{% else %}{% with swap=trade.swap %}
                     <div class="swap-card">
                         <div class="swap-header">
                             <div class="swap-date">{{ swap.completed_at|date:"M d, Y H:i" }}</div>
@@ -99,7 +102,7 @@
                                 <span class="detail-label">Traded with: </span>
                                 <span class="detail-value">
                                     {% if swap.initiator == request.user %}
-                                        {{ swap.counterparty.username }}
+                                        {% if swap.counterparty %}{{ swap.counterparty.username }}{% else %}Someone on another DeFi Tome site{% endif %}
                                     {% else %}
                                         {{ swap.initiator.username }}
                                     {% endif %}
@@ -123,12 +126,12 @@
                             </div>
                         {% endif %}
                     </div>
-                {% endfor %}
+                {% endwith %}{% endif %}{% endfor %}
             </div>
         {% else %}
             <div class="empty-state">
-                <h2>No swap history yet</h2>
-                <p>Your completed swaps will appear here</p>
+                <h2>No swaps yet</h2>
+                <p>What you trade appears here.</p>
             </div>
         {% endif %}
     </div>

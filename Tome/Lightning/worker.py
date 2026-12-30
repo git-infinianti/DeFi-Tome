@@ -5,10 +5,13 @@
 """
 import json
 import logging
+import re
 import secrets
 import threading
 import time
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from hashlib import sha256
 
 from django.core.cache import cache
 from django.db import DatabaseError, close_old_connections
@@ -17,7 +20,7 @@ from django.utils import timezone
 
 from Tome.rpc_client import NETWORK_TESTNET, BroadcastBlockedError, using_network_mode
 
-from . import buyer, earnings, nostr, offers, relays, seller
+from . import buyer, chain, earnings, nostr, offers, relays, seller
 from .errors import LightningError
 from .models import LightningListing, LightningPurchase, LightningSale, Payout, SharedOffer, WorkerState
 
@@ -30,7 +33,11 @@ READ_OFFERS_SECONDS = 45
 # A buyer waits two minutes for an answer, so an older order is not worth answering.
 ORDER_LIFETIME = timedelta(minutes=5)
 OFFER_LIFETIME = timedelta(minutes=15)
-CLOSED_STATUSES = ('offer_taken', 'offer_withdrawn', 'buyer_invoice_paid', 'buyer_invoice_settled', 'purchase_delivered')
+# What an app's note about its offer means, the same as in EvrLight Desktop. After these it is over.
+FINAL_STATUSES = ('offer_withdrawn', 'buyer_invoice_settled', 'purchase_delivered')
+# These say that no sale came of it. Anything else means that someone is buying it right now.
+OPEN_STATUSES = ('', 'funding_failed', 'buyer_never_paid', 'acceptance_rejected')
+CHECK_OFFERS_SECONDS = 10
 MAX_KEYS_PER_FILTER = 200
 WATCH_AFTER_CANCELLING = timedelta(days=2)
 
@@ -57,6 +64,9 @@ def run_once():
             _try(buyer.recheck, purchase)
         if relays.is_configured():
             _try(exchange_with_relays)
+            # Swaps for EVR and coins, between copies of this site.
+            from DeFi import shared_swaps
+            _try(shared_swaps.exchange)
 
 
 def _try(function, *args):
@@ -159,6 +169,35 @@ def _answer(event, keys):
     )
 
 
+def _is_open(status, status_at, event_at):
+    """Whether an offer stands, after the newest note about it. An offer repeated after "taken" is free again."""
+    if status in OPEN_STATUSES:
+        return True
+    return status not in FINAL_STATUSES and event_at > status_at
+
+
+def _can_exist(content):
+    """Whether this site's own node knows the asset, and there are as many as the offer sells."""
+    name = content['asset_name']
+    key = 'lightning-asset-' + sha256(name.encode()).hexdigest()
+    supply = cache.get(key)
+    if supply is None:
+        try:
+            supply = str(chain.asset_facts(name)[1])
+        except LightningError:
+            return False  # not known, or no answer: the offer comes by again
+        cache.set(key, supply, 3600)
+    return content['asset_min_amount'] <= Decimal(supply)
+
+
+def _expiry(event):
+    """When an offer ends by itself, if its app says so (NIP-40)."""
+    text = next((tag[1] for tag in event['tags'] if len(tag) > 1 and tag[0] == 'expiration'), '')
+    if not re.fullmatch('[0-9]{1,12}', text):
+        return None
+    return datetime.fromtimestamp(min(int(text), nostr.MAX_CREATED_AT), tz=UTC)
+
+
 def remember_offers(events, own_keys):
     """Keep the newest valid offer of each seller elsewhere, and note which ones are taken."""
     now = time.time()
@@ -167,7 +206,10 @@ def remember_offers(events, own_keys):
     for event in events:
         if event['kind'] == nostr.KIND_OFFER and event['pubkey'] not in own_keys and event['created_at'] <= now + 600:
             newest.setdefault(event['pubkey'], event)
+    deadline = time.monotonic() + CHECK_OFFERS_SECONDS
     for event in sorted(newest.values(), key=lambda event: event['created_at']):
+        if time.monotonic() > deadline:
+            break  # the node is slow or away, and trades must go on
         try:
             content = offers.parse_offer(event['content'])
         except LightningError:
@@ -179,24 +221,32 @@ def remember_offers(events, own_keys):
         # An offer number belongs to whoever showed it first.
         if SharedOffer.objects.filter(offer_id=content['offer_id']).exclude(author=event['pubkey']).exists():
             continue
-        is_open = known.is_open if known and known.offer_id == content['offer_id'] else True
+        if not _can_exist(content):
+            continue
+        is_same = known and known.offer_id == content['offer_id']
+        status, status_at = (known.status, known.status_at) if is_same else ('', None)
         SharedOffer.objects.update_or_create(author=event['pubkey'], defaults={
             'offer_id': content['offer_id'], 'asset_name': content['asset_name'], 'content': content,
-            'is_open': is_open, 'event_at': event_at,
+            'is_open': _is_open(status, status_at, event_at), 'event_at': event_at, 'status': status,
+            'status_at': status_at, 'expires_at': _expiry(event),
         })
     for event in events:
-        if event['kind'] != nostr.KIND_STATUS:
+        if event['kind'] != nostr.KIND_STATUS or event['created_at'] > now + 600:
             continue
         offer_id = next((tag[1] for tag in event['tags'] if len(tag) > 1 and tag[0] == 'd'), '')
         try:
             status = json.loads(event['content'])['status']
         except (ValueError, KeyError, TypeError, RecursionError):
             continue
-        if status in CLOSED_STATUSES:
-            SharedOffer.objects.filter(
-                author=event['pubkey'], offer_id=offer_id,
-                event_at__lte=datetime.fromtimestamp(min(event['created_at'], now + 600), tz=UTC),
-            ).update(is_open=False)
+        if not isinstance(status, str) or not re.fullmatch('[a-z_]{1,40}', status):
+            continue
+        # Only the seller's own notes count.
+        offer = SharedOffer.objects.filter(author=event['pubkey'], offer_id=offer_id).first()
+        status_at = datetime.fromtimestamp(event['created_at'], tz=UTC)
+        if offer and (offer.status_at is None or status_at > offer.status_at):
+            offer.status, offer.status_at = status, status_at
+            offer.is_open = _is_open(status, status_at, offer.event_at)
+            offer.save()
     SharedOffer.objects.filter(event_at__lt=timezone.now() - timedelta(days=1)).delete()
 
 

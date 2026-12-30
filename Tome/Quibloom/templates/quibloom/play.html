@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags lightning_tags %}
 {% block title %}{{ garden.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
 {% block content %}
@@ -56,6 +56,7 @@
                     <small>You can collect from {{ min_collect|amount }} {{ coin }}. <span data-fee="collect"></span></small>
                 </form>
                 <p class="quib-note" id="quib-status" role="status"></p>
+                {% bitcoin_trade garden.coin %}
                 {% if payouts %}
                 <h3>Your last payouts</h3>
                 <ul class="quib-payouts">{% for payout in payouts %}

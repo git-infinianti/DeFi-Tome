@@ -18,6 +18,7 @@ from Poker.services import lobby_context
 from User.password_check import password_required
 
 from . import practice
+from Quibloom.models import Garden
 from .dec_display import (
     BEST_PLAY_TIP,
     best_play_tip,
@@ -277,6 +278,8 @@ def dec_poker_lobby(request):
         "network_mode": network_mode,
         "instances": instances,
         "live_instance_count": len(instances),
+        "prize_coins": [instance.reward_asset_name for instance in instances],
+        "game_coins": list(Garden.objects.filter(status=Garden.STATUS_OPEN).values_list("coin", flat=True)),
         "recent_hands": [describe_dec_poker_hand(hand) for hand in recent_hands],
         "ace_of_spades": {"rank": "A", "suit": "S"},
         "king_of_hearts": {"rank": "K", "suit": "H"},

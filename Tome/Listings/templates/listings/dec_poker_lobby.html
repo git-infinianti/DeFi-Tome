@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags poker_tags casino_tags quibloom_tags %}
+{% load static site_tags poker_tags casino_tags quibloom_tags lightning_tags %}
 
 {% block title %}Casino{% endblock %}
 
@@ -62,6 +62,8 @@
         </div>
         {% endif %}
     </section>
+
+    {% bitcoin_coins prize_coins game_coins %}
 
     <section class="panel">
         <div class="section-heading">

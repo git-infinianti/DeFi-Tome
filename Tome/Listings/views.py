@@ -23,6 +23,8 @@ from .models import (
 )
 from Wallet.models import TrackedAssetHolding, WalletAddress
 from Wallet.wallet import Wallet
+from Lightning import market as bitcoin_market, relays
+from Lightning.holdings import can_be_sold
 from User.password_check import password_required
 from Wallet.addresses import store_wallet_address
 from Wallet.asset_names import normalize_asset_name
@@ -719,6 +721,7 @@ def create_listing(request):
             'recent_mint_requests': recent_mint_requests,
             'media_upload_options': media_upload_options,
             'mint_detail_fields': _mint_detail_fields(request.POST),
+            'is_sharing': relays.is_configured(),
         }
         if extra_context:
             context.update(extra_context)
@@ -1091,7 +1094,7 @@ def create_listing(request):
             messages.error(request, f'Error creating atomic swap: {str(exc)}')
             return _render({'price': price, 'token_offered': token_offered, 'counterparty': counterparty_username, 'expiry_days': expiry_days, 'preferred_token': preferred_token})
 
-    return _render({'expiry_days': '7'})
+    return _render({'expiry_days': '7', 'token_offered': normalize_asset_name(request.GET.get('asset'))})
 
 @login_required
 def settlement_token_step(request):
@@ -1267,6 +1270,11 @@ def dex_orderbook(request, pair_slug):
         'recent_trades': recent_trades,
         'chart_trades': chart_trades,
         'atomic_listings': atomic_listings,
+        # A coin with the same name on the main network is another coin, and bitcoin sales use test coins.
+        'has_bitcoin': current_network == 'testnet' and can_be_sold(selected_pair.base_token),
+        'bitcoin_offers': bitcoin_market.cheapest_first(
+            bitcoin_market.for_sale(request.user, selected_pair.base_token, own=True),
+        )[:20] if current_network == 'testnet' else [],
         'base_live_balance': _format_asset_amount(base_live_balance),
         'quote_live_balance': _format_asset_amount(quote_live_balance),
         'base_available_balance': _format_asset_amount(base_available_balance),
@@ -1975,6 +1983,7 @@ def markets_view(request):
         'can_manage_markets': can_manage_markets,
         'current_network': current_network,
         'favorite_market_ids': favorite_market_ids,
+        'bitcoin_coins': bitcoin_market.coins(request.user),
     }
     return render(request, 'listings/markets.html', context)
 

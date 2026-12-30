@@ -180,12 +180,18 @@
 
     <div class="workspace">
         <section>
-            <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">Items other people want to trade</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
+            <div class="section-head"><div><h2>Newest swaps</h2><span class="muted">What other people want to trade, for coins or Bitcoin</span></div><a href="{% url 'available_swap_offers' %}">All swaps</a></div>
             <div class="card list-panel">
-                {% for offer in available_swaps %}<a class="swap-row" href="{% url 'accept_swap_offer' offer.id %}">
+                {% for item in available_swaps %}{% if item.bitcoin %}<a class="swap-row" href="{{ item.bitcoin.url }}">
+                    <span><small>You give</small>{{ item.bitcoin.sats|amount }} sats of test bitcoin</span>
+                    <span><small>You get</small>{% if item.bitcoin.smallest > 1 %}{{ item.bitcoin.smallest|amount }} {% endif %}{{ item.bitcoin.asset|market_symbol }}</span>
+                </a>{% elif item.shared %}<a class="swap-row" href="{% url 'accept_shared_swap' item.shared.pk %}">
+                    <span><small>You give</small>{{ item.shared.price|amount }} {{ item.shared.want|market_symbol }}</span>
+                    <span><small>You get</small>{{ item.shared.item|market_symbol }}</span>
+                </a>{% else %}{% with offer=item.swap %}<a class="swap-row" href="{% url 'accept_swap_offer' offer.id %}">
                     <span><small>You give</small>{{ offer.request_amount|amount }} {{ offer.request_token|market_symbol }}</span>
                     <span><small>You get</small>{{ offer.offer_token|market_symbol }}</span>
-                </a>{% empty %}<div class="empty">Nobody is offering a swap right now.</div>{% endfor %}
+                </a>{% endwith %}{% endif %}{% empty %}<div class="empty">Nobody is offering a swap right now.</div>{% endfor %}
             </div>
         </section>
         <section>

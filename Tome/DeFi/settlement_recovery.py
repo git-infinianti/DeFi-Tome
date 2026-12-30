@@ -138,7 +138,8 @@ def _complete(offer, txid, publish):
         payer=offer.counterparty,
         txid=txid,
         details={'status': 'completed', 'source': 'settlement_recovery'},
-        publish=publish,
+        # A buyer on another copy of DeFi Tome can't pay for a record here.
+        publish=publish and offer.counterparty is not None,
     )
     return RESULT_COMPLETED
 
@@ -153,7 +154,8 @@ def _release(offer, error, publish):
         return RESULT_UNCHANGED
     # Releasing can clear the counterparty, but it was still their attempt.
     _record_event(
-        released, 'settlement_build_failed', payer=offer.counterparty, details={'error': error}, publish=publish,
+        released, 'settlement_build_failed', payer=offer.counterparty, details={'error': error},
+        publish=publish and offer.counterparty is not None,
     )
     return RESULT_RELEASED
 

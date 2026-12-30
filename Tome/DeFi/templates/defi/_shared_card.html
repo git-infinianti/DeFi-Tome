@@ -1,0 +1,24 @@
+{% load market_tags site_tags %}
+{# An offer from another copy of DeFi Tome, among the swaps of this one. #}
+<div class="offer-card">
+    <div class="offer-header">
+        <div class="initiator">Offered on another DeFi Tome site</div>
+    </div>
+    <div class="swap-visual">
+        <div class="token-box">
+            <div class="token-amount">{{ shared.price|amount }}</div>
+            <div class="token-symbol" title="{{ shared.want|asset_tooltip }}">{{ shared.want|market_symbol }}</div>
+            <div class="detail-label">You give</div>
+        </div>
+        <div class="token-box">
+            <div class="token-amount">1</div>
+            <div class="token-symbol" title="{{ shared.item|asset_tooltip }}">{{ shared.item|market_symbol }}</div>
+            <div class="detail-label">You get</div>
+        </div>
+    </div>
+    <div class="offer-details">
+        <div class="detail-row"><span class="detail-label">Seen since:</span><span class="detail-value">{{ shared.created_at|date:"M d, Y H:i" }}</span></div>
+        <div class="detail-row"><span class="detail-label">Expires:</span><span class="detail-value">{{ shared.expires_at|date:"M d, Y H:i" }}</span></div>
+    </div>
+    <div class="offer-actions"><a href="{% url 'accept_shared_swap' shared.pk %}" class="btn btn-accept">Look at this swap</a></div>
+</div>

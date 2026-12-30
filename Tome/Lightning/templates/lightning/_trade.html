@@ -1,0 +1,8 @@
+{% load market_tags site_tags %}{% if trade %}
+{% if title %}<section class="panel"><h2>{{ title }}</h2>{% endif %}
+<div class="bitcoin-trade">
+    <p>{% if trade.best %}{{ trade.asset|market_symbol }} is for sale from <strong>{{ trade.best.each|floatformat:"-2g" }} sats</strong> each, paid with test bitcoin.{% else %}Nobody is selling {{ trade.asset|market_symbol }} for Bitcoin right now.{% endif %}</p>
+    <div class="page-actions">{% include "lightning/_trade_buttons.html" %}</div>
+</div>
+{% if title %}</section>{% endif %}
+{% endif %}

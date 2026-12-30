@@ -1,0 +1,616 @@
+"""Swaps shown on every copy of DeFi Tome, whoever runs it.
+
+Each copy puts its open offers on the relays in EVRLIGHT_RELAYS, and shows what the others put
+there. Nothing a stranger says is believed: the item, who holds it and who made the offer are
+checked on this copy's own Evrmore node first.
+
+Taking one works without trusting the other copy. The buyer's side builds the whole swap and signs
+the buyer's half. The seller's side checks it, adds the seller's half and sends it. The network
+accepts both halves together or nothing. The seller's half never leaves the seller's side alone, so
+an offer that ended can't be used later.
+"""
+import hmac
+import json
+import logging
+import re
+import time
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from Lightning import chain, nostr, relays
+from Lightning.errors import LightningError
+from Tome.rpc_client import RPC, BroadcastBlockedError, assert_broadcast_allowed, using_network_mode
+from Wallet.asset_names import normalize_asset_name
+from Wallet.asset_tracking import classify_asset_type
+from Wallet.asset_units import normalize_amount_for_asset
+from Wallet.models import TrackedAsset
+from Wallet.rpc import (
+    TRANSACTION_FOUND,
+    BroadcastUncertain,
+    create_raw_atomic_asset_asset_swap_transaction,
+    create_raw_atomic_asset_evr_swap_transaction,
+    lookup_transaction,
+    require_evr_with_fees,
+    signed_transaction_id,
+    submit_signed_transaction,
+)
+
+from .models import SharedSwap, SharedSwapTrade, SwapOffer
+from .settlement_recovery import complete_swap_settlement, release_swap_settlement
+
+logger = logging.getLogger(__name__)
+
+VERSION = 1
+# Nostr's kind for the data of an app (NIP-78). A newer note with the same "d" tag replaces the old one.
+KIND_SWAP = 30078
+TOPIC = 'defi-tome-swap'
+NETWORKS = ('testnet', 'mainnet')
+# Offers of other copies are shown on both networks. Taking them, which makes this site sign for its
+# users without them being there, only works with test coins.
+TAKE_NETWORKS = ('testnet',)
+
+PUBLISH_AGAIN = timedelta(minutes=5)
+READ_SECONDS = 45
+# Copies repeat their offers. One that has gone quiet can't answer a buyer.
+OFFER_LIFETIME = timedelta(minutes=15)
+ORDER_LIFETIME = timedelta(minutes=3)
+ANSWER_PATIENCE = timedelta(minutes=4)
+WATCH_UNANSWERED = timedelta(days=2)
+NODE_REST_SECONDS = 120
+
+MAX_OWN_OFFERS = 200
+MAX_NEW_CHECKS = 60  # each one costs a few questions to the node
+MAX_FROM_ONE_SITE = 200
+MAX_CONTENT_CHARS = 2048
+MAX_TX_CHARS = 40_000
+MAX_AMOUNT = Decimal(21_000_000_000)
+MAX_LIFETIME = timedelta(days=366)
+OFFER_FIELDS = {'v', 'id', 'network', 'item', 'want', 'price', 'address', 'expires', 'proof'}
+PRICE = re.compile(r'(0|[1-9][0-9]{0,10})(\.[0-9]{1,8})?')
+
+
+class SharedSwapError(Exception):
+    """Something that can be shown to the person."""
+
+
+class NodeAway(Exception):
+    """This site's node can't say right now."""
+
+
+def site_key():
+    """This copy's key on the relays. It names the site, not a person, and holds no coins."""
+    return hmac.digest(settings.SECRET_KEY.encode(), b'shared swaps v1', 'sha256').hex()
+
+
+def _site():
+    return nostr.public_key(site_key())
+
+
+def can_take(network_mode):
+    return network_mode in TAKE_NETWORKS
+
+
+# ---------- The offer as other copies see it ----------
+
+def _statement(offer, site):
+    """What the seller's address signs. Naming the site stops others from repeating it as theirs."""
+    return '\n'.join((
+        'DeFi Tome swap offer 1', site, offer['id'], offer['network'], offer['item'], offer['want'], offer['price'],
+        offer['address'], str(offer['expires']),
+    ))
+
+
+def _plain(amount):
+    return f'{Decimal(amount).normalize():f}'
+
+
+def _tag(offer_id):
+    return f'defi-tome/swap/{offer_id}'
+
+
+def _offer_event(offer):
+    from .views import _derive_user_wif_for_address, _get_user_primary_address
+    address = _get_user_primary_address(offer.initiator)
+    if not address or not _holds(address, offer.offer_token):
+        return None
+    content = {
+        'v': VERSION, 'id': str(offer.reconciliation_id), 'network': offer.network_mode, 'item': offer.offer_token,
+        'want': normalize_asset_name(offer.request_token), 'price': _plain(offer.request_amount), 'address': address,
+        'expires': int(offer.expires_at.timestamp()),
+    }
+    content['proof'] = RPC.signmessagewithprivkey(
+        _derive_user_wif_for_address(offer.initiator, address), _statement(content, _site()),
+    )
+    return nostr.make_event(
+        site_key(), KIND_SWAP, json.dumps(content, separators=(',', ':')),
+        [['d', _tag(content['id'])], ['t', TOPIC], ['client', 'defi-tome'], ['expiration', content['expires']]],
+    )
+
+
+def _ended_event(offer):
+    offer_id = str(offer.reconciliation_id)
+    return nostr.make_event(
+        site_key(), KIND_SWAP, json.dumps({'v': VERSION, 'id': offer_id, 'ended': True}),
+        [['d', _tag(offer_id)], ['t', TOPIC], ['client', 'defi-tome']],
+        # Of two notes from the same second, a relay may keep the older one.
+        created_at=max(time.time(), offer.shared_at.timestamp() + 2),
+    )
+
+
+def _is_name(name):
+    try:
+        return chain.check_asset_name(name) == name
+    except LightningError:
+        return False
+
+
+def parse_offer(text):
+    """Check the form of an offer from another copy. What it claims is checked by check_on_chain."""
+    wrong = SharedSwapError('That offer makes no sense.')
+    if len(text) > MAX_CONTENT_CHARS:
+        raise wrong
+    try:
+        offer = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        raise wrong from exc
+    if not isinstance(offer, dict) or set(offer) != OFFER_FIELDS or offer['v'] != VERSION:
+        raise wrong
+    if not all(isinstance(offer[name], str) for name in OFFER_FIELDS - {'v', 'expires'}):
+        raise wrong
+    try:
+        same_id = str(uuid.UUID(offer['id'])) == offer['id']
+    except ValueError:
+        same_id = False
+    if not same_id or offer['network'] not in NETWORKS or not PRICE.fullmatch(offer['price']):
+        raise wrong
+    if not 0 < Decimal(offer['price']) <= MAX_AMOUNT:
+        raise wrong
+    now = time.time()
+    if type(offer['expires']) is not int or not now < offer['expires'] < now + MAX_LIFETIME.total_seconds():
+        raise wrong
+    if not re.fullmatch('[1-9A-HJ-NP-Za-km-z]{26,36}', offer['address']) or len(offer['proof']) > 120:
+        raise wrong
+    if (
+        classify_asset_type(offer['item']) != TrackedAsset.ASSET_TYPE_UNIQUE
+        or not _is_name(offer['item'])
+        or offer['want'] != 'EVR' and ('#' in offer['want'] or not _is_name(offer['want']))
+    ):
+        raise wrong
+    return offer
+
+
+def _ask(method, *args):
+    try:
+        return getattr(RPC, method)(*args)
+    except Exception as exc:
+        raise NodeAway(str(exc)) from exc
+
+
+def _holds(address, item):
+    balances = _ask('listassetbalancesbyaddress', address)
+    return isinstance(balances, dict) and Decimal(str(balances.get(item, 0))) >= 1
+
+
+def check_on_chain(offer, site):
+    """Whether the network agrees: whoever made this offer holds the item, and the price can be paid."""
+    if not _holds(offer['address'], offer['item']):
+        return False
+    try:
+        if RPC.verifymessage(offer['address'], offer['proof'], _statement(offer, site)) is not True:
+            return False
+    except Exception:  # the node refuses a proof that is not even a signature
+        return False
+    if offer['want'] == 'EVR':
+        return True
+    coin = _ask('getassetdata', offer['want'])
+    if not isinstance(coin, dict) or coin.get('name') != offer['want']:
+        return False
+    places = -Decimal(offer['price']).normalize().as_tuple().exponent
+    return places <= int(coin.get('units') or 0)
+
+
+# ---------- One round of the background worker ----------
+
+def exchange():
+    """Put this copy's offers on the relays, take in those of others, and move trades along."""
+    if not relays.is_configured():
+        return
+    now = timezone.now()
+    events, published = _own_events(now)
+    ended = {}
+    for offer in SwapOffer.objects.exclude(shared_at=None).exclude(status='pending')[:MAX_OWN_OFFERS]:
+        event = _ended_event(offer)
+        events.append(event)
+        ended[event['id']] = offer.pk
+
+    filters = []
+    trades = list(SharedSwapTrade.objects.filter(status=SharedSwapTrade.STATUS_ASKED).select_related('user')[:100])
+    if trades or SwapOffer.objects.exclude(shared_at=None).exists():
+        filters.append({
+            'kinds': [nostr.KIND_MESSAGE], '#p': [_site()], 'limit': 200,
+            'since': int((now - ANSWER_PATIENCE).timestamp()),
+        })
+    if cache.add('shared-swaps-read', 1, READ_SECONDS):
+        filters.append({
+            'kinds': [KIND_SWAP], '#t': [TOPIC], 'limit': 400, 'since': int((now - OFFER_LIFETIME).timestamp()),
+        })
+    if events or filters:
+        result = relays.exchange(events, filters)
+        SwapOffer.objects.filter(pk__in=[published[key] for key in result.accepted if key in published]).update(shared_at=now)
+        SwapOffer.objects.filter(pk__in=[ended[key] for key in result.accepted if key in ended]).update(shared_at=None)
+        remember([event for event in result.events if event['kind'] == KIND_SWAP])
+        # Oldest first: whoever asked first is served first.
+        answers = [
+            answer for event in reversed(result.events) if event['kind'] == nostr.KIND_MESSAGE
+            for answer in [_read_message(event)] if answer
+        ]
+        if answers:
+            relays.exchange(answers, [])
+    _follow_trades(now)
+
+
+def _rest(network, exc):
+    """After a node did not answer, leave it alone for a while. Waiting for it holds up the other work."""
+    logger.info('Shared swaps: the %s node did not answer: %s', network, exc)
+    cache.set(f'shared-swaps-rest-{network}', 1, NODE_REST_SECONDS)
+
+
+def _is_resting(network):
+    return cache.get(f'shared-swaps-rest-{network}') is not None
+
+
+def _own_events(now):
+    events, offers = [], {}
+    waiting = SwapOffer.objects.filter(
+        Q(shared_at=None) | Q(shared_at__lt=now - PUBLISH_AGAIN), status='pending', counterparty=None, expires_at__gt=now,
+    ).select_related('initiator__user_wallet')
+    for offer in waiting[:MAX_OWN_OFFERS]:
+        if _is_resting(offer.network_mode):
+            continue
+        with using_network_mode(offer.network_mode):
+            try:
+                event = _offer_event(offer)
+            except NodeAway as exc:
+                _rest(offer.network_mode, exc)
+                continue
+            except Exception:
+                logger.exception('Shared swaps: offer %s could not be shared.', offer.pk)
+                continue
+        if event:
+            events.append(event)
+            offers[event['id']] = offer.pk
+    return events, offers
+
+
+def remember(events):
+    """Keep the newest version of each offer from other copies, if it is true."""
+    now, seen, checks = time.time(), set(), 0
+    for event in events:  # newest first
+        tag = next((tag[1] for tag in event['tags'] if len(tag) > 1 and tag[0] == 'd'), '')
+        key = (event['pubkey'], tag)
+        if event['pubkey'] == _site() or key in seen or event['created_at'] > now + 600:
+            continue
+        seen.add(key)
+        offer_id = tag.removeprefix('defi-tome/swap/')
+        known = SharedSwap.objects.filter(site=event['pubkey'], offer_id=offer_id).first()
+        at = datetime.fromtimestamp(event['created_at'], tz=UTC)
+        if known and known.seen_at >= at:
+            continue
+        try:
+            offer = parse_offer(event['content'])
+            is_true = offer['id'] == offer_id
+        except SharedSwapError:
+            is_true = False
+        if is_true:
+            network = offer['network']
+            if _is_resting(network) or checks >= MAX_NEW_CHECKS:
+                continue  # it comes by again
+            checks += 1
+            with using_network_mode(network):
+                try:
+                    is_true = check_on_chain(offer, event['pubkey'])
+                except NodeAway as exc:
+                    _rest(network, exc)
+                    continue
+        if not is_true:
+            # Also how a copy says that an offer has ended.
+            if known:
+                SharedSwap.objects.filter(pk=known.pk).update(is_open=False, seen_at=at)
+            continue
+        if not known and SharedSwap.objects.filter(site=event['pubkey']).count() >= MAX_FROM_ONE_SITE:
+            continue
+        SharedSwap.objects.update_or_create(site=event['pubkey'], offer_id=offer_id, defaults={
+            'network_mode': offer['network'], 'item': offer['item'], 'want': offer['want'],
+            'price': Decimal(offer['price']), 'address': offer['address'],
+            'expires_at': datetime.fromtimestamp(offer['expires'], tz=UTC), 'is_open': True, 'seen_at': at,
+        })
+    SharedSwap.objects.filter(seen_at__lt=timezone.now() - timedelta(days=1)).delete()
+
+
+def current(network_mode, item=None):
+    """Offers of other copies that are open now, newest first."""
+    if not relays.is_configured():
+        return SharedSwap.objects.none()
+    now = timezone.now()
+    found = SharedSwap.objects.filter(
+        network_mode=network_mode, is_open=True, expires_at__gt=now, seen_at__gte=now - OFFER_LIFETIME,
+    )
+    return found.filter(item=item) if item else found
+
+
+# ---------- The buyer's side ----------
+
+def _sign(raw, wif):
+    """Sign with this one key and nothing else: never with a wallet the node may have."""
+    signed = _ask('signrawtransaction', raw, None, [wif], 'ALL')
+    if not isinstance(signed, dict) or not signed.get('hex'):
+        raise SharedSwapError('The swap could not be signed.')
+    return signed['hex'], signed.get('complete') is True
+
+
+def take(user, shared):
+    """Sign the buyer's half of a swap and pass it to the copy that has the seller."""
+    from .views import _derive_user_wif_for_address, _get_user_primary_address
+    if not can_take(shared.network_mode):
+        raise SharedSwapError('Swaps from other copies of DeFi Tome can only be taken with test coins for now.')
+    with using_network_mode(shared.network_mode):
+        if not current(shared.network_mode).filter(pk=shared.pk).exists():
+            raise SharedSwapError('This offer has ended, or the site it is on has gone offline.')
+        if SharedSwapTrade.objects.filter(user=user, status=SharedSwapTrade.STATUS_ASKED, item=shared.item).exists():
+            raise SharedSwapError('You have already asked for this item. Give the other site a moment.')
+        try:
+            assert_broadcast_allowed('sendrawtransaction', shared.network_mode)
+        except BroadcastBlockedError as exc:
+            raise SharedSwapError(str(exc)) from exc
+        address = _get_user_primary_address(user)
+        if not address:
+            raise SharedSwapError('Create your wallet first.')
+        if address == shared.address:
+            raise SharedSwapError('This is your own offer.')
+        try:
+            if not _holds(shared.address, shared.item):
+                raise SharedSwapError('The seller no longer has this item.')
+            is_evr = shared.want == 'EVR'
+            require_evr_with_fees(address, shared.price if is_evr else 0, transactions=1)
+            if is_evr:
+                built = create_raw_atomic_asset_evr_swap_transaction(
+                    seller_address=shared.address, buyer_address=address, asset_name=shared.item, asset_quantity=1,
+                    payment_evr=shared.price,
+                )
+            else:
+                built = create_raw_atomic_asset_asset_swap_transaction(
+                    seller_address=shared.address, buyer_address=address, seller_asset_name=shared.item,
+                    seller_asset_quantity=1, buyer_asset_name=shared.want,
+                    buyer_asset_quantity=normalize_amount_for_asset(
+                        shared.price, shared.want, shared.network_mode, field_label='Price',
+                    ),
+                )
+            half, _complete = _sign(built['raw_tx'], _derive_user_wif_for_address(user, address))
+        except NodeAway as exc:
+            raise SharedSwapError('The Evrmore node of this site did not answer. Try again in a moment.') from exc
+        except SharedSwapError:
+            raise
+        except Exception as exc:
+            raise SharedSwapError(str(exc)) from exc
+    if len(half) > MAX_TX_CHARS:
+        raise SharedSwapError('Your coins are in too many small pieces for this swap.')
+    trade = SharedSwapTrade.objects.create(
+        user=user, site=shared.site, offer_id=shared.offer_id, network_mode=shared.network_mode, item=shared.item,
+        want=shared.want, price=shared.price, seller_address=shared.address, address=address,
+    )
+    text = json.dumps({'v': VERSION, 'take': shared.offer_id, 'tx': half})
+    if not relays.exchange([_message(shared.site, text)], []).accepted:
+        # Still watched: the note may have arrived although nobody said so.
+        trade.status, trade.error = SharedSwapTrade.STATUS_UNANSWERED, 'The other site could not be reached. Try again later.'
+        trade.save()
+        raise SharedSwapError(trade.error)
+    return trade
+
+
+def _message(site, text):
+    return nostr.make_event(site_key(), nostr.KIND_MESSAGE, nostr.encrypt(site_key(), site, text), [['p', site]])
+
+
+def _outputs(transaction_):
+    """(address, asset or EVR, amount) of every plain output. Anything unusual has no address."""
+    for output in transaction_.get('vout') or []:
+        yield _coin_of(output)
+
+
+def _coin_of(output):
+    script = output.get('scriptPubKey') or {}
+    addresses, kind = script.get('addresses') or [], script.get('type')
+    address = addresses[0] if len(addresses) == 1 else None
+    if kind == 'pubkeyhash':
+        return address, 'EVR', Decimal(str(output.get('value') or 0))
+    if kind == 'transfer_asset':
+        asset = script.get('asset') or {}
+        return address, asset.get('name'), Decimal(str(asset.get('amount') or 0))
+    return None, None, Decimal(0)
+
+
+def _arrived(trade, txid):
+    """Whether this transaction is on the network and brought the item to the buyer."""
+    if not nostr.is_hex(txid, 64) or lookup_transaction(txid) != TRANSACTION_FOUND:
+        return False
+    found = _ask('decoderawtransaction', _ask('getrawtransaction', txid))
+    return (trade.address, trade.item, Decimal(1)) in list(_outputs(found))
+
+
+def _follow_trades(now):
+    waiting = SharedSwapTrade.objects.filter(
+        status=SharedSwapTrade.STATUS_ASKED, created_at__lt=now - ANSWER_PATIENCE,
+    )
+    waiting.update(
+        status=SharedSwapTrade.STATUS_UNANSWERED, updated_at=now,
+        error='The other site did not confirm the swap. It can still go through if that site sends it later.',
+    )
+    # An answer can get lost after the swap was made. Then the item is simply there.
+    silent = SharedSwapTrade.objects.filter(
+        status=SharedSwapTrade.STATUS_UNANSWERED, created_at__gte=now - WATCH_UNANSWERED,
+    )
+    for trade in silent[:50]:
+        if _is_resting(trade.network_mode) or not cache.add(f'shared-swap-look-{trade.pk}', 1, 60):
+            continue
+        with using_network_mode(trade.network_mode):
+            try:
+                if _holds(trade.address, trade.item):
+                    SharedSwapTrade.objects.filter(pk=trade.pk).update(
+                        status=SharedSwapTrade.STATUS_COMPLETED, error='', updated_at=now,
+                    )
+            except NodeAway as exc:
+                _rest(trade.network_mode, exc)
+
+
+# ---------- Messages between copies ----------
+
+def _read_message(event):
+    """Handle one private message. Returns the answer to send, if there is one."""
+    now = time.time()
+    if not now - ANSWER_PATIENCE.total_seconds() <= event['created_at'] <= now + 600:
+        return None
+    if not any(tag[0] == 'p' and tag[1] == _site() for tag in event['tags'] if len(tag) > 1):
+        return None
+    seen = f'shared-swap-message-{event["id"]}'
+    if not cache.add(seen, 1, 3600):
+        return None
+    try:
+        message = json.loads(nostr.decrypt(site_key(), event['pubkey'], event['content']))
+    except (LightningError, ValueError, RecursionError):
+        return None
+    if not isinstance(message, dict) or message.get('v') != VERSION or not isinstance(message.get('take'), str):
+        return None
+    if 'tx' not in message:
+        try:
+            is_read = _read_answer(event['pubkey'], message)
+        except NodeAway:
+            is_read = False
+        if not is_read:
+            cache.delete(seen)  # look again in the next round
+        return None
+    if event['created_at'] < now - ORDER_LIFETIME.total_seconds():
+        return None  # the buyer may have given up by now
+    answer = {'v': VERSION, 'take': message['take']}
+    try:
+        answer['txid'] = settle(message['take'], message['tx'])
+    except (SharedSwapError, BroadcastBlockedError) as exc:
+        answer['error'] = str(exc)[:200]
+    except Exception:
+        logger.exception('Shared swaps: a request for offer %.40r failed.', message['take'])
+        answer['error'] = 'The other site has a problem. Try again later.'
+    return _message(event['pubkey'], json.dumps(answer))
+
+
+def _read_answer(site, message):
+    """Believe an answer once this site's own node agrees. False = it doesn't know the swap yet."""
+    is_read = True
+    for trade in SharedSwapTrade.objects.filter(
+        site=site, offer_id=message['take'],
+        status__in=(SharedSwapTrade.STATUS_ASKED, SharedSwapTrade.STATUS_UNANSWERED),
+    ):
+        if isinstance(message.get('txid'), str):
+            with using_network_mode(trade.network_mode):
+                if _arrived(trade, message['txid']):
+                    trade.status, trade.txid, trade.error = SharedSwapTrade.STATUS_COMPLETED, message['txid'], ''
+                    trade.save()
+                else:
+                    is_read = False
+        elif isinstance(message.get('error'), str):
+            reason = ''.join(char for char in message['error'] if char.isprintable())[:200]
+            trade.status, trade.error = SharedSwapTrade.STATUS_FAILED, f'The other site said: {reason}'
+            trade.save()
+    return is_read
+
+
+# ---------- The seller's side ----------
+
+def check_half(raw, offer, seller_address):
+    """Refuse a swap that takes anything but the item, or brings less than the price.
+
+    A stranger wrote it. The seller's key signs every input it fits, so each one is looked up.
+    """
+    if not isinstance(raw, str) or len(raw) > MAX_TX_CHARS or not re.fullmatch('([0-9a-f]{2})+', raw):
+        raise SharedSwapError('That swap could not be read.')
+    try:
+        swap = RPC.decoderawtransaction(raw)
+    except Exception as exc:
+        raise SharedSwapError('That swap could not be read.') from exc
+    taken, carried = [], Decimal(0)
+    for spent in swap.get('vin') or []:
+        output = _ask('gettxout', spent.get('txid'), spent.get('vout'), True) if spent.get('txid') else None
+        if not output:
+            raise SharedSwapError('Some of the coins in this swap were already spent.')
+        if seller_address in ((output.get('scriptPubKey') or {}).get('addresses') or []):
+            taken.append(_coin_of(output))
+            carried += Decimal(str(output.get('value') or 0))  # EVR that lies with the item stays the seller's
+    if taken != [(seller_address, offer.offer_token, Decimal(1))]:
+        raise SharedSwapError('That swap does not take exactly the item on offer.')
+    want = normalize_asset_name(offer.request_token)
+    received = {'EVR': Decimal(0), want: Decimal(0)}
+    for address, coin, amount in _outputs(swap):
+        if address == seller_address and coin in received:
+            received[coin] += amount
+    received['EVR'] -= carried
+    if received[want] < offer.request_amount or received['EVR'] < 0:
+        raise SharedSwapError('That swap does not pay the price of the offer.')
+
+
+def settle(offer_id, raw):
+    """Add the seller's half to a swap that a buyer elsewhere has signed, and send it. Returns its id."""
+    from .views import _derive_user_wif_for_address, _get_available_token_amount, _get_user_primary_address
+    gone = SharedSwapError('This offer has ended or was taken by someone else.')
+    try:
+        offer = SwapOffer.objects.select_related('initiator').get(reconciliation_id=uuid.UUID(offer_id))
+    except (SwapOffer.DoesNotExist, ValueError) as exc:
+        raise gone from exc
+    if not can_take(offer.network_mode):
+        raise SharedSwapError('This site only swaps test coins with other sites.')
+
+    def is_open(record):
+        return record.status == 'pending' and record.counterparty_id is None and record.expires_at > timezone.now()
+
+    if not is_open(offer):
+        raise gone
+    with using_network_mode(offer.network_mode):
+        assert_broadcast_allowed('sendrawtransaction', offer.network_mode)
+        address = _get_user_primary_address(offer.initiator)
+        try:
+            check_half(raw, offer, address)
+            if _get_available_token_amount(offer.initiator, offer.offer_token, offer.network_mode, offer.pk) < 1:
+                raise gone
+            signed, is_complete = _sign(raw, _derive_user_wif_for_address(offer.initiator, address))
+        except NodeAway as exc:
+            raise SharedSwapError('The other site can\'t reach its Evrmore node right now.') from exc
+        if not is_complete:
+            raise SharedSwapError('That swap is not signed by the buyer.')
+        txid = signed_transaction_id(signed)
+        # Saved before it is sent, so that an interrupted swap can be found again.
+        with transaction.atomic():
+            offer = SwapOffer.objects.select_for_update().get(pk=offer.pk)
+            if not is_open(offer):
+                raise gone
+            offer.status = 'settling'
+            offer.settlement_error = ''
+            offer.settlement_started_at = timezone.now()
+            offer.settlement_temp_txid = txid
+            offer.settlement_signed_tx = signed
+            offer.settlement_offer_was_public = True
+            offer.save()
+        try:
+            submit_signed_transaction(signed)
+        except BroadcastUncertain:
+            # It stays "settling" until it is found. The buyer's side looks for it by itself.
+            logger.warning('Shared swaps: offer %s may or may not have been sent.', offer.pk)
+            return txid
+        except Exception as exc:
+            release_swap_settlement(offer.pk, error=str(exc), started_at=offer.settlement_started_at)
+            raise SharedSwapError('The Evrmore network did not accept the swap.') from exc
+        complete_swap_settlement(offer.pk, txid)
+    return txid

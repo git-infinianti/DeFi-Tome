@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import sys
 from decimal import Decimal
 from pathlib import Path
 from decouple import AutoConfig
@@ -297,8 +298,11 @@ LIGHTNING_LND_PAYOUT_MACAROON = config('LIGHTNING_LND_PAYOUT_MACAROON', default=
 LIGHTNING_UPKEEP_PERCENT = config('LIGHTNING_UPKEEP_PERCENT', default='1', cast=lambda value: Decimal(value or '1'))
 if not 0 <= LIGHTNING_UPKEEP_PERCENT <= 50:
     raise ImproperlyConfigured('LIGHTNING_UPKEEP_PERCENT must be from 0 to 50.')
-# Relays that carry offers between EvrLight apps, comma-separated wss:// addresses. Empty = this site only.
-EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS')
+# Relays carry offers between copies of DeFi Tome and EvrLight apps: comma-separated wss:// addresses.
+# Empty = the relay EvrLight Desktop uses too. "off" = this site only. Tests never use a public one.
+EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS') or ['wss://nostr4evr.evrmorecoin.org']
+if EVRLIGHT_RELAYS == ['off'] or sys.argv[1:2] == ['test']:
+    EVRLIGHT_RELAYS = []
 
 # Discord companion (Evrmore Bot). The API stays off until a key is set; the bot
 # must send the same value.
