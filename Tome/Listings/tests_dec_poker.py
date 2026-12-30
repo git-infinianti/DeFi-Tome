@@ -1,8 +1,7 @@
 import hashlib
-from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import uuid
 
 from django.contrib.auth import get_user_model
@@ -11,7 +10,6 @@ from django.db import IntegrityError, transaction
 from django.template import Context, Template
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
 from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.unified_workflow_policy import (
     UNIFIED_WORKFLOW_CHANNEL_KEY,
@@ -21,38 +19,24 @@ from API.unified_workflow_policy import (
 
 from API.models import MessageChannelPolicy
 from Listings.models import (
-    BalanceLock,
-    DecPokerAuditAuthority,
     DecPokerGameInstance,
     DecPokerHand,
     DecPokerPayoutLedgerEntry,
     DecPokerPayoutPolicy,
-    LimitOrder,
-    OrderExecution,
-    TradingPair,
 )
 from Listings.dec_display import describe_dec_poker_hand
-from Listings.dec_hands import deal_dec_poker_hand
 from Listings.dec_service import (
     DEC_HOUSE_RULE_DEALER_BEST_TWO_OF_THREE,
     DEC_HOUSE_RULE_LEGACY,
     _append_dec_poker_ledger_entry,
     _deterministic_shuffled_deck,
     _draw_simple_poker_hand,
-    _claim_dec_poker_hand_slot,
     _normalize_network_mode,
     _payout_policy_snapshot,
-    _pause_instance_for_insufficient_reward_reserve,
-    _require_vault_reward_reserve,
     _two_card_score,
     broadcast_dec_stage,
-    create_dec_poker_valuation_bid,
-    create_dec_poker_instance,
     ensure_shared_dec_channel,
     ensure_dec_poker_payout_policy,
-    publish_dec_poker_market_valuation,
-    resume_dec_poker_instance,
-    update_dec_instance_admin,
     verify_dec_poker_hand,
     verify_dec_poker_payout_ledger,
 )
@@ -81,7 +65,7 @@ class DecPokerHandChoicesTests(TestCase):
 
 class DecPokerAdminControlTests(TestCase):
     @patch("Listings.dec_views.get_owned_admin_assets", return_value=["TOME0808!"])
-    def test_admin_renders_verified_channel_as_a_dropdown_option(self, _mock_admin_assets):
+    def test_admin_page_shows_the_shared_channel_and_no_way_to_open_a_table(self, _mock_admin_assets):
         user = get_user_model().objects.create_user(
             username="dec-admin",
             password="test-password",
@@ -104,57 +88,10 @@ class DecPokerAdminControlTests(TestCase):
         response = self.client.get(reverse("dec_poker_admin"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'select name="channel_policy"')
         self.assertContains(response, 'select name="channel_admin_asset"')
-        self.assertContains(response, 'select name="hand_cooldown_seconds"')
+        self.assertNotContains(response, "create_instance")
+        self.assertNotContains(response, "resume_instance")
         self.assertContains(response, "TOME0808~DECPOKER")
-
-    @patch("Listings.dec_views.get_owned_admin_assets", return_value=[])
-    @patch("Listings.dec_views.create_dec_poker_instance")
-    @patch(
-        "Listings.dec_views.ensure_shared_dec_channel",
-        return_value={
-            "created": True,
-            "channel_name": "TOME0808~SWAPFLOWV5",
-            "chain_metadata_status": MessageChannelPolicy.CHAIN_METADATA_STATUS_PENDING,
-        },
-    )
-    def test_instance_creation_reports_pending_unified_v5_verification(
-        self,
-        _mock_channel_creation,
-        mock_create_instance,
-        _mock_admin_assets,
-    ):
-        user = get_user_model().objects.create_user(
-            username="dec-pending-channel-admin",
-            password="test-password",
-            is_staff=True,
-        )
-        self.client.force_login(user)
-        confirm_password_recently(self.client)
-
-        response = self.client.post(
-            reverse("dec_poker_admin"),
-            {
-                "action": "create_instance",
-                "channel_admin_asset": "TOME0808!",
-                "channel_tag": UNIFIED_WORKFLOW_CHANNEL_TAG,
-                "title": "Pending Channel Table",
-                "reward_asset_name": "PENDINGDEC",
-                "reward_supply": "1000",
-                "reward_per_win": "10",
-                "entry_fee_evr": "0.5",
-                "reward_asset_units": "2",
-                "hand_cooldown_seconds": "30",
-            },
-            follow=True,
-        )
-
-        self.assertContains(
-            response,
-            "The unified v5 channel is awaiting metadata verification before instancing can begin.",
-        )
-        mock_create_instance.assert_not_called()
 
 
 class DecPokerChannelPolicyTests(TestCase):
@@ -221,21 +158,6 @@ class DecPokerChannelPolicyTests(TestCase):
         )
         self.assertEqual(v4.status, "active")
         self.assertEqual(v5.status, "draft")
-
-        with self.assertRaisesMessage(
-            ValueError,
-            "A verified shared DEC messaging channel must cover every game lifecycle stage",
-        ):
-            create_dec_poker_instance(self.user, {
-                "network_mode": "testnet",
-                "title": "Pending Channel Table",
-                "reward_asset_name": "PENDINGDEC",
-                "reward_supply": "1000",
-                "reward_per_win": "10",
-                "entry_fee_evr": "0.5",
-                "reward_asset_units": "2",
-                "hand_cooldown_seconds": "30",
-            })
 
 
 class DecPokerDisplayTests(TestCase):
@@ -309,26 +231,24 @@ class DecPokerDisplayTests(TestCase):
         self.client.force_login(self.user)
         confirm_password_recently(self.client)
 
-    def test_lobby_renders_live_tables_and_recent_hands(self):
+    def test_the_lobby_offers_no_dealer_table_but_links_to_past_hands(self):
         response = self.client.get(reverse("dec_poker_lobby"))
+        self.assertNotContains(response, "Visible Test Table")
+        self.assertContains(response, reverse("dec_poker_hands"))
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Visible Test Table")
-        self.assertContains(response, "1 live")
-        self.assertContains(response, "visible-player")
-        self.assertContains(response, "Recent Hands")
+        for whose in ("", "?whose=mine"):
+            page = self.client.get(reverse("dec_poker_hands") + whose)
+            self.assertContains(page, "visible-player")
+            self.assertContains(page, reverse("dec_poker_hand_verify", args=[self.hand.pk]))
+            self.assertContains(page, reverse("dec_poker_instance", args=[self.instance.pk]))
 
-    def test_instance_page_wraps_vault_and_fairness_values(self):
+    def test_instance_page_keeps_the_odds_and_fairness_details(self):
         response = self.client.get(reverse("dec_poker_instance", args=[self.instance.id]))
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'class="mono-value"', count=3)
+        self.assertContains(response, 'class="mono-value"', count=2)
         self.assertContains(response, self.instance.vault_profile.address.address)
-        self.assertContains(response, self.instance.active_server_seed_hash)
         self.assertContains(response, "Dealer selects the best two of three cards and wins ties.")
-        self.assertContains(response, "Payout Policy")
         self.assertContains(response, "4588643/10179260")
-        self.assertContains(response, "Valuation required")
 
     def test_table_page_explains_the_players_last_hand(self):
         response = self.client.get(reverse("dec_poker_instance", args=[self.instance.id]))
@@ -348,15 +268,11 @@ class DecPokerDisplayTests(TestCase):
         self.assertNotContains(response, "You won")
         self.assertContains(response, "Not completed")
 
-    def test_paused_table_does_not_offer_a_deal(self):
-        self.instance.status = DecPokerGameInstance.STATUS_PAUSED
-        self.instance.is_active = False
-        self.instance.save()
-
+    def test_every_table_is_closed_whatever_its_status_says(self):
         response = self.client.get(reverse("dec_poker_instance", args=[self.instance.id]))
 
         self.assertNotContains(response, 'id="deal-button"')
-        self.assertContains(response, "taking bets at the moment")
+        self.assertContains(response, "This table is closed")
 
     def test_cards_match_their_place_in_the_card_sheet(self):
         # The sheet's rows are clubs, hearts, spades, diamonds.
@@ -400,61 +316,6 @@ class DecPokerDisplayTests(TestCase):
             "idempotency_key",
         ])
         return policy
-
-    def _create_authority_manager(self):
-        manager = get_user_model().objects.create_user(
-            username="dec-system-manager",
-            password="test-password",
-        )
-        wallet = UserWallet.objects.create(
-            user=manager,
-            entropy="01",
-            passphrase="",
-        )
-        address = WalletAddress.objects.create(
-            wallet=wallet,
-            network_mode="testnet",
-            address="mnnU7V6W4Kk2XQsSTSWQyyyZpwShuyNNcU",
-            wif="test-wif",
-            account=0,
-            index=0,
-            is_change=False,
-        )
-        return manager, address
-
-    def _create_active_audit_authority(
-        self,
-        *,
-        authority_account=None,
-        authority_address=None,
-        enforce_settlement_writes=False,
-    ):
-        return DecPokerAuditAuthority.objects.create(
-            network_mode="testnet",
-            authority_account=authority_account or self.user,
-            authority_address=authority_address or self.instance.vault_profile.address.address,
-            restricted_asset_name="$DECAUDIT",
-            required_qualifier_name="#DECAUTH",
-            required_verifier_string="#DECAUTH",
-            minimum_restricted_asset_balance=Decimal("1"),
-            enforce_settlement_writes=enforce_settlement_writes,
-            status=DecPokerAuditAuthority.STATUS_ACTIVE,
-        )
-
-    def _authorized_authority_evidence(self, *, authority_address=None):
-        return {
-            "restricted_asset_name": "$DECAUDIT",
-            "authority_address": authority_address or self.instance.vault_profile.address.address,
-            "required_verifier_string": "#DECAUTH",
-            "on_chain_verifier_string": "#DECAUTH",
-            "required_qualifier_name": "#DECAUTH",
-            "has_qualifier": True,
-            "restricted_asset_balance": "1",
-            "minimum_restricted_asset_balance": "1",
-            "verifier_matches": True,
-            "has_minimum_balance": True,
-            "is_authorized": True,
-        }
 
     def test_payout_policy_publishes_exact_cross_asset_terms(self):
         policy = ensure_dec_poker_payout_policy(self.instance)
@@ -509,372 +370,6 @@ class DecPokerDisplayTests(TestCase):
                     rtp_disclosure="tampered",
                 )
         self.assertTrue(verify_dec_poker_payout_ledger(self.hand)["is_valid"])
-
-    @patch("Listings.dec_service.record_market_stage_event")
-    @patch("Listings.views._fetch_user_token_balance", return_value=(Decimal("5"), ""))
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_valuation_bid_is_post_only_and_reserves_evr(
-        self,
-        mock_authority_evidence,
-        _mock_live_balance,
-        mock_market_event,
-    ):
-        self._create_active_audit_authority()
-        mock_authority_evidence.return_value = self._authorized_authority_evidence()
-
-        bid = create_dec_poker_valuation_bid(
-            self.user,
-            self.instance,
-            price_evr_per_reward_asset="0.20",
-            reward_asset_quantity="2.00",
-        )
-
-        self.assertTrue(bid.post_only)
-        self.assertEqual(bid.trading_pair.base_token, "VISIBLEDEC")
-        self.assertEqual(bid.trading_pair.quote_token, "EVR")
-        self.assertEqual(bid.limit_order.side, "buy")
-        self.assertEqual(bid.limit_order.status, "pending")
-        self.assertFalse(OrderExecution.objects.exists())
-        self.assertEqual(BalanceLock.objects.get(limit_order=bid.limit_order).amount, Decimal("0.4"))
-        mock_market_event.assert_called_once()
-
-    @patch("Listings.dec_service.record_market_stage_event")
-    @patch("Listings.views._fetch_user_token_balance", return_value=(Decimal("5"), ""))
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_superuser_operator_reserves_manager_evr_for_valuation_bid(
-        self,
-        mock_authority_evidence,
-        _mock_live_balance,
-        _mock_market_event,
-    ):
-        manager, manager_address = self._create_authority_manager()
-        operator = get_user_model().objects.create_user(
-            username="dec-superuser-operator",
-            password="test-password",
-            is_staff=True,
-            is_superuser=True,
-        )
-        self.instance.manager_account = manager
-        self.instance.save(update_fields=["manager_account", "updated_at"])
-        self._create_active_audit_authority(
-            authority_account=manager,
-            authority_address=manager_address.address,
-        )
-        mock_authority_evidence.return_value = self._authorized_authority_evidence(
-            authority_address=manager_address.address,
-        )
-
-        bid = create_dec_poker_valuation_bid(
-            operator,
-            self.instance,
-            price_evr_per_reward_asset="0.20",
-            reward_asset_quantity="2.00",
-        )
-
-        self.assertEqual(bid.requested_by_id, operator.pk)
-        self.assertEqual(bid.limit_order.user_id, manager.pk)
-        self.assertEqual(BalanceLock.objects.get(limit_order=bid.limit_order).user_id, manager.pk)
-        self.assertEqual(bid.authority_evidence["intent"]["operator_account_id"], operator.pk)
-        self.assertEqual(bid.authority_evidence["intent"]["funding_account_id"], manager.pk)
-        self.assertTrue(bid.authority_evidence["authority"]["operation"]["delegated_superuser"])
-
-    def test_superuser_operator_sees_manager_authority_valuation_controls(self):
-        manager, manager_address = self._create_authority_manager()
-        operator = get_user_model().objects.create_user(
-            username="dec-superuser-controls",
-            password="test-password",
-            is_staff=True,
-            is_superuser=True,
-        )
-        self.instance.manager_account = manager
-        self.instance.save(update_fields=["manager_account", "updated_at"])
-        self._create_active_audit_authority(
-            authority_account=manager,
-            authority_address=manager_address.address,
-        )
-        self.client.force_login(operator)
-        confirm_password_recently(self.client)
-
-        response = self.client.get(reverse("dec_poker_admin"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'value="create_valuation_bid"')
-        self.assertContains(response, 'value="publish_market_valuation"')
-
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_valuation_bid_rejects_a_crossing_price(self, mock_authority_evidence):
-        self._create_active_audit_authority()
-        mock_authority_evidence.return_value = self._authorized_authority_evidence()
-        pair = TradingPair.objects.create(
-            base_token="VISIBLEDEC",
-            quote_token="EVR",
-            network_mode="testnet",
-        )
-        LimitOrder.objects.create(
-            user=self.user,
-            trading_pair=pair,
-            side="sell",
-            price=Decimal("0.2"),
-            quantity=Decimal("1"),
-        )
-
-        with self.assertRaisesMessage(ValueError, "strictly below the best open ask"):
-            create_dec_poker_valuation_bid(
-                self.user,
-                self.instance,
-                price_evr_per_reward_asset="0.20",
-                reward_asset_quantity="1.00",
-            )
-
-    def test_valuation_bid_rejects_an_inactive_game(self):
-        self.instance.status = DecPokerGameInstance.STATUS_PAUSED
-        self.instance.is_active = False
-        self.instance.save(update_fields=["status", "is_active", "updated_at"])
-
-        with self.assertRaisesMessage(ValueError, "require an active game instance"):
-            create_dec_poker_valuation_bid(
-                self.user,
-                self.instance,
-                price_evr_per_reward_asset="0.20",
-                reward_asset_quantity="1.00",
-            )
-
-    def test_valuation_bid_requires_the_audit_authority_to_manage_the_game(self):
-        other_authority = get_user_model().objects.create_user(
-            username="other-dec-authority",
-            password="test-password",
-        )
-        DecPokerAuditAuthority.objects.create(
-            network_mode="testnet",
-            authority_account=other_authority,
-            authority_address="mnnU7V6W4Kk2XQsSTSWQyyyZpwShuyNNcU",
-            restricted_asset_name="$DECAUDIT",
-            required_qualifier_name="#DECAUTH",
-            required_verifier_string="#DECAUTH",
-            status=DecPokerAuditAuthority.STATUS_ACTIVE,
-        )
-
-        with self.assertRaisesMessage(ValueError, "must be this game's manager"):
-            create_dec_poker_valuation_bid(
-                other_authority,
-                self.instance,
-                price_evr_per_reward_asset="0.20",
-                reward_asset_quantity="1.00",
-            )
-
-    @patch("Listings.dec_service.get_transaction_evidence")
-    @patch("Listings.dec_service.broadcast_dec_stage")
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_execution_vwap_publishes_a_versioned_rtp_policy(
-        self,
-        mock_authority_evidence,
-        mock_broadcast,
-        mock_transaction_evidence,
-    ):
-        manager, manager_address = self._create_authority_manager()
-        operator = get_user_model().objects.create_user(
-            username="dec-superuser-publisher",
-            password="test-password",
-            is_staff=True,
-            is_superuser=True,
-        )
-        self.instance.manager_account = manager
-        self.instance.save(update_fields=["manager_account", "updated_at"])
-        self._create_active_audit_authority(
-            authority_account=manager,
-            authority_address=manager_address.address,
-        )
-        mock_authority_evidence.return_value = self._authorized_authority_evidence(
-            authority_address=manager_address.address,
-        )
-        mock_broadcast.return_value = {"status": "broadcasted", "txid": "f" * 64, "policy_id": 1}
-
-        def confirmed_transaction_evidence(txid, **_kwargs):
-            return {
-                "transaction_id": txid,
-                "confirmations": 1,
-                "block_hash": "c" * 64,
-                "block_time": 1,
-                "transaction_time": 1,
-            }
-
-        mock_transaction_evidence.side_effect = confirmed_transaction_evidence
-        MessageChannelPolicy.objects.create(
-            channel_key="tome0808_swapflow",
-            channel_name="TOME0808~DECPOKER",
-            network_mode="testnet",
-            version=5,
-            status="active",
-            owner_account=self.user,
-            manager_account=self.user,
-            allowed_stages=list(DEFAULT_ALLOWED_STAGES),
-            chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
-        )
-        pair = TradingPair.objects.create(
-            base_token="VISIBLEDEC",
-            quote_token="EVR",
-            network_mode="testnet",
-        )
-        OrderExecution.objects.create(
-            trading_pair=pair,
-            buyer=self.user,
-            seller=self.user,
-            price=Decimal("0.20"),
-            quantity=Decimal("2.00"),
-            tx_hash="a" * 64,
-        )
-        OrderExecution.objects.create(
-            trading_pair=pair,
-            buyer=self.user,
-            seller=self.user,
-            price=Decimal("0.40"),
-            quantity=Decimal("1.00"),
-            tx_hash="b" * 64,
-        )
-
-        valuation, policy = publish_dec_poker_market_valuation(operator, self.instance)
-
-        self.assertEqual(valuation.source_execution_count, 2)
-        self.assertEqual(valuation.price_evr_per_reward_asset, Decimal("0.26666667"))
-        self.assertEqual(policy.rtp_status, policy.RTP_STATUS_DISCLOSED)
-        self.assertEqual(policy.market_valuation_id, valuation.pk)
-        self.assertEqual(
-            policy.payout_table["rtp"]["valuation"]["valuation_hash"],
-            valuation.valuation_hash,
-        )
-        self.assertTrue(policy.authority_evidence["publication_event"]["txid"])
-        self.assertEqual(
-            valuation.authority_evidence["operation"]["operator_account_id"],
-            operator.pk,
-        )
-        self.assertEqual(
-            valuation.authority_evidence["operation"]["manager_account_id"],
-            manager.pk,
-        )
-        self.assertTrue(valuation.authority_evidence["operation"]["delegated_superuser"])
-        mock_broadcast.assert_called_once()
-        repeated_valuation, repeated_policy = publish_dec_poker_market_valuation(
-            operator,
-            self.instance,
-        )
-        self.assertEqual(repeated_valuation.pk, valuation.pk)
-        self.assertEqual(repeated_policy.pk, policy.pk)
-        self.assertEqual(self.instance.market_valuations.count(), 1)
-        mock_broadcast.assert_called_once()
-        self.assertEqual(mock_transaction_evidence.call_count, 4)
-
-    @patch("Listings.dec_service.record_market_stage_event")
-    @patch("Listings.views._fetch_user_token_balance", return_value=(Decimal("5"), ""))
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_open_valuation_bid_does_not_establish_rtp(
-        self,
-        mock_authority_evidence,
-        _mock_live_balance,
-        _mock_market_event,
-    ):
-        self._create_active_audit_authority()
-        mock_authority_evidence.return_value = self._authorized_authority_evidence()
-        create_dec_poker_valuation_bid(
-            self.user,
-            self.instance,
-            price_evr_per_reward_asset="0.20",
-            reward_asset_quantity="2.00",
-        )
-
-        with self.assertRaisesMessage(ValueError, "requires at least one recent"):
-            publish_dec_poker_market_valuation(self.user, self.instance)
-
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_market_valuation_rejects_a_noncanonical_execution_transaction_id(
-        self,
-        mock_authority_evidence,
-    ):
-        self._create_active_audit_authority()
-        mock_authority_evidence.return_value = self._authorized_authority_evidence()
-        pair = TradingPair.objects.create(
-            base_token="VISIBLEDEC",
-            quote_token="EVR",
-            network_mode="testnet",
-        )
-        OrderExecution.objects.create(
-            trading_pair=pair,
-            buyer=self.user,
-            seller=self.user,
-            price=Decimal("0.20"),
-            quantity=Decimal("1.00"),
-            tx_hash="unverified-database-value",
-        )
-
-        with self.assertRaisesMessage(ValueError, "requires at least one recent"):
-            publish_dec_poker_market_valuation(self.user, self.instance)
-
-    @patch("Listings.dec_service.get_transaction_evidence")
-    @patch("Listings.dec_service.get_restricted_asset_authority_evidence")
-    def test_market_valuation_requires_confirmed_transaction_evidence(
-        self,
-        mock_authority_evidence,
-        mock_transaction_evidence,
-    ):
-        self._create_active_audit_authority()
-        mock_authority_evidence.return_value = self._authorized_authority_evidence()
-        mock_transaction_evidence.side_effect = ValueError("Transaction has 0 confirmations")
-        pair = TradingPair.objects.create(
-            base_token="VISIBLEDEC",
-            quote_token="EVR",
-            network_mode="testnet",
-        )
-        OrderExecution.objects.create(
-            trading_pair=pair,
-            buyer=self.user,
-            seller=self.user,
-            price=Decimal("0.20"),
-            quantity=Decimal("1.00"),
-            tx_hash="a" * 64,
-        )
-
-        with self.assertRaisesMessage(ValueError, "independently verify a confirmed"):
-            publish_dec_poker_market_valuation(self.user, self.instance)
-
-    def test_failed_instance_is_retained_when_its_policy_is_immutable(self):
-        policy = ensure_dec_poker_payout_policy(self.instance)
-        self.instance.active_payout_policy = policy
-        self.instance.status = DecPokerGameInstance.STATUS_FAILED
-        self.instance.is_active = False
-        self.instance.save(update_fields=["active_payout_policy", "status", "is_active", "updated_at"])
-
-        with self.assertRaisesMessage(ValueError, "retained for audit"):
-            create_dec_poker_instance(self.user, {
-                "network_mode": "testnet",
-                "title": "Replacement Table",
-                "reward_asset_name": self.instance.reward_asset_name,
-                "reward_supply": "1000",
-                "reward_per_win": "10",
-                "entry_fee_evr": "0.5",
-                "reward_asset_units": "2",
-                "hand_cooldown_seconds": "300",
-            })
-
-        self.assertTrue(DecPokerGameInstance.objects.filter(pk=self.instance.pk).exists())
-
-    @patch("Listings.dec_hands._claim_dec_poker_hand_slot")
-    @patch("Listings.dec_hands._active_dec_policy", return_value=SimpleNamespace(id=7))
-    def test_settled_idempotency_key_returns_existing_hand_without_new_settlement(
-        self,
-        _mock_policy,
-        mock_claim_hand_slot,
-    ):
-        self._bind_hand_to_payout_policy("repeatable-hand")
-
-        result = deal_dec_poker_hand(
-            self.user,
-            self.instance,
-            wager_evr=Decimal("0.5"),
-            client_seed="client-seed",
-            idempotency_key="repeatable-hand",
-        )
-
-        self.assertEqual(result.pk, self.hand.pk)
-        mock_claim_hand_slot.assert_not_called()
 
     def test_verify_endpoint_returns_ledger_integrity(self):
         policy = self._bind_hand_to_payout_policy("verify-ledger-hand")
@@ -955,247 +450,6 @@ class DecPokerSettlementTests(TestCase):
         self.assertEqual(_normalize_network_mode("mainnet"), "mainnet")
         with self.assertRaisesRegex(ValueError, "Unknown Evrmore network"):
             _normalize_network_mode("regtest")
-
-    @patch("Listings.dec_service.RPC.listassetbalancesbyaddress")
-    def test_vault_reward_reserve_requires_the_main_reward_asset(self, mock_balances):
-        instance = SimpleNamespace(
-            reward_asset_name="DECWIN",
-            vault_profile=SimpleNamespace(address=SimpleNamespace(address="vault-address")),
-        )
-        mock_balances.return_value = {"DECWIN": Decimal("12")}
-
-        self.assertEqual(_require_vault_reward_reserve(instance, Decimal("10")), Decimal("12"))
-
-        mock_balances.return_value = {"DECWIN": Decimal("9")}
-        with self.assertRaisesRegex(ValueError, "DEC reward vault holds 9"):
-            _require_vault_reward_reserve(instance, Decimal("10"))
-
-    @patch("Listings.dec_service._require_vault_reward_reserve")
-    def test_insufficient_reward_reserve_pauses_an_active_instance(self, mock_reserve):
-        mock_reserve.side_effect = ValueError("DEC reward vault holds 0 DECNIGHT; at least 10 is required.")
-        instance = SimpleNamespace(
-            is_active=True,
-            status="active",
-            profile_tag_error="",
-            save=MagicMock(),
-        )
-
-        with self.assertRaisesRegex(ValueError, "This game was paused"):
-            _pause_instance_for_insufficient_reward_reserve(instance, Decimal("10"))
-
-        self.assertFalse(instance.is_active)
-        self.assertEqual(instance.status, "paused")
-        self.assertIn("DEC reward vault holds 0", instance.profile_tag_error)
-
-    def test_admin_cannot_activate_an_instance(self):
-        instance = SimpleNamespace(
-            is_active=False,
-            status="pending",
-            save=MagicMock(),
-        )
-
-        with self.assertRaisesRegex(ValueError, "verified provisioning"):
-            update_dec_instance_admin(instance, status="active")
-
-    def test_admin_can_configure_the_hand_buffer(self):
-        instance = SimpleNamespace(
-            hand_cooldown_seconds=300,
-            save=MagicMock(),
-        )
-
-        update_dec_instance_admin(instance, hand_cooldown_seconds="30")
-
-        self.assertEqual(instance.hand_cooldown_seconds, 30)
-        instance.save.assert_called_once_with(
-            update_fields=["updated_at", "hand_cooldown_seconds"]
-        )
-
-    @patch(
-        "Listings.dec_hands._pause_instance_for_insufficient_reward_reserve",
-        new=MagicMock(return_value=Decimal("1000")),
-    )
-    @patch("Listings.dec_hands.require_evr_with_fees", new=lambda *_args: None)
-    @patch("Listings.dec_hands._claim_dec_poker_hand_slot")
-    @patch("Listings.dec_hands._active_dec_policy")
-    def test_play_binds_a_legacy_instance_to_the_verified_v4_policy(
-        self,
-        mock_policy,
-        mock_claim_hand_slot,
-    ):
-        user = get_user_model().objects.create_user(
-            username="legacy-policy-player",
-            password="test-password",
-        )
-        wallet = UserWallet.objects.create(
-            user=user,
-            entropy="legacy-policy-entropy",
-            passphrase="",
-        )
-        address = WalletAddress.objects.create(
-            wallet=wallet,
-            network_mode="testnet",
-            address="mLegacyPolicyAddress",
-            wif="legacy-policy-wif",
-            account=0,
-            index=0,
-            is_change=False,
-        )
-        vault_profile = WalletProfile.objects.create(
-            wallet=wallet,
-            address=address,
-            network_mode="testnet",
-            name="Legacy Policy Vault",
-            is_main=True,
-        )
-        policy = MessageChannelPolicy.objects.create(
-            channel_key="tome0808_swapflow",
-            channel_name="TOME0808~SWAPFLOWV5",
-            network_mode="testnet",
-            version=5,
-            status="active",
-            owner_account=user,
-            manager_account=user,
-            allowed_stages=list(DEFAULT_ALLOWED_STAGES),
-            chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
-        )
-        instance = DecPokerGameInstance.objects.create(
-            creator=user,
-            manager_account=user,
-            network_mode="testnet",
-            title="Legacy Policy Table",
-            reward_asset_name="LEGACYV4",
-            reward_supply=Decimal("1000"),
-            entry_fee_evr=Decimal("0.5"),
-            reward_per_win=Decimal("10"),
-            system_fee_address=address.address,
-            vault_profile=vault_profile,
-            profile_tag_asset_name="LEGACYV4#ANT",
-            profile_tag_txid="legacy-tag-txid",
-            status=DecPokerGameInstance.STATUS_ACTIVE,
-            is_active=True,
-        )
-        mock_policy.return_value = policy
-        mock_claim_hand_slot.side_effect = ValueError("stop after policy binding")
-
-        with self.assertRaisesRegex(ValueError, "stop after policy binding"):
-            deal_dec_poker_hand(user, instance, Decimal("0.5"), "client-seed")
-
-        instance.refresh_from_db()
-        self.assertEqual(instance.channel_policy, policy)
-
-    @patch("Listings.dec_service.DecPokerGameInstance.objects")
-    def test_hand_buffer_blocks_a_second_table_hand(self, mock_instances):
-        locked_instance = SimpleNamespace(
-            is_active=True,
-            status="active",
-            profile_tag_asset_name="DECWIN#ANT",
-            profile_tag_txid="profile-tag-txid",
-            hand_cooldown_seconds=300,
-            hand_cooldown_until=timezone.now() + timedelta(seconds=300),
-            save=MagicMock(),
-        )
-        mock_instances.select_for_update.return_value.select_related.return_value.get.return_value = locked_instance
-
-        with self.assertRaisesRegex(ValueError, "channel-event reconciliation buffer"):
-            _claim_dec_poker_hand_slot(SimpleNamespace(pk=3))
-
-        locked_instance.save.assert_not_called()
-
-    @patch("Listings.dec_service.DecPokerGameInstance.objects")
-    def test_hand_buffer_reserves_the_next_table_hand(self, mock_instances):
-        locked_instance = SimpleNamespace(
-            is_active=True,
-            status="active",
-            profile_tag_asset_name="DECWIN#ANT",
-            profile_tag_txid="profile-tag-txid",
-            hand_cooldown_seconds=300,
-            hand_cooldown_until=timezone.now() - timedelta(seconds=1),
-            save=MagicMock(),
-        )
-        mock_instances.select_for_update.return_value.select_related.return_value.get.return_value = locked_instance
-        before_claim = timezone.now()
-
-        result = _claim_dec_poker_hand_slot(SimpleNamespace(pk=3))
-
-        self.assertIs(result, locked_instance)
-        self.assertGreaterEqual(
-            locked_instance.hand_cooldown_until,
-            before_claim + timedelta(seconds=300),
-        )
-        locked_instance.save.assert_called_once_with(
-            update_fields=["hand_cooldown_until", "updated_at"]
-        )
-
-    @patch("Listings.dec_service.RPC.getassetdata", return_value={})
-    @patch("Listings.dec_service._active_dec_policy", return_value=SimpleNamespace(id=7, channel_name="ROOT~DEC"))
-    def test_resume_waits_for_reward_asset_confirmation(self, mock_policy, mock_asset_data):
-        instance = SimpleNamespace(
-            is_active=False,
-            status="pending",
-            network_mode="testnet",
-            reward_issue_txid="issue-txid",
-            reward_asset_name="DECWIN",
-            profile_tag_error="",
-            save=MagicMock(),
-        )
-
-        result = resume_dec_poker_instance(instance)
-
-        self.assertIs(result, instance)
-        self.assertEqual(instance.status, "pending")
-        self.assertFalse(instance.is_active)
-        self.assertIn("Waiting for the reward main asset", instance.profile_tag_error)
-        mock_asset_data.assert_called_once_with("DECWIN")
-
-    @patch("Listings.dec_service.ensure_dec_poker_payout_policy")
-    @patch("Listings.dec_service.broadcast_dec_stage", return_value={"status": "broadcasted", "txid": "event-txid"})
-    @patch("Listings.dec_service._ensure_instance_fairness_material")
-    @patch("Listings.dec_service._require_vault_reward_reserve", return_value=Decimal("10000"))
-    @patch("Listings.dec_service._primary_address_and_wif")
-    @patch("Listings.dec_service.RPC.getassetdata", side_effect=[{"name": "DECWIN"}, {"name": "DECWIN#ANT"}])
-    @patch("Listings.dec_service._active_dec_policy", return_value=SimpleNamespace(id=7, channel_name="ROOT~DEC"))
-    def test_resume_activates_after_vault_funding_without_creator_reward_balance(
-        self,
-        mock_policy,
-        mock_asset_data,
-        mock_primary_address,
-        mock_reserve,
-        mock_fairness,
-        mock_stage,
-        mock_ensure_payout_policy,
-    ):
-        instance = SimpleNamespace(
-            id=7,
-            creator=SimpleNamespace(username="creator"),
-            is_active=False,
-            status="pending",
-            network_mode="testnet",
-            reward_issue_txid="issue-txid",
-            reward_asset_name="DECWIN",
-            reward_supply=Decimal("10000"),
-            reward_asset_units=2,
-            entry_fee_evr=Decimal("0.5"),
-            instance_fee_evr=Decimal("0.1"),
-            instance_fee_txid="fee-txid",
-            profile_tag_asset_name="DECWIN#ANT",
-            profile_tag_txid="tag-txid",
-            owner_transfer_txid="vault-funding-txid",
-            profile_tag_error="",
-            channel_policy=None,
-            save=MagicMock(),
-        )
-
-        result = resume_dec_poker_instance(instance)
-
-        self.assertIs(result, instance)
-        self.assertTrue(instance.is_active)
-        self.assertEqual(instance.status, "active")
-        self.assertEqual(instance.channel_policy, mock_policy.return_value)
-        mock_primary_address.assert_not_called()
-        mock_reserve.assert_called_once_with(instance, Decimal("10000"))
-        mock_fairness.assert_called_once_with(instance)
-        mock_ensure_payout_policy.assert_called_once_with(instance)
-        mock_stage.assert_called_once()
 
     @patch("Listings.dec_service.sign_and_broadcast_raw_transaction", return_value="message-txid")
     @patch(

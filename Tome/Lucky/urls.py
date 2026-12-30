@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, cashier, floor, manage, quib_link, trophy_pages
+from . import api, cashier, daily_pages, floor, manage, quib_link, trophy_pages
 
 urlpatterns = [
     path('manage/', manage.manage, name='lucky_manage'),
@@ -16,6 +16,13 @@ urlpatterns = [
     path('manage/machine/<int:machine_id>/pause/', manage.pause_machine, name='lucky_pause_machine'),
     path('manage/machine/<int:machine_id>/close/', manage.close_machine, name='lucky_close_machine'),
     path('manage/machine/<int:machine_id>/return/', manage.return_rest, name='lucky_return_rest'),
+    path('manage/<int:house_id>/daily/', daily_pages.manage_daily, name='lucky_manage_daily'),
+    path('manage/<int:house_id>/daily/add/', daily_pages.add_prize, name='lucky_daily_add'),
+    path('manage/<int:house_id>/daily/change/', daily_pages.change_prize, name='lucky_daily_change'),
+    path('manage/<int:house_id>/daily/remove/', daily_pages.remove_prize, name='lucky_daily_remove'),
+    path('manage/<int:house_id>/daily/fill/', daily_pages.fill, name='lucky_daily_fill'),
+    path('manage/<int:house_id>/daily/limits/', daily_pages.set_limits, name='lucky_daily_limits'),
+    path('manage/<int:house_id>/daily/open/', daily_pages.set_open, name='lucky_daily_open'),
     path('proof/<int:transfer_id>/', cashier.proof_page, name='lucky_proof'),
     path('round/<int:round_id>/', floor.round_page, name='lucky_round'),
     path('trophy/<int:trophy_id>/', trophy_pages.trophy_page, name='lucky_trophy'),
@@ -24,6 +31,10 @@ urlpatterns = [
     path('<int:house_id>/', floor.home, name='lucky'),
     path('<int:house_id>/play/<slug:slug>/', floor.game, name='lucky_game'),
     path('<int:house_id>/machine/<int:machine_id>/', floor.machine, name='lucky_machine'),
+    path('<int:house_id>/daily/', daily_pages.daily_page, name='lucky_daily'),
+    path('<int:house_id>/daily/spin/', daily_pages.spin, name='lucky_daily_spin'),
+    path('<int:house_id>/daily/collect/', daily_pages.collect, name='lucky_daily_collect'),
+    path('<int:house_id>/daily/reveal/', daily_pages.reveal, name='lucky_daily_reveal'),
     path('<int:house_id>/rounds/', floor.rounds, name='lucky_rounds'),
     path('<int:house_id>/cashier/', cashier.cashier, name='lucky_cashier'),
     path('<int:house_id>/cashier/buy/', cashier.buy, name='lucky_buy'),

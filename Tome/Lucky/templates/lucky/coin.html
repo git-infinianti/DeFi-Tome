@@ -57,10 +57,10 @@
         <h2>The slot machines and their pools</h2>
         <p>Each machine pays its prizes from a pool of its own.</p>
         <div class="lucky-table" role="region" aria-label="Pools of the slot machines" tabindex="0"><table>
-            <thead><tr><th scope="col">Machine</th><th scope="col" class="is-number">In its pool</th><th scope="col" class="is-number">At the start</th></tr></thead>
+            <thead><tr><th scope="col">Machine</th><th scope="col" class="is-number">In its pool</th></tr></thead>
             <tbody>{% for row in pools %}<tr>
                 <td><a href="{% url 'lucky_odds' house.pk %}#machine-{{ row.machine.pk }}">{{ row.machine.title }}</a>{% if row.machine.status == 'closed' %}<br><small>Closed until it's refilled</small>{% elif row.machine.status == 'paused' %}<br><small>Paused</small>{% endif %}</td>
-                <td class="is-number">{{ row.pool|amount }} {{ row.machine.coin_name }}</td><td class="is-number">{{ row.target|amount }}</td>
+                <td class="is-number">{{ row.pool|amount }} {{ row.machine.coin_name }}<br><small>{{ row.target|amount }} at the start</small></td>
             </tr>{% endfor %}</tbody>
         </table></div>
         <h3>How they are refilled</h3>

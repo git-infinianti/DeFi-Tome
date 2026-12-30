@@ -1,7 +1,5 @@
 """Settle what is still open in the casinos, and keep their slot machines filled."""
 import logging
-from importlib import import_module
-from importlib.util import find_spec
 
 from django.core.management.base import BaseCommand
 
@@ -62,9 +60,9 @@ class Command(BaseCommand):
 
     def daily(self):
         """What is not on a daily wheel any more goes back."""
-        if not find_spec('Lucky.daily'):
-            return
-        for pool, problem in import_module('Lucky.daily').run():
+        # Imported here, so that a problem with the wheel never stops the rest.
+        from Lucky import daily
+        for pool, problem in daily.run():
             if problem:
                 self.problems += 1
                 logger.warning('The prizes %s of the daily wheel: %s', pool, problem)

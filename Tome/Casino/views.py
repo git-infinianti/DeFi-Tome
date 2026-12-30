@@ -4,7 +4,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
-from .leaderboard import dealer_board, holdem_board
+from .leaderboard import casino_board, dealer_board, holdem_board
 from .limits import (
     BREAKS,
     format_evr,
@@ -15,7 +15,7 @@ from .limits import (
     set_hidden,
     take_break,
 )
-from .stats import dealer_stats, holdem_stats, recent_history
+from .stats import casino_stats, dealer_stats, holdem_stats, recent_history
 
 
 def _back_to_limits():
@@ -26,6 +26,7 @@ def _back_to_limits():
 @require_GET
 def stats(request):
     return render(request, 'casino/stats.html', {
+        'casino': casino_stats(request.user),
         'dealer': dealer_stats(request.user),
         'holdem': holdem_stats(request.user),
         'history': recent_history(request.user),
@@ -40,6 +41,7 @@ def leaderboard(request):
     period = 'all' if request.GET.get('period') == 'all' else 'week'
     return render(request, 'casino/leaderboard.html', {
         'period': period,
+        'casino': casino_board(period),
         'dealer': dealer_board(period),
         'holdem': holdem_board(period),
         'hidden': limits_for(request.user)['hidden'],

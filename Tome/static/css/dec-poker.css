@@ -161,17 +161,6 @@
     margin: 0.6rem 0 0;
 }
 
-.practice-badge {
-    justify-self: center;
-    align-self: center;
-    margin: 0;
-    padding: 0.25rem 0.9rem;
-    border: 1px dashed var(--felt-win);
-    border-radius: 999px;
-    color: var(--felt-win);
-    font-size: 0.9rem;
-}
-
 /* ---------- The choice ---------- */
 
 .choices {

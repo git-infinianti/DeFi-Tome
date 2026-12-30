@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}The daily wheel at {{ house.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-daily.css' %}"><script src="{% static 'js/lucky-daily.js' %}" defer></script>{% endblock %}
 {% block content %}
@@ -7,9 +7,21 @@
     <div class="page-head"><div>
         <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
         <h1>The daily wheel</h1>
-        <p class="lead">One spin a day for every player. It costs nothing, and the prizes are real.</p>
+        <p class="lead">One spin a day for every player. The spin costs nothing, and the prizes are real.</p>
     </div>{% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'lucky_manage_daily' house.pk %}">Set up the wheel</a></div>{% endif %}</div>
     {% include "lucky/_floor_bar.html" %}
+
+    <div id="quib">{% for one in claims %}
+    <section class="lucky-card is-gold daily-claim">
+        <img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ one.sprite }}.png" alt="" width="64" height="64">
+        <div>
+            <h2>You won a quib: {{ one.name }}</h2>
+            <p>Its level is certain. How it looks is drawn when you pay for it in {{ one.claim.garden.title }}. You have until {{ one.claim.expires_at|date:"F j, Y, H:i" }} UTC.</p>
+            <p><strong>You pay for the making:</strong> {{ quib_cost|amount }} {% evr %}, a small network fee, and {{ quib_reserve|amount }} {% evr %} set aside for the day it leaves. After that it needs care{% if one.has_upkeep %} and upkeep{% endif %} like any other quib, or it leaves for good.</p>
+            <p class="lucky-note">{% if one.ordinary == 100 %}An ordinary new quib costs the same and is always at least {{ one.name|lower }}, with a chance of a better one. So this prize is only worth it if you want exactly this level.{% else %}An ordinary new quib costs the same, and {{ one.ordinary }}% of them are at least this rare.{% endif %} You can only look after one quib at a time in a game. If you have one there, take it out to your wallet first.</p>
+            <form method="post" action="{% url 'lucky_daily_collect' house.pk %}" class="lucky-actions">{% csrf_token %}<input type="hidden" name="claim" value="{{ one.claim.pk }}"><button type="submit" class="btn-primary">See the full cost and collect it</button><a class="btn" href="{% url 'quibloom' one.claim.garden.pk %}">Go to {{ one.claim.garden.title }}</a></form>
+        </div>
+    </section>{% endfor %}</div>
 
     <div class="lucky-table-top">
         <section class="lucky-play" aria-label="The wheel" data-daily data-spin="{% url 'lucky_daily_spin' house.pk %}" data-seen="{{ seen }}" data-csrf="{{ csrf_token }}">
@@ -38,6 +50,8 @@
                     <tr><td><span class="daily-prize"><svg class="daily-swatch" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{ row.tone }}"/></svg><img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ row.place.sprite }}.png" alt="" width="32" height="32"><span>{{ row.words }}{% if row.place.is_single %}<small>Only one, so it leaves the wheel when it's won</small>{% endif %}</span></span></td><td>{% for part in row.odds %}<span>{{ part }}</span>{% endfor %}</td></tr>{% endfor %}
                 </tbody></table>
                 {% else %}<p>There is nothing on the wheel at the moment.</p>{% endif %}
+                {% if no_quibs %}<p class="daily-about">{{ no_quibs }}</p>
+                {% elif has_quibs %}<p class="daily-about"><strong>About the quibs:</strong> you win the level, not the making. To collect one, you pay {{ quib_cost|amount }} {% evr %}, a small network fee and {{ quib_reserve|amount }} {% evr %} set aside for the day it leaves, the same as for any new quib in {{ quib_garden.title }}. You have {{ claim_days }} days for that, and it's fine to leave it. {{ quibs_left }} can still be won today by all players together.</p>{% endif %}
             </section>
             <section class="lucky-card">
                 <h2>Who can spin</h2>
@@ -45,7 +59,7 @@
                     <li>Everyone who is 18 or older, once a day. A new day starts at 00:00 UTC<span data-your-time="{{ next|date:'c' }}"></span>.</li>
                     <li>Your account has to be {{ new_days }} days old, with a confirmed email address. That keeps one person from spinning with many accounts.</li>
                     <li>All players together have {{ wheel.spins_a_day|amount }} spins a day. {{ spins_left|amount }} {% if spins_left == 1 %}is{% else %}are{% endif %} left today.</li>
-                    <li>You don't have to buy or bet anything, before or after.</li>
+                    <li>You don't have to buy or bet anything to spin.</li>
                 </ul>
             </section>
         </div>

@@ -12,7 +12,7 @@
         <p class="lead">Nothing has moved yet.</p>
     </div></div>
     <section class="lucky-card is-gold">
-        <div class="lucky-machine-name"><span class="lucky-reels" aria-hidden="true">{% for sprite in quote.sprites %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="32" height="32">{% endfor %}</span><div><h2>{{ quote.machine.title }}</h2><p>{{ quote.game.name }}</p></div></div>
+        <div class="lucky-machine-name"><span class="lucky-reels" aria-hidden="true">{% for sprite in quote.sprites %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="32" height="32">{% endfor %}</span><div><h2>{{ quote.machine.title }}</h2>{% if quote.game.name != quote.machine.title %}<p>{{ quote.game.name }}</p>{% endif %}</div></div>
         <dl class="quib-facts">
             <div><dt>You put in</dt><dd>{{ quote.cost }}</dd></div>
             <div><dt>Bets</dt><dd>{{ quote.machine.terms.min_bet|amount }} to {{ quote.machine.terms.max_bet|amount }} {{ coin }}</dd></div>

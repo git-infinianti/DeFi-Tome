@@ -5,7 +5,7 @@
     {% include "lucky/_daily_wheel.html" with label="" %}
     <div>
         <h2 id="daily-card-title">The daily wheel</h2>
-        {% if today %}<p>{% if today.is_win %}You won {{ today.words }} today.{% else %}Nothing this time.{% endif %} {% include "lucky/_daily_next.html" %}</p>
+        {% if today %}<p>{% if today.is_win %}You won {{ today.words }} today.{% if today.is_quib %} You find it on the page of the wheel.{% endif %}{% else %}Nothing this time.{% endif %} {% include "lucky/_daily_next.html" %}</p>
         {% elif closed %}<p>{{ closed }}</p>
         {% elif obstacle %}<p>One spin a day for every player, at no cost, with real prizes. {{ obstacle.text }}</p>
         {% else %}<p>One spin a day for every player, at no cost, with real prizes. You haven't had yours today.</p>{% endif %}

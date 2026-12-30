@@ -1,8 +1,7 @@
-/* The dealer game, for real tables and the practice table: the prize preview and the clocks. */
+/* An open hand of the ended dealer game: its prizes and the clock. */
 (function () {
     "use strict";
     const game = document.currentScript.dataset;
-    const betInput = document.getElementById("bet-amount");
     const DECIMALS = 8;
 
     // Prizes are worked out in whole numbers, so they round down exactly as the server does.
@@ -21,7 +20,7 @@
 
     function showPrizes() {
         const minimum = toWhole(game.minimum, DECIMALS);
-        const bet = toWhole(game.bet || (betInput ? betInput.value : game.minimum), DECIMALS);
+        const bet = toWhole(game.bet || game.minimum, DECIMALS);
         const allowed = bet !== null && bet >= minimum && bet <= toWhole(game.maximum, DECIMALS);
         const units = Number(game.units);
         document.querySelectorAll("[data-prize-multiple]").forEach((cell) => {
@@ -50,24 +49,6 @@
     }
 
     showPrizes();
-    if (betInput) betInput.addEventListener("input", showPrizes);
-
-    const form = document.getElementById("bet-form");
-    const button = document.getElementById("deal-button");
-    const wait = document.getElementById("bet-wait");
-    if (wait && button.disabled) {
-        const label = document.getElementById("bet-wait-seconds");
-        countDown(Number(button.dataset.wait), (left) => { label.textContent = left; }, () => {
-            button.disabled = false;
-            wait.hidden = true;
-        });
-    }
-    if (form) {
-        form.addEventListener("submit", () => {
-            button.disabled = true;
-            button.textContent = "Dealing…";
-        });
-    }
 
     const clock = document.getElementById("choice-clock");
     if (clock) {

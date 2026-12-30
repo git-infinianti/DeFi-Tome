@@ -10,7 +10,6 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from API.channel_console_lib import build_console_metadata, validate_console_metadata
-from Listings.dec_service import _build_reward_metadata
 from Listings.models import NFT
 from Listings.metadata import build_unique_metadata_payload, validate_unique_asset_metadata
 from Media.asset_metadata import SPEC_FIELDS, build_asset_metadata, extract_ipfs_cid, read_asset_metadata
@@ -125,11 +124,6 @@ class CreatedMetadataTests(SimpleTestCase):
         normalized, _version = validate_unique_asset_metadata('ART#001', payload, source_cid='QmMeta')
         self.assertEqual(normalized['image'], 'ipfs://QmImage/a.png')
         self.assertEqual(normalized['raw'], payload)
-
-    def test_reward_token_follows_the_spec(self):
-        payload = _build_reward_metadata('Friday Poker', 'FRIDAY', 'testnet')
-        self.assert_follows_spec(payload, 'FRIDAY')
-        self.assertEqual(payload['schema'], 'defitome.dec-reward-token')
 
     def test_channel_asset_follows_the_spec(self):
         payload = build_console_metadata('ROOT~OPS', 'root_ops', 'ROOT~OPS', {

@@ -11,7 +11,7 @@
     <div class="page-head">
         <div class="lucky-machine-name">
             <span class="lucky-reels" aria-hidden="true">{% for sprite in sprites %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="32" height="32">{% endfor %}</span>
-            <div><h1>{{ machine.title }}</h1><p class="lead">{{ game.name }}. Pays {{ prize }}. <span class="lucky-state{% if is_open %} is-open{% elif machine.ran_empty %} is-empty{% endif %}">{{ status }}</span></p></div>
+            <div><h1>{{ machine.title }}</h1><p class="lead">{% if game.name != machine.title %}{{ game.name }}. {% endif %}Pays {{ prize }}. <span class="lucky-state{% if is_open %} is-open{% elif machine.ran_empty %} is-empty{% endif %}">{{ status }}</span></p></div>
         </div>
         <div class="page-actions">
             {% if machine.status == 'open' or machine.status == 'paused' %}<form method="post" action="{% url 'lucky_pause_machine' machine.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if is_open %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if is_open %}Pause{% else %}Open it again{% endif %}</button></form>{% endif %}
@@ -41,10 +41,10 @@
                 <div><dt>For sale to players</dt><dd>{{ for_sale|amount }} {{ prize }}</dd></div>
                 {% endif %}
             </dl>
-            {% endif %}
             {% if machine.pays_chips %}<p class="lucky-note">Bets go into the pool. What is above one and a half times the target goes to the bank, and the bank helps when the pool runs low.</p>
             {% elif is_traded %}<p class="lucky-note">Bets are traded for {{ prize }} in the swap pool of this site while the pool is below its target. {{ machine.owner }} opened this machine and pays the network fees of these trades.</p>
             {% else %}<p class="lucky-note">Nobody trades {{ prize }} for {{ coin }} on this site yet. So the machine sells up to half of its pool to players, and buys {{ prize }} back with the chips that were bet. Coins for sale pay no prizes until the pool runs low. If a swap pool opens, {{ machine.owner }}, who opened this machine, pays the network fees of its trades.</p>{% endif %}
+            {% endif %}
         </section>
 
         <div>

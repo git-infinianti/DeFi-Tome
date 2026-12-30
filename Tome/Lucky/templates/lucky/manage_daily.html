@@ -24,7 +24,7 @@
                 <li>
                     <form method="post" action="{% url 'lucky_daily_change' house.pk %}">
                         {% csrf_token %}<input type="hidden" name="place" value="{{ row.place.id }}">
-                        <p class="daily-prize">{% if row.tone %}<svg class="daily-swatch" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{ row.tone }}"/></svg>{% endif %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ row.place.sprite }}.png" alt="" width="32" height="32"><span><strong>{{ row.words }}</strong><small>{% if row.place.waits %}On its way. Players don't see it yet.{% else %}{{ row.odds }}{% endif %}</small></span></p>
+                        <p class="daily-prize">{% if row.tone %}<svg class="daily-swatch" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{ row.tone }}"/></svg>{% endif %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ row.place.sprite }}.png" alt="" width="32" height="32"><span><strong>{{ row.words }}</strong><small>{% if row.place.waits %}On its way. Players don't see it yet.{% elif row.is_off %}Off right now. {{ no_quibs }}{% else %}{{ row.odds }}{% endif %}</small></span></p>
                         {% if not row.is_fixed %}<label>{{ row.place.coin_name }}<input type="text" name="amount" inputmode="decimal" autocomplete="off" value="{{ row.amount }}" required></label>{% endif %}
                         <label>Weight<input type="text" name="weight" inputmode="numeric" autocomplete="off" value="{{ row.place.weight }}" required></label>
                         <button type="submit" class="btn-secondary">Save</button>
@@ -45,6 +45,7 @@
                 <select name="coin">
                     <option value="{{ house.coin }}" data-kind="chips">{{ house.coin_name }}, the chips of this casino</option>
                     <option value="nothing" data-kind="nothing">Nothing</option>
+                    <optgroup label="Quibs">{% for value, name in levels %}<option value="{{ value }}" data-kind="quib">{{ name }}</option>{% endfor %}</optgroup>
                     {% if coins %}<optgroup label="Coins in your wallet">{% for name, held in coins %}<option value="{{ name }}" data-kind="coin">{{ name }}, you have {{ held|amount }}</option>{% endfor %}</optgroup>{% endif %}
                     {% if collectibles %}<optgroup label="Collectibles in your wallet">{% for name, held in collectibles %}<option value="{{ name }}" data-kind="single">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
                 </select></label>
@@ -52,6 +53,7 @@
             <label data-for="coin">How much to put in from your wallet<input type="text" name="pool" inputmode="decimal" autocomplete="off"><small>As much as you want to give away in all. Leave it empty if the wheel already has some.</small></label>
             <label>Weight<input type="text" name="weight" inputmode="numeric" autocomplete="off" value="10" required></label>
             <p class="lucky-note" data-for="chips">Chips come from the bank when somebody wins them.</p>
+            <p class="lucky-note" data-for="quib">The winner gets this level for certain and pays the making of the quib, as for any new one.</p>
             <p class="lucky-note" data-for="coin single">It goes from your wallet to the casino now, and you pay a small network fee.</p>
             <button type="submit" class="btn-primary">Add it</button>
         </form>
@@ -73,6 +75,7 @@
         <dl class="lucky-facts">
             <div><dt>Spins today</dt><dd>{{ spins_today|amount }} of {{ wheel.spins_a_day|amount }}</dd></div>
             <div><dt>{{ coin }} won today</dt><dd>{{ given_today|amount }} of {{ chips_a_day|amount }}</dd></div>
+            <div><dt>Quibs won today</dt><dd>{{ quibs_today }} of {{ wheel.quibs_a_day }}</dd></div>
             <div><dt>One spin gives on average</dt><dd>{{ costs.average|amount }} {{ coin }}</dd></div>
             <div><dt>A full day gives on average</dt><dd>{{ costs.day|amount }} {{ coin }}</dd></div>
         </dl>
@@ -80,6 +83,8 @@
             {% csrf_token %}
             <label>Most {{ coin }} given away in a day<input type="text" name="chips" inputmode="decimal" autocomplete="off" value="{{ chips_a_day }}"></label>
             <label>Most spins in a day, all players together<input type="text" name="spins" inputmode="numeric" autocomplete="off" value="{{ wheel.spins_a_day }}" required></label>
+            <label>Most quibs won in a day<input type="text" name="quibs" inputmode="numeric" autocomplete="off" value="{{ wheel.quibs_a_day }}"><small>0 takes all quibs off the wheel. The odds that players see follow.</small></label>
+            <label>Quibloom game for the quibs<select name="garden"><option value="">{% if own_garden %}{{ own_garden.title }}, the game of this casino{% else %}None, so no quibs can be won{% endif %}</option>{% for one in gardens %}{% if one != own_garden %}<option value="{{ one.pk }}"{% if one.pk == wheel.garden_id %} selected{% endif %}>{{ one.title }}</option>{% endif %}{% endfor %}</select>{% if own_garden %}<small>Another one is only used while {{ own_garden.title }} isn't open.</small>{% endif %}</label>
             <button type="submit" class="btn-secondary">Save the limits</button>
         </form>
         <p class="lucky-note">Players need an account that is {{ new_days }} days old and a confirmed email address. Somebody with many accounts can still get past that, so these limits are what the wheel can cost you in a day at most, besides the coins and collectibles that you put on it.</p>

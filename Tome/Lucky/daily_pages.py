@@ -14,18 +14,23 @@ from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
 from Practice.actions import refresh_actions
-from Practice.chain import EVR, PracticeError, call, to_amount, user_addresses
+from Practice.chain import EVR, ISSUE_COSTS, PracticeError, call, to_amount, user_addresses
 from Practice.models import ChainAction
 from Practice.page import announce, attempt, practice_view
+from Quibloom import game, quibs, upkeep
+from Quibloom.models import Garden
+from Quibloom.rules import RARITIES
 from User.password_check import password_required
 
 from . import bank, daily, play
 from .api import json_object
 from .floor import _bar, _seat
-from .models import DailyWheel, House
+from .models import DailyWheel, House, QuibClaim
 from .proof import coins, plain
 
 SPINS_SHOWN = 10
+QUIB_COST = to_amount(ISSUE_COSTS['unique'][1])
+QUIB_CHOICE = 'quib:'
 
 
 def _house(house_id):
@@ -37,6 +42,8 @@ def _house(house_id):
 # One colour for each place, dark enough for the sprites and all different. What there is only one of is gold.
 TONES = ('#3f4f7d', '#a4447a', '#1f6f73', '#6b4bb3', '#8c4a2f', '#2c6aa0', '#2f6b3f', '#7d2f4f', '#177a8c', '#6d6420', '#4a4a9f')
 NOTHING_TONE, SINGLE_TONE = '#2a2147', '#ffd36b'
+# Quibs, from common to ultra rare.
+QUIB_TONES = ('#55705a', '#2f7d5b', '#2f6fb0', '#8a4bc4', '#c2418a')
 RADIUS = 96
 # A place that is wider than this part of the wheel is cut into pieces, which lie apart. Together they are as wide as it is likely.
 WIDEST = 1 / 7
@@ -45,7 +52,7 @@ WIDEST = 1 / 7
 def tones(places):
     """The colour of each place."""
     left = iter(TONES)
-    return [NOTHING_TONE if not one['coin'] else SINGLE_TONE if one['is_single'] else next(left, TONES[-1]) for one in places]
+    return [QUIB_TONES[one['level']] if daily.is_quib(one) else NOTHING_TONE if not one['coin'] else SINGLE_TONE if one['is_single'] else next(left, TONES[-1]) for one in places]
 
 
 def drawing(places):
@@ -86,12 +93,12 @@ def _on_it(one, start, end):
 
 
 def _table(places):
-    """What can be won and how likely it is, the best chance first."""
+    """What can be won and how likely it is, the quibs first, and then the best chance."""
     rows = [
         {'words': daily.prize_words(one), 'odds': words.split(', ', 1), 'tone': tone, 'share': share, 'place': one}
         for (one, share, words), tone in zip(daily.odds(places), tones(places), strict=True)
     ] if places else []
-    return sorted(rows, key=lambda row: (not row['place']['coin'], -row['share']))
+    return sorted(rows, key=lambda row: (not daily.is_quib(row['place']), not row['place']['coin'], -row['share']))
 
 
 # ---------- For players ----------
@@ -101,7 +108,7 @@ def result(one):
     place = one.places[one.place]
     is_chips = one.coin == one.seat.house.coin
     return {
-        'spin': one, 'sprite': place['sprite'], 'words': daily.prize_words(place), 'is_win': bool(one.coin), 'is_single': place['is_single'],
+        'spin': one, 'sprite': place['sprite'], 'words': daily.prize_words(place), 'is_win': bool(one.coin) or daily.is_quib(place), 'is_quib': daily.is_quib(place), 'is_single': place['is_single'],
         'is_chips': is_chips,
     }
 
@@ -114,7 +121,7 @@ def standing(house, user, back):
     day, spun = daily.today(), daily.spin_today(house, user)
     return {
         'house': house, 'wheel': wheel, 'today': result(spun) if spun else None, 'next': daily.start_of(day + 1),
-        'closed': '' if spun else daily.why_closed(house, wheel, day), 'obstacle': None if spun else daily.why_not_you(user, back),
+        'closed': '' if spun else daily.why_closed(house, wheel, day, user), 'obstacle': None if spun else daily.why_not_you(user, back),
     }
 
 
@@ -134,7 +141,7 @@ def daily_page(request, house_id):
         messages.info(request, 'There is no daily wheel here right now.')
         return redirect('lucky', house.pk)
     # The fingerprint of the secret has to be seen before the word is chosen, so everyone who can spin gets a seat.
-    seat, places = play.seat_of(house, request.user) if request.user.is_authenticated else None, daily.shown(stands['wheel'])
+    seat, places = play.seat_of(house, request.user) if request.user.is_authenticated else None, daily.shown(stands['wheel'], request.user)
     book = play.open_book(seat) if seat else None
     past = list(seat.daily_spins.select_related('book', 'seat__house')[:SPINS_SHOWN]) if seat else []
     return render(request, 'lucky/daily.html', {
@@ -142,8 +149,22 @@ def daily_page(request, house_id):
         'can_spin': not (stands['today'] or stands['closed'] or stands['obstacle']), 'book': book, 'can_manage': can_manage,
         'past': [{**result(one), 'day': daily.start_of(one.day), 'is_right': daily.is_right(one), 'rows': _spin_rows(one)} for one in past],
         'can_reveal': bool(book and any(one.book_id == book.pk for one in past)), 'spins_left': _spins_left(stands['wheel']),
-        'new_days': daily.NEW_FOR.days,
+        'new_days': daily.NEW_FOR.days, 'claims': [_claim(one) for one in daily.open_claims(request.user).filter(house=house)], **_quib_terms(stands['wheel'], request.user),
     })
+
+
+def _claim(one):
+    return {'claim': one, 'name': daily.quib_name(one.level), 'ordinary': daily.ordinary_chance(one), 'sprite': daily.QUIB_SPRITES[one.level],
+            'has_upkeep': bool(upkeep.offered(one.garden.rules))}
+
+
+def _quib_terms(wheel, user=None):
+    """What has to be known about quibs before spinning, and why there are none if so."""
+    has_places = any(daily.is_quib(one) for one in wheel.places)
+    return {
+        'has_quibs': has_places, 'no_quibs': has_places and daily.why_no_quibs(wheel, user), 'quib_garden': daily.garden_of(wheel),
+        'quib_cost': QUIB_COST, 'quib_reserve': quibs.BURN_RESERVE, 'claim_days': daily.CLAIM_DAYS, 'quibs_left': daily.quibs_left(wheel, daily.today()),
+    }
 
 
 def _spins_left(wheel):
@@ -170,7 +191,7 @@ def spin(request, house_id):
     except play.LuckyError as exc:
         return JsonResponse({'ok': False, 'problem': str(exc)})
     seat = _seat(house, request.user)
-    context = {'today': result(one), 'next': daily.start_of(one.day + 1), 'house': house, 'is_new': True}
+    context = {'today': result(one), 'next': daily.start_of(one.day + 1), 'house': house, 'quib_cost': QUIB_COST, 'claim_days': daily.CLAIM_DAYS}
     return JsonResponse({
         'ok': True, 'problem': '', 'place': one.place, 'balance': _bar(house, seat)['balance'],
         'html': render_to_string('lucky/_daily_result.html', context, request),
@@ -193,6 +214,22 @@ def reveal(request, house_id):
     else:
         messages.success(request, 'Here are the secrets of your spins so far, and each one was checked. From now on there is a new secret.')
     return redirect(f'{reverse("lucky_daily", args=[house.pk])}#checks')
+
+
+@login_required
+@require_POST
+@never_cache
+@practice_view
+def collect(request, house_id):
+    """Put a quib that was won on offer to its player, and go to where they see all costs and pay for it."""
+    house, text = _house(house_id), request.POST.get('claim', '')
+    claim = get_object_or_404(QuibClaim, pk=int(text) if text.isdecimal() and len(text) < 15 else 0, user=request.user, house=house)
+    try:
+        quib = attempt(request, daily.prepare, house, request.user, claim)
+    except game.GameError as exc:
+        messages.error(request, str(exc))
+        quib = None
+    return redirect('quibloom_new', quib.garden_id) if quib else redirect(f'{reverse("lucky_daily", args=[house.pk])}#quib')
 
 
 # ---------- For admins ----------
@@ -244,14 +281,17 @@ def manage_daily(request, house_id):
     return render(request, 'lucky/manage_daily.html', {
         **_bar(house, None), 'wheel': wheel, 'pieces': drawing(places), 'closed': daily.why_closed(house, wheel, daily.today()) if wheel.is_open else '',
         'rows': [{'place': one, 'words': daily.prize_words(one), 'amount': plain(coins(one['sats'])), 'odds': words.get(one['id'], ('', ''))[0],
-                  'tone': words.get(one['id'], ('', ''))[1], 'is_fixed': not one['coin'] or one['is_single']} for one in wheel.places],
+                  'tone': words.get(one['id'], ('', ''))[1], 'is_fixed': not one['coin'] or one['is_single'],
+                  'is_off': not one['waits'] and one['id'] not in words} for one in wheel.places],
         'pools': [{'pool': pool, 'held': coins(pool.pool_sats), 'is_mine': pool.owner_id == request.user.pk, 'is_used': pool.coin in used,
                    'is_coming': daily.in_transit(pool)} for pool in pools.values() if pool.pool_sats or pool.coin in used],
         'coins': [(name, amount) for name, amount in wallet[0] if name != house.coin], 'collectibles': wallet[1], 'problem': problem,
         'has_room': len(wheel.places) < daily.MOST_PLACES, 'most_places': daily.MOST_PLACES, 'most_weight': daily.MOST_WEIGHT,
         'chips_a_day': plain(coins(wheel.chips_a_day_sats)), 'spins_today': daily.spins_on(wheel, daily.today()).count(),
         'given_today': coins(wheel.chips_a_day_sats - daily.chips_left(house, wheel, daily.today())), 'costs': daily.costs(house, wheel),
-        'new_days': daily.NEW_FOR.days, 'sends_email': daily.sends_email(),
+        'new_days': daily.NEW_FOR.days, **_quib_terms(wheel), 'levels': [(f'{QUIB_CHOICE}{level}', daily.quib_name(level)) for level in range(len(RARITIES))],
+        'gardens': Garden.objects.here().filter(status=Garden.STATUS_OPEN), 'own_garden': house.garden, 'quibs_today': wheel.quibs_a_day - daily.quibs_left(wheel, daily.today()),
+        'sends_email': daily.sends_email(),
         'open_actions': ChainAction.objects.here().filter(user=request.user, status__in=ChainAction.OPEN_STATUSES),
     })
 
@@ -267,7 +307,8 @@ def _place_id(request):
 
 def _from_wallet(request):
     house = _house(request.resolver_match.kwargs['house_id'])
-    return request.POST.get('coin', '') not in ('', 'nothing', house.coin)
+    coin = request.POST.get('coin', '')
+    return coin not in ('', 'nothing', house.coin) and not coin.startswith(QUIB_CHOICE)
 
 
 def _admin_post(view):
@@ -279,9 +320,10 @@ def _admin_post(view):
 @practice_view
 def add_prize(request, house_id):
     house, coin = _house(house_id), request.POST.get('coin', '')
-    if coin == 'nothing':
-        if attempt(request, lambda: daily.add_nothing(house, request.POST.get('weight')) or True):
-            messages.success(request, 'The wheel has a new place where nothing is won.')
+    if coin == 'nothing' or coin.startswith(QUIB_CHOICE):
+        level = None if coin == 'nothing' else int(coin[-1]) if coin[len(QUIB_CHOICE):].isdecimal() and len(coin) == len(QUIB_CHOICE) + 1 else -1
+        if attempt(request, lambda: daily.add_without_coin(house, request.POST.get('weight'), level) or True):
+            messages.success(request, 'The wheel has a new place where nothing is won.' if level is None else 'The quib is on the wheel.')
         return _back(house)
 
     def add():
@@ -330,7 +372,9 @@ def fill(request, house_id):
 @_admin_post
 def set_limits(request, house_id):
     house = _house(house_id)
-    if attempt(request, lambda: daily.set_limits(house, request.POST.get('chips'), request.POST.get('spins')) or True):
+    chosen = request.POST.get('garden', '')
+    garden = get_object_or_404(Garden.objects.here(), pk=int(chosen)) if chosen.isdecimal() and len(chosen) < 9 else None
+    if attempt(request, lambda: daily.set_limits(house, *(request.POST.get(name) for name in ('chips', 'spins', 'quibs')), garden) or True):
         messages.success(request, 'The limits are saved.')
     return _back(house)
 

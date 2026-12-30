@@ -203,6 +203,8 @@ class Transfer(models.Model):
     seat = models.ForeignKey(Seat, on_delete=models.PROTECT, null=True, blank=True, related_name='transfers')
     # Only for what goes in and out of a slot machine.
     machine = models.ForeignKey(Machine, on_delete=models.PROTECT, null=True, blank=True, related_name='transfers')
+    # Only for prizes that go on and off the daily wheel.
+    daily_pool = models.ForeignKey('DailyPool', on_delete=models.PROTECT, null=True, blank=True, related_name='transfers')
     kind = models.CharField(max_length=8, choices=KIND_CHOICES)
     coin = models.CharField(max_length=32)
     amount = models.DecimalField(max_digits=20, decimal_places=8)
@@ -364,3 +366,98 @@ class QuibGift(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('quib', 'kind', 'day'), name='lucky_one_gift_a_day')]
+
+
+class DailyWheel(models.Model):
+    """The wheel that every player can spin once a day, at no cost. Whether it can pay what is on it is worked out when somebody looks (daily.py)."""
+
+    house = models.OneToOneField(House, on_delete=models.PROTECT, related_name='daily_wheel')
+    # What the admins want. It also closes by itself while it can't pay every prize on it.
+    is_open = models.BooleanField(default=False)
+    # [{'id', 'coin', 'coin_name', 'sats', 'weight', 'sprite', 'is_single', 'waits', 'level'}]. coin is '' where nothing is won, or a quib.
+    # level: of that quib, from 0 to 4, and otherwise None.
+    # is_single: one of a kind, so it leaves the wheel with whoever wins it. waits: its coins are not here yet, so nobody sees it.
+    places = models.JSONField(default=list)
+    # The most chips that it gives away in a day, and the most spins of all players together.
+    chips_a_day_sats = models.BigIntegerField(default=0)
+    spins_a_day = models.PositiveIntegerField(default=200)
+    quibs_a_day = models.PositiveIntegerField(default=3)
+    # The Quibloom game whose quibs can be won while the one of the casino isn't open, or where it has none.
+    garden = models.ForeignKey('Quibloom.Garden', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'DailyWheel(house_id={self.house_id})'
+
+
+class DailyPool(models.Model):
+    """What a daily wheel has to give away of one coin other than the chips."""
+
+    wheel = models.ForeignKey(DailyWheel, on_delete=models.PROTECT, related_name='pools')
+    coin = models.CharField(max_length=32)
+    coin_name = models.CharField(max_length=32)
+    units = models.PositiveSmallIntegerField()
+    is_single = models.BooleanField(default=False)
+    pool_sats = models.BigIntegerField(default=0)
+    # Whose wallet filled it and gets back what is left.
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('coin',)
+        constraints = [
+            models.UniqueConstraint(fields=('wheel', 'coin'), name='lucky_one_daily_pool_per_coin'),
+            models.CheckConstraint(condition=models.Q(pool_sats__gte=0), name='lucky_daily_pool_not_below_zero'),
+        ]
+
+    def __str__(self):
+        return f'DailyPool({self.coin})'
+
+
+class DailySpin(models.Model):
+    """One spin of a daily wheel, with the places as they were, so that it can be checked once the book is shown."""
+
+    wheel = models.ForeignKey(DailyWheel, on_delete=models.PROTECT, related_name='spins')
+    seat = models.ForeignKey(Seat, on_delete=models.PROTECT, related_name='daily_spins')
+    book = models.ForeignKey(Book, on_delete=models.PROTECT, related_name='daily_spins')
+    # Days since 1970, UTC.
+    day = models.PositiveIntegerField()
+    places = models.JSONField()
+    # The index of the one where it stopped.
+    place = models.PositiveSmallIntegerField()
+    # What was won. Empty and 0 for nothing.
+    coin = models.CharField(max_length=32, blank=True)
+    coin_name = models.CharField(max_length=32, blank=True)
+    amount_sats = models.BigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-id',)
+        constraints = [models.UniqueConstraint(fields=('seat', 'day'), name='lucky_one_daily_spin')]
+        indexes = [models.Index(fields=('wheel', 'day'), name='lucky_daily_spins_of_a_day')]
+
+
+class QuibClaim(models.Model):
+    """A quib of a level that somebody won on a daily wheel, and pays for themselves when they collect it.
+
+    It has no status of its own. Its quib says it: without one, or while that is only on offer, the claim is open, until it runs out.
+    So a payment that fails gives the claim back by itself, and one quib can never be collected twice.
+    """
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='quib_claims')
+    house = models.ForeignKey(House, on_delete=models.PROTECT, related_name='quib_claims')
+    garden = models.ForeignKey('Quibloom.Garden', on_delete=models.PROTECT, related_name='claims')
+    level = models.PositiveSmallIntegerField()
+    spin = models.OneToOneField(DailySpin, on_delete=models.PROTECT, related_name='claim')
+    # Empty again when that quib makes room for another before it was paid for.
+    quib = models.OneToOneField('Quibloom.Quib', on_delete=models.SET_NULL, null=True, blank=True, related_name='claim')
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('id',)
+        constraints = [models.CheckConstraint(condition=models.Q(level__lte=4), name='lucky_claim_has_a_level')]
+
+    def __str__(self):
+        return f'QuibClaim {self.pk}'

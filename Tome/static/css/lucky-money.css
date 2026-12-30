@@ -95,6 +95,8 @@
 .money-odds .lucky-table { width: fit-content; min-width: min(100%, 420px); }
 .money-odds details h3 { font-size: 1rem; }
 
+.money-when { white-space: nowrap; }
+
 /* ---------- Proofs ---------- */
 
 .money-verdict { border-top: 4px solid var(--lucky-tide); }
@@ -112,6 +114,8 @@
 }
 
 @media (max-width: 600px) {
+    .money .lucky-table { font-size: 0.93rem; }
+    .money .lucky-table :is(th, td) { padding: 0.55rem 0.6rem; }
     .money-line > button { flex: 1 1 100%; }
     .money-line > button[data-fill] { flex: 0 0 auto; }
     .money-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

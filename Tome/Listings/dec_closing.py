@@ -6,8 +6,9 @@ and everything that no player can still win goes to the admin who made the table
 """
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 
+from API.models import MessageChannelPolicy
 from Practice.actions import perform
 from Practice.chain import (
     EVR,
@@ -21,6 +22,7 @@ from Practice.chain import (
 )
 from Practice.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
+from Wallet.models import WalletProfile
 from Wallet.rpc import _resolve_fee_satoshis
 
 from .dec_hands import reserved_rewards
@@ -41,12 +43,15 @@ def owed_prizes(instance):
 
 
 def _has_own_vault(instance):
-    """Whether all EVR at the vault's address came from this table's bets."""
+    """Whether all EVR at the vault's address came from this table's bets, and none of it is the site's own."""
     record = instance.vault_profile.address
-    is_main_address = record.account == 0 and record.index == 0
-    return not is_main_address and not DecPokerGameInstance.objects.filter(
-        vault_profile__address=record,
-    ).exclude(pk=instance.pk).exists()
+    if WalletProfile.objects.filter(address=record, is_main=True).exists():
+        return False
+    # The first address of a wallet also signs what its owner publishes, and may hold EVR for that.
+    owner = record.wallet.user_id
+    if record.index == 0 and MessageChannelPolicy.objects.filter(Q(owner_account=owner) | Q(manager_account=owner)).exists():
+        return False
+    return not DecPokerGameInstance.objects.filter(vault_profile__address=record).exclude(pk=instance.pk).exists()
 
 
 def leftovers(instance):

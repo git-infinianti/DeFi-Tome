@@ -700,29 +700,41 @@ def scenario_own_fees(world):
         world.buyer = buyer
 
 
-def scenario_dealer_fees(world):
-    """A dealer game from creation to a prize, with every fee of a hand paid by the player"""
-    from django.utils import timezone
-    from Listings import dec_hands, dec_rules, dec_service
-    from Listings.models import DecPokerGameInstance, DecPokerHand
+def dealer_table(world):
+    """A funded table of the retired dealer game, as an admin left it when the game ended."""
+    from Listings.dec_service import _active_dec_policy
+    from Listings.models import DecPokerGameInstance
+    from Practice.chain import new_vault
+    from Wallet.models import AssetCreationRequest, WalletProfile
 
-    instance = dec_service.create_dec_poker_instance(world.operator.user, {
-        'network_mode': MODE, 'title': 'Fees', 'reward_asset_name': 'E2EPRIZE',
-    })
-    for _ in range(6):
-        world.mine()
-        instance = dec_service.resume_dec_poker_instance(instance)
-        if instance.is_active:
-            break
-    check(instance.is_active, f'the table did not open: {instance.profile_tag_error}')
+    record = new_vault()
+    world.issue(AssetCreationRequest.KIND_MAIN, 'E2EPRIZE', quantity='10000', units=2, reissuable=False)
+    world.send_asset(world.operator, SimpleNamespace(address=record.address), 'E2EPRIZE', 10000)
     world.mine()
+    return DecPokerGameInstance.objects.create(
+        creator=world.operator.user, manager_account=record.wallet.user, network_mode=MODE, title='Fees',
+        reward_asset_name='E2EPRIZE', reward_asset_units=2, reward_supply=10000, reward_per_win=10,
+        entry_fee_evr=Decimal('0.5'), system_fee_address=record.address, channel_policy=_active_dec_policy(MODE),
+        vault_profile=WalletProfile.objects.create(
+            wallet=record.wallet, address=record, network_mode=MODE, name='DEC Vault E2EPRIZE', is_main=False,
+        ),
+    )
 
+
+def scenario_dealer_fees(world):
+    """Open hands of the retired dealer game finish at the player's cost, and the rest goes back to the admin"""
+    from django.utils import timezone
+    from Listings import dec_closing, dec_hands, dec_rules
+    from Listings.models import DecPokerGameInstance, DecPokerHand
+    from Listings.testing import deal_hand
+    from Practice.chain import PracticeError
+
+    instance = dealer_table(world)
     player = world.make_user('player')
     world.send_evr(world.operator, player, Decimal('2'))
     world.mine()
     vault = instance.vault_profile.address.address
     site = world.node.evr(world.operator.address)
-    income = Decimal(instance.wager_treasury_bps) / 10000
 
     def deal():
         # Find a secret number that lets the player win by standing.
@@ -731,13 +743,11 @@ def scenario_dealer_fees(world):
             f'seed-{number}' for number in range(1000)
             if dec_rules.play_out(f'seed-{number}', 'lucky', instance.next_hand_nonce, 'stand', None)['won']
         )
-        DecPokerHand.objects.update(created_at=timezone.now() - timedelta(hours=1))
         DecPokerGameInstance.objects.filter(pk=instance.pk).update(
-            active_server_seed_secret=seed, active_server_seed_hash=dec_service._sha256_hex(seed),
-            hand_cooldown_until=None,
+            active_server_seed_secret=seed, active_server_seed_hash=dec_rules.sha256_hex(seed),
         )
         instance.refresh_from_db()
-        return dec_hands.deal_dec_poker_hand(player.user, instance, '0.5', 'lucky')
+        return deal_hand(player.user, instance, Decimal('0.5'))
 
     def vault_evr():
         return world.node.evr(vault) + (0 if instance.system_fee_address == vault else
@@ -752,7 +762,7 @@ def scenario_dealer_fees(world):
     check(world.node.confirmations(hand.reward_txid) == 1, 'the prize did not confirm')
     check(world.node.asset(player.address, 'E2EPRIZE') == hand.reward_amount, 'the prize did not arrive')
     check(world.node.evr(world.operator.address) == site, 'the site paid to record a hand')
-    check(vault_evr() == before + Decimal('0.5'), f'the vault paid for the prize (split {income})')
+    check(vault_evr() == before + Decimal('0.5'), f'the vault paid for the prize ')
     fees = Decimal('1.5') - world.node.evr(player.address)
     check(0 < fees < MAX_FEE, f'the player paid {fees} EVR in fees')
 
@@ -769,7 +779,30 @@ def scenario_dealer_fees(world):
     DecPokerHand.objects.update(last_step_at=timezone.now() - timedelta(minutes=5))
     counts = dec_hands.finish_waiting_hands()
     check(counts['paid'] == 1, f'the waiting prize was not sent: {counts}')
-    return f'the player paid {fees} EVR in fees for a won hand'
+    world.mine()
+
+    # Prizes that were sent a moment ago are kept back until they are certain.
+    left = dec_closing.leftovers(instance)
+    check(left['owed'] == 20, f'{left["owed"]} is kept for prizes')
+    DecPokerHand.objects.update(settled_at=timezone.now() - timedelta(hours=1))
+    had, held = world.node.asset(world.operator.address, 'E2EPRIZE'), world.node.asset(vault, 'E2EPRIZE')
+    payer = world.make_user('closer')
+    world.send_evr(world.operator, payer, Decimal('1'))
+    world.mine()
+    evr, before = world.node.evr(vault), world.node.evr(world.operator.address)
+    action = dec_closing.send_back(payer.user, instance)
+    world.mine()
+    check(world.node.confirmations(action.txid) == 1, 'what was left did not go back')
+    check((world.node.asset(vault, 'E2EPRIZE'), world.node.evr(vault)) == (0, 0), 'something is still in the vault')
+    check(world.node.asset(world.operator.address, 'E2EPRIZE') == had + held, 'the admin did not get the coins back')
+    check(world.node.evr(world.operator.address) == before + evr, 'the admin did not get the EVR of the table')
+    check(world.node.evr(payer.address) == 1 - action.fee_evr, 'the network fee was not paid by who asked')
+    try:
+        dec_closing.send_back(payer.user, instance)
+        raise CheckFailed('an empty vault was sent back again')
+    except PracticeError:
+        pass
+    return f'the player paid {fees} EVR in fees for a won hand, sending the rest back cost {action.fee_evr} EVR'
 
 
 def scenario_announce(world):

@@ -54,7 +54,7 @@
             {% elif row.left.owed %}
             <p>Everything in the vault is kept for prizes of hands that are not over, were just paid or have to be checked by a person.</p>
             {% else %}
-            <p>Nothing is left in its vault.</p>
+            <p>Nothing is left that can go back.</p>
             {% endif %}
             {% for action in row.returned %}
             <p class="help-text">{{ action.created_at|date:"M j, Y" }}: {% for coin, amount in action.details.sent.items %}{{ amount|amount }} {{ coin }}{% if not forloop.last %} and {% endif %}{% endfor %} sent back. {{ action.get_status_display }}.</p>

@@ -387,9 +387,9 @@ def _upkeep(keeper):
     }
 
 
-def _levels(garden):
+def _levels(garden, quib=None):
     """How rare each level is: (number, name, percent, how many different looks)."""
-    chances = draw.chances(garden.rules)
+    chances = quibs.chances_of(quib) if quib else draw.chances(garden.rules)
     return [(level, name, chances[level], draw.count(level)) for level, name in enumerate(rules.RARITIES)]
 
 
@@ -430,7 +430,7 @@ def new_quib(request, garden_id):
         'garden': garden, 'offer': quib, 'word': quib.word or word, 'has_forgotten': has_forgotten,
         'cost': cost, 'quib_cost': QUIB_COST, 'problem': problem, **_bringing_in(movable, fees),
         'missing': cost and max(cost['total'] - cost['wallet'], 0),
-        'levels': _levels(garden), 'offers': _offers(garden), **_upkeep_terms(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
+        'levels': _levels(garden, quib), 'offers': _offers(garden), **_upkeep_terms(garden), 'rules': garden.rules, 'burn_rule': game.burn_rule(garden), 'open_actions': _open_actions(request.user),
     })
 
 

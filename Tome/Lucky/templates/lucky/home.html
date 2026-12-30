@@ -33,6 +33,8 @@
 
     {% if not is_setting_up %}{% lucky_quib house user %}{% endif %}
 
+    {% load lucky_daily %}{% daily_wheel house user %}
+
     {% include "lucky/_floor_cabinets.html" %}
 
     {% include "lucky/_holdem.html" %}

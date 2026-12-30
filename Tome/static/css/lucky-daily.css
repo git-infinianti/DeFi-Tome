@@ -42,6 +42,13 @@
 .daily-rules { margin: 0; padding-left: 1.2rem; }
 .daily-rules li + li { margin-top: 0.4rem; }
 
+.daily-about { margin: 1rem 0 0; }
+.daily-claim { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: start; gap: 1.25rem; scroll-margin-top: 90px; }
+.daily-claim > div { min-width: 0; }
+.daily-claim h2 { margin-bottom: 0.4rem; }
+.daily #checks form { margin-bottom: 1.25rem; }
+#quib { scroll-margin-top: 90px; }
+
 .daily-word { width: min(100%, 26rem); margin-bottom: 0.4rem; }
 .daily-word[readonly] { border-style: dashed; color: var(--app-text-secondary); }
 .daily label[for="daily-word"] { display: block; margin-bottom: 0.3rem; }
@@ -86,6 +93,7 @@
 @media (max-width: 600px) {
     .daily-stage { padding: 0.8rem 0.6rem; }
     .daily-below { padding: 0.9rem 0.8rem 1.1rem; }
+    .daily-claim { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
     .daily-card { grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 1rem; }
     .daily-card .lucky-actions { margin-left: calc(-96px - 1rem); }
 }

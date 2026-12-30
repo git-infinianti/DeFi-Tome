@@ -1,12 +1,12 @@
 {% load site_tags %}
 {# What was bet and paid. Needs returns: from manage.returns(), and coin. #}
-<div class="lucky-table"><table>
+<div class="lucky-table is-stacked"><table>
     <thead><tr><th scope="col">Game</th><th scope="col" class="is-number">Bet and paid</th><th scope="col" class="is-number">Came back</th></tr></thead>
     <tbody>{% for one in returns %}
         <tr>
             <th scope="row">{{ one.name }}<small>{{ one.rounds|amount }} round{{ one.rounds|pluralize }}</small></th>
-            <td class="is-number">{{ one.bet|amount }} {{ coin }}<small>{{ one.paid|amount }} {{ one.paid_coin }} paid</small></td>
-            <td class="is-number">{% if one.actual is None %}–{% else %}{{ one.actual|amount }}%{% endif %}<small class="is-wrapping">Expected {{ one.expected }}{% if one.note %}, {{ one.note }}{% endif %}</small></td>
+            <td class="is-number" data-label="Bet and paid">{{ one.bet|amount }} {{ coin }}<small>{{ one.paid|amount }} {{ one.paid_coin }} paid</small></td>
+            <td class="is-number" data-label="Came back">{% if one.actual is None %}–{% else %}{{ one.actual|amount }}%{% endif %}<small class="is-wrapping">Expected {{ one.expected }}{% if one.note %}, {{ one.note }}{% endif %}</small></td>
         </tr>
     {% endfor %}</tbody>
 </table></div>

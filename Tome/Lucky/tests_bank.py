@@ -234,6 +234,17 @@ class ChipTests(BankTestCase):
         self.assertEqual(self.seat(self.house).balance_sats, to_sats(50))
         self.check_books(self.house)
 
+    def test_what_does_not_fit_in_one_payment_stays_for_the_next(self):
+        self.give(self.house, 100)
+        with patch('Lucky.bank.fits_at_once', return_value=Decimal(60)):
+            with self.assertRaisesMessage(PracticeError, 'At most 60 fits'):
+                bank.cash_out(self.house, self.anna, 61)
+            self.assertEqual(bank.cash_out(self.house, self.anna).amount, 60)
+            self.confirm()
+            second = bank.cash_out(self.house, self.anna)
+        self.assertEqual((second.amount, proof.check_proof(second.proof)[0]), (40, True))
+        self.check_books(self.house)
+
     def test_ipfs_off(self):
         self.give(self.house, 100)
         with patch('Lucky.bank.store_asset_metadata', side_effect=StorageUnavailable), self.assertRaisesMessage(PracticeError, 'still at your seat'):
@@ -601,6 +612,21 @@ class RefillTests(MachineCase):
         fail_action(Transfer.objects.get(kind='trade').action, 'no')
         machine.refresh_from_db()
         self.assertEqual((machine.trade_sats, machine.pool_sats), (to_sats(100), to_sats(400)))
+
+    def test_a_trade_that_never_happened_after_the_machine_was_closed(self):
+        self.market()
+        machine = self.open(rate='0.49')
+        Machine.objects.filter(pk=machine.pk).update(trade_sats=to_sats(100), pool_sats=to_sats(400))
+        self.add('casino-pot1', CHIP, to_sats(100))
+        list(refill.run())
+        machine.refresh_from_db()
+        machines.close(machine)
+        self.house.refresh_from_db()
+        before = self.house.bank_sats
+        fail_action(Transfer.objects.get(kind='trade').action, 'no')
+        machine.refresh_from_db()
+        self.house.refresh_from_db()
+        self.assertEqual((machine.trade_sats, self.house.bank_sats), (0, before + to_sats(100)))
 
 
 class PlayTests(BankTestCase):

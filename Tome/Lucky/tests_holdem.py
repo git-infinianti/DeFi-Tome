@@ -6,14 +6,16 @@ from django.template import Context, Template
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached, take_break
+from Casino.leaderboard import casino_board, holdem_board
+from Casino.limits import SpendingLimitReached, set_hidden, take_break
 from Casino.models import PlayerSettings
+from Casino.stats import casino_stats, holdem_stats, recent_history
 from Poker import engine, services
 from Poker.models import PokerSeat, PokerTable
 from Practice.chain import to_sats
 
 from . import bank, holdem, play
-from .models import Entry, House, Transfer
+from .models import Book, Entry, House, Machine, Round, Transfer
 from .proof import check_proof
 from .tests_bank import BankTestCase
 
@@ -301,3 +303,71 @@ class EntryTests(HoldemTestCase):
             list(Entry.objects.filter(kind=Entry.KIND_HOLDEM).values_list('amount_sats', 'data__table', 'data__what')),
             [(-to_sats(20), table.pk, 'Buy-in'), (to_sats(20), table.pk, 'Buy-in returned')],
         )
+
+
+class ResultTests(HoldemTestCase):
+    """Stats and leaderboard, which read the same records."""
+
+    def round(self, user, staked, paid, **fields):
+        seat = self.seat(self.house, user)
+        book, _made = Book.objects.get_or_create(seat=seat, revealed_at=None, defaults={
+            'secret': 'a' * 64, 'commitment': 'b' * 64, 'word': 'w',
+        })
+        return Round.objects.create(
+            seat=seat, book=book, number=book.rounds.count() + 1, game='high-low', bet_sats=to_sats(staked),
+            staked_sats=to_sats(staked), paid_sats=to_sats(paid), is_done=True, **fields,
+        )
+
+    def test_losses_and_wins_are_counted_alike(self):
+        for paid in (0, 0, 5, 25):
+            self.round(self.anna, 10, paid)
+        row, = casino_stats(self.anna)
+        self.assertEqual((row['played'], row['won'], row['lost']), (4, 1, 3))
+        self.assertEqual((row['bet'], row['back'], row['net']), (40, 30, -10))
+        self.assertEqual([one['result'] for one in recent_history(self.anna)], ['Won', 'Lost', 'Lost', 'Lost'])
+        self.assertEqual(casino_stats(self.ben), [])
+        self.client.force_login(self.anna)
+        page = self.client.get(reverse('casino_stats'))
+        self.assertContains(page, f'-10 {self.house.coin_name}')
+
+    def test_other_coins_and_jackpots_stay_apart(self):
+        machine = Machine.objects.create(
+            house=self.house, title='Gems', game='high-low', coin='GEM', coin_name='GEM', units=8, status='open', terms={'rate': '3'},
+        )
+        self.round(self.anna, 10, 30, machine=machine, rate='3', jackpot_sats=to_sats(7))
+        self.round(self.anna, 10, 45, machine=machine, rate='3')
+        row, = casino_stats(self.anna)
+        self.assertEqual((row['won'], row['back'], row['net'], row['others'], row['jackpots']), (1, 0, -20, [('GEM', 75)], 7))
+        self.assertEqual([one['result'] for one in recent_history(self.anna)], ['Won', 'Even'])
+        self.assertEqual(casino_board('all')[0]['best'], 1.5)
+
+    def test_the_board_ranks_by_the_biggest_multiple(self):
+        self.round(self.anna, 1, 3)
+        self.round(self.anna, 1, 0)
+        self.round(self.ben, 100, 300)
+        self.round(self.staff, 1, 1)
+        board = casino_board('week')
+        self.assertEqual([(row['place'], row['name'], row['best'], row['won'], row['played']) for row in board], [
+            (1, self.ben.username, 3, 1, 1), (2, self.anna.username, 3, 1, 2),
+        ])
+        self.assertEqual(casino_board('all', network='mainnet'), [])
+        set_hidden(self.ben, True)
+        self.assertEqual([row['name'] for row in casino_board('all')], [self.anna.username])
+        self.client.force_login(self.anna)
+        self.assertContains(self.client.get(reverse('casino_leaderboard')), '3 × the bet')
+
+    def test_a_table_with_chips_counts_for_everyone_at_it(self):
+        table = self.play_out(self.table(self.ben))
+        loser = self.ben if table.winner_id == self.anna.pk else self.anna
+        coin = self.house.coin_name
+        self.assertEqual(holdem_stats(table.winner)['chips'], [{'coin': coin, 'entries': 20, 'prizes': 40, 'net': 20}])
+        self.assertEqual(holdem_stats(loser)['chips'], [{'coin': coin, 'entries': 20, 'prizes': 0, 'net': -20}])
+        self.assertEqual(holdem_board('all')[0]['paid_won'], 1)
+        self.assertEqual([(one['result'], one['paid_unit']) for one in recent_history(loser)], [('Place 2', coin)])
+
+    def test_a_shared_game_counts_too(self):
+        table = self.table(self.ben)
+        self.everyone_leaves(table)
+        services.tick(table.pk)
+        self.assertEqual(holdem_stats(self.anna)['chips'][0]['entries'], 20)
+        self.assertEqual(recent_history(self.anna)[0]['result'], 'Shared')

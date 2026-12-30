@@ -569,7 +569,6 @@ def refilling(all_, night, kim):
     machine = open_machine(all_, night, title='Orchard lights', game='tide-pool', coin=APPLES, amount='6000', min_bet='1', max_bet='10',
                            rate='0.48', follows_price=True)
     all_.buy(night, kim, 2000)
-    win(all_, night, kim, machine, 10, least=5)
     trades = Transfer.objects.filter(kind='trade')
     paid = []
 
@@ -580,6 +579,9 @@ def refilling(all_, night, kim):
             check(machine.pool_sats < machine.target_sats and machine.status == 'open', 'the machine is not waiting for more')
 
     for number, chips in enumerate((150, 450)):
+        # Bets are only kept for trades while prizes are missing.
+        while machine.target_sats - machine.pool_sats < 300 * 10 ** 8:
+            win(all_, night, kim, machine, 10, least=5)
         bets_up_to(chips)
         all_.rejected(lambda: raising(refill.run()))
         if number:
@@ -656,10 +658,14 @@ def counter_scene(all_, night, kim):
 
 # ---------- The jackpot ----------
 
-def jackpot(all_, night, kim, purchases=110):
+def jackpot(all_, night, kim, purchases=120):
     """With odds of 1,000, a bet of 1,000 chips always wins it. It was filled by more payments than fit in one."""
     from Lucky import bank, play
     from Lucky.proof import coins
+    # Someone may have won one by chance already.
+    for seat in night.seats.filter(purses__coin='EVR', purses__balance_sats__gt=0).select_related('user'):
+        account = next(one for one in all_.accounts.values() if one.user == seat.user)
+        all_.cash_out(night, account, coin='EVR')
     for number in range(purchases):
         bank.buy(night, kim.user, 10)
         if number % 20 == 19:

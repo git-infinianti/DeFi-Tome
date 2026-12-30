@@ -111,7 +111,8 @@ def end_book(seat):
     """Show the secret of a locked seat's book, so that its rounds can be checked. The next round gets a new one."""
     if seat.rounds.filter(is_done=False).exists():
         raise LuckyError('Finish your round first.')
-    seat.books.filter(revealed_at=None, rounds_count=0).delete()
+    # A spin of the daily wheel uses a book too, without counting as a round.
+    seat.books.filter(revealed_at=None, rounds_count=0, daily_spins=None).delete()
     seat.books.filter(revealed_at=None).update(revealed_at=timezone.now())
 
 

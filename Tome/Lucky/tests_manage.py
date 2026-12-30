@@ -1,7 +1,9 @@
 """The pages for admins, the regular job, and the casino in the arcade lobby. The network is the ledger of tests_bank.py."""
+import sys
 from decimal import Decimal
 from fractions import Fraction
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.admin.sites import site
@@ -87,9 +89,9 @@ class GuardTests(ManageMixin, MachineCase):
         self.client.force_login(self.staff)
         for name, pk in (('lucky_deposit', self.house.pk), ('lucky_withdraw', self.house.pk), ('lucky_fill_machine', machine.pk),
                          ('lucky_close_machine', machine.pk), ('lucky_return_rest', machine.pk)):
-            self.assertContains(self.send(name, pk, amount='5'), 'Enter your password', msg_prefix=name)
+            self.assertContains(self.send(name, pk, amount='5'), 'Confirm it\'s you', msg_prefix=name)
         for name, *args in (('lucky_create',), ('lucky_new_machine', self.house.pk)):
-            self.assertContains(self.send(name, *args, step='confirm'), 'Enter your password', msg_prefix=name)
+            self.assertContains(self.send(name, *args, step='confirm'), 'Confirm it\'s you', msg_prefix=name)
         machine.refresh_from_db()
         self.assertEqual((Transfer.objects.count(), machine.status), (before, 'open'))
 
@@ -371,11 +373,27 @@ class MachinePageTests(ManageMixin, MachineCase):
 
 
 class JobTests(ManageMixin, MachineCase):
+    wheels = ()
+
+    def refreshed(self, limit):
+        """Where the job asks the network about payments."""
+
     def run_job(self):
         out = StringIO()
-        with patch('Lucky.management.commands.refresh_lucky.refresh_actions'), patch('Lucky.management.commands.refresh_lucky.find_spec', return_value=None):
+        # The wheel has tests of its own. Here it only matters that the job calls it.
+        wheel = SimpleNamespace(run=lambda: iter(self.wheels))
+        with patch('Lucky.management.commands.refresh_lucky.refresh_actions', self.refreshed), \
+                patch.dict(sys.modules, {'Lucky.daily': wheel}), patch('Lucky.daily', wheel, create=True):
             call_command('refresh_lucky', stdout=out)
         return out.getvalue()
+
+    def test_the_daily_wheel_is_looked_after(self):
+        self.wheels = [('GEMS', ''), ('APPLES', 'You have no EVR.')]
+        with self.assertLogs('Lucky.management.commands.refresh_lucky', 'WARNING') as logged:
+            said = self.run_job()
+        # Once for each network.
+        self.assertIn('2 problems', said)
+        self.assertIn('APPLES of the daily wheel: You have no EVR.', logged.output[0])
 
     def test_it_opens_settles_and_sends_back(self):
         machine = machines.open_machine(self.staff, self.house, title='A', game='lucky-lanterns', coin=APPLES, amount=600, min_bet=1, max_bet=1)
@@ -418,9 +436,8 @@ class JobTests(ManageMixin, MachineCase):
     def test_both_networks(self):
         from Tome.rpc_client import get_current_network_mode
         seen = []
-        with patch('Lucky.management.commands.refresh_lucky.refresh_actions', lambda limit: seen.append(get_current_network_mode())):
-            with patch('Lucky.management.commands.refresh_lucky.find_spec', return_value=None):
-                call_command('refresh_lucky', stdout=StringIO())
+        self.refreshed = lambda limit: seen.append(get_current_network_mode())
+        self.run_job()
         self.assertEqual(seen, ['testnet', 'mainnet'])
 
 

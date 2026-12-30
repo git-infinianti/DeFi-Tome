@@ -16,6 +16,7 @@
 
     <section class="panel">
         <h2>What can be in the egg</h2>
+        {% if offer.won_level is not None %}<p><strong>You won the level of this one on the daily wheel.</strong> Only its look is still drawn.</p>{% endif %}
         <ul class="quib-odds">{% for level, name, chance, looks in levels %}
             <li{% if not chance %} class="is-never"{% endif %}>
                 <img src="{% url 'quibloom_example' level %}" alt="An example of {{ name|lower }}" width="160" height="160">

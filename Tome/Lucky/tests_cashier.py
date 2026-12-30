@@ -135,7 +135,7 @@ class CashierTests(PageCase):
 
     def test_other_coins_and_a_jackpot(self):
         seat = self.seat(self.house)
-        play.add_won(seat, 'wheel', play.purse_of(seat, APPLES, APPLES, 2), to_sats('12.345'))
+        play.add_won(seat, 'counter', play.purse_of(seat, APPLES, APPLES, 2), to_sats('12.345'))
         play.purse_of(seat, EVR, EVR, 8)
         Purse.objects.filter(coin=EVR).update(balance_sats=to_sats(8))
         response = self.get()

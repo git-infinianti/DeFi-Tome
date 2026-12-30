@@ -42,8 +42,8 @@ from Quibloom import coin as quibloom
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
 
-from . import holdem, machines, options as casino_options, play, proof
-from .models import Entry, House, Machine, Purse, Transfer
+from . import daily, holdem, machines, options as casino_options, play, proof
+from .models import DailyPool, Entry, House, Machine, Purse, Transfer
 from .network import on_its_network
 from .proof import coins, plain
 
@@ -288,20 +288,22 @@ def check_money(house):
     house.refresh_from_db()
     chip, tables = house.coin, on_tables(house)
     seats = sum(house.seats.values_list('balance_sats', flat=True))
-    pools, purses = defaultdict(int), defaultdict(int)
+    pools, wheel, purses = defaultdict(int), defaultdict(int), defaultdict(int)
     for coin, sats, for_sale in house.machines.values_list('coin', 'pool_sats', 'sale_sats'):
         pools[coin] += sats + for_sale
+    for coin, sats in DailyPool.objects.filter(wheel__house=house).values_list('coin', 'pool_sats'):
+        wheel[coin] += sats
     for coin, sats in Purse.objects.filter(seat__house=house).values_list('coin', 'balance_sats'):
         purses[coin] += sats
     # Won jackpots lie at the address of the jackpot until they are collected.
-    in_pot = {*pools, *purses, chip} - {EVR}
-    owed = {coin: pools[coin] + purses[coin] for coin in in_pot}
+    in_pot = {*pools, *wheel, *purses, chip} - {EVR}
+    owed = {coin: pools[coin] + wheel[coin] + purses[coin] for coin in in_pot}
     owed[chip] += house.bank_sats + seats + tables + sum(house.machines.values_list('trade_sats', flat=True))
     return {
         'bank': coins(house.bank_sats), 'players': coins(seats + tables),
         # Of every coin that the casino holds: what should be there, and what is.
         'coins': [
-            {'coin': coin, 'machines': coins(pools[coin]), 'purses': coins(purses[coin]), 'should': coins(owed[coin]),
+            {'coin': coin, 'machines': coins(pools[coin]), 'wheel': coins(wheel[coin]), 'purses': coins(purses[coin]), 'should': coins(owed[coin]),
              'pot': balance(house.pot.address, coin)}
             for coin in sorted(owed, key=lambda one: (one != chip, one)) if owed[coin] or coin == chip
         ],
@@ -489,6 +491,9 @@ def _settle(transfer):
         if transfer.kind == Transfer.KIND_DEPOSIT:
             house.bank_sats += sats
             play.save(house, 'bank_sats')
+            return
+        if transfer.kind == Transfer.KIND_FILL and transfer.daily_pool_id:
+            daily.add(transfer.daily_pool_id, sats)
             return
         if transfer.kind == Transfer.KIND_FILL:
             machines.add(transfer.machine_id, sats)

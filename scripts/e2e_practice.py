@@ -156,7 +156,7 @@ def main():
                 except Exception as exc:
                     failures += 1
                     print(f'FAIL  {name}  {exc}', flush=True)
-                    if not isinstance(exc, CheckFailed) or os.environ.get("E2E_TRACE"):
+                    if not isinstance(exc, CheckFailed):
                         traceback.print_exc()
         print(f'\n{len(names) - failures} of {len(names)} scenarios passed')
         return 1 if failures else 0

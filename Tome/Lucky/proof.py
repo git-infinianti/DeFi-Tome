@@ -130,6 +130,15 @@ def _findings(document):
             'Jackpot', 'It was won exactly in the rounds that the secrets decide.' if are_jackpots_right
             else 'The rounds that won the jackpot are not the ones that the secrets decide.', are_jackpots_right,
         )
+    spins = [entry for entry in document['other'] if entry['kind'] == Entry.KIND_WHEEL]
+    if spins:
+        by_commitment = {book['commitment']: book for book in kept}
+        are_spins_right = len({entry['day'] for entry in spins}) == len(spins) and all(
+            is_wheel_right(by_commitment.get(entry['commitment']), entry, document['coin']) for entry in spins)
+        yield (
+            'Daily wheel', 'It stopped where the secrets decide, once a day.' if are_spins_right
+            else 'A prize of the daily wheel is not the one that the secrets decide.', are_spins_right,
+        )
     chip, paid_coin, amount = document['coin'], document['paid_coin'], Decimal(document['amount'])
     start, end = ({coin: Decimal(value) for coin, value in document[key].items()} for key in ('start', 'end'))
     other = defaultdict(Decimal)
@@ -164,6 +173,19 @@ def part(bet_sats, multiple):
 def hits_jackpot(secret, word, number, bet_sats, odds):
     """Whether a spin wins the jackpot. It has a draw of its own, so it never says anything about the reels."""
     return Draw(secret, word, f'{number}:jackpot').ticket(bet_sats, odds * SATS)
+
+
+def wheel_place(secret, word, day, weights):
+    """Where a daily wheel stops, as the index of one of its places. A draw of its own, as for the jackpot."""
+    return Draw(secret, word, f'daily:{day}').weighted(weights)
+
+
+def is_wheel_right(book, entry, chip):
+    """Whether a prize of the daily wheel is the one that its book decides. entry['wheel']: [coin, amount, weight] of every place."""
+    if book is None or wheel_place(book['secret'], book['word'], entry['day'], [weight for _coin, _amount, weight in entry['wheel']]) != entry['place']:
+        return False
+    coin, amount, _weight = entry['wheel'][entry['place']]
+    return (coin, amount) == (entry.get('coin', chip), entry['amount'])
 
 
 KIND_NAMES = dict(Entry.KIND_CHOICES)

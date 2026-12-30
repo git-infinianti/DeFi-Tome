@@ -2,10 +2,12 @@
 
 from datetime import timedelta
 
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, FloatField, Max, Q
+from django.db.models.functions import Cast
 from django.utils import timezone
 
 from Listings.models import DecPokerHand
+from Lucky.models import Round
 from Poker.models import PokerSeat, PokerTable
 from Tome.rpc_client import get_current_network_mode
 
@@ -40,8 +42,8 @@ def _in_period(field, period):
     return condition
 
 
-def _public_players(rows):
-    return rows.filter(player__is_active=True).exclude(player__casino_settings__hide_from_leaderboard=True)
+def _public_players(rows, player='player'):
+    return rows.filter(**{f'{player}__is_active': True}).exclude(**{f'{player}__casino_settings__hide_from_leaderboard': True})
 
 
 def _ranked(rows, tie_fields):
@@ -56,7 +58,7 @@ def _ranked(rows, tie_fields):
 
 
 def dealer_board(period, network=None, length=BOARD_LENGTH):
-    """Most hands won against the dealer. Equal wins: fewer hands played comes first."""
+    """Most hands won in the dealer game, which has ended. Equal wins: fewer hands played comes first."""
     rows = _public_players(DecPokerHand.objects.filter(
         _in_period('created_at', period),
         settlement_status=DecPokerHand.SETTLEMENT_STATUS_SETTLED,
@@ -77,7 +79,25 @@ def holdem_board(period, network=None, length=BOARD_LENGTH):
         table__network_mode=network or get_current_network_mode(),
     )).order_by().values('player_id', name=F('player__username')).annotate(
         won=Count('id', filter=is_win),
-        paid_won=Count('id', filter=is_win & Q(table__entry_evr__gt=0)),
+        paid_won=Count('id', filter=is_win & (Q(table__entry_evr__gt=0) | Q(table__buy_in_sats__gt=0))),
         played=Count('id'),
     ).filter(won__gt=0).order_by('-won', '-paid_won', 'played', 'name')[:length]
     return _ranked(rows, ('won', 'paid_won', 'played'))
+
+
+def casino_board(period, network=None, length=BOARD_LENGTH):
+    """The biggest single win in casino games, as a multiple of its bet. Equal: fewer rounds played comes first.
+
+    Every casino has a coin of its own, so amounts can't be compared, and the most rounds won would only say who bets
+    most. Guests from other copies of the site have no name here. A win in another coin is measured at the rate of its machine.
+    """
+    multiple = Cast('paid_sats', FloatField()) / Cast('staked_sats', FloatField()) / Cast('rate', FloatField())
+    rows = _public_players(Round.objects.filter(
+        _in_period('created_at', period), is_done=True, staked_sats__gt=0, seat__user__isnull=False,
+        seat__house__network_mode=network or get_current_network_mode(),
+    ), 'seat__user').annotate(multiple=multiple).order_by().values(player_id=F('seat__user_id'), name=F('seat__user__username')).annotate(
+        best=Max('multiple'), won=Count('id', filter=Q(multiple__gt=1.000001)), played=Count('id'),
+    ).filter(won__gt=0).order_by('-best', 'played', 'name')[:length]
+    # To two digits, because that is what people see: whoever looks equal shares a place.
+    rounded = sorted(({**row, 'best': round(row['best'], 2)} for row in rows), key=lambda row: (-row['best'], row['played'], row['name']))
+    return _ranked(rounded, ('best', 'played'))

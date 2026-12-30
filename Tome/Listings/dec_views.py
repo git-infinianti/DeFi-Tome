@@ -325,10 +325,10 @@ def dec_poker_admin(request):
 
 
 def _spends_evr(request):
-    """Only a double pays. Standing and swapping never wait for a password."""
-    return (
+    """Only a double pays. Standing and swapping never wait for a password, and nothing is dealt any more."""
+    return request.POST.get("action") != "play_hand" and not (
         request.POST.get("action") == "choose"
-        and not str(request.POST.get("choice") or "").startswith(("stand", "swap"))
+        and str(request.POST.get("choice") or "").startswith(("stand", "swap"))
     )
 
 
@@ -358,7 +358,7 @@ def _choose_from_form(request, instance):
 @login_required
 def dec_poker_instance(request, instance_id):
     # Only a double costs anything, and only what costs something waits for the age question.
-    is_double = request.method == "POST" and request.POST.get("action") == "choose" and _spends_evr(request)
+    is_double = request.method == "POST" and request.POST.get("choice") == "double"
     return (adults_only(_table_page) if is_double else _table_page)(request, instance_id)
 
 

@@ -17,7 +17,7 @@
     <img src="{% static 'lucky/sprites/egg.png' %}" alt="" width="96" height="96">
     <div>
         <h2>Bring a quib</h2>
-        <p>A quib is a small pet with a look that nobody else has. In {{ shown.garden.title }} you can look after one. It keeps you company here, and brings you {{ shown.chips|amount }} {{ house.coin_name }} on each day that it's well kept. A quib costs money to get and to keep, so get one because you like it, not for the chips.</p>
+        <p>A quib is a small pet with a look that nobody else has. In {{ shown.garden.title }} you can look after one. It keeps you company here, and brings you {{ shown.chips|amount }} {{ house.coin_name }} on each day that it's well kept. A quib costs money to keep, so get one because you like it, not for the chips.</p>
         <div class="lucky-actions"><a class="btn" href="{% url 'quibloom' shown.garden.pk %}">See {{ shown.garden.title }}</a></div>
     </div>
     {% endif %}

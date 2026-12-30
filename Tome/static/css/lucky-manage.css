@@ -70,6 +70,7 @@
 .lucky-manage progress::-moz-progress-bar { background: var(--lucky-gold); }
 .lucky-manage .lucky-full { display: block; width: 100%; margin: 0.5rem 0 0.35rem; }
 
+.lucky-kinds { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); margin-bottom: 1.25rem; }
 .lucky-kinds .lucky-reels { justify-self: start; margin-bottom: 0.4rem; }
 .lucky-choice { margin: 1.25rem 0; padding: 0; border: 0; }
 .lucky-choice legend { margin-bottom: 0.6rem; padding: 0; color: var(--lucky-text); font-weight: 500; }
@@ -94,6 +95,7 @@
 .lucky-send label { display: block; margin-bottom: 0.35rem; }
 .lucky-send > div { display: flex; gap: 0.6rem; }
 .lucky-send input[type="text"] { flex: 1; min-width: 0; min-height: 48px; }
+.lucky-manage form > button { min-height: 48px; }
 .lucky-send button { flex: none; min-height: 48px; }
 
 .lucky-events { margin: 0; padding: 0; list-style: none; }
@@ -127,6 +129,17 @@
     .lucky-manage .page-actions form > button { width: 100%; }
     .lucky-heading .btn { width: 100%; }
     .lucky-manage .lucky-table :is(th, td) { padding: 0.6rem; }
+    /* Every row as a small block, with the headings beside the numbers. */
+    .is-stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .is-stacked :is(table, tbody) { display: block; }
+    .is-stacked tr { display: block; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--lucky-line); }
+    .is-stacked tr:last-child { border-bottom: 0; }
+    .lucky-manage .is-stacked tr > * { display: block; padding: 0.15rem 0; border: 0; }
+    .lucky-manage .is-stacked td { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; white-space: normal; }
+    .is-stacked td::before { color: var(--lucky-muted); content: attr(data-label); text-align: left; }
+    .is-stacked tbody th small { display: inline; margin-left: 0.6rem; }
+    .is-stacked td small { grid-column: 1 / -1; }
+    .is-stacked .is-wrapping { max-width: none; }
     .lucky-manage .lucky-reels { flex-direction: column; padding: 4px; }
     .lucky-manage .lucky-kinds .lucky-reels { flex-direction: row; }
     .lucky-events li { grid-template-columns: minmax(0, 1fr) auto; }

@@ -1,5 +1,8 @@
 # DEC Poker DEX Valuation And Audit Authority
 
+> The dealer game has ended (December 2026). Nobody can open tables, deal hands or publish new
+> valuations any more. This page explains the rules and records of past hands, which can still be checked.
+
 ## Game Rules (`dec_poker_payout_v2`)
 
 1. The player pays a bet and sees two cards. The dealer has three hidden cards.

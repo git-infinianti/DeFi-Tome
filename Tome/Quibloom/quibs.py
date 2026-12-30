@@ -172,6 +172,13 @@ def _undo_adopt(action):
         _set(move.quib, status=Quib.STATUS_OFFERED)
 
 
+def chances_of(quib):
+    """What a quib is drawn with, in percent for each level: that of its game, or its level for certain when it was won."""
+    if quib.won_level is None:
+        return draw.chances(quib.garden.rules)
+    return [100 if level == quib.won_level else 0 for level in range(len(RARITIES))]
+
+
 def _fix_draw(quib, issuer, word):
     """Set the word, the asset and the draw. Later attempts to pay find them as they are."""
     if quib.asset:
@@ -185,7 +192,7 @@ def _fix_draw(quib, issuer, word):
         quib.refresh_from_db()
         if quib.asset:
             return quib
-        chances = draw.chances(garden.rules)
+        chances = chances_of(quib)
         for turn in range(MAX_TURNS):
             rarity, traits = draw.draw(quib.secret, word, asset, chances, turn)
             try:
@@ -252,7 +259,7 @@ def _publish(quib):
 
 def _record_of(quib):
     """All that is needed to repeat the draw. See draw.check_draw."""
-    chances = draw.chances(quib.garden.rules)
+    chances = chances_of(quib)
     drawn = quib.rarity, quib.traits
     turn = next(
         (turn for turn in range(MAX_TURNS) if draw.draw(quib.secret, quib.word, quib.asset, chances, turn) == drawn), None,

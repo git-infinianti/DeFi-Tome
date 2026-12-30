@@ -18,9 +18,9 @@
     {% if row.past %}
     <details><summary>Settings it had before</summary>
         <div class="lucky-table" role="region" aria-label="Earlier settings of {{ row.name }}" tabindex="0"><table>
-            <thead><tr><th scope="col">In use</th><th scope="col" class="is-number">Bets</th>{% if not row.machine.pays_chips %}<th scope="col" class="is-number">{{ row.machine.coin_name }} for a win of 1</th>{% endif %}</tr></thead>
+            <thead><tr><th scope="col">In use, UTC</th><th scope="col" class="is-number">Bets</th>{% if not row.machine.pays_chips %}<th scope="col" class="is-number">Pays for 1</th>{% endif %}</tr></thead>
             <tbody>{% for old in row.past %}<tr>
-                <td>{{ old.since|date:"M j, Y, H:i" }} to {{ old.until|date:"M j, Y, H:i" }} UTC</td><td class="is-number">{{ old.min_bet|amount }} to {{ old.max_bet|amount }}</td>
+                <td class="money-when">{{ old.since|date:"M j, Y, H:i" }}<br>to {{ old.until|date:"M j, Y, H:i" }}</td><td class="is-number">{{ old.min_bet|amount }} to {{ old.max_bet|amount }}</td>
                 {% if not row.machine.pays_chips %}<td class="is-number">{{ old.rate|amount }}</td>{% endif %}
             </tr>{% endfor %}</tbody>
         </table></div>

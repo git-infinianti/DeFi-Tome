@@ -10,7 +10,7 @@
     <div class="page-head">
         <div>
             <h1>Your stats</h1>
-            <p class="lead">How your card games have gone so far. Only you can see this page.</p>
+            <p class="lead">How your games have gone so far, wins and losses alike. Only you can see this page.</p>
         </div>
         <div class="page-actions">
             <a class="btn" href="{% url 'casino_leaderboard' %}">Leaderboard</a>
@@ -20,7 +20,53 @@
 
     <div class="casino-columns">
         <section class="panel">
-            <h2>Against the dealer</h2>
+            <h2>Casino</h2>
+            {% for row in casino %}
+            <h3>{{ row.coin }}</h3>
+            <dl class="casino-facts">
+                <div><dt>Rounds played</dt><dd>{{ row.played }}</dd></div>
+                <div><dt>Paid more than the bet</dt><dd>{{ row.won }} ({{ row.win_percent }}%)</dd></div>
+                <div><dt>Paid the bet or less</dt><dd>{{ row.lost }}</dd></div>
+                <div><dt>You bet</dt><dd>{{ row.bet|amount }} {{ row.coin }}</dd></div>
+                <div><dt>You got back</dt><dd>{{ row.back|amount }} {{ row.coin }}</dd></div>
+                <div><dt>Overall</dt><dd><strong>{% if row.net > 0 %}+{% endif %}{{ row.net|amount }} {{ row.coin }}</strong></dd></div>
+                {% for name, total in row.others %}
+                <div><dt>{% if forloop.first %}Also won{% endif %}</dt><dd>{{ total|amount }} {{ name }}</dd></div>
+                {% endfor %}
+                {% if row.jackpots %}<div><dt>Jackpots won</dt><dd>{{ row.jackpots|amount }} EVR</dd></div>{% endif %}
+            </dl>
+            {% if row.others %}<p class="help-text">Other coins can't be compared with {{ row.coin }}, so they are not in the overall number.</p>{% endif %}
+            {% empty %}
+            <p>You haven't finished a round yet.</p>
+            {% endfor %}
+        </section>
+
+        <section class="panel">
+            <h2>Hold'em</h2>
+            {% if holdem.played %}
+            <dl class="casino-facts">
+                <div><dt>Games played</dt><dd>{{ holdem.played }}</dd></div>
+                <div><dt>Games won</dt><dd>{{ holdem.won }} ({{ holdem.win_percent }}%)</dd></div>
+                {% for row in holdem.chips %}
+                <div><dt>Put in</dt><dd>{{ row.entries|amount }} {{ row.coin }}</dd></div>
+                <div><dt>Got back</dt><dd>{{ row.prizes|amount }} {{ row.coin }}</dd></div>
+                <div><dt>Overall</dt><dd><strong>{% if row.net > 0 %}+{% endif %}{{ row.net|amount }} {{ row.coin }}</strong></dd></div>
+                {% endfor %}
+                {% if holdem.evr_entries %}
+                <div><dt>Entries paid</dt><dd>{{ holdem.evr_entries|amount }} EVR</dd></div>
+                <div><dt>Prizes won</dt><dd>{{ holdem.evr_prizes|amount }} EVR</dd></div>
+                <div><dt>Overall</dt><dd><strong>{% if holdem.evr_net > 0 %}+{% endif %}{{ holdem.evr_net|amount }} EVR</strong></dd></div>
+                {% endif %}
+            </dl>
+            {% if not holdem.chips and not holdem.evr_entries %}<p class="help-text">Only free games so far, so nothing was won or lost.</p>{% endif %}
+            {% else %}
+            <p>You haven't finished a game yet.</p>
+            {% endif %}
+        </section>
+
+        {% if dealer.played or dealer.unfinished %}
+        <section class="panel">
+            <h2>The dealer game (ended)</h2>
             {% if dealer.played %}
             <dl class="casino-facts">
                 <div><dt>Hands played</dt><dd>{{ dealer.played }}</dd></div>
@@ -35,31 +81,15 @@
                 {% endfor %}
             </dl>
             <p class="help-text">Prizes are tokens, not EVR, so they can't be compared with what you bet.</p>
-            {% else %}
-            <p>You haven't finished a hand yet.</p>
             {% endif %}
             {% if dealer.unfinished %}<p class="help-text">{{ dealer.unfinished }} hand{{ dealer.unfinished|pluralize }} not counted here: the bet was paid, but the prize still needs checking.</p>{% endif %}
         </section>
-
-        <section class="panel">
-            <h2>Hold'em</h2>
-            {% if holdem.played %}
-            <dl class="casino-facts">
-                <div><dt>Games played</dt><dd>{{ holdem.played }}</dd></div>
-                <div><dt>Games won</dt><dd>{{ holdem.won }} ({{ holdem.win_percent }}%)</dd></div>
-                <div><dt>Entries paid</dt><dd>{{ holdem.evr_entries|amount }} EVR</dd></div>
-                <div><dt>Prizes won</dt><dd>{{ holdem.evr_prizes|amount }} EVR</dd></div>
-                <div><dt>Overall</dt><dd>{% if holdem.evr_net > 0 %}+{% endif %}{{ holdem.evr_net|amount }} EVR</dd></div>
-            </dl>
-            {% else %}
-            <p>You haven't finished a game yet.</p>
-            {% endif %}
-        </section>
+        {% endif %}
     </div>
 
     <section class="panel" id="limits">
         <h2>Your limits</h2>
-        <p>Decide in advance how much you are willing to lose. Your limit covers both games together. Practice and free games never count.</p>
+        <p>Decide in advance how much you are willing to lose. Your limit counts the EVR you pay for casino chips, not each bet with them. Free games never count.</p>
         <div class="casino-columns">
             <div>
                 <h3>Daily limit</h3>
@@ -88,7 +118,7 @@
                 {% if limits.break_until %}
                 <p>You are on a break until <strong>{{ limits.break_until|date:"M j, H:i" }} UTC</strong>.</p>
                 {% else %}
-                <p>Stop all betting for a while. Practice and free games stay open, and you can finish a game you are in.</p>
+                <p>Stop all betting for a while. Free games stay open, and you can finish a game you are in.</p>
                 {% endif %}
                 <form method="post" action="{% url 'casino_start_break' %}" class="casino-form">
                     {% csrf_token %}
@@ -108,23 +138,22 @@
         {% if history %}
         <div class="table-wrap">
             <table>
-                <thead><tr><th>When (UTC)</th><th>Game</th><th>Table</th><th>Paid</th><th>Result</th><th>Prize</th></tr></thead>
+                <thead><tr><th>Game</th><th>Result</th><th>Paid</th><th>Got back</th><th>When (UTC)</th></tr></thead>
                 <tbody>
                 {% for row in history %}
                 <tr>
-                    <td>{{ row.when|date:"M j, H:i" }}</td>
-                    <td>{{ row.kind }}</td>
-                    <td>{{ row.game }}</td>
-                    <td>{% if row.paid %}{{ row.paid|amount }} EVR{% else %}Free{% endif %}</td>
+                    <td><a href="{{ row.url }}">{{ row.game }}</a><br><small>{{ row.kind }}</small></td>
                     <td>{% if row.won %}<strong class="ok">{{ row.result }}</strong>{% else %}{{ row.result }}{% endif %}</td>
-                    <td>{% if row.prize %}{{ row.prize|amount }} {{ row.prize_unit }}{% else %}None{% endif %}</td>
+                    <td>{% if row.paid %}{{ row.paid|amount }} {{ row.paid_unit }}{% else %}Free{% endif %}</td>
+                    <td>{% if row.prize %}{{ row.prize|amount }} {{ row.prize_unit }}{% elif not row.jackpot %}None{% endif %}{% if row.jackpot %} Jackpot: {{ row.jackpot|amount }} EVR{% endif %}</td>
+                    <td>{{ row.when|date:"M j, H:i" }}</td>
                 </tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
         {% else %}
-        <p>Your games appear here once you have played. <a href="{% url 'dec_poker_lobby' %}">Find a table</a></p>
+        <p>Your games appear here once you have played. <a href="{% url 'dec_poker_lobby' %}">See the arcade</a></p>
         {% endif %}
     </section>
 </div>

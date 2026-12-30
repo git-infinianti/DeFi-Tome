@@ -4,6 +4,11 @@ Chips come from the bank when they are won, up to a limit a day and never out of
 and one-of-a-kind assets come from a pool for each, which an admin filled from their own wallet. EVR and bitcoin are never
 on it. While the wheel can't pay every prize that it shows, nobody can spin it, so its odds are always true.
 
+The main prizes are quibs of the five levels of Quibloom, better ones more rarely. What is won is a claim to one (QuibClaim):
+the level for certain, not the making of it, which its player pays as for any new quib. The claim turns into the quib on offer
+to that player in that game, drawn with 100% for its level, so everything after that is up to Quibloom. A claim is used as soon
+as its quib was paid for, and open again if that payment never happened, because that is read from the quib itself.
+
 A spin uses the open book of a seat, with a draw of its own (proof.wheel_place). The places are kept with it as they were,
 so that anyone can check it once the secret of the book is shown.
 
@@ -19,7 +24,7 @@ from fractions import Fraction
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlencode
@@ -28,13 +33,16 @@ from Casino.limits import SpendingLimitReached, check_break, format_time, is_adu
 from Practice.actions import perform, undo_for
 from Practice.chain import EVR, AtomicTransaction, PracticeError, coin_data, parse_amount, to_sats
 from Practice.models import ChainAction
+from Quibloom import draw, game, quibs
 from Quibloom.coin import coin_title
+from Quibloom.models import Garden, Quib
+from Quibloom.rules import RARITIES
 from User.models import EmailVerification
 from Wallet.asset_names import normalize_asset_name
 
 from . import bank, play
 from .games.fair import commitment
-from .models import DailyPool, DailySpin, DailyWheel, Entry, House, Transfer
+from .models import DailyPool, DailySpin, DailyWheel, Entry, House, QuibClaim, Transfer
 from .network import on_its_network
 from .proof import coins, plain, wheel_place
 
@@ -44,12 +52,19 @@ LEAST_PLACES, MOST_PLACES, MOST_WEIGHT = 2, 12, 1_000_000
 MOST_SPINS = 100_000
 # Of the bank: the chips a day of a new wheel, and the most that an admin can choose.
 USUAL_PART, MOST_PART = Fraction(1, 10_000), Fraction(1, 100)
-# What a new wheel starts with, in smallest bets, and how likely each is out of 100. The rest is nothing.
-STARTER = ((5, 30), (10, 20), (20, 10), (50, 4), (100, 1))
+# What a new wheel starts with, in smallest bets, and how likely each is out of STARTER_WEIGHT. The rest is nothing.
+STARTER = ((5, 250), (10, 170), (20, 80), (50, 30), (100, 10))
+# The same for the quibs of each level.
+STARTER_QUIBS = (100, 60, 30, 15, 5)
+STARTER_WEIGHT = 1000
+CLAIM_DAYS, MOST_QUIBS = 30, 1000
+# How long a claim still holds after a payment for it failed, however late that was.
+TRY_AGAIN = timedelta(days=7)
 # Backends that print or keep emails instead of sending them.
 NOT_SENDING = ('console', 'dummy', 'filebased')
 NOTHING_SPRITE, SINGLE_SPRITES = 'leaf', ('crown', 'queen', 'king', 'wizard', 'joker', 'pirate')
 CHIP_SPRITES = ('chip', 'coin', 'lantern', 'golden_light', 'seven', 'bar')
+QUIB_SPRITES = ('mossquib', 'bloomquib', 'tidequib', 'violquib', 'solquib')
 COIN_SPRITES = ('gem', 'star', 'clover', 'moon_drop', 'sun_drop', 'light', 'egg')
 
 
@@ -64,6 +79,10 @@ def start_of(day):
     return datetime.fromtimestamp(day * DAY, utc.utc)
 
 
+# A claim that was not used: its quib was never paid for.
+OPEN = Q(quib=None) | Q(quib__status=Quib.STATUS_OFFERED)
+
+
 # ---------- What is on a wheel ----------
 
 def wheel_of(house):
@@ -73,14 +92,16 @@ def wheel_of(house):
         return wheel
     step = _step(house)
     chips_a_day = house.bank_sats * USUAL_PART.numerator // USUAL_PART.denominator // step * step
-    places, nothing = [], 100
+    places, nothing = [], STARTER_WEIGHT
     for times, weight in STARTER:
         sats = int(house.rules['min_bet'] * times * play.SATS)
         if sats <= chips_a_day:
             places.append(_place(places, house.coin, house.coin_name, sats, weight))
             nothing -= weight
-    if places:
-        places.append(_place(places, '', '', 0, nothing))
+    for level, weight in enumerate(STARTER_QUIBS):
+        places.append(_quib_place(places, level, weight))
+        nothing -= weight
+    places.append(_place(places, '', '', 0, nothing))
     return DailyWheel.objects.get_or_create(house=house, defaults={'chips_a_day_sats': chips_a_day, 'places': places})[0]
 
 
@@ -92,7 +113,17 @@ def _place(places, coin, coin_name, sats, weight, sprite='', is_single=False, wa
     return {
         'id': max((one['id'] for one in places), default=0) + 1, 'coin': coin, 'coin_name': coin_name, 'sats': sats, 'weight': weight,
         'sprite': sprite or _sprite(places, coin, CHIP_SPRITES), 'is_single': is_single, 'waits': waits,
+        'level': None,
     }
+
+
+def _quib_place(places, level, weight):
+    """A place that gives a quib of a level. It has no coin: nothing leaves the casino."""
+    return {**_place(places, '', '', 0, weight, QUIB_SPRITES[level]), 'level': level}
+
+
+def quib_name(level):
+    return f'{RARITIES[level]} quib'
 
 
 def _sprite(places, coin, among):
@@ -101,15 +132,114 @@ def _sprite(places, coin, among):
     return min(among, key=used.count) if coin else NOTHING_SPRITE
 
 
-def shown(wheel):
-    """The places that players see: all but those whose coins are still on their way."""
-    return [one for one in wheel.places if not one['waits']]
+def shown(wheel, user=None):
+    """The places that a player can win at now, with what they see as odds.
+
+    Without those whose coins are still on their way, and without quibs while there are none to win: see why_no_quibs().
+    """
+    has_quibs = any(is_quib(one) for one in wheel.places) and not why_no_quibs(wheel, user)
+    return [one for one in wheel.places if not one['waits'] and (has_quibs or not is_quib(one))]
+
+
+def is_quib(one):
+    return one['level'] is not None
 
 
 def prizes(places, coin=None):
     """The places where something is won, or only those with one coin."""
-    return [one for one in places if one['coin'] and coin in (None, one['coin'])]
+    return [one for one in places if (one['coin'] or is_quib(one)) and coin in (None, one['coin'])]
 
+
+# ---------- Quibs ----------
+
+def garden_of(wheel):
+    """The Quibloom game that quibs are won for: the one of the casino if it is open, or else the one that the admin chose. Can be None."""
+    return next((one for one in (wheel.house.garden, wheel.garden) if one and one.status == Garden.STATUS_OPEN
+                 and one.network_mode == wheel.house.network_mode), None)
+
+
+def quibs_left(wheel, day):
+    return max(wheel.quibs_a_day - QuibClaim.objects.filter(spin__wheel=wheel, spin__day=day).count(), 0)
+
+
+def open_claims(user):
+    """What a player won and can still collect, the first to run out first."""
+    if not getattr(user, 'is_authenticated', False):
+        return QuibClaim.objects.none()
+    return QuibClaim.objects.filter(OPEN, user=user, expires_at__gt=timezone.now()).select_related('garden', 'house', 'quib').order_by('expires_at')
+
+
+def why_no_quibs(wheel, user=None):
+    """Why no quib can be won on a wheel now, or not by this player, as a sentence. '' where they can."""
+    if garden_of(wheel) is None:
+        return 'No quibs can be won right now, because there is no open Quibloom game for them.'
+    if not quibs_left(wheel, today()):
+        return 'All quibs of today are won. There are new ones after 00:00 UTC.'
+    if user is not None and open_claims(user).filter(house=wheel.house).exists():
+        return 'You still have a quib to collect, so there are none on your wheel until you did, or until it runs out. All other chances are higher for it.'
+    return ''
+
+
+def ordinary_chance(claim):
+    """The chance of its level or a better one with an ordinary new quib of the same game, in percent."""
+    return sum(draw.chances(claim.garden.rules)[claim.level:])
+
+
+def _checked(claim):
+    """A claim that can still be collected, read again under a lock."""
+    claim = QuibClaim.objects.select_related('garden', 'quib').get(pk=claim.pk)
+    if claim.quib and claim.quib.status != Quib.STATUS_OFFERED:
+        raise PracticeError('You already collected this quib.')
+    if claim.expires_at <= timezone.now():
+        raise PracticeError('This quib could be collected until ' + format_time(claim.expires_at) + '. That time is over.')
+    return claim
+
+
+@on_its_network
+def prepare(house, user, claim):
+    """Make the quib that was won the one that its player can pay for in its game. Returns the Quib.
+
+    What was on offer to them there before and never paid for makes room, as when they bring in a quib from their wallet.
+    """
+    claim = QuibClaim.objects.select_related('garden').get(pk=claim.pk, user=user)
+    garden = claim.garden
+    _checked(claim)
+    if garden.status == Garden.STATUS_OPEN and not game.needs_quib(game.keeper_for(garden, user)):
+        raise PracticeError(f'You can only look after one quib at a time in {garden.title}. Take yours out to your wallet first, then collect this one.')
+    quibs.offer(garden, user)
+    with transaction.atomic():
+        keeper = game.locked_keeper(garden, user)
+        claim = _checked(claim)
+        quibs._check_moves_done(keeper)
+        if not game.needs_quib(keeper):
+            raise PracticeError('You already look after a quib in this game.')
+        if claim.quib:
+            return claim.quib
+        quibs._drop_offer(keeper)
+        secret = draw.new_secret()
+        claim.quib = Quib.objects.create(garden=garden, keeper=keeper, secret=secret, commitment=draw.commitment(secret), won_level=claim.level)
+        claim.save(update_fields=['quib'])
+        return claim.quib
+
+
+def tidy_claims():
+    """Quibs that were won and not collected in time are not on offer any more. Not while their game is closed or a payment just failed."""
+    now = timezone.now()
+    QuibClaim.objects.filter(OPEN, expires_at__gt=now, expires_at__lt=now + TRY_AGAIN).exclude(garden__status=Garden.STATUS_OPEN).update(expires_at=now + TRY_AGAIN)
+    for claim in QuibClaim.objects.filter(expires_at__lte=now, quib__status=Quib.STATUS_OFFERED).select_related('garden', 'user', 'quib'):
+        with transaction.atomic():
+            keeper = game.locked_keeper(claim.garden, claim.user)
+            quib = Quib.objects.filter(pk=claim.quib_id, status=Quib.STATUS_OFFERED).first()
+            if quib is None:
+                continue
+            last = quib.moves.order_by('-action__updated_at').values_list('action__updated_at', flat=True).first()
+            if last and last + TRY_AGAIN > now:
+                QuibClaim.objects.filter(pk=claim.pk).update(expires_at=last + TRY_AGAIN)
+            else:
+                quibs._drop_offer(keeper)
+
+
+# ---------- In words ----------
 
 def odds(places):
     """How likely each place is, as [(place, Fraction, words)]."""
@@ -131,6 +261,8 @@ def chance_words(chance):
 
 def prize_words(one, sats=None):
     """What a place gives, for people."""
+    if is_quib(one):
+        return quib_name(one['level'])
     if not one['coin']:
         return 'Nothing'
     if one['is_single']:
@@ -140,7 +272,7 @@ def prize_words(one, sats=None):
 
 def fingerprint(places):
     """Changes whenever the odds do. A player only ever spins the wheel that they saw."""
-    text = json.dumps([[one['id'], one['coin'], one['sats'], one['weight']] for one in places])
+    text = json.dumps([[one['id'], one['coin'], one['sats'], one['weight'], one['level']] for one in places])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -155,13 +287,13 @@ def chips_left(house, wheel, day):
     return wheel.chips_a_day_sats - (spins_on(wheel, day).filter(coin=house.coin).aggregate(sum=Sum('amount_sats'))['sum'] or 0)
 
 
-def why_closed(house, wheel, day):
+def why_closed(house, wheel, day, user=None):
     """Why nobody can spin the wheel now, as a sentence, or ''."""
     if house.status != House.STATUS_OPEN:
         return 'The casino is closed right now, and so is the daily wheel.'
     if not wheel.is_open:
         return 'The daily wheel is closed right now.'
-    places = shown(wheel)
+    places = shown(wheel, user)
     if len(places) < LEAST_PLACES or not prizes(places):
         return 'The daily wheel is closed until it has new prizes.'
     if spins_on(wheel, day).count() >= wheel.spins_a_day:
@@ -173,7 +305,7 @@ def why_closed(house, wheel, day):
         return f'The wheel gave away most of today\'s {house.coin_name}, and can\'t pay its biggest prize any more. It opens again after 00:00 UTC.'
     pools = dict(wheel.pools.values_list('coin', 'pool_sats'))
     for one in prizes(places):
-        if one['coin'] != house.coin and one['sats'] > pools.get(one['coin'], 0):
+        if one['coin'] and one['coin'] != house.coin and one['sats'] > pools.get(one['coin'], 0):
             return f'The wheel ran low on {one["coin_name"]}, so it is closed until it is refilled.'
     return ''
 
@@ -230,7 +362,7 @@ def spin(house, user, word, seen):
         seat = play.fresh(play.seat_of(house, user))
         if seat.daily_spins.filter(day=day).exists():
             raise play.LuckyError('You had your spin for today. The next one is after 00:00 UTC.')
-        closed, places = why_closed(house, wheel, day), shown(wheel)
+        closed, places = why_closed(house, wheel, day, user), shown(wheel, user)
         if closed:
             raise play.LuckyError(closed)
         if seen != fingerprint(places):
@@ -241,12 +373,15 @@ def spin(house, user, word, seen):
         won = places[stopped]
         _give(house, wheel, seat, won, {
             'day': day, 'commitment': book.commitment, 'place': stopped,
-            'wheel': [[one['coin'], plain(coins(one['sats'])), one['weight']] for one in places],
+            'wheel': [[one['coin'], plain(coins(one['sats'])), one['weight']] if not is_quib(one) else [quib_name(one['level']), '1', one['weight']] for one in places],
         })
-        return DailySpin.objects.create(
+        one = DailySpin.objects.create(
             wheel=wheel, seat=seat, book=book, day=day, places=places, place=stopped, coin=won['coin'], coin_name=won['coin_name'],
             amount_sats=won['sats'],
         )
+        if is_quib(won):
+            QuibClaim.objects.create(user=user, house=house, garden=garden_of(wheel), level=won['level'], spin=one, expires_at=timezone.now() + timedelta(days=CLAIM_DAYS))
+        return one
 
 
 def _give(house, wheel, seat, won, data):
@@ -322,13 +457,15 @@ def _read_coin(value):
     return coin, units, is_single
 
 
-def add_nothing(house, weight):
-    """A place where nothing is won."""
+def add_without_coin(house, weight, level=None):
+    """A place where a quib of a level is won, or nothing at all."""
     weight = _read_weight(weight)
+    if level is not None and level not in range(len(RARITIES)):
+        raise PracticeError('Choose one of the levels of quibs.')
     with transaction.atomic():
         house, wheel = _locked(house)
         _check_room(wheel)
-        wheel.places = [*wheel.places, _place(wheel.places, '', '', 0, weight)]
+        wheel.places = [*wheel.places, _place(wheel.places, '', '', 0, weight) if level is None else _quib_place(wheel.places, level, weight)]
         play.save(wheel, 'places')
 
 
@@ -486,11 +623,16 @@ def remove_prize(house, place_id):
         return wheel.pools.filter(coin=place['coin']).first() if place['coin'] else None
 
 
-def set_limits(house, chips_a_day, spins_a_day):
-    """The most chips and the most spins in a day."""
+def set_limits(house, chips_a_day, spins_a_day, quibs_a_day, garden=None):
+    """The most chips, spins and quibs in a day. garden: the Quibloom game for the quibs, where the casino has no open one."""
     text = str(spins_a_day or '').strip()
     if not text.isdecimal() or not 1 <= int(text[:12]) <= MOST_SPINS:
         raise PracticeError(f'Spins a day: use a whole number from 1 to {MOST_SPINS:,}.')
+    quib_text = str(quibs_a_day or '0').strip()
+    if not quib_text.isdecimal() or int(quib_text[:12]) > MOST_QUIBS:
+        raise PracticeError(f'Quibs a day: use a whole number from 0 to {MOST_QUIBS:,}.')
+    if garden and (garden.network_mode != house.network_mode or garden.status != Garden.STATUS_OPEN):
+        raise PracticeError('Choose a Quibloom game that is open.')
     sats = 0 if str(chips_a_day or '').strip() in ('', '0') else to_sats(parse_amount(chips_a_day, house.coin, 'Chips a day'))
     with transaction.atomic():
         house, wheel = _locked(house)
@@ -499,8 +641,8 @@ def set_limits(house, chips_a_day, spins_a_day):
             raise PracticeError(f'The wheel can give away at most 1% of the bank a day, which is {plain(coins(most // _step(house) * _step(house)))} {house.coin_name}.')
         if sats < max((one['sats'] for one in prizes(wheel.places, house.coin)), default=0):
             raise PracticeError('Chips a day can\'t be less than the biggest prize in chips. Change that prize first.')
-        wheel.chips_a_day_sats, wheel.spins_a_day = sats, int(text)
-        play.save(wheel, 'chips_a_day_sats', 'spins_a_day')
+        wheel.chips_a_day_sats, wheel.spins_a_day, wheel.quibs_a_day, wheel.garden = sats, int(text), int(quib_text), garden
+        play.save(wheel, 'chips_a_day_sats', 'spins_a_day', 'quibs_a_day', 'garden')
 
 
 def set_open(house, is_open):
@@ -553,10 +695,12 @@ def _undo_return(action):
 
 
 def run():
-    """For the regular job, after bank.settle(): send back what is not on a wheel any more. Yields each pool with the problem, or ''.
+    """For the regular job, after bank.settle(): take back quibs that nobody collected in time, and send back
+    what is not on a wheel any more. Yields each pool with the problem, or ''.
 
     Nothing else is needed: whether a wheel is open is worked out each time that somebody looks.
     """
+    tidy_claims()
     for pool in DailyPool.objects.filter(wheel__house__in=House.objects.here(), pool_sats__gt=0).select_related('wheel__house__pot', 'owner'):
         if not _is_unused(pool):
             continue

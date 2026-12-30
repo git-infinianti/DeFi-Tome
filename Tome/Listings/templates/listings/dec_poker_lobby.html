@@ -10,11 +10,12 @@
 <link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
 
 {% block content %}
+{% open_casinos as casinos %}
 <div class="wrap">
     <header class="marquee">
         <div class="marquee-body">
             <h1>Arcade</h1>
-            <p class="lead">Raise a pet, play cards with friends or take on the dealer. Practice is free. When you bet EVR, you can lose it.</p>
+            <p class="lead">Raise a pet, or play cards with friends for free.{% if casinos %} In the casino you bet chips, and most people lose some over time.{% endif %}</p>
             <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a>{% endif %}</div>
         </div>
     </header>
@@ -22,7 +23,6 @@
     {% casino_notice %}
 
     {% open_pet_games as pet_games %}
-    {% open_casinos as casinos %}
     <ul class="cabinets" aria-label="Games">
         {% if casinos %}
         <li><a class="cabinet cabinet-lucky" href="#lucky-games">
@@ -30,10 +30,6 @@
             <span class="cabinet-text"><strong>Casino</strong><span>Slot machines, small games and cards, all with one balance of chips.</span><span class="cabinet-cost">You bet chips and can lose them</span></span>
         </a></li>
         {% endif %}
-        <li><a class="cabinet cabinet-practice" href="{% url 'dec_poker_practice' %}">
-            <span class="cabinet-screen" aria-hidden="true">{% playing_card seven_of_clubs %}{% playing_card eight_of_diamonds %}</span>
-            <span class="cabinet-text"><strong>Practice table</strong><span>New here? Learn the dealer game with 1,000 pretend chips. No wallet needed.</span><span class="cabinet-cost">Free</span></span>
-        </a></li>
         {% if pet_games %}
         <li><a class="cabinet cabinet-pet" href="#quibloom-games">
             <span class="cabinet-screen" aria-hidden="true"></span>
@@ -42,11 +38,7 @@
         {% endif %}
         <li><a class="cabinet cabinet-people" href="#play-people">
             <span class="cabinet-screen" aria-hidden="true">{% playing_card queen_of_hearts %}{% playing_card jack_of_clubs %}{% playing_card ten_of_diamonds %}</span>
-            <span class="cabinet-text"><strong>Hold'em</strong><span>Texas Hold'em for 2 to 6 people. The last one with chips wins.</span><span class="cabinet-cost">Free tables, or pay to enter and risk losing it</span></span>
-        </a></li>
-        <li><a class="cabinet cabinet-dealer" href="#play-dealer">
-            <span class="cabinet-screen" aria-hidden="true">{% playing_card ace_of_spades %}{% playing_card king_of_hearts %}</span>
-            <span class="cabinet-text"><strong>Beat the dealer</strong><span>Get two cards, make one choice and win coins if your hand is better.</span><span class="cabinet-cost">You bet EVR and can lose it</span></span>
+            <span class="cabinet-text"><strong>Cards with friends</strong><span>Texas Hold'em for 2 to 6 people, just for the fun of it.</span><span class="cabinet-cost">Free, nothing to win or lose</span></span>
         </a></li>
     </ul>
 
@@ -56,45 +48,8 @@
 
     {% include "poker/_lobby_section.html" %}
 
-    <section class="open-tables" id="play-dealer">
-        <div class="section-heading">
-            <h2>Play against the dealer</h2>
-            <span class="live-count">{{ live_instance_count }} live</span>
-        </div>
-        {% if instances %}
-        <div class="table-list">
-            {% for item in instances %}
-            <article class="table-tile">
-                <div class="table-tile-felt" aria-hidden="true">
-                    {% playing_card ace_of_spades %}{% playing_card king_of_hearts %}
-                </div>
-                <div class="table-tile-body">
-                    <h3>{{ item.title }}</h3>
-                    <dl class="bet-facts">
-                        <div><dt>Prize for the smallest bet</dt><dd>{{ item.reward_per_win|amount }} {{ item.reward_asset_name }}</dd></div>
-                        <div><dt>Smallest bet</dt><dd>{{ item.entry_fee_evr|amount }} EVR</dd></div>
-                        <div><dt>Chance to win</dt><dd>{{ item.win_percent }}% with the best choices</dd></div>
-                    </dl>
-                    <a class="play-link" href="{% url 'dec_poker_instance' item.id %}" aria-label="Sit down at {{ item.title }}">Sit down</a>
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-        {% else %}
-        <div class="empty-state">
-            <h3>No tables are open right now</h3>
-            <p>A table appears here once its prizes are funded and confirmed on the network.</p>
-        </div>
-        {% endif %}
-    </section>
+    {% bitcoin_coins game_coins %}
 
-    {% bitcoin_coins prize_coins game_coins %}
-
-    <section class="panel">
-        <div class="section-heading">
-            <h2>Recent Hands</h2>
-        </div>
-        {% include "listings/_poker_hands.html" with rows=recent_hands show_table=True empty_text="No hands played yet." %}
-    </section>
+    {% if has_past_hands %}<p class="help-text">The dealer game has ended. You can still <a href="{% url 'dec_poker_hands' %}">look at past dealer hands</a>.</p>{% endif %}
 </div>
 {% endblock %}

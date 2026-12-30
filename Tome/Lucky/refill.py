@@ -193,8 +193,13 @@ def _trade(house, machine, state, usual):
 @undo_for('lucky_trade')
 def _undo_trade(action):
     transfer = Transfer.objects.select_related('house', 'machine').get(action=action)
-    play.lock(transfer.house)
+    house = play.lock(transfer.house)
     machine = Machine.objects.get(pk=transfer.machine_id)
+    if machine.status == Machine.STATUS_CLOSED and not machine.ran_empty:
+        # Closed by an admin in the meantime, so the bets go where the others went.
+        house.bank_sats += to_sats(transfer.amount)
+        play.save(house, 'bank_sats')
+        return
     machine.trade_sats += to_sats(transfer.amount)
     play.save(machine, 'trade_sats')
 

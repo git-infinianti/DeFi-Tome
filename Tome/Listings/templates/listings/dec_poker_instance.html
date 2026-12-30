@@ -35,7 +35,7 @@
             <h2>No new hands</h2>
             <p>Nobody can bet here any more. Every hand that was paid for is finished, and prizes that are still due get sent.</p>
             {% open_casinos as casinos %}
-            <p class="page-actions">{% if casinos %}<a class="btn" href="{% url 'lucky_home' %}">Go to the casino</a>{% endif %}<a class="btn" href="{% url 'dec_poker_lobby' %}">See the arcade</a></p>
+            <p class="page-actions">{% if casinos %}<a class="btn" href="{% url 'lucky' casinos.0.pk %}">Go to the casino</a>{% endif %}<a class="btn" href="{% url 'dec_poker_lobby' %}">See the arcade</a></p>
         </section>
         {% endif %}
 
