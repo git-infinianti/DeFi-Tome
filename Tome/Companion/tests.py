@@ -176,6 +176,20 @@ class SummaryTests(CompanionTestCase):
         self.assertIsNone(mainnet['wallet']['address'])
         self.assertEqual((mainnet['assets'], mainnet['open_offers'], mainnet['open_orders']), ([], 0, 0))
 
+    def test_the_bot_can_ask_which_network_the_site_is_on(self):
+        def ask():
+            data = self.api_get('companion_api_network').json()
+            return data['network'], data['can_send']
+        self.assertEqual(self.api_get('companion_api_network', key='wrong').status_code, 401)
+        self.assertEqual(ask(), ('testnet', True))
+        with override_settings(CHAIN_BROADCAST_PAUSED=True):
+            self.assertEqual(ask(), ('testnet', False))
+        set_site_network('mainnet')
+        with override_settings(MAINNET_BROADCAST_ENABLED=True):
+            self.assertEqual(ask(), ('mainnet', True))
+        with override_settings(MAINNET_BROADCAST_ENABLED=False):
+            self.assertEqual(ask(), ('mainnet', False))
+
     def test_account_without_wallet_and_unknown_or_inactive_account(self):
         self.assertIsNone(self.account().json()['wallet'])
         self.assertEqual(self.api_get('companion_api_account', '222222222222').status_code, 404)

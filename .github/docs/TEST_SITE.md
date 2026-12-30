@@ -206,8 +206,12 @@ download by hand. If that fails, the version from last time runs, and the site s
 The bot's wallets are kept in the volume `defitome_bot-data`, which updates do not touch. Stopping
 the site stops the bot. To run the site without it, empty `DISCORD_BOT_TOKEN` and start again.
 
-Run the bot in one place only: two copies with the same token both answer in Discord. The bot uses
-the testnet node, also when the site is switched to mainnet.
+Run the bot in one place only: two copies with the same token both answer in Discord.
+
+The bot uses the network the site is on. When an admin switches it in Settings, the bot restarts
+itself on the other node within a minute. It sends coins only while the site allows it, so in this
+setup, where sending real coins is switched off, it shows balances and addresses on mainnet but
+does not send.
 
 The link between the bot and the site is already set up. The bot's channel is in
 `configuration.json` in the Evrmore-Bot repository. To run your own copy of the bot, set
