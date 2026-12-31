@@ -14,10 +14,22 @@
 {% if games %}
 <section class="panel lucky" id="games-elsewhere" aria-labelledby="games-elsewhere-title">
     <h2 id="games-elsewhere-title">Games on other sites</h2>
-    <p>These are open on other copies of DeFi Tome. Each game runs on the site that opened it, and you need an account there to play.</p>
+    <p>These are open on other copies of DeFi Tome. Each game runs on the site that opened it, and you play with your wallet from here.</p>
     <ul class="money-list">{% for one in games %}<li>
-        <div><strong>{{ one.title }}</strong><small>{{ one.get_kind_display }}, played with {{ one.coin_name }}. {% if one.url %}{{ one.url }}{% else %}That site has no public address, so it can't be opened from here.{% endif %}</small></div>
-        {% if one.url %}<a class="btn" href="{{ one.url }}/arcade/" rel="noopener noreferrer" target="_blank" aria-label="Open the site of {{ one.title }}">Open that site</a>{% endif %}
+        <div><strong>{{ one.title }}</strong><small>{{ one.get_kind_display }}, played with {{ one.coin_name }}. {% if not one.url %}That site has no public address, so it can't be opened from here.{% elif not one.takes_guests %}{{ one.url }} runs an older version, or can't take players right now. You need an account there.{% else %}{{ one.url }}{% endif %}</small></div>
+        {% if one.takes_guests %}<a class="btn btn-primary" href="{% url 'game_elsewhere' one.site one.kind one.number %}" aria-label="Play {{ one.title }}">Play</a>
+        {% elif one.url %}<a class="btn" href="{{ one.url }}/arcade/" rel="noopener noreferrer" target="_blank" aria-label="Open the site of {{ one.title }}">Open that site</a>{% endif %}
+    </li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% guest_wallets user as wallets %}
+{% if wallets %}
+<section class="panel lucky" id="guest-wallets" aria-labelledby="guest-wallets-title">
+    <h2 id="guest-wallets-title">Your guest wallets</h2>
+    <p>You sent something to these sites to play there. Go back at any time to send home what is left.</p>
+    <ul class="money-list">{% for one in wallets %}<li>
+        <div><strong>{{ one.details.url }}</strong><small>Last filled {{ one.created_at|date:"M j, H:i" }} UTC</small></div>
+        <a class="btn" href="{% url 'arcade_back' one.pk %}" aria-label="Your guest wallet at {{ one.details.url }}">Open it</a>
     </li>{% endfor %}</ul>
 </section>
 {% endif %}

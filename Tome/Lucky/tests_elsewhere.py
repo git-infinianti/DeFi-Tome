@@ -164,7 +164,7 @@ class ComingInTests(ElsewhereCase):
 
     def test_only_the_games(self):
         self.arrive()
-        for url in ('/', '/user/settings/', '/wallet/', '/arcade/quibloom/', '/arcade/elsewhere/pay/', '/admin/'):
+        for url in ('/', '/user/settings/', '/arcade/quibloom/manage/', '/arcade/elsewhere/pay/', '/admin/'):
             self.assertRedirects(self.there.get(url), reverse('lucky', args=[self.house.pk]), fetch_redirect_response=False)
         self.assertContains(self.said('lucky'), 'As a guest you can only use the games here')
         for name in ('lucky', 'lucky_cashier'):

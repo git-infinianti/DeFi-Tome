@@ -4,7 +4,8 @@ Anyone can run DeFi Tome from this repository. Open swaps, markets and market or
 on all the others.
 
 This works between all copies, also those without a public address: each one only talks to its own node and
-to the relay. Only a game needs an address, because it runs on the site that opened it.
+to the relay. Only a site that wants to have players from elsewhere in its games needs an address, because a game runs
+on the site that opened it. The players' own copy needs none.
 
 ## What you need
 
@@ -34,7 +35,7 @@ while at least one relay that both use works. Without the setting, all use the s
 | Open limit orders, to buy and to sell | Yes, the best 40 of each side of a market | Yes, all of it or a part |
 | Markets, their latest price and the last 500 prices for the chart | Yes | |
 | Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies), if it has a public address |
-| Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with an account there, if it has a public address |
+| Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with a [guest wallet](CASINO.md#quibloom-and-holdem), if it has a public address |
 | Stop-loss orders | No | No |
 | Offers to one person | No | No |
 

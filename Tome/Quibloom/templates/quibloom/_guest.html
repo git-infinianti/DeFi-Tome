@@ -1,0 +1,1 @@
+{% with guest=user.casino_guest %}{% if guest %}<div class="warning-box"><h3>You play here as a guest from {{ guest.home }}</h3><p>You pay from your <a href="{% url 'arcade_guest_wallet' %}">guest wallet</a>, and what you collect goes there too. This site holds it until you send it home.</p></div>{% endif %}{% endwith %}

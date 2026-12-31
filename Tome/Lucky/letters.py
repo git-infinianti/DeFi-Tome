@@ -6,6 +6,7 @@ A letter is a small JSON text with a signature of an Evrmore address: the player
 import base64
 import binascii
 import hashlib
+import hmac
 import json
 import re
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ VERSION = 1
 MAX_LETTER = 12_000
 ADDRESS = re.compile('[1-9A-HJ-NP-Za-km-z]{26,36}')
 TOKEN = re.compile('[0-9a-f]{32}')
+TICKET = re.compile('[0-9a-f]{64}')
 
 
 class LetterError(Exception):
@@ -88,6 +90,37 @@ def read(kind, text, fields, signer):
     if not is_signed(kind, content, proof, address):
         raise LetterError('This link is not signed by who it names, or the Evrmore node can\'t be reached right now. Go back and try again.')
     return content
+
+
+def ticket_id(ticket):
+    """What names a ticket without giving it away."""
+    return hashlib.sha256(ticket.encode()).hexdigest()[:16]
+
+
+def _code(ticket, content):
+    return hmac.digest(bytes.fromhex(ticket), _statement('ticket', content).encode(), 'sha256').hex()
+
+
+def sign_with_ticket(ticket, content):
+    """A letter to the site that gave out a ticket. Only that site and the one that got the ticket can make it."""
+    text = json.dumps({'ticket': ticket_id(ticket), 'content': content, 'code': _code(ticket, content)}, separators=(',', ':'))
+    return base64.urlsafe_b64encode(text.encode()).decode()
+
+
+def read_with_ticket(text, fields, tickets):
+    """(content, ticket) of such a letter. tickets: ticket id -> ticket."""
+    try:
+        letter = json.loads(base64.b64decode(text, altchars=b'-_', validate=True)) if len(text) <= MAX_LETTER else {}
+        ticket, content = tickets.get(letter['ticket']), letter['content']
+        if not isinstance(content, dict) or set(content) != set(fields) or not all(isinstance(value, str) for value in content.values()):
+            raise ValueError
+        if ticket is None:
+            raise LetterError('This site doesn\'t know who sent you here. Open the game again from the arcade here and retry. Nothing was sent.')
+        if not hmac.compare_digest(_code(ticket, content).encode(), str(letter['code']).encode()):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, binascii.Error) as exc:
+        raise LetterError('This link is damaged or incomplete. Go back and try again. Nothing was sent.') from exc
+    return content, ticket
 
 
 def note_of(token):

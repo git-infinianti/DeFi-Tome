@@ -21,6 +21,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
@@ -42,7 +43,9 @@ from .proof import coins, plain
 
 logger = logging.getLogger(__name__)
 
+# The casino where a guest came in, or the address of another game.
 SESSION_KEY = 'casino_guest'
+TICKET_KEY = 'casino_guest_ticket'
 PASS_FIELDS = ('to', 'house', 'network', 'address', 'home', 'at')
 BILL_FIELDS = ('pot', 'network', 'address', 'token', 'kind', 'amount', 'outputs', 'expires')
 PASS_LIFETIME = timedelta(minutes=10)
@@ -72,17 +75,24 @@ def require_here(user):
 def read_pass(text, house):
     """Check a pass for this casino. Returns its content."""
     content = letters.read('pass', text, PASS_FIELDS, lambda one: one['address'])
+    check_pass(content)
+    if content['house'] != house.pk:
+        raise letters.LetterError('This link is for another casino.')
+    return content
+
+
+def check_pass(content):
+    """What every pass must say, for a casino or for another game (guest_wallet.py)."""
     now = time.time() * 1000
     # Another site that got a pass can't use it here, because it names where it is for.
-    if not letters.own_url() or content['to'] != letters.own_url() or content['house'] != house.pk:
-        raise letters.LetterError('This link is for another casino.')
-    if content['network'] != house.network_mode:
+    if not letters.own_url() or content['to'] != letters.own_url():
+        raise letters.LetterError('This link is for another site.')
+    if content['network'] != get_current_network_mode():
         raise letters.LetterError('Your site and this one are on different networks right now.')
     if letters.clean_url(content['home'], any_scheme=True) != content['home']:
         raise letters.LetterError('This link does not say which site you come from.')
     if type(content['at']) is not int or not now - PASS_LIFETIME.total_seconds() * 1000 < content['at'] < now + 120_000:
         raise letters.LetterError('This link is too old. Go back to your site and start again.')
-    return content
 
 
 def _account(content):
@@ -118,9 +128,9 @@ def arrive(request, house_id):
     try:
         content = read_pass(request.POST.get('pass', ''), house)
     except letters.LetterError as exc:
-        return render(request, 'lucky/arrive.html', {'house': house, 'problem': str(exc)}, status=400)
+        return render(request, 'lucky/arrive.html', {'title': house.title, 'problem': str(exc)}, status=400)
     return render(request, 'lucky/arrive.html', {
-        'house': house, 'pass': request.POST['pass'], 'address': content['address'], 'home': content['home'],
+        'title': house.title, 'action': reverse('lucky_guest_in', args=[house.pk]), 'pass': request.POST['pass'], 'address': content['address'], 'home': content['home'],
     })
 
 
@@ -132,25 +142,35 @@ def come_in(request, house_id):
     try:
         guest = _account(read_pass(request.POST.get('pass', ''), house))
     except letters.LetterError as exc:
-        return render(request, 'lucky/arrive.html', {'house': house, 'problem': str(exc)}, status=400)
+        return render(request, 'lucky/arrive.html', {'title': house.title, 'problem': str(exc)}, status=400)
     login(request, guest.user, backend='django.contrib.auth.backends.ModelBackend')
     request.session[SESSION_KEY] = house.pk
     return redirect('lucky', house.pk)
 
 
 class GuestMiddleware:
-    """Guests only get to the games. Every other page of the site is made for people with a wallet here."""
+    """Guests only get to the games. Every other page of the site is made for people with an account here."""
 
-    OPEN = re.compile(r'/(arcade/(?!quibloom/|dealer/|admin/|elsewhere/)|static/|explorer/|user/logout/)')
+    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|dealer/|admin/|elsewhere/|lucky/manage/)|static/|explorer/|user/logout/)')
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        house_id = request.session.get(SESSION_KEY) if hasattr(request, 'session') else None
-        if house_id and not self.OPEN.match(request.path) and request.user.is_authenticated:
+        place = request.session.get(SESSION_KEY) if hasattr(request, 'session') else None
+        if not place or not request.user.is_authenticated:
+            return self.get_response(request)
+        guest = guest_of(request.user)
+        if guest and request.path.startswith('/wallet/'):
+            # The pages of the games send people there to get EVR.
+            return redirect('arcade_guest_wallet')
+        if not self.OPEN.match(request.path):
             messages.info(request, 'As a guest you can only use the games here. Everything else is on your own site.')
-            return redirect('lucky', house_id)
+            return redirect(place) if isinstance(place, str) else redirect('lucky', place)
+        if guest and request.path.startswith('/arcade/quibloom/') and guest.network_mode == get_current_network_mode():
+            # Also for someone who came in at a casino and goes on to their quib.
+            from .guest_wallet import ensure_wallet
+            ensure_wallet(guest)
         return self.get_response(request)
 
 
