@@ -8,9 +8,9 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from DeFi.models import SwapOffer
-from Lightning.models import LightningListing
-from Listings.models import LimitOrder, TradingPair
+from DeFi.models import SharedSwap, SwapOffer
+from Lightning.models import LightningListing, SharedOffer
+from Listings.models import LimitOrder, SharedMarket, TradingPair
 from Settings.networks import set_site_network
 from Wallet.models import TrackedAsset, TrackedAssetHolding, UserWallet, WalletAddress
 
@@ -199,19 +199,76 @@ class SummaryTests(CompanionTestCase):
     def test_offers_show_only_what_the_person_can_accept(self):
         public = self.offer(self.other)
         reserved = self.offer(self.other, counterparty=self.user)
-        self.offer(self.user)
+        own = self.offer(self.user)
         self.offer(self.other, network_mode='mainnet')
         self.offer(self.other, status='completed')
         self.offer(self.other, expires_at=timezone.now() - timedelta(minutes=1))
 
         mine = self.api_get('companion_api_offers', discord_user_id=DISCORD_ID).json()
-        self.assertEqual({offer['id'] for offer in mine['offers']}, {public.id, reserved.id})
+        self.assertEqual([offer['id'] for offer in mine['offers']], [reserved.id, public.id, own.id])
+        self.assertEqual([offer['is_own'] for offer in mine['offers']], [False, False, True])
+        self.assertEqual((mine['total'], mine['offers'][2]['path']), (3, reverse('my_swap_offers')))
         self.assertEqual(mine['offers'][0]['request_amount'], '25.5')
         self.assertEqual(mine['offers'][0]['path'], reverse('accept_swap_offer', args=[reserved.id]))
 
         anyone = self.api_get('companion_api_offers').json()
         self.assertNotIn(reserved.id, [offer['id'] for offer in anyone['offers']])
         self.assertEqual(anyone['total'], 2)
+
+    @override_settings(EVRLIGHT_RELAYS=['wss://relay.invalid'])
+    def test_offers_of_other_copies_are_listed_too(self):
+        def shared(offer_id, **extra):
+            return SharedSwap.objects.create(**{
+                'site': 'a' * 64, 'offer_id': offer_id, 'network_mode': 'testnet', 'item': f'FAR#{offer_id}',
+                'want': 'EVR', 'price': Decimal('12.5'), 'address': 'mSeller', 'seen_at': timezone.now(), **extra,
+            })
+        here = self.offer(self.other)
+        far = shared('1')
+        shared('2', is_open=False)
+        shared('3', network_mode='mainnet')
+        shared('4', seen_at=timezone.now() - timedelta(hours=1))
+        data = self.api_get('companion_api_offers', discord_user_id=DISCORD_ID).json()
+        self.assertEqual((data['total'], data['offers'][0]), (2, {
+            'id': None, 'offer_token': 'FAR#1', 'offer_amount': '1', 'request_token': 'EVR', 'request_amount': '12.5',
+            'expires_at': None, 'is_own': False, 'path': reverse('accept_shared_swap', args=[far.pk]),
+        }))
+        self.assertEqual(data['offers'][1]['id'], here.id)
+        for number in range(5, 20):
+            shared(str(number))
+        data = self.api_get('companion_api_offers').json()
+        self.assertEqual((data['total'], len(data['offers'])), (17, 10))
+        with override_settings(EVRLIGHT_RELAYS=[]):
+            self.assertEqual(self.api_get('companion_api_offers').json()['total'], 1)
+
+    @override_settings(EVRLIGHT_RELAYS=['wss://relay.invalid'])
+    def test_markets_of_other_copies_are_listed_once(self):
+        TradingPair.objects.create(base_token='GOLD', quote_token='EVR')
+        for site, base in (('a', 'GOLD'), ('a', 'TIN'), ('b', 'TIN')):
+            SharedMarket.objects.create(
+                site=site * 64, network_mode='testnet', base_token=base, quote_token='EVR', seen_at=timezone.now(),
+                last_price=Decimal('3'), last_trade_at=timezone.now(),
+            )
+        data = self.api_get('companion_api_markets').json()
+        self.assertEqual((data['total'], [market['pair'] for market in data['markets']]), (2, ['GOLD/EVR', 'TIN/EVR']))
+        self.assertEqual(data['markets'][1], {
+            'pair': 'TIN/EVR', 'quote_token': 'EVR', 'last_price': '3', 'path': reverse('shared_market', args=['tin-evr']),
+        })
+
+    @override_settings(EVRLIGHT_RELAYS=['wss://relay.invalid'])
+    def test_bitcoin_offers_of_other_apps_are_listed_too(self):
+        SharedOffer.objects.create(
+            network_mode='testnet', author='a' * 64, offer_id='far', asset_name='SILVER', event_at=timezone.now(),
+            content={
+                # 1,000.5 sats each.
+                'asset_min_amount': 2, 'asset_max_amount': 4, 'rate_asset_per_btc': 1e8 / 1000.5, 'evr_bundle_amount': 0,
+                'rate_evr_per_btc': 1, 'fee': 0, 'fee_type': 'absolute',
+            },
+        )
+        data = self.api_get('companion_api_bitcoin_offers').json()
+        self.assertEqual((data['total'], data['offers']), (1, [{
+            'asset': 'SILVER', 'price_sats': 1001, 'min_quantity': 2, 'max_quantity': 4,
+            'seller': 'someone on another site', 'note': '', 'path': reverse('lightning_shared_offer', args=['far']),
+        }]))
 
     def test_markets_list_only_active_pairs_on_the_network(self):
         TradingPair.objects.create(base_token='GOLD', quote_token='EVR', last_price=Decimal('0.25'))

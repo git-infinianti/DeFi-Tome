@@ -51,9 +51,9 @@ Read endpoints need `?network=testnet` or `?network=mainnet`.
 | `GET network/` | The network the site is on, and `can_send`: whether the operator allows sending there. Needs no `network` |
 | `POST unlink/` | Remove a link: `discord_user_id` |
 | `GET accounts/<discord_user_id>/` | Balance, assets, receive address, open trade counts |
-| `GET offers/` | Open swap offers; `discord_user_id` tailors them to that person |
-| `GET markets/` | Active markets and last prices |
-| `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Test bitcoin on `testnet`, real bitcoin on `mainnet` |
+| `GET offers/` | The 10 newest open swap offers, here and on other copies of DeFi Tome. `discord_user_id` adds those reserved for that person and, at the end, their own (`is_own`) |
+| `GET markets/` | Active markets and last prices, then those that only other copies have |
+| `GET bitcoin-offers/` | The 10 newest items for sale for bitcoin, here and in other apps: price in sats for each one, how many can be bought at a time, seller's username and note, and the page to pay on. Test bitcoin on `testnet`, real bitcoin on `mainnet` |
 | `GET leaderboard/` | Arcade rankings (`casino`, `holdem` and the ended `dealer` game): top 10 names, wallet addresses and counts per list, for `casino` also the biggest win as a multiple of its bet; `period` is `week` (default), `last_week` or `all` |
 | `GET announcements/` | News about what `discord_user_id` owns or follows |
 | `GET announcements/deliveries/` | Up to 50 announcements still to be sent, each with the Discord ID to send it to |
