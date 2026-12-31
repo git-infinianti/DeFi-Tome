@@ -70,8 +70,9 @@
             <h2>What it costs after that</h2>
             {% if offers %}
             <p>Keeping a quib costs upkeep. You choose for how long you pay:</p>
-            <dl class="quib-facts">{% for offer in offers %}<div><dt>{{ offer.name }}</dt><dd>{{ offer.price|amount }} {{ upkeep_coin }}</dd></div>{% endfor %}</dl>
+            <dl class="quib-facts">{% for offer in offers %}<div><dt>{{ offer.name }}</dt><dd>{{ offer.price|amount }} {{ upkeep_coin }}{% if offer.coin_price %} and {{ offer.coin_price|amount }} {{ garden.coin_name }}{% endif %}</dd></div>{% endfor %}</dl>
             <p>{% if rules.upkeep_first_days %}The first {% if rules.upkeep_first_days == 1 %}day is{% else %}{{ rules.upkeep_first_days }} days are{% endif %} included, counted from when it hatches.{% else %}The first payment is due when it hatches.{% endif %} After that you pay yourself, from your wallet{% if upkeep_from_earned %} or from what you earned{% endif %}. Nothing is ever taken by itself.</p>
+            {% if interest_rates %}<p>While you look after your quib well, you earn {{ interest_rates.0.evr|amount }}% interest a year on the {% evr %} that you paid for it{% if upkeep_in_both %}, and {{ interest_rates.0.coin|amount }}% on the {{ garden.coin_name }}{% endif %}, as long as there is something to pay it from.</p>{% endif %}
             {% else %}
             <p>Nothing from day to day.</p>
             {% endif %}
@@ -81,7 +82,7 @@
         <section class="panel quib-warning">
             <h2>It can leave for good</h2>
             <p><strong>{{ burn_rule }} You get no refund.</strong></p>
-            {% if offers %}<p>When upkeep is not paid in time, you have {{ rules.upkeep_grace_days }} more day{{ rules.upkeep_grace_days|pluralize }}. In that time you can't take your quib out. Days that are late are paid too.{% if upkeep_in_evr %} So keep some {% evr %} in your wallet: without it you can't pay, and you can lose your quib.{% endif %}</p>{% endif %}
+            {% if offers %}<p>When upkeep is not paid in time, you have {{ rules.upkeep_grace_days }} more day{{ rules.upkeep_grace_days|pluralize }}. In that time you can't take your quib out. Days that are late are paid too.{% if upkeep_in_evr %} So keep some {% evr %}{% if upkeep_in_both %} and {{ garden.coin_name }}{% endif %} in your wallet: without it you can't pay, and you can lose your quib.{% endif %}</p>{% endif %}
             <p>Time when this site is down doesn't count against your quib.</p>
             <p>While it plays, the game holds its asset. You can take it out to your own wallet, unless it is about to leave, and time stands still for it there. Later it can play here again or in another Quibloom game.</p>
         </section>

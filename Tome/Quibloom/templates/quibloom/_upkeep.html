@@ -16,7 +16,7 @@
 <form method="post" action="{% url 'quibloom_upkeep' garden.pk %}">
     {% csrf_token %}
     <div class="picks" role="radiogroup" aria-label="Pay for">{% for offer in upkeep.offers %}
-        <label class="pick"><input type="radio" name="period" value="{{ offer.period }}" data-days="{{ offer.days }}" data-price="{{ offer.plain }}"{% if forloop.first %} checked{% endif %}><span class="pick-text"><strong>{{ offer.name }}</strong><small>{{ offer.price|amount }} {{ upkeep.coin }}</small></span></label>
+        <label class="pick"><input type="radio" name="period" value="{{ offer.period }}" data-days="{{ offer.days }}" data-price="{{ offer.plain }}" data-coin-price="{{ offer.coin_plain }}"{% if forloop.first %} checked{% endif %}><span class="pick-text"><strong>{{ offer.name }}</strong><small>{{ offer.price|amount }} {{ upkeep.coin }}{% if offer.coin_price %} and {{ offer.coin_price|amount }} {{ garden.coin_name }}{% endif %}</small></span></label>
     {% endfor %}</div>
     <div class="quib-times"><label for="upkeep-count">How many times</label><input type="number" name="count" id="upkeep-count" value="{{ upkeep.count }}" min="1" max="{{ upkeep.most }}" step="1" inputmode="numeric"></div>
     <p class="quib-sum-line" data-upkeep-sum role="status"></p>
@@ -27,7 +27,7 @@
     <small data-upkeep-note>{% if upkeep.can_use_earned %}From what you earned there is no network fee.{% endif %}</small>
     <small data-fee="upkeep"></small>
 </form>
-<p class="quib-rule">Nothing is ever taken by itself. {% if upkeep.to_fund %}All upkeep goes to the reward fund.{% else %}What you pay from your wallet goes to the holders of {{ garden.coin_name }}, as <a href="{% url 'quibloom_coin' garden.pk %}#dividends">dividends</a>.{% endif %}</p>
+<p class="quib-rule">Nothing is ever taken by itself. {% if upkeep.to_fund %}All upkeep goes to the reward fund.{% else %}What you pay counts as a deposit in your quib, which earns <a href="{% url 'quibloom_coin' garden.pk %}#interest">interest</a>.{% endif %}</p>
 {% endif %}
 </div>
 {% endif %}

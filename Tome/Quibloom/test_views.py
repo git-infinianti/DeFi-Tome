@@ -44,7 +44,7 @@ COST = {
 }
 FEES = {
     'collect': Decimal('0.00641'), 'buy': Decimal('0.0045'), 'upkeep': Decimal('0.0043'), 'take_out': Decimal('0.0045'),
-    'bring_in': Decimal('0.005'), 'swap': Decimal('0.0301'), 'wallet_evr': Decimal(3),
+    'bring_in': Decimal('0.005'), 'interest': Decimal('0.008'), 'swap': Decimal('0.0301'), 'wallet_evr': Decimal(3),
 }
 
 
@@ -90,7 +90,7 @@ class PageTestCase(TestCase):
         paid = ChainAction.STATUS_SENT if status == Garden.STATUS_SETTING_UP else ChainAction.STATUS_CONFIRMED
         return Garden.objects.create(
             title=title, coin=coin, coin_name=coin_name, units=units, is_new_coin=coin != 'EVR', options=values,
-            rules_hash=proof.rules_hash(values, coin), pot=self.pot, status=status, created_by=self.staff,
+            rules_hash=proof.rules_hash(values, coin), pot=self.pot, upkeep_vault=self.pot if values['upkeep_in'] == 'EVR' else None, status=status, created_by=self.staff,
             open_action=self.action(paid, self.staff),
         )
 
@@ -608,7 +608,7 @@ class QuibTests(PageTestCase):
                 answer = self.client.get(reverse('quibloom_wallet', args=[self.meadow.pk])).json()
             self.assertEqual(answer['amount'], '3')
             self.assertIn(f'value="{out.asset}"', answer['card'])
-        self.assertEqual(answer['fees'], {'collect': '0.0065', 'buy': '0.0045', 'upkeep': '0.0043', 'wallet_evr': '3'})
+        self.assertEqual(answer['fees'], {'collect': '0.0065', 'buy': '0.0045', 'upkeep': '0.0043', 'interest': '0.008', 'wallet_evr': '3'})
         self.assertIn('about 0.005 test EVR and set 0.04 aside', answer['card'])
         self.assertNotIn('disabled', answer['card'])
         burn.assert_called_once()
@@ -737,16 +737,16 @@ class UpkeepTests(PageTestCase):
             self.client.force_login(self.user)
             page = self.page('quibloom', meadow.pk)
         self.client.force_login(self.user)
-        for text in ('data-price="0.6"', '<small>0.6 test EVR</small>', 'data-coin="test EVR" data-is-evr', 'as <a href="',
+        for text in ('data-price="0.6"', 'data-coin-price="60"', '<small>0.6 test EVR and 60 Spark</small>', 'data-coin="test EVR" data-is-evr', 'which earns <a href="',
                      'so your quib can leave'):
             self.assertIn(text, page)
         self.assertNotIn('Pay from what you earned', page)
         address = reverse('quibloom_upkeep', args=[meadow.pk])
         confirm_password_recently(self.client)
         self.stand_in('quibs.pay_upkeep', return_value=Upkeep(
-            quib=self.mine, amount=Decimal('1.2'), action=self.action(ChainAction.STATUS_SENT)))
+            quib=self.mine, amount=Decimal('1.2'), coin_amount=120, action=self.action(ChainAction.STATUS_SENT)))
         answer = self.client.post(address, {'period': 'week', 'count': '2', 'from': 'wallet'})
-        self.assertIn('You paid 1.2 test EVR.', self.said(answer))
+        self.assertIn('You paid 1.2 test EVR and 120 Spark.', self.said(answer))
 
     def test_the_wallet_brings_the_panel(self):
         self.stand_in('coin.wallet_amount', return_value=Decimal(3))
@@ -810,7 +810,8 @@ class PublicPageTests(PageTestCase):
             self.assertIn(f'<dd class="stat-value">{number}</dd>', page)
         self.assertIn(reverse('explorer_asset_detail', args=['PRACTICE/SPARK']), page)
         text = re.sub(r'<[^>]+>', ' ', page.partition('<main')[2].partition('</main>')[0])
-        self.assertLessEqual(len(text.split()), 400)
+        # Short enough to read, with the part about interest.
+        self.assertLessEqual(len(text.split()), 500)
 
     def test_the_node_is_off_or_the_game_is_new(self):
         self.assertIn('be read from the network right now', self.page('quibloom_coin', self.garden().pk))
@@ -828,7 +829,7 @@ class PublicPageTests(PageTestCase):
     def test_what_is_destroyed(self):
         self.stand_in('coin.garden_stats', return_value=STATS)
         self.stand_in('coin.supply_info', return_value=FIXED)
-        for percent, said in ((0, None), ('2.5', '2.5% is destroyed'), (100, '100% is destroyed')):
+        for percent, said in ((0, None), ('2.5', '2.5% of purchases is destroyed'), (100, '100% of purchases is destroyed')):
             page = self.page('quibloom_coin', self.garden(f'Game {percent}', burn_percent=Decimal(percent)).pk)
             self.assertIn(said or 'It goes back', page)
             self.assertEqual('estroyed by this game' in page, said is not None)

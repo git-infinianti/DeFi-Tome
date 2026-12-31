@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from Wallet.models import WalletAddress
 
-from . import draw, options, rewards, upkeep
+from . import draw, interest, options, rewards, upkeep
 from .care import BABY, DAY, GONE, HOUR, NEEDS, WIPE, Pet, as_number
 from .models import Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MAX_TAPS, MAX_TICKS, MIN_SIDE, TICKS, RoundError, replay
@@ -134,6 +134,7 @@ def seal_care(keeper):
     pet = play_care(keeper.care_from, keeper.care_log, until, values)
     if until > keeper.care_from['last_time'] or keeper.care_log:
         quib = keeper.quibs.filter(status='playing').first()
+        interest.accrue(keeper, quib, pet.care_points)
         power = rewards.power_of(quib, values) if quib else rewards.FULL
         amount, after = care_pays(pet, values, start, power)
         entry = ProofEntry.objects.create(
@@ -155,7 +156,7 @@ def seal_care(keeper):
     keeper.pet = pet.to_dict()
     keeper.care_from = keeper.pet if pet.is_alive() else {}
     keeper.care_log = []
-    keeper.care_sats = 0
+    keeper.care_sats = keeper.interest_points = 0
     keeper.save()
     return entry
 
@@ -608,6 +609,8 @@ def _check_left_unpaid(document):
         problem = 'it is unknown.'
         if line[1] == 'paid':
             problem = _payment_problem(values, line[3], line[4], line[2], line[5])
+            if not problem and len(line) > 7 and _amount(line[7]) != upkeep.coin_price(values, line[3]) * line[4]:
+                problem = 'the amount is not the price in the rules.'
         elif line[1] == 'held' or (line[1] == 'still' and line[3] in ('pause', 'outage', 'out')):
             problem = ''
         _need(not problem, f'Line {number}: {problem}')

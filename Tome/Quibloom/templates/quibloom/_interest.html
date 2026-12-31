@@ -1,0 +1,23 @@
+{% load site_tags quibloom_tags %}
+{# The interest on what was paid into a player's quib. Needs interest and garden. See _interest in views.py. #}
+{% if interest %}
+<h2>Interest</h2>
+{% if interest.deposit %}
+<p>Your quib works like a savings deposit. While you look after it, you earn interest on what was paid into it.</p>
+<dl class="quib-facts">
+    <div><dt>Paid into it here</dt><dd>{{ interest.deposit.evr|amount }} {% evr %}{% if interest.deposit.coin %} and {{ interest.deposit.coin|amount }} {{ garden.coin_name }}{% endif %}</dd></div>
+    <div><dt>Interest a year now</dt><dd>{% if interest.deposit.coin %}{{ interest.rate.evr|amount }}% in {% evr %}, {{ interest.rate.coin|amount }}% in {{ garden.coin_name }}{% else %}{{ interest.rate.evr|amount }}%{% endif %}</dd></div>
+    <div><dt>Good care so far</dt><dd>{{ interest.days }} day{{ interest.days|pluralize }}{% if interest.following %}. The rate changes at {{ interest.following }}{% endif %}</dd></div>
+</dl>
+{% if why_not_earning %}<p class="quib-error">It earns no interest right now either, for the same reason as above.</p>
+{% elif interest.empty %}<p class="quib-note">No interest in {{ interest.empty|join:" or " }} right now, because there is nothing left to pay it from. It goes on once more upkeep is paid.</p>{% endif %}
+{% endif %}
+<dl class="quib-facts">
+    <div><dt>Ready to collect</dt><dd>{{ interest.earned.evr|amount }} {% evr %}{% if interest.has_coin %} and {{ interest.earned.coin|amount }} {{ garden.coin_name }}{% endif %}</dd></div>
+</dl>
+<form method="post" action="{% url 'quibloom_interest' garden.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn-secondary"{% if not interest.can_collect %} disabled{% endif %}>Collect interest</button>
+    <small>{% if fees %}Network fee: about {{ fees.interest|amount }} {% evr %}, paid by you. {% endif %}It is worth collecting once it is more than the fee.</small>
+</form>
+{% endif %}

@@ -2,7 +2,8 @@
 
 Each game has one coin and one address, the fund. Collecting moves earned coins from the fund
 to a player, and that payment carries the proof of what they were earned with. Buying burns
-part of the price and returns the rest to the fund, while upkeep is EVR that goes to the holders of the coin (see dividends.py).
+part of the price and returns the rest to the fund. Upkeep in the coin goes to the fund too, and upkeep in EVR to an
+address of its own, from which quibs earn interest (see interest.py).
 The player pays the network fee of each: the fund is for rewards only. Balances are always read
 from the network.
 """
@@ -44,7 +45,7 @@ from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
 from . import game, options as game_options, proof, rules, upkeep
-from .models import Garden, Order, Payout, Upkeep
+from .models import Garden, InterestPayout, Order, Payout, Upkeep
 from .network import on_its_network
 
 # Together with the main asset this stays within the 30 characters of an Evrmore name.
@@ -108,13 +109,14 @@ def create_garden(
         coin = normalize_coin(coin)
         units, amount = coin_units(coin), parse_amount(deposit or 0, coin, 'The deposit')
     try:
-        values = game_options.to_json(game_options.read(options or {}, units))
+        values = game_options.read(options or {}, units)
+        values = game_options.to_json(game_options.for_evr(values) if coin == EVR else values)
     except game_options.OptionError as exc:
         raise PracticeError(str(exc)) from exc
 
     payer, pot = user_party(user), new_vault()
-    # With EVR as the coin of the game, upkeep goes to the fund. See dividends.py.
-    upkeep_vault = None if coin == EVR else new_vault()
+    # What upkeep in EVR goes to, and interest in EVR comes from.
+    upkeep_vault = new_vault()
     rules_hash, cid = proof.rules_hash(values, coin), ''
     build = AtomicTransaction(payer)
     if is_new:
@@ -252,16 +254,22 @@ def _economy(title, pot_address, upkeep_address, supply, values, rules_hash, rei
             f'fund could not pay everyone for {values["fund_days"]} more days.'
         ),
         **burning,
-        'upkeep': 'Players pay EVR to keep their pet. It goes to an address of the game that is only for that, not to the fund.',
-        'dividends': (
-            f'Every {upkeep.PERIODS[values["dividend_every"]]} days or a little later, the EVR from upkeep goes to the holders '
-            'of this coin, each by how much they hold. The network fee comes out of it. Coins in the fund and at other '
-            'addresses of the site get none, and shares that are too small to send wait.'
+        'upkeep': (
+            'Players pay EVR to keep their pet, and this coin on top where the options say so. The coin goes to the fund, and '
+            'the EVR to an address of the game that is only for interest.'
         ),
+        'interest': INTEREST_TERMS,
         'upkeep_address': upkeep_address,
         'options': values,
         'rules_hash': rules_hash,
     }
+
+
+INTEREST_TERMS = (
+    'While a pet is looked after well, its player earns interest on what was paid into it: its making and its upkeep, '
+    'at the yearly rates in the options. In EVR it comes from what players paid as upkeep, and in this coin from the '
+    'fund, once that covers the rewards. None is earned while there is nothing to pay it from.'
+)
 
 
 def _supply_terms(supply, reissuable):
@@ -480,6 +488,9 @@ def _with_new_supply(data, supply, reissuable):
             'so they have to change too. Nothing was sent. Try again later.'
         ) from exc
     terms = {'first_supply': terms['supply'], **terms, **_supply_terms(supply, reissuable)}
+    if terms.pop('dividends', None):
+        # From before upkeep paid interest.
+        terms['interest'] = INTEREST_TERMS
     return _store_metadata({**metadata, 'practice': terms})
 
 
@@ -535,12 +546,16 @@ def fee_estimates(garden, user):
                 break
             total, pieces = total + output.sats, pieces + 1
         keeping = max(1, pieces), 90
+        if any(offer['coin_price'] for offer in upkeep.offered(garden.rules)):
+            # And the coin next to it.
+            keeping = max(1, pieces) + max(1, min(len(coins), 3)), 260
 
     def about(inputs, output_bytes):
         return to_amount(to_sats(per_kb) * (INPUT_BYTES * inputs + output_bytes) // 1000)
     return {
         # EVR for the fee, and the coins that move.
         'collect': about(2 + joined, 260), 'buy': about(paying, 260), 'upkeep': about(*keeping),
+        'interest': about(3, 300),
         'take_out': about(2, 175), 'bring_in': about(2, 200), 'swap': about(4, 380),
         'wallet_evr': to_amount(sum(output.sats for output in evr)),
     }
@@ -670,6 +685,63 @@ def _store_proof(garden, document):
 def cid_digest(cid):
     """The SHA-256 hash inside a version 0 CID, as hex."""
     return b58decode(cid)[2:].hex()
+
+
+# ---------- Interest ----------
+
+@on_its_network
+def collect_interest(garden, user):
+    """Send a player the interest that their quibs earned, in EVR and in the coin at once. Returns the InterestPayout."""
+    _require_ready(garden)
+    game.visit(garden, user)
+    return _twice(lambda: _collect_interest(garden, user))
+
+
+def _collect_interest(garden, user):
+    player, keeper = user_party(user), game.keeper_for(garden, user)
+    if not garden.upkeep_vault or not (keeper.interest_evr or keeper.interest_coin):
+        raise PracticeError('You have no interest to collect yet.')
+    _check_can_pay(player)
+    in_coin = _round_down(min(proof.coins(keeper.interest_coin), _spendable([garden.pot.address], garden.coin)), garden.units)
+    evr = min(proof.coins(keeper.interest_evr), _spendable([garden.upkeep_vault.address], EVR))
+    if evr < game_options.LEAST_EVR:
+        # The network refuses to send so little.
+        evr = Decimal(0)
+    fee = fee_for(700)
+    if not in_coin and evr <= fee:
+        raise PracticeError(
+            f'The network fee is about {proof.plain(fee)} EVR, which is more than your interest so far. '
+            'It stays yours, so collect it once there is more.'
+        )
+
+    def prepare(build, pot):
+        if evr:
+            vault = garden.upkeep_vault
+            build.move(Party(keys={vault.address: vault.wif}, change=vault.address), player.change, EVR, evr)
+        if in_coin:
+            build.move(pot, player.change, garden.coin, in_coin)
+
+    def record(action):
+        locked = game.locked_keeper(garden, user)
+        locked.interest_evr -= to_sats(evr)
+        locked.interest_coin -= to_sats(in_coin)
+        if locked.interest_evr < 0 or locked.interest_coin < 0:
+            raise PracticeError('This interest was already collected.')
+        locked.save(update_fields=['interest_evr', 'interest_coin', 'updated_at'])
+        InterestPayout.objects.create(keeper=locked, evr=evr, coin=in_coin, action=action)
+    amounts = ' and '.join(
+        f'{proof.plain(amount)} {name}' for amount, name in ((evr, 'EVR'), (in_coin, garden.coin_name)) if amount)
+    action = _send(garden, user, player, 'quibloom_interest', f'Collected {amounts} of interest from {garden.title}', prepare, record)
+    return InterestPayout.objects.select_related('action').get(action=action)
+
+
+@undo_for('quibloom_interest')
+def _undo_collect_interest(action):
+    payout = InterestPayout.objects.select_related('keeper__garden', 'keeper__user').get(action=action)
+    keeper = game.locked_keeper(payout.keeper.garden, payout.keeper.user)
+    keeper.interest_evr += to_sats(payout.evr)
+    keeper.interest_coin += to_sats(payout.coin)
+    keeper.save(update_fields=['interest_evr', 'interest_coin', 'updated_at'])
 
 
 # ---------- Buying ----------

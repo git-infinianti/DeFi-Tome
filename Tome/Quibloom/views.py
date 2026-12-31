@@ -36,7 +36,7 @@ from Practice.page import announce, attempt, practice_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import art, coin, dividends, draw, fund, game, proof as proofs, quibs, rewards, rules, upkeep, uptime
+from . import art, coin, dividends, draw, fund, game, interest, proof as proofs, quibs, rewards, rules, upkeep, uptime
 from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
@@ -110,7 +110,7 @@ def play(request, garden_id):
         'open_actions': _open_actions(request.user),
         'can_manage': _can_manage_dec_admin(request.user),
         **_card(keeper), **_upkeep_terms(garden),
-        'upkeep': _upkeep(keeper),
+        'upkeep': _upkeep(keeper), 'interest': _interest(keeper),
     })
 
 
@@ -156,11 +156,12 @@ def wallet(request, garden_id):
         # Nobody can pay for a quib now, so those that are due get more time.
         _now_and_then(garden, 'unpaid', lambda: quibs.leave_unpaid_quibs(garden, limit=VISITED_AT_ONCE))
     keeper = game.keeper_for(garden, request.user)
-    context = {'garden': garden, **_card(keeper, movable, fees), 'upkeep': _upkeep(keeper)}
+    context = {'garden': garden, **_card(keeper, movable, fees), 'upkeep': _upkeep(keeper), 'interest': _interest(keeper)}
     return JsonResponse({
         'card': render_to_string('quibloom/_card.html', context, request),
         'upkeep': render_to_string('quibloom/_upkeep.html', context, request),
-        'fees': fees and {name: proofs.plain(fees[name]) for name in ('collect', 'buy', 'upkeep', 'wallet_evr')},
+        'interest': render_to_string('quibloom/_interest.html', context, request),
+        'fees': fees and {name: proofs.plain(fees[name]) for name in ('collect', 'buy', 'upkeep', 'interest', 'wallet_evr')},
         **answer,
         'earned': proofs.plain(game.earned(keeper)),
         'waiting': _open_actions(request.user).count(),
@@ -195,7 +196,7 @@ def _notice_absent(garden):
 def _look_at_fund(garden):
     def look():
         try:
-            fund.look(garden)
+            interest.look_at_funds(garden)
         except PracticeError as exc:
             logger.info('The fund of Quibloom game %s could not be read: %s', garden.pk, exc)
     _now_and_then(garden, 'fund', look)
@@ -228,6 +229,23 @@ def collect(request, garden_id):
     if payout:
         announce(request, payout.action, f'{_amount(garden, payout.amount)} is on the way to your wallet, with its proof of game.')
     return redirect('quibloom', garden.pk)
+
+
+@login_required
+@require_POST
+@practice_view
+def collect_interest(request, garden_id):
+    garden = _game(garden_id)
+    payout = _try(request, coin.collect_interest, garden, request.user)
+    if payout:
+        announce(request, payout.action, f'{_both(garden, payout.evr, payout.coin)} of interest is on the way to your wallet.')
+    return redirect(f'{reverse("quibloom", args=[garden.pk])}#quib-interest')
+
+
+def _both(garden, evr, in_coin):
+    """Amounts of EVR and of the coin, as far as there are any."""
+    parts = (f'{shown_amount(evr)} {evr_name(garden.network_mode)}' if evr else '', _amount(garden, in_coin) if in_coin else '')
+    return ' and '.join(filter(None, parts))
 
 
 def _chosen(request):
@@ -374,7 +392,10 @@ def _moment(time):
 
 def _offers(garden):
     return [
-        {**offer, 'name': UPKEEP_NAMES[offer['period']], 'plain': proofs.plain(offer['price'])}
+        {
+            **offer, 'name': UPKEEP_NAMES[offer['period']], 'plain': proofs.plain(offer['price']),
+            'coin_plain': proofs.plain(offer['coin_price']),
+        }
         for offer in upkeep.offered(garden.rules)
     ]
 
@@ -383,7 +404,48 @@ def _upkeep_terms(garden):
     return {
         'upkeep_coin': upkeep.coin_name(garden), 'upkeep_in_evr': upkeep.is_in_evr(garden.rules),
         'upkeep_from_earned': upkeep.can_use_earned(garden), 'upkeep_to_fund': upkeep.goes_to_fund(garden),
+        # Whether upkeep brings the coin of the game to the reward fund.
+        'upkeep_in_coin': bool(upkeep.offered(garden.rules)) and (
+            upkeep.goes_to_fund(garden) or any(offer['coin_price'] for offer in upkeep.offered(garden.rules))),
+        'upkeep_in_both': any(offer['coin_price'] for offer in upkeep.offered(garden.rules)),
+        'interest_rates': _interest_rates(garden),
     }
+
+
+def _interest_rates(garden):
+    """What quibs in a game earn on what was paid into them, or () where there is none."""
+    if not interest.applies(garden) or not upkeep.offered(garden.rules):
+        return ()
+    values = garden.rules
+    has_coin = any(offer['coin_price'] for offer in upkeep.offered(values))
+    return [
+        {'days': days, 'evr': evr, 'coin': in_coin if has_coin else None}
+        for (days, evr), (_days, in_coin) in zip(interest.rates(values, 'evr'), interest.rates(values, 'coin'))
+    ]
+
+
+def _interest(keeper):
+    """What a player's quib earns as a deposit, and what they can collect. None when there is nothing to say."""
+    garden, quib = keeper.garden, game.current_quib(keeper)
+    if not interest.applies(garden):
+        return None
+    playing = quib if quib and quib.status == Quib.STATUS_PLAYING and keeper.pet['stage'] != EGG else None
+    earned = {kind: to_amount(getattr(keeper, f'interest_{kind}')) for kind in interest.KINDS}
+    if not playing and not any(earned.values()):
+        return None
+    found = {'earned': earned, 'can_collect': _is_ready(garden) and any(earned.values()), 'has_coin': bool(earned['coin'])}
+    if playing:
+        paid = interest.deposits(playing, garden)
+        left = {'evr': garden.interest_evr_left, 'coin': garden.interest_coin_left}
+        following = next((days for days in interest.STEPS if days * DAY > playing.cared_for), None)
+        found.update(
+            deposit={kind: to_amount(sats) for kind, sats in paid.items()},
+            rate={kind: interest.rate_now(garden.rules, kind, playing.cared_for) for kind in interest.KINDS},
+            days=int(playing.cared_for // DAY), following=following,
+            has_coin=bool(paid['coin'] or earned['coin']),
+            empty=[name for kind, name in (('evr', evr_name(garden.network_mode)), ('coin', garden.coin_name)) if paid[kind] and not left[kind]],
+        )
+    return found
 
 
 def _upkeep(keeper):
@@ -520,6 +582,11 @@ def _wanted(request):
     return request.POST.get('period', ''), int(count) if count.isdecimal() and len(count) < 4 else 0
 
 
+def _upkeep_paid(garden, amount, in_coin):
+    on_top = f' and {_amount(garden, in_coin)}' if in_coin else ''
+    return f'{shown_amount(amount)} {upkeep.coin_name(garden)}{on_top}'
+
+
 def _is_from_wallet(request):
     return request.POST.get('from') == 'wallet'
 
@@ -532,7 +599,8 @@ def _paying(request):
     days = upkeep.PERIODS[period] * count
     return (
         f'{days} more day{"" if days == 1 else "s"} for your quib: '
-        f'{shown_amount(upkeep.price(garden.rules, period) * count)} {upkeep.coin_name(garden)} plus a small network fee.'
+        f'{_upkeep_paid(garden, upkeep.price(garden.rules, period) * count, upkeep.coin_price(garden.rules, period) * count)} '
+        'plus a small network fee.'
     )
 
 
@@ -545,7 +613,7 @@ def pay_upkeep(request, garden_id):
     pay = quibs.pay_upkeep if _is_from_wallet(request) else upkeep.pay_from_earned
     payment = _try(request, pay, garden, request.user, *_wanted(request))
     if payment:
-        text = f'You paid {shown_amount(payment.amount)} {upkeep.coin_name(garden)}.'
+        text = f'You paid {_upkeep_paid(garden, payment.amount, payment.coin_amount)}.'
         if payment.settled_at:
             payment.quib.refresh_from_db()
             text += f' Your quib is paid until {_moment(payment.quib.paid_until):%B %-d, %Y}.'
@@ -912,7 +980,7 @@ def manage_garden(request, garden_id):
     return render(request, 'quibloom/manage_garden.html', {
         'supply': supply,
         'garden': garden, 'stats': stats, 'is_down': is_down, 'is_evr': garden.coin == EVR,
-        'is_ready': _is_ready(garden), 'groups': described(garden.rules, garden.coin_name), **_upkeep_terms(garden),
+        'is_ready': _is_ready(garden), 'groups': described(garden.rules, garden.coin_name, interest.applies(garden)), **_upkeep_terms(garden),
         'dividends': dividends.summary(garden),
         'most_per_day': most_per_day(garden.rules), 'pace': proofs.percent(fund.pace_now(garden, uptime.now(garden.network_mode).timestamp())), 'open_actions': _open_actions(request.user),
     })

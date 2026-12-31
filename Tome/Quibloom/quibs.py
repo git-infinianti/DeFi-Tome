@@ -5,7 +5,7 @@ quib plays, its asset is at an address of its own, its vault, with a little EVR 
 set aside for the day it leaves. When it leaves for good the asset is burned, together with the
 proof of how that came. That EVR pays the network fee, and the rest of it goes back to the
 player. Taking a quib out to a wallet, which carries a record of its stats, and bringing one in
-are separate from both. A player can also burn a quib for a new one, in one transaction (reroll). So is paying its upkeep from a wallet, which goes to the holders of the game's coin (see dividends.py).
+are separate from both. A player can also burn a quib for a new one, in one transaction (reroll). So is paying its upkeep from a wallet, from which the interest of quibs is paid (see interest.py).
 
 Every transaction is a QuibMove or an Upkeep, saved before it is sent. settle() puts it into effect
 in the game once the network has it, and the undo functions take it back when it never happened.
@@ -46,7 +46,7 @@ from Settings.networks import site_network
 from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import _resolve_burn_address
 
-from . import art, coin, draw, fund, game, proof, upkeep, uptime
+from . import art, coin, draw, game, interest, proof, upkeep, uptime
 from .care import DAY, EGG
 from .models import Garden, Keeper, Quib, QuibMove, Upkeep
 from .network import on_its_network
@@ -454,16 +454,21 @@ def pay_upkeep(garden, user, period, count):
     quib = game.current_quib(game.keeper_for(garden, user))
     payment = coin._twice(lambda: _pay_upkeep(garden, user, quib, period, count))
     settle(garden, user)
+    _look_at_fund(garden)
     payment.refresh_from_db()
     return payment
 
 
 def _pay_upkeep(garden, user, quib, period, count):
-    amount = _quote(game.keeper_for(garden, user), quib, period, count)
+    amount, in_coin = _quote(game.keeper_for(garden, user), quib, period, count)
     player = coin._payer_of(garden, user, amount, upkeep.coin_of(garden), upkeep.coin_name(garden))
+    if in_coin:
+        coin._payer_of(garden, user, in_coin)
 
     def prepare(build, pot):
         build.move(player, _upkeep_address(garden), upkeep.coin_of(garden), amount)
+        if in_coin:
+            build.move(player, pot.change, garden.coin, in_coin)
 
     def record(action):
         keeper = game.locked_keeper(garden, user)
@@ -471,18 +476,20 @@ def _pay_upkeep(garden, user, quib, period, count):
         if game.current_quib(keeper) != quib:
             raise PracticeError('This quib is not in the game any more.')
         _quote(keeper, quib, period, count)
-        Upkeep.objects.create(quib=quib, keeper=keeper, period=period, count=count, amount=amount, action=action)
+        Upkeep.objects.create(
+            quib=quib, keeper=keeper, period=period, count=count, amount=amount, coin_amount=in_coin, action=action,
+        )
     action = coin._send(
         garden, user, player, 'quibloom_upkeep',
-        f'Paid {proof.plain(amount)} {upkeep.coin_name(garden)} to keep {quib.asset} in {garden.title}', prepare, record,
+        f'Paid {proof.plain(amount)} {upkeep.coin_name(garden)}{f" and {proof.plain(in_coin)} {garden.coin_name}" if in_coin else ""} to keep {quib.asset} in {garden.title}', prepare, record,
     )
     return Upkeep.objects.select_related('action').get(action=action)
 
 
 def _quote(keeper, quib, period, count):
-    """The price of an upkeep payment that can be made now."""
+    """(the price of an upkeep payment that can be made now, that in the coin on top of it)"""
     try:
-        return upkeep.quote(keeper, quib, period, count)[0]
+        return upkeep.quote(keeper, quib, period, count)[:2]
     except game.GameError as exc:
         raise PracticeError(str(exc)) from exc
 
@@ -490,6 +497,8 @@ def _quote(keeper, quib, period, count):
 def _settle_upkeep(payment):
     with transaction.atomic():
         keeper = game.locked_keeper(payment.keeper.garden, payment.keeper.user)
+        # Interest up to now is on what was paid before.
+        game.bring_up_to_date(keeper)
         # As in _settle.
         if not Upkeep.objects.filter(pk=payment.pk, settled_at=None, action__status__in=_accepted()).exists():
             return
@@ -497,7 +506,7 @@ def _settle_upkeep(payment):
         seconds = upkeep.PERIODS[payment.period] * DAY * payment.count
         upkeep.add_time(Quib.objects.get(pk=payment.quib_id), [
             keeper.pet['last_time'], 'paid', seconds, payment.period, payment.count, proof.plain(payment.amount),
-            payment.action.txid,
+            payment.action.txid, *([proof.plain(payment.coin_amount)] if payment.coin_amount else []),
         ])
         Upkeep.objects.filter(pk=payment.pk).update(settled_at=timezone.now())
 
@@ -896,9 +905,9 @@ def _drop_offer(keeper):
 # ---------- What all of these need ----------
 
 def _look_at_fund(garden):
-    """With one more quib to pay for, the fund may last for less time than before."""
+    """After a payment there may be more to promise, and with one more quib to pay for, the fund may last for less time."""
     try:
-        fund.look(garden)
+        interest.look_at_funds(garden)
     except PracticeError as exc:
         logger.info('The fund of Quibloom game %s could not be read: %s', garden.pk, exc)
 

@@ -39,6 +39,7 @@ class QuibTestCase(CoinTestCase):
             'Quibloom.quibs.spendable_outputs': self.outputs,
             'Quibloom.quibs.balance': self.held,
             'Quibloom.fund.balance': self.held,
+            'Quibloom.interest.balance': self.held,
             'Quibloom.quibs.holds': lambda addresses, asset: any(self.held(address, asset) for address in addresses),
             'Quibloom.quibs.user_party': lambda user: coin.user_party(user),
             'Quibloom.quibs.user_addresses': lambda user: [user.username],
@@ -524,11 +525,11 @@ class UpkeepTests(QuibTestCase):
         fund, evr = self.held('pot1'), self.held('anna', EVR)
         payment = self.pay('week', 2)
         price = Decimal('1.2')
-        self.assertEqual((payment.amount, payment.quib, payment.entry), (price, self.quib, None))
+        self.assertEqual((payment.amount, payment.coin_amount, payment.quib, payment.entry), (price, 120, self.quib, None))
         self.assertIsNotNone(payment.settled_at)
-        self.assertEqual((self.held('upkeep1', EVR), self.held('anna'), self.held('pot1')), (price, 1000, fund))
+        self.assertEqual((self.held('upkeep1', EVR), self.held('anna'), self.held('pot1')), (price, 880, fund + 120))
         self.assertEqual((self.payers, evr - self.held('anna', EVR), self.days()), (['anna'], price + FEE, 17))
-        self.assertEqual(self.quib.upkeep_log[-1][1:], ['paid', 14 * DAY, 'week', 2, '1.2', payment.action.txid])
+        self.assertEqual(self.quib.upkeep_log[-1][1:], ['paid', 14 * DAY, 'week', 2, '1.2', payment.action.txid, '120'])
         quibs.settle()
         self.assertEqual(self.days(), 17)
         self.confirm()
@@ -551,6 +552,8 @@ class UpkeepTests(QuibTestCase):
         self.refuses('2 years', self.pay, 'year', 2)
         self.refuses('This costs 24 test EVR, and you have', self.pay, 'year')
         self.refuses('no quib here', quibs.pay_upkeep, self.garden, self.ben, 'day', 1)
+        self.ledger['anna', SPARK] = to_sats(59)
+        self.refuses('This costs 60 Spark, and you have 59', self.pay)
         self.ledger['anna', EVR] = 0
         self.refuses('and you have 0', self.pay)
         self.assertEqual((self.payers, Upkeep.objects.count()), ([], 0))

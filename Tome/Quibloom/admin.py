@@ -66,10 +66,18 @@ class QuibAdmin(ReadOnlyAdmin):
 
 @admin.register(models.Upkeep)
 class UpkeepAdmin(ReadOnlyAdmin):
-    list_display = ('id', 'quib', 'keeper', 'period', 'count', 'amount', 'settled_at', 'action', 'created_at')
+    list_display = ('id', 'quib', 'keeper', 'period', 'count', 'amount', 'coin_amount', 'settled_at', 'action', 'created_at')
     list_select_related = ('quib', 'keeper', 'action')
     list_filter = ('period', 'quib__garden')
     search_fields = ('quib__asset', 'action__txid')
+
+
+@admin.register(models.InterestPayout)
+class InterestPayoutAdmin(ReadOnlyAdmin):
+    list_display = ('id', 'keeper', 'evr', 'coin', 'action', 'created_at')
+    list_select_related = ('keeper', 'action')
+    list_filter = ('keeper__garden',)
+    search_fields = ('keeper__user__username', 'action__txid')
 
 
 @admin.register(models.QuibMove)

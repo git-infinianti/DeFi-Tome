@@ -21,7 +21,8 @@ GROUP_TEXTS = {
     options.SHOP: 'What items cost. Players pay from their own wallet.',
     options.PET: 'How much looking after the pets need.',
     options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 {evr} for one, which the network destroys. Here you choose how rare the special looks are.',
-    options.UPKEEP: 'What players pay in {evr} to keep their quib, for as long as they choose. It goes to an EVR address of the game, apart from the reward fund, and is paid out as dividends to the holders of the game\'s coin. Set 0 for a time that you don\'t want to offer.',
+    options.UPKEEP: 'What players pay to keep their quib, for as long as they choose: {evr} and the coin of the game together. The {evr} goes to the interest fund, and the coin to the reward fund. Set 0 {evr} for a time that you don\'t want to offer. If the coin is EVR, only the {evr} price counts.',
+    options.INTEREST: 'A quib works like a savings deposit. While it is looked after well, its player earns interest on what was paid into it. The interest in {evr} comes from upkeep, and the interest in the coin from the reward fund, once that covers the rewards. Nothing is promised that isn\'t there.',
 }
 
 CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
@@ -261,7 +262,7 @@ def most_per_day(values):
     ))
 
 
-def described(values, coin_name):
+def described(values, coin_name, has_interest=True):
     """The options as (group, [(label, value)]), for reading."""
     def shown(option):
         value = values[option.key]
@@ -280,10 +281,13 @@ def described(values, coin_name):
         return f'{shown_amount(value)} {coin_name}' if option.kind == options.COIN else (
             f'{value}%' if option.kind == options.PERCENT else f'{value:,}')
     def is_shown(option):
-        return option.key != 'dividend_every' or upkeep.is_in_evr(values) and coin_name != money.EVR
+        if option.group == options.INTEREST:
+            return has_interest and (not option.key.startswith('interest_coin_') or has_coin_part)
+        return not option.key.startswith('upkeep_coin_') or has_coin_part and values[option.key] > 0
+    has_coin_part = coin_name != money.EVR and any(offer['coin_price'] for offer in upkeep.offered(values))
     groups = [
         (group, [(option.label, shown(option)) for option in options.OPTIONS if option.group == group and is_shown(option)])
-        for group in GROUP_TEXTS
+        for group in GROUP_TEXTS if group != options.INTEREST or has_interest
     ]
     dict(groups)[options.QUIBS].insert(0, ('Chance of a common quib', f'{100 - sum(values[key] for key in CHANCES)}%'))
     if not values['damp_percent']:

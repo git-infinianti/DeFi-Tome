@@ -1,18 +1,16 @@
-"""Dividends: the EVR that players pay as upkeep goes to the holders of the game's coin, each by their share.
+"""The last dividend of games from before quibs earned interest.
 
-How often is an option of the game. First the shares are fixed in the database, which reserves the EVR for
-them. Then they are sent, many in one transaction, and the network fee comes out of the dividend. A share that
-is too small to send waits until its holder is owed enough.
+The EVR that players paid as upkeep went to the holders of the game's coin then, each by their share. What was
+collected until the site got interest still does, once and at the first look at the game after that. From then on
+the same address pays the interest of quibs, see interest.py.
 
-A game with EVR as its coin has no dividends, because nobody can list who holds EVR. Its upkeep goes to the
-reward fund instead.
+First the shares are fixed in the database, which reserves the EVR for them. Then they are sent, many in one
+transaction, and the network fee comes out of the dividend. A share that is too small to send stays reserved.
 """
 import logging
-from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Sum
-from django.utils import timezone
 
 from Practice.actions import perform, undo_for
 from Practice.chain import (
@@ -32,7 +30,7 @@ from Settings.networks import site_network
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
 
-from . import coin, proof, upkeep
+from . import coin, proof
 from .models import Dividend, DividendShare, Garden
 from .network import on_its_network
 
@@ -41,27 +39,15 @@ logger = logging.getLogger(__name__)
 
 # Sending less than this would cost about as much as it is worth.
 LEAST_SHARE = to_sats('0.001')
-# Below this a dividend waits for the next date, and the EVR stays where it is.
+# Less than this is not divided, and pays interest instead.
 LEAST_TOTAL = to_sats('0.01')
 SHARES_AT_ONCE = 500
 # Bytes in a transaction, for the network fee.
 INPUT_SIZE, OUTPUT_SIZE = 150, 34
 
 
-def pays(garden):
-    return garden.upkeep_vault_id is not None
-
-
-def every(garden):
-    return timedelta(days=upkeep.PERIODS[garden.rules['dividend_every']])
-
-
-def next_at(garden):
-    return garden.next_dividend_at or garden.created_at + every(garden)
-
-
 def pay_due(garden=None):
-    """Fix the dividends whose date has come, and send what is owed. Safe to run at any time.
+    """Fix the last dividends, and send what is owed. Safe to run at any time.
 
     Only for the network that the site is on. The other games go on when it comes back to them.
     Returns how many transactions were sent.
@@ -86,7 +72,7 @@ def _pay(garden):
     """Returns how many transactions were sent."""
     if _is_uncertain(garden):
         return 0
-    if next_at(garden) <= timezone.now():
+    if garden.pays_dividends:
         _declare(garden)
     sent = 0
     while _send(garden):
@@ -136,8 +122,7 @@ def holders(garden):
 
 
 def _declare(garden):
-    """Divide the EVR that is there. The date moves on in any case."""
-    due, now = next_at(garden), timezone.now()
+    """Divide the EVR that is there, for the last time."""
     # What is owed is read first: if something is sent in between, this counts too little and never too much.
     reserved = owed(garden)
     outputs = spendable_outputs([garden.upkeep_vault.address], EVR)[:MAX_INPUTS_PER_COIN]
@@ -146,14 +131,10 @@ def _declare(garden):
     fee = to_sats(coin.fee_for(200 * transactions + INPUT_SIZE * len(outputs) + OUTPUT_SIZE * len(people)))
     total = sum(output.sats for output in outputs) - reserved - fee
     everything = sum(people.values())
-    following = due + every(garden)
-    while following <= now:
-        following += every(garden)
     with transaction.atomic():
-        moved = Garden.objects.filter(pk=garden.pk, next_dividend_at=garden.next_dividend_at)
-        if not moved.update(next_dividend_at=following):
+        if not Garden.objects.filter(pk=garden.pk, pays_dividends=True).update(pays_dividends=False):
             return
-        garden.next_dividend_at = following
+        garden.pays_dividends = False
         if not people or total < max(LEAST_TOTAL, fee):
             return
         shares = {address: total * sats // everything for address, sats in people.items()}
@@ -203,21 +184,21 @@ def _undo_send(action):
 
 
 def summary(garden, user=None):
-    """What people can read about the dividends of a game. This does not ask the network anything."""
-    if not pays(garden):
+    """What people can read about the dividends that a game paid, or None. This does not ask the network anything."""
+    recent = list(garden.dividends.order_by('-pk')[:5])
+    if not recent and not garden.pays_dividends:
         return None
     paid = DividendShare.objects.filter(dividend__garden=garden, action__isnull=False)
     mine = None
     if user is not None and user.is_authenticated:
         found = paid.filter(address__in=user_addresses(user)).aggregate(sum=Sum('amount_sats'))['sum']
         mine = to_amount(found or 0)
-    recent = list(garden.dividends.order_by('-pk')[:5])
     for dividend in recent:
         dividend.txids = list(
             dividend.shares.filter(action__isnull=False).order_by('action_id').values_list('action__txid', flat=True).distinct()
         )
     return {
-        'every': upkeep.PERIODS[garden.rules['dividend_every']], 'next': next_at(garden), 'recent': recent, 'mine': mine,
+        'recent': recent, 'mine': mine, 'is_coming': garden.pays_dividends,
         'paid': to_amount(paid.aggregate(sum=Sum('amount_sats'))['sum'] or 0),
         'waiting': to_amount(owed(garden)),
     }

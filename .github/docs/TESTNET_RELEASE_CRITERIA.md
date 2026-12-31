@@ -52,4 +52,4 @@ For each: no funds lost, no swap both settled and cancelled, no lock left behind
 - [ ] Monitoring and alerting on stuck settlements, node sync and failed logins
 - [ ] 30 days on testnet meeting the criteria above
 - [ ] A pilot with a fixed value limit, named operators and a rehearsed pause
-- [ ] Legal review of custody, the paid games, the age of players, lending, and Quibloom's dividends to coin holders
+- [ ] Legal review of custody, the paid games, the age of players, lending, and the interest that Quibloom's pets earn
