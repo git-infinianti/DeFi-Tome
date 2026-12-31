@@ -238,6 +238,8 @@ class Party:
     lock: Lock | None = None
     # Outputs that are promised to something else, as (txid, index).
     busy: frozenset = frozenset()
+    # Outputs to spend before any others, in the same form.
+    first: frozenset = frozenset()
 
     @property
     def addresses(self):
@@ -390,7 +392,10 @@ class AtomicTransaction:
 
     def _pick(self, party, coin, sats):
         chosen, total = [], 0
-        for output in spendable_outputs(party.addresses, coin):
+        outputs = spendable_outputs(party.addresses, coin)
+        if party.first:
+            outputs.sort(key=lambda output: (output.txid, output.index) not in party.first)
+        for output in outputs:
             if (total >= sats and not party.spend_all) or len(chosen) >= MAX_INPUTS_PER_COIN:
                 break
             if (output.txid, output.index) in party.busy or coin == EVR and self._is_immature(output):

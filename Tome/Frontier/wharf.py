@@ -15,15 +15,18 @@ from Media.asset_metadata import store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import perform, undo_for
 from Practice.chain import (
-    EVR, AtomicTransaction, Party, PracticeError, balance, call, parse_amount, to_amount, to_sats, user_addresses, user_party,
+    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, PracticeError, balance, call, parse_amount, spendable_outputs, to_amount, to_sats, user_addresses,
+    user_party,
 )
 from Practice.issuer import holds
 from Practice.models import ChainAction
 from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
+from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, play, residents
-from .models import COIN, UNITS, Account, Line, Passage, Resident, Settler, Shipment
+from . import build as building, deeds, guards, play, residents
+from .clock import DAY
+from .models import COIN, UNITS, Account, Land, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
 from .open import require_open, require_ready
 from .turn import plain, take_turn
@@ -51,10 +54,58 @@ def _payer(user, coin=None, amount=0):
     return payer
 
 
-def _to_address(user):
+def _to_address(user, land=None, settler=None):
     """Where what leaves the town goes. From a guest wallet it can only go on to the guest's own address."""
     require_here(user)
-    return user_party(user).change
+    # The sites that guard a town only sign what goes to the address that the player had before.
+    return _home(land, settler, user) if land and land.pot_script else user_party(user).change
+
+
+# ---------- Where a player lives ----------
+
+HOME_WAITS = 7 * DAY
+
+
+def _home(land, settler, user):
+    """The address of the player in the books of the town, after bringing it up to date."""
+    settler.refresh_from_db(fields=['home', 'next_home', 'next_home_at'])
+    wanted = home_of(user)
+    if not wanted:
+        raise PracticeError('Create a wallet first.')
+    if settler.home == wanted:
+        return wanted
+    proof = _agree(land, user, settler.home, wanted) if settler.home else ''
+    data = {'was': settler.home, 'is': wanted, 'proof': proof}
+    if settler.next_home != wanted or not settler.next_home_at or play.time_of(land) >= settler.next_home_at or proof:
+        with take_turn(land, settler, deed=('set_home', data)) as turn:
+            _set_home(turn, data)
+        settler.refresh_from_db(fields=['home', 'next_home', 'next_home_at'])
+    if settler.home != wanted:
+        left = max(0, settler.next_home_at - play.time_of(land))
+        raise PracticeError(
+            'Your wallet is another one than when you came to this town, and the old key is not here any more. The sites that guard the town '
+            f'wait before they pay to a new address, in case it was not you. You can move things out in {-(-left // DAY)} days.')
+    return wanted
+
+
+def _agree(land, user, old, new):
+    """The signature of the old address, or '' when its key is gone."""
+    key = WalletAddress.objects.filter(wallet__user=user, network_mode=land.network_mode, address=old).first() or \
+        RetiredWalletAddress.objects.filter(wallet__user=user, network_mode=land.network_mode, address=old).first()
+    return call('signmessagewithprivkey', key.wif, guards.home_text(land.pk, new)) if key else ''
+
+
+@deeds.deed('set_home')
+def _set_home(turn, data):
+    me = turn.settler
+    if me.home != data['was'] or not data['is']:
+        raise PracticeError('Your address changed in the meantime. Try again.')
+    if not me.home or data['proof'] or me.next_home == data['is'] and turn.now >= me.next_home_at:
+        me.home, me.next_home, me.next_home_at = data['is'], '', None
+    else:
+        me.next_home, me.next_home_at = data['is'], turn.now + HOME_WAITS
+    me.save(update_fields=['home', 'next_home', 'next_home_at'])
+    turn.note('new_home')
 
 
 def home_of(user):
@@ -69,7 +120,7 @@ def home_of(user):
 
 def _pot(land):
     # Not a vault_party: that would spend the whole pot each time, so only one player at once could.
-    return Party(keys={land.pot.address: land.pot.wif}, change=land.pot.address)
+    return guards.pot_party(land)
 
 
 def _settler(land, user):
@@ -100,10 +151,18 @@ def bring(land, user, unit, amount):
     build.move(payer, land.pot.address, ware.asset, amount)
 
     def record(action):
+        same_pot(land)
         Shipment.objects.create(land=land, settler=settler, kind=Shipment.IN, unit=unit, sats=to_sats(amount), action=action)
     # When it never happens nothing was counted, so there is nothing to undo.
     action = perform(user, 'frontier_bring', f'Moved {plain(to_sats(amount))} {ware.asset} into {land.title}', build, record=record)
     return Shipment.objects.select_related('action').get(action=action)
+
+
+def same_pot(land):
+    """Inside the transaction that writes a payment down: the town has not got another address since it was made."""
+    Land.objects.filter(pk=land.pk).update(updated_at=timezone.now())  # takes the lock
+    if Land.objects.values_list('pot', flat=True).get(pk=land.pk) != land.pot_id:
+        raise PracticeError('The town just moved to a new address. Try again.')
 
 
 def settle(land=None, user=None):
@@ -157,8 +216,13 @@ def most_out(sats, units):
 
 
 def _take(land, settler, user, ware, typed):
-    payer, to_address = _payer(user), _to_address(user)
-    fits = most_out(to_sats(quibloom._spendable([land.pot.address], ware.asset)), ware.units)
+    payer, to_address, pot = _payer(user), _to_address(user, land, settler), _pot(land)
+    if pot.busy:
+        free = [one.sats for one in spendable_outputs([land.pot.address], ware.asset) if (one.txid, one.index) not in pot.busy]
+        most = sum(free[:MAX_INPUTS_PER_COIN])
+    else:
+        most = to_sats(quibloom._spendable([land.pot.address], ware.asset))
+    fits = most_out(most, ware.units)
     uptime.ensure()
     with take_turn(land, settler) as turn:
         sats = _amount_out(turn, ware, typed, fits)
@@ -166,6 +230,9 @@ def _take(land, settler, user, ware, typed):
     is_right, _findings = check_statement(document)
     if not is_right:
         raise PracticeError('What you did here doesn\'t add up when it is counted again, so nothing was sent. Please tell the site admin.')
+    # The payment carries the fingerprint of the statement, and so that of the whole record up to here.
+    last = deeds.last_of(land)
+    document = {**document, 'record': {'number': last.number, 'digest': last.digest}}
     # Slow, so not while the town is locked. record() checks that it still holds.
     try:
         cid = store_asset_metadata(document)
@@ -175,35 +242,46 @@ def _take(land, settler, user, ware, typed):
             'Try again later.'
         ) from exc
     build = AtomicTransaction(payer)
-    build.move(_pot(land), to_address, ware.asset, to_amount(sats), message=cid)
+    build.move(pot, to_address, ware.asset, to_amount(sats), message=cid)
 
-    def record(action):
-        data = {'unit': ware.unit, 'sats': sats, 'to': to_address, 'statement': cid}
+    def record(action, raw=''):
+        same_pot(land)
+        data = {'unit': ware.unit, 'sats': sats, 'to': to_address, 'statement': cid, 'raw': raw, 'shipment': 0}
         with take_turn(land, settler, deed=('go_out', data)) as turn:
             _amount_out(turn, ware, typed, sats)
             now, now_last = _statement(turn, ware, sats, to_address)
-            if (now, now_last) != (document, last_line):
+            if ({**now, 'record': document['record']}, now_last) != (document, last_line):
                 raise PracticeError('Something happened in town in the meantime. Try again.')
             before = {'carried': turn.settler.carried, 'line': turn.settler.carried_line}
             event = _go_out(turn, data)
             Settler.objects.filter(pk=settler.pk).update(carried=_balances(turn), carried_line=event.lines.last().pk)
-            Shipment.objects.create(
+            data['shipment'] = Shipment.objects.create(
                 land=land, settler=settler, kind=Shipment.OUT, unit=ware.unit, sats=sats, action=action, statement=document, statement_cid=cid,
-                before=before,
-            )
-    action = perform(user, 'frontier_take', f'Moved {plain(sats)} {ware.asset} from {land.title} to the wallet', build, record=record)
+                before=before, raw=raw,
+            ).pk
+    summary = f'Moved {plain(sats)} {ware.asset} from {land.title} to the wallet'
+    if land.pot_script:
+        # First it is written down for all to see, and only then the others are asked to sign.
+        action = guards.start(user, 'frontier_take', summary, build.build(), record)
+        shipment = Shipment.objects.select_related('land__pot', 'action__user').get(action=action)
+        guards.finish(shipment)
+        return Shipment.objects.select_related('action').get(pk=shipment.pk)
+    action = perform(user, 'frontier_take', summary, build, record=record)
     return Shipment.objects.select_related('action').get(action=action)
 
 
 @deeds.deed('go_out')
 def _go_out(turn, data):
+    if turn.land.pot_script and (not data['raw'] or data['to'] != turn.settler.home):
+        raise PracticeError('What leaves a guarded town only goes to the address of the player.')
     turn.depart(turn.me, data['unit'], data['sats'])
     return turn.note('shipment_out')
 
 
 def _amount_out(turn, ware, typed, fits):
     # One at a time, so that a payment that fails after all can always be taken back.
-    if turn.settler.shipments.filter(kind=Shipment.OUT, action__status__in=ChainAction.OPEN_STATUSES).exists():
+    on_its_way = Q(action__status__in=ChainAction.OPEN_STATUSES) | Q(action__status=ChainAction.STATUS_FAILED) & ~Q(raw='')
+    if turn.settler.shipments.filter(on_its_way, kind=Shipment.OUT).exists():
         raise PracticeError('Your last shipment is still on its way. Try again in about a minute.')
     most = most_out(turn.balance(turn.me, ware.unit), ware.units)
     if not most:
@@ -223,6 +301,8 @@ def _amount_out(turn, ware, typed, fits):
 def _undo_take(action):
     """What was sent is back in the town, and the next statement tells again of all that this one did."""
     shipment = Shipment.objects.select_related('land', 'settler').get(action=action)
+    if shipment.raw:
+        return  # of a guarded town. It is made once more, see guards.again(): what others signed could still be sent by somebody
     data = {'unit': shipment.unit, 'sats': shipment.sats}
     with take_turn(shipment.land, shipment.settler, deed=('come_back', data)) as turn:
         _come_back(turn, data)
@@ -231,6 +311,8 @@ def _undo_take(action):
 
 @deeds.deed('come_back')
 def _come_back(turn, data):
+    if turn.land.pot_script:
+        raise PracticeError('What was signed by others can\'t be taken back.')
     turn.arrive(turn.me, data['unit'], data['sats'])
     turn.note('shipment_back')
 
@@ -407,6 +489,8 @@ def _quib_moves(turn, data):
     steps = {(Resident.ARRIVING, Resident.HERE): 'quib_arrived', (Resident.LEAVING, Resident.GONE): 'quib_left',
              (Resident.ARRIVING, Resident.GONE): '', (Resident.HERE, Resident.LEAVING): '', (Resident.LEAVING, Resident.HERE): ''}
     note = steps[data['was'], data['is']]
+    if data.get('asset') and turn.is_replay and Resident.objects.select_related('quib').get(pk=data['resident']).quib.asset != data['asset']:
+        raise PracticeError('That is another quib.')
     if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']) and note:
         turn.note(note, resident=data['resident'])
 
@@ -497,7 +581,8 @@ def _undo_leave(action):
 def _settle_passage(passage):
     resident = passage.resident
     is_in = passage.kind == Passage.IN
-    data = {'resident': resident.pk, 'was': Resident.ARRIVING if is_in else Resident.LEAVING, 'is': Resident.HERE if is_in else Resident.GONE}
+    data = {'resident': resident.pk, 'was': Resident.ARRIVING if is_in else Resident.LEAVING, 'is': Resident.HERE if is_in else Resident.GONE,
+            'txid': passage.action.txid, 'asset': resident.quib.asset}
     with take_turn(resident.land, passage.settler, deed=('quib_moves', data)) as turn:
         if Passage.objects.filter(pk=passage.pk, settled_at=None).update(settled_at=timezone.now()):
             _quib_moves(turn, data)

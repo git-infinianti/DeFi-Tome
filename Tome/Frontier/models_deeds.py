@@ -90,6 +90,8 @@ class KeptPayment(models.Model):
     # that the network never takes two of them.
     raw = models.TextField(blank=True)
     pin = models.CharField(max_length=80, blank=True)
+    # What, how much and to whom.
+    terms = models.CharField(max_length=120, blank=True)
     deed = models.PositiveBigIntegerField()
 
     class Meta:

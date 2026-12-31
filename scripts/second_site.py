@@ -248,7 +248,32 @@ def main():
         with using_network_mode(MODE):
             refresh_actions(limit=100)
 
+    # Guarding a town of the other site (practice_scenarios/guards.py).
+    from DeFi import calls
+    from Frontier import guards
+    from Frontier.models import Keeping
+    listening = []
+
+    def guard_listen(is_on):
+        if is_on and not listening:
+            listening.append(calls.answering())
+            listening[0].__enter__()
+        elif not is_on and listening:
+            listening.pop().__exit__(None, None, None)
+
+    def guard_offer(site, town):
+        return guards.offer(MODE, site, town).title
+
+    def guard_work():
+        guards.work()
+        return guard_state()
+
+    def guard_state():
+        one = Keeping.objects.first()
+        return [one.number, one.problem, one.pot, one.signed]
+
     actions = {
+        'guard_listen': guard_listen, 'guard_offer': guard_offer, 'guard_work': guard_work, 'guard_state': guard_state,
         'practice_work': practice_work, 'practice_post': practice_post, 'practice_page': practice_page,
         'practice_items': practice_items, 'practice_request': practice_request, 'practice_admin': practice_admin,
         'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill, 'browse': browse,

@@ -3,7 +3,7 @@ import logging
 
 from django.core.management.base import BaseCommand
 
-from Frontier import open as opening, play, wharf
+from Frontier import guards, open as opening, play, wharf
 from Frontier.models import Land
 from Practice.actions import refresh_actions
 from Settings.networks import site_network
@@ -30,6 +30,7 @@ class Command(BaseCommand):
         with using_network_mode(site_network()):
             for land in Land.objects.here().filter(status=Land.STATUS_OPEN):
                 ticked += self.safely(f'The time in {land}', lambda: self.tick(land)) or 0
+            self.problems += self.safely('The towns that are guarded', guards.work) or 0
         self.stdout.write(f'Time passed in {ticked} towns. {self.problems} problems, which are in the log.')
 
     def safely(self, what, do):

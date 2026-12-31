@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from Quibloom import uptime
 
-from . import deeds, draws, residents
+from . import clock, deeds, draws, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
@@ -59,6 +59,11 @@ def pass_time(land):
     with take_turn(land, draws=draws.look(land), deed=('tick', {})) as turn:
         tick(turn)
     return turn
+
+
+def time_of(land):
+    uptime.ensure()
+    return clock.now(land)
 
 
 def look(land, user=None):

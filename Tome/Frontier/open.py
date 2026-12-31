@@ -429,6 +429,8 @@ def supply(land, user, unit, amount):
     build.move(payer, land.pot.address, ware.asset, amount)
 
     def record(action):
+        from .wharf import same_pot
+        same_pot(land)
         Shipment.objects.create(land=land, kind=Shipment.SUPPLY, unit=unit, sats=to_sats(amount), action=action)
     # When it never happens nothing was counted, so there is nothing to undo.
     action = perform(user, 'frontier_supply', f'Gave {plain(amount)} {ware.asset} to the town {land.title}', build, record=record)

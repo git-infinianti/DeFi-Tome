@@ -1,0 +1,74 @@
+"""Do the deeds of a town again, in a database of its own. guards.replay() starts this with that database; nobody else has to."""
+import json
+import sys
+
+from django.apps import apps
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection, transaction
+
+from Frontier import deeds
+from Frontier.turn import totals
+
+APPS = ('contenttypes', 'auth', 'Wallet', 'Practice', 'Quibloom', 'Frontier')
+SECONDS = 20  # for one run. What is left comes next time
+
+
+class Command(BaseCommand):
+    help = 'Used by the site itself to check a town of another site. It never touches the database of this site.'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--database', required=True, help='Has to be the one that is in use, so that this never runs in another one by mistake.')
+
+    def handle(self, *args, database, **options):
+        import time
+        if str(connection.settings_dict['NAME']) != database:
+            raise CommandError('This is another database.')
+        end, asked = time.monotonic() + SECONDS, json.load(sys.stdin)
+        with connection.cursor() as cursor:
+            cursor.execute('PRAGMA foreign_keys = OFF')
+            cursor.execute('PRAGMA synchronous = OFF')
+        done, facts, problem, town = self.number(), {}, '', None
+        for number, text, before in asked['deeds']:
+            if number <= done or time.monotonic() > end:
+                continue
+            if number != done + 1:
+                problem = f'Deed {done + 1} is missing.'
+                break
+            try:
+                with transaction.atomic():
+                    if number == 1:
+                        self.make_tables()
+                        town = deeds.Replay(text)
+                        body = json.loads(text)
+                    else:
+                        town = town or deeds.Replay()
+                        body = town.do(text, number, before)
+                    if body['what'] == 'guarded':
+                        facts[number] = totals(town.land)
+                    with connection.cursor() as cursor:
+                        cursor.execute(f'PRAGMA user_version = {number:d}')
+            except deeds.Broken as exc:
+                problem = str(exc)
+                break
+            done = number
+        held = totals(town.land) if town else {}
+        self.stdout.write(json.dumps({'number': done, 'problem': problem, 'facts': facts, 'held': held}))
+
+    def number(self):
+        with connection.cursor() as cursor:
+            cursor.execute('PRAGMA user_version')
+            return cursor.fetchone()[0]
+
+    def make_tables(self):
+        """Without what other parts of the site need, and without rules between tables: there is nothing but the town here."""
+        models = [model for label in APPS for model in apps.get_app_config(label).get_models(include_auto_created=True)]
+        with connection.cursor() as cursor:
+            for model in models:
+                sql, params = connection.schema_editor(atomic=False).table_sql(model)
+                cursor.execute(sql, params or None)
+            # Every town looks things up by these.
+            for model in apps.get_app_config('Frontier').get_models():
+                for field in model._meta.concrete_fields:
+                    if field.is_relation or field.db_index:
+                        table, column = model._meta.db_table, field.column
+                        cursor.execute(f'CREATE INDEX IF NOT EXISTS "{table}_{column}" ON "{table}" ("{column}")')
