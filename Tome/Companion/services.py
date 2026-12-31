@@ -4,6 +4,9 @@ Everything here comes from stored records. Nothing calls the node, derives
 keys, or returns key material, so the bot can never spend from a DeFi Tome
 wallet.
 """
+import math
+
+from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q
 from django.urls import reverse
 
@@ -13,8 +16,10 @@ from Announcements.services import (
     visible_announcements,
 )
 from Casino.leaderboard import casino_board, dealer_board, holdem_board, period_bounds
+from DeFi import shared_swaps
 from DeFi.models import SwapOffer
-from Lightning.models import LightningListing
+from Lightning import market as bitcoin_market
+from Listings import shared_markets
 from Listings.models import LimitOrder, TradingPair
 from Wallet.addresses import stored_addresses
 from Wallet.models import TrackedAssetHolding, WalletAddress, WalletProfile
@@ -32,7 +37,7 @@ def _open_offers(network):
     return SwapOffer.objects.open().filter(network_mode=network)
 
 
-def _offer_payload(offer):
+def _offer_payload(offer, is_own=False):
     return {
         'id': offer.id,
         'offer_token': offer.offer_token,
@@ -40,7 +45,22 @@ def _offer_payload(offer):
         'request_token': offer.request_token,
         'request_amount': _number(offer.request_amount),
         'expires_at': offer.expires_at.isoformat() if offer.expires_at else None,
-        'path': reverse('accept_swap_offer', args=[offer.id]),
+        'is_own': is_own,
+        'path': reverse('my_swap_offers') if is_own else reverse('accept_swap_offer', args=[offer.id]),
+    }
+
+
+def _shared_offer_payload(shared):
+    """An offer on another copy of DeFi Tome, in the same form. It has no id on this site."""
+    return {
+        'id': None,
+        'offer_token': shared.item,
+        'offer_amount': '1',
+        'request_token': shared.want,
+        'request_amount': _number(shared.price),
+        'expires_at': shared.expires_at.isoformat() if shared.expires_at else None,
+        'is_own': False,
+        'path': reverse('accept_shared_swap', args=[shared.pk]),
     }
 
 
@@ -95,58 +115,85 @@ def account_summary(user, network):
 
 
 def available_offers(network, discord_user_id=''):
-    """Open offers anyone may accept, plus those reserved for the linked user."""
+    """What the swap page shows: open offers here and on other copies of DeFi Tome.
+
+    The linked user also gets the offers reserved for them and, at the end, their own.
+    """
     visible = Q(counterparty__isnull=True)
     offers = _open_offers(network)
+    own = offers.none()
     if discord_user_id:
         visible |= Q(counterparty__discord_link__discord_user_id=discord_user_id)
+        own = offers.filter(initiator__discord_link__discord_user_id=discord_user_id).order_by('-created_at')
         offers = offers.exclude(initiator__discord_link__discord_user_id=discord_user_id)
-    offers = offers.filter(visible).order_by('-created_at')
+    offers = offers.filter(visible)
+    shared = shared_swaps.current(network)
+    # Ten of each are enough to find the ten newest of both.
+    newest = sorted(
+        [*offers.order_by('-created_at')[:LIST_LIMIT], *shared.order_by('-created_at')[:LIST_LIMIT]],
+        key=lambda offer: offer.created_at, reverse=True,
+    )
+    rows = [
+        _offer_payload(offer) if isinstance(offer, SwapOffer) else _shared_offer_payload(offer) for offer in newest
+    ] + [_offer_payload(offer, is_own=True) for offer in own[:LIST_LIMIT]]
     return {
         'network': network,
-        'total': offers.count(),
-        'offers': [_offer_payload(offer) for offer in offers[:LIST_LIMIT]],
+        'total': offers.count() + shared.count() + own.count(),
+        'offers': rows[:LIST_LIMIT],
         'path': reverse('available_swap_offers'),
     }
 
 
+def _market_payload(market, path):
+    return {
+        'pair': f'{market.base_token}/{market.quote_token}',
+        'quote_token': market.quote_token,
+        'last_price': _number(market.last_price) if market.last_price else None,
+        'path': path,
+    }
+
+
 def active_markets(network):
-    markets = TradingPair.objects.filter(network_mode=network, is_active=True)
+    """Markets here, busiest first, then those that only other copies of DeFi Tome have."""
+    here = list(TradingPair.objects.filter(
+        network_mode=network, is_active=True,
+    ).order_by('-volume_24h', 'base_token'))
+    names = {(market.base_token, market.quote_token) for market in here}
+    elsewhere = [
+        market for market in shared_markets.markets(network) if (market.base_token, market.quote_token) not in names
+    ]
+    rows = [_market_payload(market, reverse('dex_orderbook', args=[market.pair_slug])) for market in here[:LIST_LIMIT]]
+    rows += [_market_payload(market, reverse('shared_market', args=[market.slug])) for market in elsewhere[:LIST_LIMIT]]
     return {
         'network': network,
-        'total': markets.count(),
-        'markets': [
-            {
-                'pair': f'{market.base_token}/{market.quote_token}',
-                'quote_token': market.quote_token,
-                'last_price': _number(market.last_price) if market.last_price else None,
-                'path': reverse('dex_orderbook', args=[market.pair_slug]),
-            }
-            for market in markets.order_by('-volume_24h', 'base_token')[:LIST_LIMIT]
-        ],
+        'total': len(here) + len(elsewhere),
+        'markets': rows[:LIST_LIMIT],
         'path': reverse('markets'),
     }
 
 
 def bitcoin_offers(network):
-    """Items for sale for bitcoin, newest first: test bitcoin on testnet, real bitcoin on mainnet."""
-    listings = LightningListing.objects.select_related('seller').filter(
-        network_mode=network, status=LightningListing.STATUS_ACTIVE,
-    )
+    """Items for sale for bitcoin here and in other apps, newest first.
+
+    Test bitcoin on testnet, real bitcoin on mainnet: for_sale() goes by the network the site is on, which the API
+    has already compared with the bot's.
+    """
+    cards = bitcoin_market.for_sale(AnonymousUser())
     return {
         'network': network,
-        'total': listings.count(),
+        'total': len(cards),
         'offers': [
             {
-                'asset': listing.asset_name,
-                'price_sats': listing.price_sats,
-                'min_quantity': listing.min_quantity,
-                'max_quantity': listing.max_quantity,
-                'seller': listing.seller.username,
-                'note': listing.note,
-                'path': reverse('lightning_offer', args=[listing.token]),
+                'asset': card['asset'],
+                # Offers from other apps can name a price for several at once, which may not divide evenly.
+                'price_sats': math.ceil(card['each']),
+                'min_quantity': card['smallest'],
+                'max_quantity': card['largest'],
+                'seller': card['seller'] or 'someone on another site',
+                'note': card['note'],
+                'path': card['url'],
             }
-            for listing in listings.order_by('-created_at', '-id')[:LIST_LIMIT]
+            for card in cards[:LIST_LIMIT]
         ],
         'path': reverse('lightning_home'),
     }

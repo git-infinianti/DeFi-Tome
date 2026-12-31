@@ -97,7 +97,7 @@ def for_sale(user, asset=None, own=False):
         if limits:
             cards.append({
                 'asset': listing.asset_name, 'smallest': limits[0], 'largest': limits[1],
-                'sats': listing.price_sats * limits[0], 'each': listing.price_sats, 'seller': listing.seller.username,
+                'sats': listing.price_sats * limits[0], 'each': listing.price_sats, 'seller': listing.seller.username, 'note': listing.note,
                 'is_own': listing.seller_id == user.pk, 'at': listing.created_at,
                 'url': reverse('lightning_offer', args=[listing.token]),
             })
@@ -105,7 +105,7 @@ def for_sale(user, asset=None, own=False):
         shared = card['offer']
         cards.append({
             'asset': shared.asset_name, 'smallest': card['smallest'], 'largest': card['largest'],
-            'sats': card['sats'], 'each': card['sats'] / card['smallest'], 'seller': '', 'is_own': False,
+            'sats': card['sats'], 'each': card['sats'] / card['smallest'], 'seller': '', 'note': '', 'is_own': False,
             'at': shared.event_at, 'url': reverse('lightning_shared_offer', args=[shared.offer_id]),
         })
     return sorted(cards, key=lambda card: card['at'], reverse=True)
