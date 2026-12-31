@@ -217,6 +217,41 @@ The link between the bot and the site is already set up. The bot's channel is in
 `configuration.json` in the Evrmore-Bot repository. To run your own copy of the bot, set
 `BOT_SOURCE` in `deploy/.env` to its folder.
 
+## Verification emails (optional)
+
+Until this is set up, the site only prints its emails in the logs, so nobody receives them. It
+can send them from a Gmail or Google Workspace address:
+
+1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification)
+   for that Google account.
+2. Create an [app password](https://myaccount.google.com/apppasswords). The normal password
+   does not work here.
+3. In `deploy/.env`, set these two values. Type the 16 letters without the spaces, and add a line
+   if it is missing:
+
+   ```ini
+   EMAIL_HOST_USER=you@example.com
+   EMAIL_HOST_PASSWORD=abcdefghijklmnop
+   ```
+
+4. Start the site again, then send yourself a test. If it fails, it says why:
+
+   ```bash
+   docker compose -f deploy/compose.yaml exec site python manage.py check_email you@example.com
+   ```
+
+People who signed up earlier can ask for a new email in **Settings**. The link in an email uses
+the address the person had open, so sign up at your public address, not at `localhost`.
+
+Keep `EMAIL_HOST=smtp.gmail.com` with an app password. Google's relay, `smtp-relay.gmail.com`, only
+takes computers and senders that are allowed in the Google Admin console, and hangs up on others.
+
+For another mail provider, also set `EMAIL_HOST`, and `EMAIL_PORT` if it is not 587. Port 465 needs
+`EMAIL_USE_SSL=True` and `EMAIL_USE_TLS=False`. If the user name is not an email address, set the
+sender in `DEFAULT_FROM_EMAIL`. A copy without Docker uses the same names in the main `.env`; if
+that file has an `EMAIL_BACKEND` line, empty it. To test it, run
+`python Tome/manage.py check_email you@example.com`.
+
 ## Google and Discord sign-in (optional)
 
 Set `PUBLIC_HOST` first, then follow [the steps](SOCIAL_SIGN_IN.md) and put the four
