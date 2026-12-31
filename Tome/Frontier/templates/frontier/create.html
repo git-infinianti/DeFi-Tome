@@ -1,0 +1,81 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Open a town{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town town-form">
+    <a href="{% url 'frontier_manage' %}" class="back-link">← All towns</a>
+    <div class="page-head"><div>
+        <h1>Open a town</h1>
+        <p class="lead">A town needs one coin and three goods. Everything is filled in, so you only change what you want to.</p>
+    </div></div>
+    {% if problem %}<div class="town-note is-warning" role="alert"><strong>The network can't be reached.</strong> {{ problem }} What you type here is kept when you press the button again.</div>
+    {% elif form.is_bound and form.errors %}<div class="town-note is-problem" role="alert">Something needs another look. It's marked below, and nothing was sent.{% for error in form.non_field_errors %} {{ error }}{% endfor %}</div>{% endif %}
+    {% if not is_stored %}<p class="town-note is-warning">File storage (IPFS) is off right now. Without it no new coin or good can be made.</p>{% endif %}
+
+    <section class="town-card">
+        <h2>Before you start</h2>
+        <ul>
+            <li>Each new coin or good costs 100 {% evr %}, which the network destroys. Four new ones are 400 {% evr %}, plus small network fees. You see the exact sum before you pay.</li>
+            <li><strong>Everything you put in stays in the town.</strong> It is there for the players. You can add more later, and you can't take anything out.</li>
+            <li>The rules can't be changed once the town is open.</li>
+        </ul>
+    </section>
+
+    <form method="post" action="{% url 'frontier_create' %}" novalidate>
+        {% csrf_token %}
+        <section class="town-card is-lamp">{% include "quibloom/_field.html" with field=form.title %}</section>
+
+        {% for ware in form.wares %}
+        <section class="town-card town-ware">
+            <fieldset aria-labelledby="ware-{{ ware.unit }}">
+                <div class="town-ware-head"><img class="town-icon" src="{% static 'images/frontier/' %}{{ ware.unit }}.png" alt="" width="48" height="48"><div><h2 id="ware-{{ ware.unit }}">{{ ware.title }}</h2><small>{{ ware.text }}</small></div></div>
+                {% if ware.error %}<p class="quib-error" role="alert">{{ ware.error }}</p>{% endif %}
+                <div class="picks">
+                    <label class="pick"><input type="radio" name="{{ ware.unit }}-from" value="new"{% if ware.chosen != 'existing' %} checked{% endif %}><span class="pick-text"><strong>Make a new one</strong>Costs 100 {% evr %}. All of it starts in the town.</span></label>
+                    <label class="pick"><input type="radio" name="{{ ware.unit }}-from" value="existing"{% if ware.chosen == 'existing' %} checked{% endif %}><span class="pick-text"><strong>Use one you have</strong>{% if ware.unit == 'coin' and form.shared %}The coin of {{ form.shared.0.1 }}, or another. With one coin, players can use it in all your games.{% else %}Any coin in your wallet but EVR.{% endif %}</span></label>
+                </div>
+                <div class="town-if-new">
+                    {% if not issuer %}<p class="quib-error">New coins and goods are made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                    <div class="quib-grid">
+                        {% if issuer %}{% with root=issuer.root_name|add:"/" %}{% include "frontier/_name_field.html" with field=ware.name %}{% endwith %}{% else %}{% include "quibloom/_field.html" with field=ware.name unit="" %}{% endif %}
+                        {% include "quibloom/_field.html" with field=ware.supply unit="" %}
+                        {% include "quibloom/_field.html" with field=ware.units unit="" %}
+                    </div>
+                    {% include "quibloom/_field.html" with field=ware.about unit="" %}
+                </div>
+                <div class="town-if-existing">
+                    {% if can_use_existing %}
+                    {% include "quibloom/_field.html" with field=ware.coin unit="" %}
+                    {% include "quibloom/_field.html" with field=ware.deposit unit="" %}
+                    {% else %}
+                    <p class="quib-error">{% if problem %}Your coins can't be shown right now.{% else %}Your wallet has no coins but EVR on this network yet.{% endif %}</p>
+                    <input type="hidden" name="{{ ware.unit }}-coin" value="{{ ware.coin.value|default_if_none:'' }}"><input type="hidden" name="{{ ware.unit }}-deposit" value="{{ ware.deposit.value|default_if_none:'' }}">
+                    {% endif %}
+                </div>
+            </fieldset>
+        </section>
+        {% endfor %}
+
+        <h2>Rules</h2>
+        <p class="town-note">These work well as they are. Amounts of coins are meant for a town with 1,000,000 of them, so change them if yours has far more or fewer.</p>
+        {% for group in form.groups %}
+        <section class="town-card">
+            <details class="town-more"{% if group.is_open %} open{% endif %}><summary>{{ group.name }}</summary>
+                <div class="quib-grid">
+                    {% for option, field in group.fields %}
+                    {% if option.kind == 'yes_no' %}<div class="quib-field quib-check"><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>
+                    {% elif option.kind == 'percent' %}{% include "quibloom/_field.html" with unit="%" %}
+                    {% else %}{% include "quibloom/_field.html" with unit="" %}{% endif %}
+                    {% endfor %}
+                </div>
+            </details>
+        </section>
+        {% endfor %}
+        <div class="town-actions">
+            <button type="submit" name="step" value="check">Check the town</button>
+            <span class="town-note">Nothing is sent yet.</span>
+        </div>
+    </form>
+</div>
+{% endblock %}

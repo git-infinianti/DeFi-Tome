@@ -36,6 +36,7 @@ than adding standalone Markdown files at the repository root.
 - [Selling for bitcoin over Lightning (EvrLight)](LIGHTNING.md)
 - [Swaps on every copy of DeFi Tome](SHARED_SWAPS.md)
 - [Quibloom, the pet game, and proof of game](QUIBLOOM.md)
+- [Quib Frontier, the trading town](FRONTIER.md)
 - [The casino: slot machines, cards and the daily wheel](CASINO.md)
 
 ### RPC Operations

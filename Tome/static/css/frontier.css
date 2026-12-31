@@ -1,0 +1,224 @@
+/* Quib Frontier: the pages around the game. Always dusk, whichever theme the visitor uses, like the town itself.
+
+   Parts for any page inside <div class="container town">:
+   .town-card      a panel. Add .is-lamp, .is-sea or .is-leaf for a coloured top edge.
+   .town-actions   a row of buttons, full width on a phone.
+   .town-note      a quiet line. Add .is-warning or .is-problem for a box that has to be seen.
+   .town-table     <div class="town-table"><table>: scrolls by itself on a phone.
+   .town-more      <details> that opens with a + in front.
+   .town-icon      a pixel picture. Form fields come from quibloom.css. */
+
+.town,
+body.in-arcade:has(.container.town) {
+    color-scheme: dark;
+    --town-deep: #0d0f26;
+    --town-line: #333a70;
+    --town-line-strong: #5f68a8;
+    --town-lamp: #ffc870;
+    --town-sea: #74d3ea;
+    --town-leaf: #93dba0;
+
+    --app-bg: #131533;
+    --app-surface: #1c2047;
+    --app-surface-raised: #252b5b;
+    --app-surface-strong: #323a74;
+    --app-input: #0e1029;
+    --app-line: var(--town-line);
+    --app-line-strong: var(--town-line-strong);
+    --app-text: #f5f3ff;
+    --app-text-secondary: #d3d5ef;
+    --app-muted: #abb0d8;
+    --app-accent: var(--town-lamp);
+    --app-accent-strong: #ffdca3;
+    --app-accent-ink: #2a1a10;
+    --app-accent-soft: rgba(255, 200, 112, 0.12);
+    --app-warning: #ffc27a;
+    --app-warning-soft: rgba(255, 194, 122, 0.1);
+    --app-danger: #ff9d94;
+    --app-danger-soft: rgba(255, 157, 148, 0.1);
+    --app-info: #9fd2f5;
+    --app-info-soft: rgba(159, 210, 245, 0.1);
+}
+
+.town { color: var(--app-text); }
+.town .back-link { margin-top: 0; padding: 0.4rem 0; }
+.town .lead { max-width: 62ch; }
+.town h2 { overflow-wrap: anywhere; }
+.town-card > h2 { margin-bottom: 0.75rem; }
+.town-icon { flex: none; image-rendering: pixelated; }
+
+/* ---------- Parts for every page ---------- */
+
+.town-card { margin: 0 0 1.25rem; padding: 1.25rem; border: 1px solid var(--town-line); border-radius: var(--app-radius); background: var(--app-surface); }
+.town-card.is-lamp { border-top: 4px solid var(--town-lamp); }
+.town-card.is-sea { border-top: 4px solid var(--town-sea); }
+.town-card.is-leaf { border-top: 4px solid var(--town-leaf); }
+.town-card > :last-child { margin-bottom: 0; }
+
+.town-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 0 1.25rem; }
+.town-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 1rem 0; }
+.town-actions :is(.btn, button), .town .page-actions :is(.btn, button) { min-height: 48px; }
+.town-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
+.town-heading h2 { margin: 0; }
+
+.town-note { margin: 0 0 1rem; color: var(--app-muted); font-size: 0.95rem; }
+.town-note:is(.is-warning, .is-problem) { padding: 0.75rem 1rem; border: 1px solid currentcolor; border-radius: var(--app-radius-sm); font-size: 1rem; }
+.town-note.is-warning { background: var(--app-warning-soft); color: var(--app-warning); }
+.town-note.is-problem { background: var(--app-danger-soft); color: var(--app-danger); }
+.town-note:is(.is-warning, .is-problem) a { color: inherit; text-decoration: underline; }
+
+.town-state { display: inline-block; padding: 0.1rem 0.6rem; border: 1px solid var(--town-line-strong); border-radius: 999px; color: var(--app-text-secondary); font: 500 0.85rem/1.5 var(--app-body); vertical-align: middle; }
+.town-state.is-open { border-color: var(--town-leaf); color: var(--town-leaf); }
+
+.town-table { max-width: 100%; margin-bottom: 1.25rem; overflow-x: auto; border: 1px solid var(--town-line); border-radius: var(--app-radius-sm); }
+.town-table table { width: 100%; margin: 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.town-table :is(th, td) { padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--town-line); text-align: left; }
+.town-table thead th { background: none; color: var(--app-muted); font-size: 0.9rem; font-weight: 500; white-space: nowrap; }
+.town-table tbody th { background: none; color: var(--app-text); font-weight: 500; overflow-wrap: anywhere; }
+.town-table tbody tr:last-child > * { border-bottom: 0; }
+.town-table .is-number { text-align: right; white-space: nowrap; }
+.town .is-right { color: var(--town-leaf); }
+.town .is-wrong, .town .is-missing > * { color: var(--app-danger); }
+
+.town-more > summary { display: flex; align-items: center; min-height: 48px; color: var(--app-text); font-weight: 600; list-style: none; cursor: pointer; }
+.town-more > summary::-webkit-details-marker { display: none; }
+.town-more > summary::before { width: 1.4rem; color: var(--town-lamp); content: "+"; font-size: 1.3rem; line-height: 1; }
+.town-more[open] > summary::before { content: "−"; }
+.town-card:has(> .town-more:only-child) { padding-block: 0.35rem; }
+.town-card:has(> .town-more:only-child[open]) { padding-bottom: 1.25rem; }
+
+.town-list { margin: 0 0 1rem; padding: 0; list-style: none; }
+.town-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin: 0; padding: 0.75rem 0; }
+.town-list > li + li { border-top: 1px solid var(--town-line); }
+.town-list strong { overflow-wrap: anywhere; }
+.town-list small { display: block; color: var(--app-muted); font-size: 0.9rem; }
+.town-list .is-failed { color: var(--app-warning); }
+.town-list a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ---------- The game ---------- */
+
+.town-game-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1.25rem; margin-bottom: 0.4rem; }
+.town-game-head nav { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
+.town-game-head h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.town-game-head a { display: inline-flex; align-items: center; min-height: 44px; }
+.town-game { margin-bottom: 1rem; }
+.town-game iframe {
+    display: block;
+    width: 100%;
+    height: clamp(560px, 100svh - 170px, 860px);
+    border: 1px solid var(--town-line-strong);
+    border-radius: 18px;
+    background: var(--town-deep);
+}
+
+@media (max-width: 600px) {
+    /* Edge to edge. A strip of the page stays in view below, because a finger on the game doesn't scroll. */
+    .town-game { width: 100vw; margin-inline: calc(50% - 50vw); }
+    .town-game iframe { height: clamp(480px, 100svh - 130px, 860px); border-inline: 0; border-radius: 0; }
+}
+
+/* ---------- The wharf ---------- */
+
+.town-wares { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 1.25rem; margin-bottom: 1.25rem; }
+.town-wares > .town-card { margin: 0; border-top-width: 4px; }
+.town-ware-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 1rem; }
+.town-ware-head h2 { margin: 0; }
+.town-ware-head small { display: block; color: var(--app-muted); overflow-wrap: anywhere; }
+.town-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.town-side { min-width: 0; }
+.town-side + .town-side { padding-left: 1rem; border-left: 1px solid var(--town-line); }
+.town-side > p { margin: 0 0 0.75rem; }
+.town-side > p span { display: block; color: var(--app-muted); font-size: 0.9rem; }
+.town-side > p strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.town-side label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; color: var(--app-muted); font-size: 0.9rem; }
+.town-side input { width: 100%; min-height: 48px; margin-bottom: 0.6rem; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.town-side form > button { width: 100%; min-height: 48px; padding-inline: 0.5rem; }
+.town-side .town-all { min-width: 44px; min-height: 32px; padding: 0 0.6rem; border-radius: 999px; font-size: 0.9rem; }
+.town-short { margin: 0.5rem 0 0; color: var(--app-warning); font-size: 0.95rem; }
+.town-short:empty { display: none; }
+
+.town-quibs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 1rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.town-quibs > li { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; align-content: start; gap: 0.25rem 1rem; margin: 0; padding: 1rem; border: 1px solid var(--town-line); border-radius: var(--app-radius-sm); background: var(--app-surface-raised); }
+.town-quibs img { grid-row: span 2; width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; }
+.town-quibs strong { align-self: end; overflow-wrap: anywhere; }
+.town-quibs small { align-self: start; color: var(--app-muted); }
+.town-quibs :is(form, p) { grid-column: 1 / -1; margin: 0.5rem 0 0; }
+.town-quibs p { color: var(--app-text-secondary); font-size: 0.95rem; }
+.town-quibs button { width: 100%; min-height: 48px; }
+
+/* ---------- How this town works ---------- */
+
+.town-view { display: block; width: 100%; height: clamp(150px, 30vw, 300px); margin-bottom: 1.25rem; border: 1px solid var(--town-line-strong); border-radius: var(--app-radius); object-fit: cover; object-position: 38% 30%; image-rendering: pixelated; }
+.town-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1.25rem 1.75rem; margin: 0; padding: 0; list-style: none; }
+.town-steps > li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 1rem; margin: 0; }
+.town-steps img { width: 48px; height: 48px; image-rendering: pixelated; }
+.town-steps strong { font: 600 1.1rem/1.3 var(--app-display); }
+.town-steps p { margin: 0.15rem 0 0; color: var(--app-text-secondary); }
+.town-prose { max-width: 72ch; }
+.town-risks { margin: 0; }
+.town-risks > div { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: 0.25rem 1.5rem; padding: 0.8rem 0; border-top: 1px solid var(--town-line); }
+.town-risks > div:first-child { border-top: 0; }
+.town-risks dt { color: var(--app-text); font-weight: 600; }
+.town-risks dd { margin: 0; color: var(--app-text-secondary); }
+.town-places { margin: 0; }
+.town-places > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1.5rem; padding: 0.8rem 0; border-top: 1px solid var(--town-line); }
+.town-places > div:first-child { border-top: 0; }
+.town-places dt small { display: block; color: var(--app-muted); font-weight: 400; }
+.town-places dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.town-places dd span { display: block; }
+.town-hash { overflow-wrap: anywhere; }
+
+/* ---------- Statements ---------- */
+
+.town-findings { margin: 0; padding: 0; list-style: none; }
+.town-findings li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto; gap: 0.25rem 1.25rem; margin: 0; padding: 0.7rem 0; border-top: 1px solid var(--town-line); }
+.town-findings li:first-child { border-top: 0; }
+.town-findings li > span:last-child { font-weight: 600; }
+.town-raw pre { max-height: 420px; overflow: auto; padding: 1rem; border-radius: var(--app-radius-sm); background: var(--app-input); font-size: 0.85rem; }
+
+/* ---------- Running towns ---------- */
+
+.town-form { max-width: 900px; margin-inline: auto; }
+.town-form .quib-field + .quib-field, .town-form .quib-grid + .quib-field { margin-top: 0; }
+.town-form .quib-grid ~ .quib-field { margin-top: 1.25rem; }
+.town-form .quib-field input:not([type="checkbox"], [type="radio"]), .town-form .quib-field select { min-height: 48px; }
+.town-form .picks { margin-bottom: 1.25rem; }
+.town-form .town-ware:has([value="existing"]:checked) .town-if-new, .town-form .town-ware:has([value="new"]:checked) .town-if-existing { display: none; }
+.town-form .town-if-existing > .quib-field + .quib-field { margin-top: 1.25rem; }
+.town-with-root { display: flex; align-items: stretch; }
+.town-with-root span { display: flex; flex: none; align-items: center; max-width: 45%; padding: 0 0.6rem; overflow: hidden; border: 1px solid var(--town-line-strong); border-right: 0; border-radius: var(--app-radius-sm) 0 0 var(--app-radius-sm); background: var(--app-surface-raised); color: var(--app-muted); font-size: 0.9rem; }
+.town-with-root input { flex: 1; min-width: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
+.town-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.town-lands { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+.town-lands > li { margin: 0; }
+.town-supply { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); align-items: end; gap: 1rem; }
+.town-supply :is(input, select, button) { width: 100%; min-height: 48px; }
+.town-supply label { display: block; margin-bottom: 0.3rem; }
+
+/* ---------- Arcade lobby ---------- */
+
+.cabinet-town { --cabinet: #74d3ea; }
+.cabinet-town .cabinet-screen { background: #131533 url("../images/frontier/town.png") 40% 45% / 640px auto no-repeat; image-rendering: pixelated; }
+.town-lobby { scroll-margin-top: 90px; }
+.town-lobby article { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: center; gap: 1.25rem 2rem; }
+.town-lobby article + article { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--app-line); }
+.town-lobby article > img { display: block; width: 100%; height: 210px; border-radius: var(--app-radius-sm); object-fit: cover; object-position: 38% 50%; image-rendering: pixelated; }
+.town-elsewhere { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--app-line); }
+.town-lobby article p { max-width: 62ch; margin-bottom: 1rem; color: var(--app-text-secondary); }
+
+@media (max-width: 760px) {
+    .town-lobby article { grid-template-columns: minmax(0, 1fr); }
+    .town-lobby article > img { height: 160px; }
+}
+
+@media (max-width: 600px) {
+    .town-card { padding: 1rem; }
+    .town-actions > :is(.btn, button, form) { flex: 1 1 100%; }
+    .town-actions form > button { width: 100%; }
+    .town-sides { gap: 0.75rem; }
+    .town-side + .town-side { padding-left: 0.75rem; }
+    .town-risks > div, .town-findings li { grid-template-columns: minmax(0, 1fr); }
+    .cabinet-town .cabinet-screen { background-position: 36% 60%; background-size: 420px auto; }
+}
+
+.town-table small { display: block; color: var(--app-muted); font-weight: 400; }

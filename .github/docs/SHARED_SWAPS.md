@@ -36,6 +36,7 @@ while at least one relay that both use works. Without the setting, all use the s
 | Markets, their latest price and the last 500 prices for the chart | Yes | |
 | Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies) |
 | Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with a [guest wallet](CASINO.md#quibloom-and-holdem) |
+| Towns of Quib Frontier | Yes, by copies that know towns | On the site that opened them, with a [guest wallet](CASINO.md#quibloom-and-holdem) |
 | Token pools: swaps, putting coins in, collecting fees, taking out | Yes | Yes |
 | Lending: lending, borrowing, paying back, paying off unsafe loans | Yes | Yes |
 | Savings desks and certificates | Yes | Yes |

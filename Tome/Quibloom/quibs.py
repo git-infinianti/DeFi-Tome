@@ -21,6 +21,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from Frontier.models import Resident
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
 from Practice.actions import perform, undo_for
@@ -724,6 +725,13 @@ def _back_in(move, user):
         _set(move.quib, saved={}, saved_cid='')
 
 
+def in_wallets():
+    """The quibs that their owners have in a wallet. Not those that live in a town of Quib Frontier: their assets are at their vaults."""
+    return Quib.objects.filter(status=Quib.STATUS_OUT).exclude(pk__in=Resident.objects.filter(
+        quib__isnull=False, status__in=(Resident.ARRIVING, Resident.HERE, Resident.LEAVING),
+    ).values('quib'))
+
+
 @on_its_network
 def movable(garden, user):
     """The quibs in someone's wallet that can come into a game: of any game on this site and its network, whoever took them out."""
@@ -731,8 +739,8 @@ def movable(garden, user):
         name for address in user_addresses(user)
         for name in call('listassetbalancesbyaddress', address) or {} if '#QUIB-' in name
     }
-    return list(Quib.objects.filter(
-        garden__network_mode=garden.network_mode, status=Quib.STATUS_OUT, asset__in=names,
+    return list(in_wallets().filter(
+        garden__network_mode=garden.network_mode, asset__in=names,
     ).select_related('garden', 'origin'))
 
 
@@ -791,8 +799,8 @@ def swap(garden, user, asset):
 
 def _incoming(garden, user, asset):
     """(a quib in someone's wallet, the wallet), for bringing it into a game."""
-    quib = Quib.objects.filter(
-        garden__network_mode=garden.network_mode, asset=str(asset), status=Quib.STATUS_OUT,
+    quib = in_wallets().filter(
+        garden__network_mode=garden.network_mode, asset=str(asset),
     ).select_related('garden', 'origin', 'vault').first()
     if quib is None:
         raise PracticeError('That is not a quib that can come into this game.')
@@ -821,7 +829,7 @@ def _record_in(action, keeper, quib, arrival, is_swap=False):
         _check_moves_done(keeper, quib)
     if not game.needs_quib(keeper):
         raise PracticeError('You already look after a quib in this game. You can only have one at a time.')
-    current = Quib.objects.filter(pk=quib.pk, status=Quib.STATUS_OUT).select_related('garden').first()
+    current = in_wallets().filter(pk=quib.pk).select_related('garden').first()
     if current is None or upkeep.on_arrival(current, keeper.garden) != arrival:
         raise PracticeError('This quib was already brought in.')
     _drop_offer(keeper)

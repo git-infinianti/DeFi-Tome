@@ -1,0 +1,53 @@
+{
+ "buildings": [
+  {
+   "what": "cabin",
+   "name": "Cabin",
+   "level": 1,
+   "most": 5,
+   "gives": 4,
+   "next": 5,
+   "price": {
+    "timber": "440",
+    "crystal": "110",
+    "coin": "44"
+   },
+   "missing": {
+    "crystal": "13.75"
+   }
+  },
+  {
+   "what": "cart",
+   "name": "Cart",
+   "level": 2,
+   "most": 5,
+   "gives": 16,
+   "next": 24,
+   "price": {
+    "timber": "968",
+    "crystal": "242",
+    "coin": "96.8"
+   },
+   "missing": {
+    "timber": "138",
+    "crystal": "145.75"
+   }
+  },
+  {
+   "what": "shutters",
+   "name": "Shutters",
+   "level": 0,
+   "most": 5,
+   "gives": 0,
+   "next": 15,
+   "price": {
+    "timber": "200",
+    "crystal": "50",
+    "coin": "20"
+   },
+   "missing": {}
+  }
+ ],
+ "room": 4,
+ "used": 3
+}

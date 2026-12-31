@@ -1,0 +1,236 @@
+"""Opening and running towns. Only for admins."""
+from functools import wraps
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from Listings.dec_views import _can_manage_dec_admin
+from Media.kubo_api import storage_is_ready
+from Practice.actions import refresh_actions
+from Practice.chain import EVR, PracticeError, to_amount
+from Practice.issuer import get_issuer
+from Practice.models import ChainAction
+from Practice.page import announce, attempt, practice_view
+from Quibloom.forms import held_coins
+from Quibloom.network import evr_name
+from User.password_check import password_required
+from User.templatetags.site_tags import amount as shown_amount
+
+from . import open as opening, wharf
+from .forms import TownForm, described
+from .models import COIN, Account, Land, Resident, Shipment
+
+
+def admins_only(view):
+    """As for the other games of the arcade."""
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not _can_manage_dec_admin(request.user):
+            messages.error(request, 'Only admins can manage towns.')
+            return redirect('dec_poker_lobby')
+        return view(request, *args, **kwargs)
+    return login_required(never_cache(wrapped))
+
+
+def _lands():
+    return Land.objects.here().exclude(status=Land.STATUS_FAILED).select_related('pot', 'created_by')
+
+
+def _get(land_id):
+    return get_object_or_404(_lands(), pk=land_id)
+
+
+def refresh(land):
+    """Bring a town up to date with the network, whoever paid for what is on its way."""
+    payers = {ware.action.user for ware in land.ware_set.filter(action__status__in=ChainAction.OPEN_STATUSES).select_related('action__user')}
+    for waiting in wharf.on_the_way(land):
+        payers |= {one.action.user for one in waiting.select_related('action__user')[:10]}
+    for user in payers:
+        refresh_actions(user)
+    opening.refresh_land(land)
+    wharf.settle(land)
+
+
+def _numbers(land):
+    held = {owner: to_amount(sats) for owner, sats in Account.objects.filter(land=land, owner='chest', unit=COIN).values_list('owner', 'sats')}
+    return {
+        'land': land, 'coin': land.wares[COIN].name, 'chest': held.get('chest', 0), 'players': land.settlers.count(),
+        'quibs': land.residents.filter(status=Resident.HERE, quib__isnull=False).count(),
+    }
+
+
+@admins_only
+@require_GET
+@practice_view
+def manage(request):
+    lands = list(_lands())
+    for land in lands:
+        if land.status == Land.STATUS_SETTING_UP:
+            refresh(land)
+    return render(request, 'frontier/manage.html', {'lands': [_numbers(land) for land in lands]})
+
+
+# ---------- Opening one ----------
+
+def _is_confirmed(request):
+    return request.POST.get('step') == 'confirm'
+
+
+@admins_only
+@password_required('open this town', recent_ok=True, when=_is_confirmed)
+@practice_view
+def create(request):
+    """Fill in, check, then confirm. Nothing is sent before the last step, and nothing typed gets lost."""
+    try:
+        held, problem = held_coins(request.user), ''
+    except PracticeError as exc:
+        held, problem = [], str(exc)
+    typed = request.POST if request.method == 'POST' else None
+    if problem and typed:
+        # Nothing can be checked without the node, so only keep what was typed.
+        form = TownForm(initial={name: value for name, value in typed.items()}, user=request.user, held=held)
+    else:
+        form = TownForm(typed, user=request.user, held=held)
+    context = {
+        'form': form, 'problem': problem, 'issuer': get_issuer(), 'is_stored': storage_is_ready(), 'can_use_existing': any(name != EVR for name, _amount in held),
+        'price': evr_name(),
+    }
+    step = request.POST.get('step')
+    if step in ('check', 'confirm') and not problem and form.is_valid():
+        if any(ware.is_new for ware in form.plan.wares) and not context['is_stored']:
+            messages.error(request, 'New coins and goods need file storage (IPFS), which is off right now. Nothing was sent.')
+        elif step == 'check':
+            quote = attempt(request, _quote, request.user, form)
+            if quote:
+                return render(request, 'frontier/check.html', {**context, 'quote': quote})
+        else:
+            land = attempt(request, form.create)
+            if land:
+                if land.problem:
+                    messages.warning(request, f'{land.problem} What was sent is kept, and you can go on below.')
+                else:
+                    messages.success(request, f'{land.title} is being set up. It opens after the next block or two, in a few minutes.')
+                return redirect('frontier_manage_land', land.pk)
+    return render(request, 'frontier/create.html', context)
+
+
+def _quote(user, form):
+    """What the admin agrees to, and what the first day looks like. Raises PracticeError."""
+    plan, evr = form.plan, evr_name()
+    price, first = opening.cost(user, plan.wares), opening.rehearse(user, plan)
+    names = {ware.unit: ware.name for ware in plan.wares}
+
+    def held(owner):
+        return [(names[unit], to_amount(sats)) for unit, sats in first.get(owner, {}).items()]
+    return {
+        'title': plan.title, 'wares': plan.wares, 'price': price, 'evr': evr, 'coin': names[COIN],
+        'start': [(name, held(owner)) for name, owner in (
+            ('In the chest', 'chest'), ('Out in the wild', 'wild'), ('In the Granary', 'granary'),
+            *((f'In the stall of {names[unit]}', f'stall:{unit}') for unit in names if unit != COIN),
+        ) if held(owner)],
+        'groups': described(plan.options), 'button': f'Open the town for about {shown_amount(price["total"])} {evr}',
+    }
+
+
+# ---------- Running one ----------
+
+def _money(land):
+    """The rows of check_money, and what to say about them: 'right', 'waiting', 'missing' or 'more'."""
+    rows = [{**one, 'gap': one['pot'] - one['should']} for one in opening.check_money(land)]
+    state = (
+        'right' if not any(one['gap'] for one in rows) else 'waiting' if any(found.exists() for found in wharf.on_the_way(land))
+        else 'missing' if any(one['gap'] < 0 for one in rows) else 'more'
+    )
+    return {'rows': rows, 'state': state}
+
+
+@admins_only
+@require_GET
+@practice_view
+def manage_land(request, land_id):
+    land = _get(land_id)
+    refresh(land)
+    land = _get(land_id)
+    is_ready = land.status in (Land.STATUS_OPEN, Land.STATUS_PAUSED)
+    money, price, is_down = None, None, False
+    left = [ware for ware in land.wares.values() if ware.action_id is None] if not is_ready else []
+    try:
+        if is_ready:
+            money = _money(land)
+        elif left:
+            price = opening.cost(request.user, left)
+    except PracticeError:
+        is_down = True
+    shipments, passages = wharf.on_the_way(land)
+    return render(request, 'frontier/manage_land.html', {
+        **_numbers(land), 'is_ready': is_ready, 'money': money, 'is_down': is_down, 'left': left, 'price': price,
+        'wares': [(ware, to_amount(ware.amount_sats), ware.action) for ware in land.ware_set.select_related('action')],
+        'can_give_up': not is_ready and not land.ware_set.exclude(action=None).exists(),
+        'waiting': shipments.count() + passages.count(), 'groups': described(land.rules),
+        'given': [(one, to_amount(one.sats), land.wares[one.unit].name) for one in land.shipments.filter(kind=Shipment.SUPPLY).select_related('action')[:10]],
+    })
+
+
+def _continuing(request):
+    land = _get(request.resolver_match.kwargs['land_id'])
+    return f'What is still missing for {land.title} is paid from your wallet.'
+
+
+@admins_only
+@require_POST
+@password_required('go on opening this town', recent_ok=True, summarize=_continuing)
+@practice_view
+def go_on(request, land_id):
+    land = _get(land_id)
+    refresh(land)
+
+    def send():
+        opening.continue_opening(land, request.user)
+        messages.success(request, 'Everything is sent. The town opens after the next block or two, in a few minutes.')
+    attempt(request, send)
+    return redirect('frontier_manage_land', land.pk)
+
+
+@admins_only
+@require_POST
+def give_up(request, land_id):
+    land = _get(land_id)
+    if opening.give_up(land):
+        messages.success(request, 'The town was given up. Nothing had been sent for it.')
+        return redirect('frontier_manage')
+    messages.error(request, 'Something was already sent for this town, so it can\'t be given up. Go on with it instead.')
+    return redirect('frontier_manage_land', land.pk)
+
+
+def _supplying(request):
+    land = _get(request.resolver_match.kwargs['land_id'])
+    ware = land.wares.get(request.POST.get('unit'))
+    typed = request.POST.get('amount', '').strip()[:30] or '0'
+    return f'{typed} {ware.asset if ware else ""} from your wallet to {land.title}, plus a small network fee. You can\'t take it out again.'
+
+
+@admins_only
+@require_POST
+@password_required('give this to the town', recent_ok=True, summarize=_supplying)
+@practice_view
+def supply(request, land_id):
+    land = _get(land_id)
+    shipment = attempt(request, opening.supply, land, request.user, request.POST.get('unit'), request.POST.get('amount'))
+    if shipment:
+        announce(request, shipment.action, f'{shipment.action.summary}.')
+    return redirect('frontier_manage_land', land.pk)
+
+
+@admins_only
+@require_POST
+def set_paused(request, land_id):
+    land, paused = _get(land_id), request.POST.get('paused') == 'yes'
+
+    def change():
+        (opening.pause if paused else opening.reopen)(land)
+        messages.success(request, 'The town is paused. Time stands still there, and players can still move things out.' if paused else 'The town is open again.')
+    attempt(request, change)
+    return redirect('frontier_manage_land', land.pk)

@@ -1,0 +1,561 @@
+{
+ "price": "100",
+ "most_members": 20,
+ "share": 70,
+ "guard_bonus": 20,
+ "least": "1",
+ "war": {
+  "round": 3,
+  "left": 172764,
+  "lasts": 259200,
+  "back": 259164
+ },
+ "regions": [
+  {
+   "key": "berry",
+   "name": "Berry Meadow",
+   "holder": {
+    "id": 2,
+    "name": "Sun Cats",
+    "crest": 4,
+    "has_ended": false
+   },
+   "brought": "86.12",
+   "stands": [
+    {
+     "id": 1,
+     "name": "Moon Owls",
+     "crest": 0,
+     "has_ended": false,
+     "strength": "331.29761",
+     "coins": "420",
+     "bonus": 9.24,
+     "part": 1.0,
+     "is_mine": true
+    },
+    {
+     "id": 2,
+     "name": "Sun Cats",
+     "crest": 4,
+     "has_ended": false,
+     "strength": "238.2875",
+     "coins": "330",
+     "bonus": 0.0,
+     "part": 0.7193,
+     "is_mine": false
+    },
+    {
+     "id": 4,
+     "name": "Tide Runners",
+     "crest": 10,
+     "has_ended": false,
+     "strength": "46.730345",
+     "coins": "60",
+     "bonus": 7.86,
+     "part": 0.1411,
+     "is_mine": false
+    }
+   ],
+   "more": 0,
+   "mine": "250",
+   "treasury": "20"
+  },
+  {
+   "key": "timber",
+   "name": "Timber Wood",
+   "holder": {
+    "id": 4,
+    "name": "Tide Runners",
+    "crest": 10,
+    "has_ended": false
+   },
+   "brought": "12.5",
+   "stands": [],
+   "more": 0,
+   "mine": "0",
+   "treasury": "0"
+  },
+  {
+   "key": "crystal",
+   "name": "Crystal Caves",
+   "holder": {
+    "id": 3,
+    "name": "Iron Lanterns",
+    "crest": 11,
+    "has_ended": false
+   },
+   "brought": "44",
+   "stands": [
+    {
+     "id": 3,
+     "name": "Iron Lanterns",
+     "crest": 11,
+     "has_ended": false,
+     "strength": "309.39826666",
+     "coins": "400",
+     "bonus": 7.12,
+     "part": 1.0,
+     "is_mine": false
+    },
+    {
+     "id": 1,
+     "name": "Moon Owls",
+     "crest": 0,
+     "has_ended": false,
+     "strength": "118.320575",
+     "coins": "150",
+     "bonus": 9.24,
+     "part": 0.3824,
+     "is_mine": true
+    }
+   ],
+   "more": 0,
+   "mine": "150",
+   "treasury": "0"
+  },
+  {
+   "key": "lodge",
+   "name": "Lodge Row",
+   "holder": {
+    "id": 5,
+    "name": "Berry Bakers and Friends",
+    "crest": 9,
+    "has_ended": false
+   },
+   "brought": "61.75",
+   "stands": [
+    {
+     "id": 4,
+     "name": "Tide Runners",
+     "crest": 10,
+     "has_ended": false,
+     "strength": "202.49816166",
+     "coins": "260",
+     "bonus": 7.86,
+     "part": 1.0,
+     "is_mine": false
+    },
+    {
+     "id": 5,
+     "name": "Berry Bakers and Friends",
+     "crest": 9,
+     "has_ended": false,
+     "strength": "180.52083333",
+     "coins": "250",
+     "bonus": 0.0,
+     "part": 0.8915,
+     "is_mine": false
+    }
+   ],
+   "more": 0,
+   "mine": "0",
+   "treasury": "0"
+  },
+  {
+   "key": "harbour",
+   "name": "Harbour",
+   "holder": null,
+   "brought": "5.5",
+   "stands": [],
+   "more": 0,
+   "mine": "0",
+   "treasury": "0"
+  }
+ ],
+ "mine": {
+  "id": 1,
+  "name": "Moon Owls",
+  "crest": 0,
+  "has_ended": false,
+  "is_open": false,
+  "is_leader": true,
+  "treasury": "22.72000001",
+  "guard": 462.0,
+  "bonus": 9.24,
+  "members": [
+   {
+    "id": 1,
+    "name": "Moss Tidequib in a Wizard hat",
+    "power": 331.5,
+    "quib": {
+     "id": 2,
+     "form": "tidequib",
+     "picture": ""
+    },
+    "is_leader": true,
+    "is_me": true,
+    "guard": 60.0,
+    "banners": "400"
+   },
+   {
+    "id": 6,
+    "name": "Ocean Rosquib with a Balloon",
+    "power": 97.0,
+    "quib": {
+     "id": 2,
+     "form": "peonquib",
+     "picture": "/arcade/frontier/quib/2.png"
+    },
+    "is_leader": false,
+    "is_me": false,
+    "guard": 97.0,
+    "banners": "0"
+   },
+   {
+    "id": 7,
+    "name": "Lime Rillquib with a Pineapple top on its head",
+    "power": 134.0,
+    "quib": {
+     "id": 3,
+     "form": "murkquib",
+     "picture": "/arcade/frontier/quib/3.png"
+    },
+    "is_leader": false,
+    "is_me": false,
+    "guard": 134.0,
+    "banners": "150"
+   },
+   {
+    "id": 8,
+    "name": "Teal Minquib in a Sleepy nightcap",
+    "power": 171.0,
+    "quib": {
+     "id": 4,
+     "form": "lunquib",
+     "picture": "/arcade/frontier/quib/4.png"
+    },
+    "is_leader": false,
+    "is_me": false,
+    "guard": 171.0,
+    "banners": "0"
+   },
+   {
+    "id": 9,
+    "name": "Butter Fernquib in a Royal crown",
+    "power": 208.0,
+    "quib": {
+     "id": 5,
+     "form": "bloomquib",
+     "picture": "/arcade/frontier/quib/5.png"
+    },
+    "is_leader": false,
+    "is_me": false,
+    "guard": 0.0,
+    "banners": "0"
+   }
+  ],
+  "requests": [
+   {
+    "id": 1,
+    "name": "Sand Fernquib in a Paper boat hat",
+    "power": 245.0,
+    "quib": {
+     "id": 6,
+     "form": "mossquib",
+     "picture": "/arcade/frontier/quib/6.png"
+    }
+   },
+   {
+    "id": 2,
+    "name": "Slate Minquib in a Straw hat",
+    "power": 282.0,
+    "quib": {
+     "id": 7,
+     "form": "dusquib",
+     "picture": "/arcade/frontier/quib/7.png"
+    }
+   }
+  ]
+ },
+ "guilds": [
+  {
+   "id": 1,
+   "name": "Moon Owls",
+   "crest": 0,
+   "has_ended": false,
+   "is_open": false,
+   "members": 5,
+   "is_full": false,
+   "power": 670.0,
+   "holds": [],
+   "asked": false
+  },
+  {
+   "id": 5,
+   "name": "Berry Bakers and Friends",
+   "crest": 9,
+   "has_ended": false,
+   "is_open": false,
+   "members": 1,
+   "is_full": false,
+   "power": 430.0,
+   "holds": [
+    "Lodge Row"
+   ],
+   "asked": false
+  },
+  {
+   "id": 4,
+   "name": "Tide Runners",
+   "crest": 10,
+   "has_ended": false,
+   "is_open": false,
+   "members": 1,
+   "is_full": false,
+   "power": 393.0,
+   "holds": [
+    "Timber Wood"
+   ],
+   "asked": false
+  },
+  {
+   "id": 3,
+   "name": "Iron Lanterns",
+   "crest": 11,
+   "has_ended": false,
+   "is_open": true,
+   "members": 1,
+   "is_full": false,
+   "power": 356.0,
+   "holds": [
+    "Crystal Caves"
+   ],
+   "asked": false
+  },
+  {
+   "id": 2,
+   "name": "Sun Cats",
+   "crest": 4,
+   "has_ended": false,
+   "is_open": false,
+   "members": 1,
+   "is_full": false,
+   "power": 319.0,
+   "holds": [
+    "Berry Meadow"
+   ],
+   "asked": false
+  },
+  {
+   "id": 6,
+   "name": "Snowball Society",
+   "crest": 8,
+   "has_ended": false,
+   "is_open": true,
+   "members": 20,
+   "is_full": true,
+   "power": 96.0,
+   "holds": [],
+   "asked": false
+  }
+ ],
+ "banners": [
+  {
+   "region": "berry",
+   "name": "Berry Meadow",
+   "guild": {
+    "id": 1,
+    "name": "Moon Owls",
+    "crest": 0,
+    "has_ended": false
+   },
+   "coins": "250",
+   "left": 259164,
+   "is_over": false
+  },
+  {
+   "region": "crystal",
+   "name": "Crystal Caves",
+   "guild": {
+    "id": 1,
+    "name": "Moon Owls",
+    "crest": 0,
+    "has_ended": false
+   },
+   "coins": "150",
+   "left": 259164,
+   "is_over": false
+  }
+ ],
+ "to_collect": "61.34153846",
+ "council": {
+  "left": 309600,
+  "lasts": 604800,
+  "budget": "3599.7449",
+  "mine": "crystal",
+  "power": 61.0,
+  "votes": {
+   "berry": {
+    "power": 224.0,
+    "percent": 50.4
+   },
+   "timber": {
+    "power": 86.0,
+    "percent": 19.3
+   },
+   "crystal": {
+    "power": 134.0,
+    "percent": 30.1
+   }
+  },
+  "last": {
+   "berry": "1500",
+   "timber": "0",
+   "crystal": "2500"
+  }
+ },
+ "past": [
+  {
+   "round": 2,
+   "ago": 86436,
+   "regions": [
+    {
+     "key": "berry",
+     "name": "Berry Meadow",
+     "winner": {
+      "id": 2,
+      "name": "Sun Cats",
+      "crest": 4,
+      "has_ended": false
+     },
+     "strength": "333.26388888",
+     "holder": {
+      "id": 1,
+      "name": "Moon Owls",
+      "crest": 0,
+      "has_ended": false
+     },
+     "paid": "142.4"
+    },
+    {
+     "key": "timber",
+     "name": "Timber Wood",
+     "winner": {
+      "id": 4,
+      "name": "Tide Runners",
+      "crest": 10,
+      "has_ended": false
+     },
+     "strength": "53.91876458",
+     "holder": {
+      "id": 2,
+      "name": "Sun Cats",
+      "crest": 4,
+      "has_ended": false
+     },
+     "paid": "31"
+    },
+    {
+     "key": "crystal",
+     "name": "Crystal Caves",
+     "winner": {
+      "id": 3,
+      "name": "Iron Lanterns",
+      "crest": 11,
+      "has_ended": false
+     },
+     "strength": "285.59382222",
+     "holder": {
+      "id": 3,
+      "name": "Iron Lanterns",
+      "crest": 11,
+      "has_ended": false
+     },
+     "paid": "75.5"
+    },
+    {
+     "key": "lodge",
+     "name": "Lodge Row",
+     "winner": {
+      "id": 5,
+      "name": "Berry Bakers and Friends",
+      "crest": 9,
+      "has_ended": false
+     },
+     "strength": "166.63194444",
+     "holder": {
+      "id": 4,
+      "name": "Tide Runners",
+      "crest": 10,
+      "has_ended": false
+     },
+     "paid": "92.25"
+    },
+    {
+     "key": "harbour",
+     "name": "Harbour",
+     "winner": null,
+     "strength": "0",
+     "holder": null,
+     "paid": "13"
+    }
+   ]
+  },
+  {
+   "round": 1,
+   "ago": 345636,
+   "regions": [
+    {
+     "key": "berry",
+     "name": "Berry Meadow",
+     "winner": {
+      "id": 1,
+      "name": "Moon Owls",
+      "crest": 0,
+      "has_ended": false
+     },
+     "strength": "709.96138055",
+     "holder": null,
+     "paid": "38"
+    },
+    {
+     "key": "timber",
+     "name": "Timber Wood",
+     "winner": {
+      "id": 2,
+      "name": "Sun Cats",
+      "crest": 4,
+      "has_ended": false
+     },
+     "strength": "299.95833333",
+     "holder": null,
+     "paid": "21"
+    },
+    {
+     "key": "crystal",
+     "name": "Crystal Caves",
+     "winner": {
+      "id": 3,
+      "name": "Iron Lanterns",
+      "crest": 11,
+      "has_ended": false
+     },
+     "strength": "963.9461",
+     "holder": null,
+     "paid": "55.5"
+    },
+    {
+     "key": "lodge",
+     "name": "Lodge Row",
+     "winner": {
+      "id": 4,
+      "name": "Tide Runners",
+      "crest": 10,
+      "has_ended": false
+     },
+     "strength": "129.41402333",
+     "holder": null,
+     "paid": "12.25"
+    },
+    {
+     "key": "harbour",
+     "name": "Harbour",
+     "winner": null,
+     "strength": "0",
+     "holder": null,
+     "paid": "3"
+    }
+   ]
+  }
+ ]
+}

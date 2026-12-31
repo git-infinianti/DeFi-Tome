@@ -1,0 +1,93 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Caravans of {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/frontier.css' %}"><script src="{% static 'js/frontier-wharf.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="container town" data-wharf="{% if waiting %}waiting{% endif %}">
+    <div class="page-head">
+        <div>
+            <a class="back-link" href="{% url 'frontier' land.pk %}">← {{ land.title }}</a>
+            <h1>Caravans</h1>
+            <p class="lead">A caravan takes coins or goods out of town{% if is_guest %} to your guest wallet, and from there home to your own site{% else %} and offers them for {% evr %} to people here{% if is_shared %} and on other copies of DeFi Tome{% endif %}{% endif %}.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'frontier_wharf' land.pk %}">Wharf</a></div>
+    </div>
+    {% include "quibloom/_guest.html" %}
+
+    <section class="town-card is-sea">
+        <h2>How it goes</h2>
+        {% if is_guest %}
+        <p>First load the caravan. When it has arrived, send it home from your <a href="{% url 'arcade_guest_wallet' %}">guest wallet</a>. As a guest you can't offer things for sale here. On your own site you can, in Markets, as soon as somebody else trades the same thing.</p>
+        {% else %}
+        <p>First load the caravan. That takes about a minute and costs a small network fee. Then offer what it carries at your own price. It stays in your wallet until somebody buys it, and whoever buys it pays the fee for that. You can take the offer back at any time.</p>
+        <p class="town-note">Nobody has to buy. Other towns have goods of their own, so people mostly buy yours to use them here.{% if not is_shared %} This site is not connected to other copies right now, so only people here see your offers.{% endif %}</p>
+        {% endif %}
+    </section>
+
+    {% if waiting %}
+    <section class="town-card is-sea" aria-labelledby="waiting-title">
+        <h2 id="waiting-title">Loading</h2>
+        <ul class="town-list">{% for one in waiting %}{% include "frontier/_payment.html" %}{% endfor %}</ul>
+        <p class="town-note">The network adds a block about once a minute. This page looks again by itself.{% if not is_guest %} Then you can offer it below.{% endif %}</p>
+    </section>
+    {% endif %}
+
+    <div class="town-wares">
+        {% for one in wares %}
+        <section class="town-card{% if one.unit == 'coin' %} is-lamp{% endif %}" aria-labelledby="ware-{{ one.unit }}">
+            <div class="town-ware-head">
+                <img class="town-icon" src="{% static 'images/frontier/' %}{{ one.unit }}.png" alt="" width="48" height="48">
+                <div><h2 id="ware-{{ one.unit }}">{{ one.ware.name }}</h2><small>{{ one.ware.asset }}</small></div>
+            </div>
+            <div class="town-sides">
+                <div class="town-side">
+                    <p><span>In town</span><strong>{{ one.town|amount }}</strong></p>
+                    {% if one.out != '0' %}
+                    <form method="post" action="{% url 'frontier_caravan_load' land.pk %}" data-most="{{ one.out }}" data-short="That is more than can leave now.">
+                        {% csrf_token %}<input type="hidden" name="unit" value="{{ one.unit }}">
+                        <label for="load-{{ one.unit }}">How many <button type="button" class="town-all" data-all aria-label="All {{ one.ware.name }} in town">All</button></label>
+                        <input type="number" inputmode="decimal" id="load-{{ one.unit }}" name="amount" min="{{ one.step }}" step="{{ one.step }}" required{% if is_leaving %} disabled{% endif %}>
+                        <button type="submit" class="btn-primary"{% if is_leaving %} disabled{% endif %}>1. Load</button>
+                        <p class="town-short" data-note role="status"></p>
+                    </form>
+                    {% endif %}
+                </div>
+                {% if not is_guest %}
+                <div class="town-side">
+                    <p><span>Ready to offer</span><strong>{% if one.wallet is None %}Not known now{% else %}{{ one.wallet|amount }}{% endif %}</strong></p>
+                    {% if one.wallet %}
+                    <form method="post" action="{% url 'frontier_caravan_offer' land.pk %}" data-most="{{ one.most }}" data-short="That is more than is ready.">
+                        {% csrf_token %}<input type="hidden" name="unit" value="{{ one.unit }}">
+                        <label for="offer-{{ one.unit }}">How many <button type="button" class="town-all" data-all aria-label="All {{ one.ware.name }} that is ready">All</button></label>
+                        <input type="number" inputmode="decimal" id="offer-{{ one.unit }}" name="amount" value="{{ one.amount|default:one.most }}" min="{{ one.step }}" step="{{ one.step }}" required>
+                        <label for="price-{{ one.unit }}">{% evr %} for each</label>
+                        <input type="number" inputmode="decimal" id="price-{{ one.unit }}" name="price" value="{{ one.price }}" min="0.00000001" step="0.00000001" required>
+                        <button type="submit" class="btn-primary">2. Offer</button>
+                        <p class="town-short" data-note role="status"></p>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </section>
+        {% endfor %}
+    </div>
+    {% if not is_guest %}<p class="town-note">The price that is filled in is the lowest that others ask right now. If nobody sells the same, you choose. If somebody already offers to pay your price, it sells at once.</p>{% endif %}
+
+    {% if offers %}
+    <section class="town-card is-leaf" aria-labelledby="offers-title">
+        <h2 id="offers-title">Your offers</h2>
+        <ul class="town-list">{% for one in offers %}<li><div><strong>{{ one.remaining_quantity|amount }} {{ one.trading_pair.base_token }}</strong><small>For {{ one.price|amount }} {% evr %} each</small></div></li>{% endfor %}</ul>
+        <div class="town-actions"><a class="btn" href="{% url 'my_orders' %}">Look at them or take them back</a></div>
+    </section>
+    {% endif %}
+
+    {% if same_coin %}
+    <section class="town-card" aria-labelledby="same-title">
+        <h2 id="same-title">Towns with the same coin</h2>
+        <p>These towns on other sites use the same coin. You can bring it there without selling it.</p>
+        <ul class="town-list">{% for one in same_coin %}<li><div><strong>{{ one.title }}</strong></div><a class="btn" href="{% url 'game_elsewhere' one.site one.kind one.number %}">Go there</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

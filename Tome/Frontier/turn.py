@@ -1,0 +1,169 @@
+"""One thing that happens in a town, and the only way in which anything changes hands there.
+
+    with take_turn(land, settler) as turn:
+        turn.move(turn.me, 'stall:berry', BERRY, sats)
+        turn.note('swap', good='berry')
+
+A turn holds the write lock of the town, so nothing can happen in between. Never ask the network anything during one.
+Everything is undone when something in it raises.
+
+Owners:
+    settler:ID   a player                       wild        goods that nobody has found yet, from which harvests come
+    chest        the coins of the town, from which wages and bonuses come
+    wages        coins that guards have earned and not collected yet
+    trip:ID      the harvest that a Resident is bringing home
+    stall:GOOD   what lies in a stall           granary     coins that were saved and are not lent out
+    bonus:GOOD   coins that the owners of a stall get over the next days
+    pledge:ID    goods given as security for a Loan
+    bond:ID      coins behind a price Report    voyage:ID   what was put into a Voyage
+    guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
+    dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour
+    wrecks       what expeditions lost, from which later treasures come
+
+Shares start with '~' and only exist here: '~stall:GOOD' and '~granary'. They can be made and unmade.
+"""
+from contextlib import contextmanager
+from decimal import Decimal, InvalidOperation
+
+from django.db import transaction
+from django.utils import timezone
+
+from . import clock
+from .models import COIN, UNITS, Account, Event, Land, Line, Settler
+
+SATS = 100_000_000
+MOST = 21_000_000_000 * SATS
+
+
+class TownError(Exception):
+    """It did not happen. The message is for the player."""
+
+
+def plain(sats):
+    """Satoshis as text for people and for JSON, such as '12.5'."""
+    return f'{(Decimal(int(sats)) / SATS).normalize():f}'
+
+
+def read_sats(value, what='The amount'):
+    """What somebody typed, in satoshis. Always above 0."""
+    try:
+        amount = Decimal(str(value)[:40].strip())
+    except InvalidOperation as exc:
+        raise TownError(f'{what} must be a number.') from exc
+    if not amount.is_finite() or amount <= 0:
+        raise TownError(f'{what} must be more than zero.')
+    if amount > MOST // SATS:
+        raise TownError(f'{what} is too large.')
+    if amount * SATS != int(amount * SATS):
+        raise TownError(f'{what} can have at most 8 decimal places.')
+    return int(amount * SATS)
+
+
+def lock(land):
+    """Take the write lock, and return the town as it is now. Inside a transaction, before anything is read."""
+    Land.objects.filter(pk=land.pk).update(updated_at=timezone.now())
+    return Land.objects.select_related('pot').get(pk=land.pk)
+
+
+def _now(land):
+    """Never before the last thing that happened: a command's clock can be a minute behind the one of the site, and statements need the order."""
+    last = Event.objects.filter(land=land).order_by('-id').values_list('at', flat=True).first()
+    return max(clock.now(land), last or 0)
+
+
+@contextmanager
+def take_turn(land, settler=None, now=None):
+    """settler: whose turn it is, or None for what time does. now: only for tests and for ticks that catch up."""
+    with transaction.atomic():
+        land = lock(land)
+        turn = Turn(land, settler and Settler.objects.select_related('user').get(pk=settler.pk), _now(land) if now is None else now)
+        yield turn
+        turn.finish()
+
+
+class Turn:
+    def __init__(self, land, settler, now):
+        self.land, self.settler, self.now = land, settler, now
+        self._lines = []
+        self.earned, self.repaid = {}, {}  # Settler id -> satoshis
+
+    @property
+    def me(self):
+        return self.settler.owner
+
+    @property
+    def rules(self):
+        return self.land.rules
+
+    def balance(self, owner, unit=COIN):
+        return Account.objects.filter(land=self.land, owner=owner, unit=unit).values_list('sats', flat=True).first() or 0
+
+    def move(self, source, target, unit, sats):
+        """0 does nothing. Raises TownError when the source has too little."""
+        self._check(unit, sats)
+        if not sats or source == target:
+            return
+        self._add(source, unit, -sats)
+        self._add(target, unit, sats)
+        self._lines.append((source, target, unit, sats))
+
+    def arrive(self, target, unit, sats):
+        """Coins or goods that came from the network. Only wharf.py calls this, once for each shipment. Also makes shares."""
+        self._check(unit, sats)
+        if sats:
+            self._add(target, unit, sats)
+            self._lines.append(('', target, unit, sats))
+
+    def depart(self, source, unit, sats):
+        """The other way."""
+        self._check(unit, sats)
+        if sats:
+            self._add(source, unit, -sats)
+            self._lines.append((source, '', unit, sats))
+
+    def earn(self, settler, sats):
+        """Coins that a player got for something, after they moved. When the turn ends, they pay back what that player owes first."""
+        if sats:
+            self.earned[settler.pk] = self.earned.get(settler.pk, 0) + sats
+
+    def note(self, kind, settler='', **data):
+        """Write down what happened, with all that moved since the last note. settler: whose event it is, if not of whose turn it is."""
+        event = Event.objects.create(
+            land=self.land, settler=self.settler if settler == '' else settler, kind=kind, data=data, at=self.now,
+        )
+        Line.objects.bulk_create(
+            Line(land=self.land, event=event, source=source, target=target, unit=unit, sats=sats)
+            for source, target, unit, sats in self._lines
+        )
+        self._lines = []
+        return event
+
+    def finish(self):
+        if self._lines:
+            raise AssertionError('Something moved in this turn that no note tells of.')
+        if self.earned:
+            from .lodge import pay_debts
+            pay_debts(self)
+
+    def _check(self, unit, sats):
+        if type(sats) is not int or sats < 0:
+            raise AssertionError(f'{sats!r} is not an amount in satoshis.')
+        if unit not in UNITS and not unit.startswith('~'):
+            raise AssertionError(f'{unit!r} is not a unit.')
+
+    def _add(self, owner, unit, sats):
+        account, _is_new = Account.objects.get_or_create(land=self.land, owner=owner, unit=unit)
+        if account.sats + sats < 0:
+            whose = 'You have' if self.settler and owner == self.settler.owner else 'There is'
+            name = self.land.wares[unit].name if unit in self.land.wares else 'shares'
+            raise TownError(f'{whose} only {plain(account.sats)} {name} here, and this takes {plain(-sats)}.')
+        account.sats += sats
+        account.save(update_fields=['sats'])
+
+
+def totals(land):
+    """unit -> all that the owners in a town have together: what should lie in its pot."""
+    found = dict.fromkeys(UNITS, 0)
+    for unit, sats in Account.objects.filter(land=land, unit__in=UNITS).values_list('unit', 'sats'):
+        found[unit] += sats
+    return found

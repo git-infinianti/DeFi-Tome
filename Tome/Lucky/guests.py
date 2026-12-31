@@ -160,7 +160,7 @@ def come_in(request, house_id):
 class GuestMiddleware:
     """Guests only get to the games. Every other page of the site is made for people with an account here."""
 
-    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)|static/|explorer/|user/logout/)')
+    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|frontier/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)|static/|explorer/|user/logout/)')
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -180,8 +180,8 @@ class GuestMiddleware:
         if not self.OPEN.match(request.path):
             messages.info(request, 'As a guest you can only use the games here. Everything else is on your own site.')
             return redirect(place) if isinstance(place, str) else redirect('lucky', place)
-        if guest and request.path.startswith('/arcade/quibloom/') and guest.network_mode == get_current_network_mode():
-            # Also for someone who came in at a casino and goes on to their quib.
+        if guest and request.path.startswith(('/arcade/quibloom/', '/arcade/frontier/')) and guest.network_mode == get_current_network_mode():
+            # Also for someone who came in at a casino and goes on to their quib or to a town.
             from .guest_wallet import ensure_wallet
             ensure_wallet(guest)
         return self.get_response(request)

@@ -96,6 +96,7 @@ INSTALLED_APPS = [
     'Practice',
     'Quibloom',
     'Lucky',
+    'Frontier',
     'Settings',
     'User',
     'Wallet',

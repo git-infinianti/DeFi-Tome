@@ -4,6 +4,9 @@ Each copy lists its open games in one note on the relays (DeFi/shared_swaps.py),
 a public address. The game runs on the copy that opened it. People elsewhere go to its address, or play over the relays when it
 has none (Lucky/over.py). They play with the wallet that they have here: see Lucky/game_elsewhere.py, and Lucky/guest_wallet.py for the other side.
 Casinos have more to say and take guests: see Lucky/elsewhere.py.
+
+Towns of Quib Frontier have a note of their own, with a topic of its own: copies from before them would drop a whole list
+that has a kind of game in it which they don't know.
 """
 import hashlib
 import json
@@ -17,6 +20,7 @@ from django.utils import timezone
 
 from DeFi import shared_swaps
 from DeFi.shared_swaps import NodeAway
+from Frontier.models import COIN, Land
 from Lightning import nostr, relays
 from Lucky import letters
 from Lucky.models import House, SharedCasino
@@ -28,7 +32,7 @@ from Tome.rpc_client import get_current_network_mode, using_network_mode
 from .models import SharedGame
 
 VERSION = 1
-TOPIC = 'defi-tome-game'
+TOPIC, TOWN_TOPIC = 'defi-tome-game', 'defi-tome-town'
 NOTE_FIELDS = {'v', 'network', 'url', 'games'}
 # A tag and not a field, because older copies drop notes with fields that they don't know.
 TAKES_GUESTS = ['guests', '1']
@@ -55,11 +59,27 @@ def _own_games(network):
     return [game for game in map(list, games) if _is_game(game)][:MAX_GAMES]
 
 
+def _own_towns(network):
+    lands = Land.objects.filter(network_mode=network, status=Land.STATUS_OPEN).prefetch_related('ware_set')[:MAX_GAMES]
+    games = [[SharedGame.FRONTIER, one.pk, one.title, one.wares[COIN].asset, one.wares[COIN].name] for one in lands]
+    return [game for game in games if _is_game(game)]
+
+
 def own_events():
-    """The note about the games of this site when it is due, and what to call with the ids that arrived."""
+    """The notes about the games and the towns of this site that are due, and what to call with the ids that arrived."""
     network = site_network()
-    told_key, shown_key = f'shared-games-told-{network}', f'shared-games-shown-{network}'
-    content = {'v': VERSION, 'network': network, 'url': letters.own_url(), 'games': _own_games(network)}
+    notes = [_own_note(network, TOPIC, 'games', _own_games(network)), _own_note(network, TOWN_TOPIC, 'towns', _own_towns(network))]
+
+    def arrived(accepted):
+        for _events, tell in notes:
+            tell(accepted)
+    return [event for events, _tell in notes for event in events], arrived
+
+
+def _own_note(network, topic, name, games):
+    """([the note] when it is due, what to call with the ids that arrived)."""
+    told_key, shown_key = f'shared-{name}-told-{network}', f'shared-{name}-shown-{network}'
+    content = {'v': VERSION, 'network': network, 'url': letters.own_url(), 'games': games}
     text, shown = json.dumps(content, separators=(',', ':')), cache.get(shown_key)
     # Where nothing can be sent, nobody could play.
     tags = [TAKES_GUESTS if letters.own_url() else GUESTS_OVER] if shared_swaps.can_send(network) else []
@@ -69,7 +89,7 @@ def own_events():
         return [], lambda accepted: None
     event = nostr.make_event(
         shared_swaps.site_key(), shared_swaps.KIND_SWAP, text,
-        [['d', f'defi-tome/games/{network}'], ['t', TOPIC], ['client', 'defi-tome'], *tags],
+        [['d', f'defi-tome/{name}/{network}'], ['t', topic], ['client', 'defi-tome'], *tags],
         # Of two notes from the same second, a relay may keep the older one.
         created_at=max(time.time(), (shown or 0) + 2),
     )
@@ -116,6 +136,12 @@ def parse_note(text):
     return note if len({(game[0], game[1]) for game in games}) == len(games) else None
 
 
+def _kinds_of(event):
+    """The kinds of game that a note can be about, by its topic."""
+    towns = [SharedGame.FRONTIER]
+    return towns if ['t', TOWN_TOPIC] in event['tags'] else [kind for kind in SharedGame.KINDS if kind not in towns]
+
+
 def _coin_exists(coin, network):
     key = f'shared-games-coin-{network}-{coin}'
     known = cache.get(key)
@@ -127,21 +153,21 @@ def _coin_exists(coin, network):
 
 
 def remember(events):
-    """Keep the newest list of each other copy. The coins have to exist, and the rest is what that copy says."""
+    """Keep the newest list of games and the newest list of towns of each other copy. The coins have to exist, and the rest is what that copy says."""
     now, network, seen = time.time(), site_network(), set()
     for event in events:  # newest first
         site = event['pubkey']
         if site == shared_swaps._site() or event['created_at'] > now + 600:
             continue
-        note = parse_note(event['content'])
-        if note is None or note['network'] != network or site in seen:
+        note, kinds = parse_note(event['content']), _kinds_of(event)
+        if note is None or note['network'] != network or (site, kinds[0]) in seen or any(game[0] not in kinds for game in note['games']):
             continue
-        seen.add(site)
+        seen.add((site, kinds[0]))
         at = datetime.fromtimestamp(event['created_at'], tz=UTC)
-        mine = SharedGame.objects.filter(site=site, network_mode=network)
+        mine = SharedGame.objects.filter(site=site, network_mode=network, kind__in=kinds)
         if mine.filter(seen_at__gte=at).exists() or shared_swaps._is_resting(network):
             continue
-        if not mine.exists() and SharedGame.objects.values('site').distinct().count() >= MAX_SITES:
+        if not SharedGame.objects.filter(site=site).exists() and SharedGame.objects.values('site').distinct().count() >= MAX_SITES:
             continue
         with using_network_mode(network):
             try:

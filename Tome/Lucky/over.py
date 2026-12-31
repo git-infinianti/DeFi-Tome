@@ -27,6 +27,7 @@ from django.core.handlers.wsgi import WSGIRequest
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.views.decorators.cache import never_cache
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -42,8 +43,8 @@ logger = logging.getLogger(__name__)
 SERVICE = 'arcade'
 # What a copy calls itself in the pages it makes for another one. It has no address that anybody could open.
 NOWHERE = 'https://copy.invalid'
-PATH = re.compile(r'/arcade/(?!quibloom/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)[A-Za-z0-9/._-]{0,200}')
-FRAME = re.compile(r'/arcade/(lucky/(?P<house>\d{1,9})/app|quibloom/(?P<garden>\d{1,9})/frame)/')
+PATH = re.compile(r'/arcade/(?!quibloom/manage/|frontier/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)[A-Za-z0-9/._-]{0,200}')
+FRAME = re.compile(r'/arcade/(lucky/(?P<house>\d{1,9})/app|quibloom/(?P<garden>\d{1,9})/frame|frontier/(?P<land>\d{1,9})/game)/')
 FIELDS = {'method', 'path', 'query', 'type', 'body', 'cookies'}
 COOKIES = ('sessionid', 'messages')
 FORM, JSON = 'application/x-www-form-urlencoded', 'application/json'
@@ -215,7 +216,7 @@ def page(request, site, path):
     links = _links(request, site)
     frame = FRAME.fullmatch(path)
     if frame:
-        return _frame(request, links, frame)
+        return _frame(request, site, links, frame)
     is_json = request.content_type == JSON
     if request.method == 'GET':
         kind, body = '', ''
@@ -304,11 +305,21 @@ def _with_nonce(text, nonce):
     return text.replace('<script', f'<script nonce="{nonce}"')
 
 
-def _frame(request, links, frame):
+def _frame(request, site, links, frame):
     """The game itself is our own, the same as on the other copy. Only what it asks goes there."""
     if frame['garden']:
         base = f'{links.door}/arcade/quibloom/{frame["garden"]}/api'
         return render(request, 'quibloom/frame.html', {'state_url': f'{base}/state/', 'act_url': f'{base}/act/'})
+    if frame['land']:
+        base = f'{links.door}/arcade/frontier/{frame["land"]}'
+        return render(request, 'frontier/frame.html', {'land': {'title': 'Quib Frontier'}, 'site': {
+            'urls': {'state': f'{base}/api/state/', 'act': f'{base}/api/act/'},
+            'pages': {
+                'wharf': f'{base}/wharf/', 'caravan': f'{base}/caravan/', 'how': f'{base}/how/', 'arcade': reverse('dec_poker_lobby'),
+                # A guest whose visit ran out comes in again with a new pass.
+                'login': reverse('game_elsewhere', args=[site, 'frontier', frame['land']]),
+            },
+        }})
     base = f'{links.door}/arcade/lucky/{frame["house"]}'
     urls = {name: f'{base}/api/{name}/' for name in ('state', 'start', 'move', 'reveal', 'floor', 'adult', 'quib', 'daily', 'tables')}
     from .app import _place

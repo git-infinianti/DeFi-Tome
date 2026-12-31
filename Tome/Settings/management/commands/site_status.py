@@ -53,7 +53,7 @@ def sharing_report(network):
         return False, 'the background worker is not running; start the site the usual way, or run_lightning'
     names = {
         shared_swaps.TOPIC: 'swap', shared_markets.TOPIC: 'market', elsewhere.TOPIC: 'casino', shared_games.TOPIC: 'game list',
-        practice.TOPIC: 'pools and lending note',
+        shared_games.TOWN_TOPIC: 'town list',        practice.TOPIC: 'pools and lending note',
     }
     now = timezone.now()
     since = int((now - shared_swaps.OFFER_LIFETIME).timestamp())

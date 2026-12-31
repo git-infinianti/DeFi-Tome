@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags casino_tags quibloom_tags lucky_tags lightning_tags %}
+{% load static site_tags casino_tags quibloom_tags lucky_tags lightning_tags frontier_tags %}
 
 {% block title %}Arcade{% endblock %}
 
@@ -8,15 +8,16 @@
 <link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
 <link rel="stylesheet" href="{% static 'css/lucky.css' %}">
 <link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">
-<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">
+<link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
 
 {% block content %}
-{% open_casinos as casinos %}
+{% open_casinos as casinos %}{% open_towns as towns %}
 <div class="wrap">
     <header class="marquee">
         <div class="marquee-body">
             <h1>Arcade</h1>
-            <p class="lead">Raise a pet{% if casinos %}, or play slot machines and cards in the casino. There you bet chips, and most people lose some over time{% endif %}.</p>
+            <p class="lead">Raise a pet{% if towns %}{% if casinos %},{% else %} and{% endif %} run a town with grown ones{% endif %}{% if casinos %}, or play slot machines and cards in the casino. There you bet chips, and most people lose some over time{% endif %}.</p>
             <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a>{% endif %}</div>
         </div>
     </header>
@@ -24,7 +25,7 @@
     {% casino_notice %}
 
     {% open_pet_games as pet_games %}
-    {% if casinos or pet_games %}
+    {% if casinos or pet_games or towns %}
     <ul class="cabinets" aria-label="Games">
         {% if casinos %}
         <li><a class="cabinet cabinet-lucky" href="#lucky-games">
@@ -38,6 +39,12 @@
             <span class="cabinet-text"><strong>Quibloom</strong><span>Hatch a pet that looks like no other and earn coins by looking after it.</span><span class="cabinet-cost">Costs EVR, no betting</span></span>
         </a></li>
         {% endif %}
+        {% if towns %}
+        <li><a class="cabinet cabinet-town" href="#frontier-games">
+            <span class="cabinet-screen" aria-hidden="true"></span>
+            <span class="cabinet-text"><strong>Quib Frontier</strong><span>Run a trading town with grown quibs: gather, trade, save, lend and explore.</span><span class="cabinet-cost">Free to start. Loans and trips have risks</span></span>
+        </a></li>
+        {% endif %}
     </ul>
     {% else %}
     <p class="empty-state">No game is open yet.</p>
@@ -48,9 +55,11 @@
 
     {% quibloom_lobby show_admin_link %}
 
+    {% frontier_lobby towns show_admin_link %}
+
     {% include "poker/_lobby_section.html" %}
 
-    {% bitcoin_coins game_coins %}
+    {% town_coins towns as frontier_coins %}{% bitcoin_coins game_coins frontier_coins %}
 
     {% if has_past_hands %}<p class="help-text">The dealer game has ended. You can still <a href="{% url 'dec_poker_hands' %}">look at past dealer hands</a>.</p>{% endif %}
 </div>

@@ -16,7 +16,8 @@
             <div><dt>Whose site it is</dt><dd>{{ url|place }}</dd></div>
             {% if game %}<div><dt>Played with</dt><dd>{{ game.coin_name }}</dd></div>{% endif %}
         </dl>
-        <p>You play with your wallet from here, without a new account. {% if game.kind == 'holdem' %}The table is in the casino of that site, where you buy chips first.{% else %}That site gives you a guest wallet, which you fill from here with your password. What you win and what is left goes back to your wallet here.{% endif %}</p>
+        <p>You play with your wallet from here, without a new account. {% if game.kind == 'holdem' %}The table is in the casino of that site, where you buy chips first.{% else %}That site gives you a guest wallet, which you fill from here with your password. {% if game.kind == 'frontier' %}Coins, goods and quibs go into the town from there, and what you take out goes back to your wallet here.{% else %}What you win and what is left goes back to your wallet here.{% endif %}{% endif %}</p>{% if game.kind == 'frontier' %}
+        <p>Bring only grown quibs that come from a Quibloom game on that site. A free helper lets you start without one.</p>{% endif %}
         <p><strong>That site holds what you bring until you send it home.</strong> This site doesn't run it and can't get anything back for you. Only play there if you trust whoever runs it, and only with what you can lose.</p>
         {% if pass %}<form method="post" action="{{ door }}/arcade/guest/">{% if door|first == "/" %}{% csrf_token %}{% endif %}<input type="hidden" name="pass" value="{{ pass }}"><button type="submit" class="btn-primary">{% if game %}Play {{ title }}{% else %}Open your guest wallet{% endif %}</button></form>
         <p class="lucky-note">This button works for 10 minutes. After that, reload the page.</p>{% endif %}
