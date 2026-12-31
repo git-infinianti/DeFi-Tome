@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static market_tags site_tags lightning_tags %}
+{% load static market_tags site_tags lightning_tags exchange_tags %}
 
 {% block title %}Decentralized exchange trading{% endblock %}
 
@@ -367,6 +367,7 @@
             <div id="balance-status" class="form-label">Checking your balance...</div>
             {% full_names selected_pair.base_token selected_pair.quote_token %}
             {% endif %}
+            {% company_of_market selected_pair is_here %}
             <div class="tab-buttons">
                 {% if can_name_price %}<button class="tab-btn active" data-tab="limit" onclick="switchTab('limit')">Limit</button>{% endif %}
                 <button class="tab-btn{% if not can_name_price %} active{% endif %}" data-tab="market" onclick="switchTab('market')">Market</button>

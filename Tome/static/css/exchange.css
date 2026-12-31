@@ -1,0 +1,52 @@
+/* Quib Exchange. Uses the colours of the arcade (arcade.css), in light and dark. */
+.exchange { --exchange-line: var(--app-line); }
+.exchange.is-narrow { max-width: 760px; }
+.exchange .lead { max-width: 62ch; }
+.exchange-card { margin: 0 0 1.25rem; padding: 1.25rem; border: 1px solid var(--app-line); border-radius: var(--app-radius); background: var(--app-surface); }
+.exchange-card.is-berry { border-top: 4px solid #e06a94; }
+.exchange-card.is-timber { border-top: 4px solid #d99a4e; }
+.exchange-card.is-crystal { border-top: 4px solid #5fb4d6; }
+.exchange-card h2 { margin: 0 0 0.75rem; overflow-wrap: anywhere; }
+.exchange-card > :last-child { margin-bottom: 0; }
+.exchange-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 0 1.25rem; }
+.exchange-companies { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1.25rem; margin: 0 0 1.25rem; padding: 0; list-style: none; }
+.exchange-companies > li { margin: 0; }
+.exchange-companies h2 { margin-bottom: 0.1rem; }
+.exchange-coin { color: var(--app-muted); font-family: var(--app-mono); }
+.exchange-note { margin: 0.75rem 0; color: var(--app-muted); font-size: 0.95rem; }
+.exchange-note.is-warning { padding: 0.75rem 1rem; border: 1px solid currentcolor; border-radius: var(--app-radius-sm); background: var(--app-warning-soft); color: var(--app-warning); }
+.exchange-season, .exchange-clue { margin: 0 0 1.25rem; padding: 0.85rem 1.1rem; border: 1px solid var(--app-line-strong); border-radius: var(--app-radius-sm); background: var(--app-surface-raised); }
+.exchange-clue { margin-top: 1rem; }
+.exchange-season strong { margin-right: 0.5rem; }
+.exchange-season.is-bull { border-left: 5px solid #4fae6c; }
+.exchange-season.is-bear { border-left: 5px solid #d2574b; }
+.exchange-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 1rem 0 0; }
+.exchange-actions p { flex-basis: 100%; margin: 0; }
+.exchange-actions form { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0; }
+.exchange :is(.btn, button) { min-height: 48px; }
+.exchange-card form :is(label) { display: block; margin: 0.9rem 0 0.3rem; font-weight: 500; }
+.exchange-card :is(input:not([type="hidden"]), select, textarea) { width: 100%; min-height: 48px; }
+.exchange-card small { display: block; margin-top: 0.3rem; color: var(--app-muted); }
+.exchange-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; }
+.exchange-inline label { grid-column: 1 / -1; }
+.exchange-list { margin: 0; padding: 0; list-style: none; }
+.exchange-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0; padding: 0.75rem 0; }
+.exchange-list > li + li { border-top: 1px solid var(--app-line); }
+.exchange-list > li > div { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.exchange-list img, .exchange-quibs img { object-fit: contain; image-rendering: pixelated; }
+.exchange-quibs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.exchange-quibs > li { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-content: start; gap: 0 1rem; margin: 0; padding: 1rem; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface-raised); }
+.exchange-quibs img { grid-row: span 2; width: 72px; height: 72px; }
+.exchange-quibs .exchange-actions { grid-column: 1 / -1; }
+.exchange-table { max-width: 100%; overflow-x: auto; }
+.exchange-table table { width: 100%; margin: 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.exchange-table :is(th, td) { padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--app-line); background: none; text-align: left; }
+.exchange-table .is-number { text-align: right; white-space: nowrap; }
+.exchange-bet { margin-bottom: 1.25rem; padding: 1rem; border: 1px solid var(--app-line-strong); border-radius: var(--app-radius-sm); }
+.exchange .hash-value { overflow-wrap: anywhere; }
+@media (max-width: 480px) { .exchange-inline { grid-template-columns: 1fr; gap: 0.75rem 0; } .exchange-inline label { margin-bottom: 0; } }
+
+/* In the arcade lobby. */
+.cabinet-exchange { --cabinet: #ffcf8f; }
+.cabinet-exchange .cabinet-screen { background: #14173a url("../images/exchange.svg") center bottom / auto 100% no-repeat; }
+.exchange-table tbody tr:last-child > * { border-bottom: 0; }

@@ -42,8 +42,8 @@ class SpendReservation(models.Model):
 class SharedGame(models.Model):
     """An open arcade game on another copy of this site, as that copy describes it."""
 
-    QUIBLOOM, CASINO, HOLDEM, FRONTIER = 'quibloom', 'casino', 'holdem', 'frontier'
-    KINDS = {QUIBLOOM: 'Quibloom', CASINO: 'Casino', HOLDEM: "Texas Hold'em", FRONTIER: 'Quib Frontier'}
+    QUIBLOOM, CASINO, HOLDEM, FRONTIER, EXCHANGE = 'quibloom', 'casino', 'holdem', 'frontier', 'exchange'
+    KINDS = {QUIBLOOM: 'Quibloom', CASINO: 'Casino', HOLDEM: "Texas Hold'em", FRONTIER: 'Quib Frontier', EXCHANGE: 'Quib Exchange'}
 
     site = models.CharField(max_length=64)
     network_mode = models.CharField(max_length=10)

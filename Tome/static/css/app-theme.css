@@ -1664,3 +1664,8 @@ tbody tr:hover {
     color: var(--app-muted);
     font-weight: 600;
 }
+
+/* News about somebody's company on Quib Exchange, on every page. */
+.exchange-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; max-width: var(--app-content); margin: 1rem auto; padding: 0.85rem 1.1rem; border: 1px solid var(--app-warning); border-radius: var(--app-radius-sm); background: var(--app-warning-soft); }
+.exchange-notice p { flex: 1 1 320px; margin: 0; }
+.exchange-market { margin: 0 0 1rem; color: var(--app-text-secondary); font-size: 0.95rem; }

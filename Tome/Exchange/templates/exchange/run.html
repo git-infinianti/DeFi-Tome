@@ -1,0 +1,64 @@
+{% extends "site/base.html" %}
+{% load static site_tags market_tags quibloom_tags %}
+{% block title %}Run {{ company.title }}{% endblock %}
+{% block head %}{% include "exchange/_head.html" %}{% endblock %}
+{% block content %}
+<div class="container exchange is-narrow">
+    <div class="page-head"><div><a class="back-link" href="{% url 'exchange_company' company.pk %}">← {{ company.title }}</a>
+        <h1>Run {{ company.title }}</h1>
+        <p class="lead">{% if runs %}You set the terms of this company.{% elif founded %}You founded this company. Somebody with more than half of the coins runs it now.{% elif gave_back %}You gave this company back.{% else %}You own the coin of this company.{% endif %}</p></div></div>
+
+    {% if can_claim %}
+    <section class="exchange-card"><h2>Become its founder</h2>
+        <p>You have the administrator token of this coin now, so its company can be yours too.</p>
+        <form method="post" action="{% url 'exchange_decide' company.pk 'claim' %}">{% csrf_token %}<div class="exchange-actions"><button type="submit" class="btn-primary">Become the founder</button></div></form></section>
+    {% endif %}
+    {% if runs and is_open %}
+    <section class="exchange-card"><h2>Terms</h2>
+        <form method="post" action="{% url 'exchange_decide' company.pk 'terms' %}">{% csrf_token %}
+            <label for="about">What the coin is for</label><textarea id="about" name="about" maxlength="280" rows="3">{{ company.about }}</textarea>
+            {% include "exchange/_fields.html" %}
+            <div class="exchange-actions"><button type="submit" class="btn-primary">Save</button></div></form>
+        <p class="exchange-note">New terms start after the next earnings day{% if term %}, on {{ term.ends_at|date:"j F" }}{% endif %}.{% if company.next_terms %} Changed ones are waiting for it.{% endif %}</p></section>
+    {% endif %}
+
+    {% if runs and not founded %}
+    <section class="exchange-card"><h2>Give the company back</h2>
+        <p>Its founder runs it again, and your coins stay yours. You can change your mind later.</p>
+        <form method="post" action="{% url 'exchange_decide' company.pk 'step-down' %}">{% csrf_token %}<div class="exchange-actions"><button type="submit" class="btn-secondary">Give it back</button></div></form></section>
+    {% endif %}
+    {% if gave_back %}
+    <section class="exchange-card"><h2>Take charge again</h2>
+        <p>If you still have more than half of the coins on the next earnings day, you run the company from then on.</p>
+        <form method="post" action="{% url 'exchange_decide' company.pk 'step-up' %}">{% csrf_token %}<div class="exchange-actions"><button type="submit" class="btn-primary">Take charge again</button></div></form></section>
+    {% endif %}
+
+    <section class="exchange-card" id="more"><h2>Make more {{ company.coin|market_symbol }}</h2>
+        {% if why_not_more %}<p>{{ why_not_more }}</p>
+        {% else %}
+        <p>There are {{ supply|amount }} now. New coins go to your wallet. Everybody else's part of the company gets smaller, so all shareholders on this site are told.</p>
+        <form method="post" action="{% url 'exchange_more' company.pk %}">{% csrf_token %}
+            <label for="more-amount">How many more</label><input type="number" inputmode="decimal" id="more-amount" name="amount" min="{{ step }}" step="{{ step }}" required>
+            <label for="more-typed">Type {{ company.coin }} to confirm</label><input id="more-typed" name="typed" autocomplete="off" autocapitalize="characters" required>
+            <div class="exchange-actions"><button type="submit" class="btn-primary">Make more</button></div></form>
+        <p class="exchange-note">Evrmore takes {{ reissue_cost }} {% evr %} for this, plus a small network fee. It can't be undone.</p>
+        {% endif %}</section>
+
+    {% if founded %}
+    <section class="exchange-card" id="hand-over"><h2>Hand the coin over</h2>
+        {% if not owns %}<p>The administrator token of this coin is not in your wallet, so it can't be handed over here.</p>
+        {% elif heir_address %}
+        <p>Somebody has {{ top_percent }}% of the coins in people's hands. If you want to, you can make them the owner of the coin itself. Nobody can make you do this.</p>
+        <p class="exchange-note is-warning"><strong>This is for good.</strong> The new owner can make more of the coin if it allows that, and you can't get it back. You get nothing for it here, so agree on a price before.</p>
+        <form method="post" action="{% url 'exchange_hand_over' company.pk %}">{% csrf_token %}
+            <p>New owner: <span class="hash-value">{{ heir_address }}</span></p><input type="hidden" name="address" value="{{ heir_address }}">
+            <label for="over-typed">Type {{ company.coin }} to confirm</label><input id="over-typed" name="typed" autocomplete="off" autocapitalize="characters" required>
+            <div class="exchange-actions"><button type="submit" class="btn-danger">Hand over {{ company.coin|market_symbol }}</button></div></form>
+        {% else %}<p>If somebody on this site ever has more than half of the coins, you can choose to make them the owner of the coin itself. Right now nobody else does.</p>{% endif %}</section>
+
+    {% if is_open %}<section class="exchange-card"><h2>Close the company</h2>
+        <p>On the next earnings day everything is paid out and the company ends. The coin and its market stay.</p>
+        <form method="post" action="{% url 'exchange_decide' company.pk 'close' %}">{% csrf_token %}<div class="exchange-actions"><button type="submit" class="btn-danger">Close the company</button></div></form></section>{% endif %}
+    {% endif %}
+</div>
+{% endblock %}

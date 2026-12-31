@@ -5,8 +5,8 @@ a public address. The game runs on the copy that opened it. People elsewhere go 
 has none (Lucky/over.py). They play with the wallet that they have here: see Lucky/game_elsewhere.py, and Lucky/guest_wallet.py for the other side.
 Casinos have more to say and take guests: see Lucky/elsewhere.py.
 
-Towns of Quib Frontier have a note of their own, with a topic of its own: copies from before them would drop a whole list
-that has a kind of game in it which they don't know.
+Towns of Quib Frontier and companies of Quib Exchange have notes of their own, each with its own topic: copies from before them
+would drop a whole list that has a kind of game in it which they don't know.
 """
 import hashlib
 import json
@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from DeFi import shared_swaps
 from DeFi.shared_swaps import NodeAway
+from Exchange.models import Company
 from Frontier.models import COIN, Land
 from Lightning import nostr, relays
 from Lucky import letters
@@ -32,7 +33,10 @@ from Tome.rpc_client import get_current_network_mode, using_network_mode
 from .models import SharedGame
 
 VERSION = 1
-TOPIC, TOWN_TOPIC = 'defi-tome-game', 'defi-tome-town'
+TOPIC, TOWN_TOPIC, COMPANY_TOPIC = 'defi-tome-game', 'defi-tome-town', 'defi-tome-company'
+# What a note with one of these topics is about. The first topic has all other kinds.
+OWN_TOPICS = {TOWN_TOPIC: SharedGame.FRONTIER, COMPANY_TOPIC: SharedGame.EXCHANGE}
+TOPICS = (TOPIC, *OWN_TOPICS)
 NOTE_FIELDS = {'v', 'network', 'url', 'games'}
 # A tag and not a field, because older copies drop notes with fields that they don't know.
 TAKES_GUESTS = ['guests', '1']
@@ -65,10 +69,18 @@ def _own_towns(network):
     return [game for game in games if _is_game(game)]
 
 
+def _own_companies(network):
+    companies = Company.objects.filter(network_mode=network, status=Company.OPEN)[:MAX_GAMES]
+    return [game for game in ([SharedGame.EXCHANGE, one.pk, one.title, one.coin, one.coin] for one in companies) if _is_game(game)]
+
+
 def own_events():
-    """The notes about the games and the towns of this site that are due, and what to call with the ids that arrived."""
+    """The notes about the games, towns and companies of this site that are due, and what to call with the ids that arrived."""
     network = site_network()
-    notes = [_own_note(network, TOPIC, 'games', _own_games(network)), _own_note(network, TOWN_TOPIC, 'towns', _own_towns(network))]
+    notes = [
+        _own_note(network, TOPIC, 'games', _own_games(network)), _own_note(network, TOWN_TOPIC, 'towns', _own_towns(network)),
+        _own_note(network, COMPANY_TOPIC, 'companies', _own_companies(network)),
+    ]
 
     def arrived(accepted):
         for _events, tell in notes:
@@ -138,8 +150,10 @@ def parse_note(text):
 
 def _kinds_of(event):
     """The kinds of game that a note can be about, by its topic."""
-    towns = [SharedGame.FRONTIER]
-    return towns if ['t', TOWN_TOPIC] in event['tags'] else [kind for kind in SharedGame.KINDS if kind not in towns]
+    for topic, kind in OWN_TOPICS.items():
+        if ['t', topic] in event['tags']:
+            return [kind]
+    return [kind for kind in SharedGame.KINDS if kind not in OWN_TOPICS.values()]
 
 
 def _coin_exists(coin, network):
@@ -153,7 +167,7 @@ def _coin_exists(coin, network):
 
 
 def remember(events):
-    """Keep the newest list of games and the newest list of towns of each other copy. The coins have to exist, and the rest is what that copy says."""
+    """Keep the newest list of games, of towns and of companies of each other copy. The coins have to exist, and the rest is what that copy says."""
     now, network, seen = time.time(), site_network(), set()
     for event in events:  # newest first
         site = event['pubkey']
@@ -181,7 +195,7 @@ def remember(events):
                 SharedGame(
                     site=site, network_mode=network, url=note['url'] or (letters.NOSTR + site if GUESTS_OVER in event['tags'] else ''), seen_at=at,
                     kind=kind, number=number, title=title, coin=coin, coin_name=coin_name,
-                    takes_guests=kind != SharedGame.CASINO and (TAKES_GUESTS if note['url'] else GUESTS_OVER) in event['tags'],
+                    takes_guests=kind not in (SharedGame.CASINO, SharedGame.EXCHANGE) and (TAKES_GUESTS if note['url'] else GUESTS_OVER) in event['tags'],
                 ) for kind, number, title, coin, coin_name in games
             ])
     SharedGame.objects.filter(seen_at__lt=timezone.now() - timedelta(days=1)).delete()

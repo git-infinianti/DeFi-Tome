@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 SERVICE = 'arcade'
 # What a copy calls itself in the pages it makes for another one. It has no address that anybody could open.
 NOWHERE = 'https://copy.invalid'
-PATH = re.compile(r'/arcade/(?!quibloom/manage/|frontier/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)[A-Za-z0-9/._-]{0,200}')
+PATH = re.compile(r'/arcade/(?!quibloom/manage/|frontier/manage/|exchange/|dealer/|admin/|elsewhere/|over/|lucky/manage/)[A-Za-z0-9/._-]{0,200}')
 FRAME = re.compile(r'/arcade/(lucky/(?P<house>\d{1,9})/app|quibloom/(?P<garden>\d{1,9})/frame|frontier/(?P<land>\d{1,9})/game)/')
 FIELDS = {'method', 'path', 'query', 'type', 'body', 'cookies'}
 COOKIES = ('sessionid', 'messages')
