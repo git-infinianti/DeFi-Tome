@@ -370,6 +370,32 @@ def tick(turn):
         stall.save(update_fields=['history', 'next_point'])
 
 
+def hand_on(turn, good, source, target, some):
+    """A part of a stall goes from one player to another. What it earned until now stays with the first."""
+    stall = Stall.objects.get(land=turn.land, good=good)
+    _catch_up(turn, stall)
+    has, shares = turn.balance(source.owner, _unit(good)), []
+    for settler in (source, target):
+        share, _is_new = StallShare.objects.get_or_create(stall=stall, settler=settler)
+        _settle(share, stall, turn.balance(settler.owner, _unit(good)))
+        shares.append(share)
+    for name in ('coins_in', 'goods_in'):
+        part = getattr(shares[0], name) * some // has
+        setattr(shares[0], name, getattr(shares[0], name) - part)
+        setattr(shares[1], name, getattr(shares[1], name) + part)
+    turn.move(source.owner, target.owner, _unit(good), some)
+    for share in shares:
+        share.save()
+    stall.save()
+
+
+def worth_of(turn, good, some):
+    """What so many shares of a stall would get now."""
+    coins, goods = _holds(turn.land, good)
+    shares = Stall.objects.get(land=turn.land, good=good).shares
+    return {COIN: coins * some // shares, good: goods * some // shares}
+
+
 def state(turn):
     return {
         'fee': f'{turn.rules["stall_fee"]:f}', 'fee_parts': fee_parts(turn),

@@ -191,6 +191,7 @@ body.in-arcade:has(.container.town) {
 .town-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .town-lands { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
 .town-lands > li { margin: 0; }
+.town-lands + .town-card { margin-top: 1.25rem; }
 .town-supply { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); align-items: end; gap: 1rem; }
 .town-supply :is(input, select, button) { width: 100%; min-height: 48px; }
 .town-supply label { display: block; margin-bottom: 0.3rem; }
@@ -222,3 +223,6 @@ body.in-arcade:has(.container.town) {
 }
 
 .town-table small { display: block; color: var(--app-muted); font-weight: 400; }
+
+.town-choice { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; }
+.town-choice input { width: 1.4rem; height: 1.4rem; flex: none; }

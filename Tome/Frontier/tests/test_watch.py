@@ -20,6 +20,7 @@ class WatchCase(TownCase):
     """The market says what self.average says, and nothing else touches the chest."""
 
     CHOSEN = {'helper_power': 0}
+    is_real = False
 
     def setUp(self):
         self.average = {good: Fraction(price) for good, price in FAIR.items()}

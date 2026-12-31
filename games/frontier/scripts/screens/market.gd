@@ -1,6 +1,6 @@
 class_name MarketScreen
 extends UiScreen
-## The three stalls: what things cost, buying and selling, and owning a share of a stall.
+## The three stalls: what things cost, buying and selling, and owning a share of a stall. And the notice board of the players.
 
 ## A trade that moves the price by more percent than this gets a warning.
 const BIG_MOVE := 5.0
@@ -9,6 +9,8 @@ var good := "berry"
 var side := "buy"
 ## What the player wants to give, in satoshis: coins to buy, goods to sell.
 var amount := 0
+var tab := "stalls"
+var board := MarketBoard.new()
 var _list := UiScroll.new(10)
 
 
@@ -16,11 +18,19 @@ func _init() -> void:
 	super()
 	title = "Market"
 	add_child(_list)
+	board.sheet_wanted.connect(func(sheet: UiSheet) -> void: sheet_wanted.emit(sheet))
 
 
 ## Called at first and whenever Town.state is new.
 func draw_state() -> void:
 	UiTheme.clear(_list.body)
+	var tabs := UiTheme.row(6)
+	for one: Array in [["stalls", "Stalls"], ["board", "Notice board"]]:
+		tabs.add_child(UiTheme.wide_button(one[1], "Chosen" if tab == one[0] else "Quiet", show_tab.bind(one[0])))
+	_list.body.add_child(tabs)
+	if tab == "board":
+		board.draw(_list.body)
+		return
 	var stalls: Dictionary = Town.state.get("market", {}).get("stalls", {})
 	if stalls.is_empty():
 		_list.body.add_child(UiTheme.label("The stalls are not open yet.", UiTheme.BODY, UiTheme.MUTED, true))
@@ -68,6 +78,12 @@ func _short(text: String, size_of: int, color: Color, is_bold := false) -> Label
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return label
+
+
+func show_tab(next: String) -> void:
+	tab = next
+	_list.scroll_vertical = 0
+	draw_state()
 
 
 func choose(one: String) -> void:

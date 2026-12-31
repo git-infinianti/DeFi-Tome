@@ -16,7 +16,8 @@
         <ul class="town-steps">
             <li><img src="{% static 'images/frontier/berry.png' %}" alt=""><div><strong>Gather</strong><p>Quibs bring home {{ wares.berry.name }}, {{ wares.timber.name }} and {{ wares.crystal.name }}. {% if rules.helper_power %}A free town helper lets everybody start without paying.{% else %}You need a grown quib to begin.{% endif %}</p></div></li>
             <li><img src="{% static 'images/frontier/coin.png' %}" alt=""><div><strong>Trade</strong><p>Swap goods for {{ coin }} at the market stalls. You can stock a stall yourself and get a part of each fee.</p></div></li>
-            <li><img src="{% static 'images/frontier/lock.png' %}" alt=""><div><strong>Save and borrow</strong><p>Savings earn interest from people who borrow. Borrowers put down goods or a quib as security.</p></div></li>
+            <li><img src="{% static 'images/frontier/lock.png' %}" alt=""><div><strong>Save and borrow</strong><p>Savings earn interest from people who borrow. Borrowers put down goods or a quib as security. For fixed savings you get a certificate, and the chest puts all the interest aside on the first day.</p></div></li>
+            <li><img src="{% static 'images/frontier/chest.png' %}" alt=""><div><strong>Give and sell</strong><p>On the notice board you sell goods, savings, stall shares and certificates to other players at your own price, or give them away.</p></div></li>
             <li><img src="{% static 'images/frontier/ship.png' %}" alt=""><div><strong>Explore</strong><p>Fill a ship with others. It can come home with treasure, or not make it.</p></div></li>
             <li><img src="{% static 'images/frontier/storm.png' %}" alt=""><div><strong>Keep watch</strong><p>Quibs on guard make storms less harmful for everybody, and get wages.</p></div></li>
             <li><img src="{% static 'images/frontier/solquib.png' %}" alt=""><div><strong>Join a guild</strong><p>Guilds compete for the regions of the town. Whoever holds one gets a part of its fees.</p></div></li>
@@ -58,10 +59,15 @@
     <section class="town-card">
         <h2>Who holds what</h2>
         <div class="town-prose">
+            {% if guards.is_guarded %}
+            <p><strong>What is in the town is guarded by {{ guards.keys }} sites.</strong> All coins and goods of the town lie at one address, and {{ guards.needed }} of these sites have to sign before anything leaves it. Each of them does everything that happens here again and signs only what comes out right, and only to the address of the player whose it is. So this site alone can't take it.</p>
+            <p>You still trust this site with some things. Your quib lies at an address of its own, with keys that only this site has. This site also says who pressed which button, so it could act for a player in its own town. And you trust that these sites belong to different people. If too many of them were gone for good, nothing could leave the town.</p>
+            {% else %}
             <p><strong>What is in the town is held by this site.</strong> All coins and goods of the town lie at one address, and the site has its keys. Your quib lies at an address of its own, also with keys of the site. So you trust the site while something is in town. If the site were lost or broken into, what is in town could be lost too.</p>
+            {% endif %}
             <p><strong>What is in your wallet is yours.</strong> Move things there at the <a href="{% url 'frontier_wharf' land.pk %}">wharf</a> whenever you like, also while the town is paused. You pay a small network fee in {% evr %}.</p>
-            <p><strong>Inside the town, the site counts.</strong> Harvests, trades, loans and everything else are written in the books of this site, not on the network. That makes them quick and free. Only what comes in or goes out at the wharf is a payment on the network.</p>
-            <p>Each time somebody moves something to their wallet, the payment carries the fingerprint of a statement with all that they got and gave since the last time. Anybody can add it up again.</p>
+            <p><strong>Inside the town, the site counts.</strong> Harvests, trades, loans and everything else are written in the books of this site, not on the network. That makes them quick and free. All of it is in a <a href="{% url 'frontier_record' land.pk %}">public record</a> that nobody can change afterwards without others noticing. Only what comes in or goes out at the wharf is a payment on the network.</p>
+            <p>Each time somebody moves something to their wallet, the payment carries the fingerprint of a statement with all that they got and gave since the last time, and with the fingerprint of the record. Anybody can add it up again.</p>
         </div>
         <details class="town-more"><summary>See it on the network</summary>
             <dl class="town-risks">

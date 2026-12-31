@@ -78,6 +78,8 @@ class SumsTests(SimpleTestCase):
 
 
 class LodgeTests(TownCase):
+    is_real = False
+
     def setUp(self):
         super().setUp()
         self.prices = {BERRY: Fraction(2, 100), TIMBER: Fraction(5, 100), CRYSTAL: Fraction(25, 100)}

@@ -127,7 +127,8 @@ def refresh_actions(user=None, limit=REFRESH_LIMIT):
     A transaction the node has lost is sent again. The same signed bytes can never
     happen twice, and a definite refusal proves that it will not happen at all.
     """
-    waiting = ChainAction.objects.here().filter(status__in=ChainAction.OPEN_STATUSES).order_by('id')
+    # Without its bytes it still waits for signatures (Frontier/guards.py), and nothing was sent.
+    waiting = ChainAction.objects.here().filter(status__in=ChainAction.OPEN_STATUSES).exclude(signed_tx='').order_by('id')
     if user is not None:
         waiting = waiting.filter(user=user)
     for action in waiting[:limit]:

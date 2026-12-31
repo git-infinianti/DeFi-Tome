@@ -17,9 +17,11 @@ class Voyage(models.Model):
     name = models.CharField(max_length=24)
     opened_by = models.ForeignKey('Frontier.Settler', on_delete=models.PROTECT, related_name='+')
     status = models.CharField(max_length=9, choices=STATUS_CHOICES, default=GATHERING)
-    # The result follows from both. The SHA-256 of the secret is shown from the start, the secret only once the ship is back.
-    secret = models.CharField(max_length=64)
-    commitment = models.CharField(max_length=64)
+    # The result follows from the secret and the word. The secret is the hash of a block that was not mined yet when the ship sailed
+    # (draws.py), and is empty until then. Ships from before that have one of the site, whose SHA-256 was shown from the start.
+    secret = models.CharField(max_length=64, blank=True)
+    commitment = models.CharField(max_length=64, blank=True)
+    draw_height = models.PositiveBigIntegerField(null=True, blank=True)
     # The crew list when it sailed, and its SHA-256. Nobody can join or leave after that.
     crew_list = models.TextField(blank=True)
     word = models.CharField(max_length=64, blank=True)

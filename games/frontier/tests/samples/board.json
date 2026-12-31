@@ -1,0 +1,47 @@
+{
+ "most": 10,
+ "offers": [
+  {
+   "id": 9,
+   "player": 31,
+   "is_mine": false,
+   "what": "berry",
+   "amount": "250",
+   "price": "5"
+  },
+  {
+   "id": 8,
+   "player": 12,
+   "is_mine": true,
+   "what": "savings",
+   "worth": "100.25",
+   "price": "99"
+  },
+  {
+   "id": 7,
+   "player": 40,
+   "is_mine": false,
+   "what": "stall:timber",
+   "worth": {
+    "coin": "50",
+    "timber": "1200"
+   },
+   "price": "95"
+  },
+  {
+   "id": 6,
+   "player": 40,
+   "is_mine": false,
+   "what": "certificate",
+   "certificate": {
+    "id": 2,
+    "saved": "1000",
+    "interest": "74",
+    "days": 365,
+    "left": 864000,
+    "is_over": false
+   },
+   "price": "999999999"
+  }
+ ]
+}

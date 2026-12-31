@@ -119,15 +119,6 @@ def check_break(user):
         raise SpendingLimitReached(f'You are taking a break from betting until {format_time(until)}. Free games are still open.')
 
 
-# Nobody is asked for their age any more. These two stay until Quib Frontier no longer imports them.
-def is_adult(_user):
-    return True
-
-
-def confirm_adult(_user):
-    pass
-
-
 def check_player(user):
     """Raise SpendingLimitReached for someone who may not bet at all right now, whatever the amount."""
     check_break(user)
