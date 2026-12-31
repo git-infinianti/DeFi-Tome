@@ -36,8 +36,9 @@ class Badges:
     def use_everything(self):
         self.transactions()
         self.clubs()
+        self.news()
         self.across_copies()
-        return 'badges, rules, freezing, clubs, joining from another copy' + (', creator earnings' if self.world.has_tolls else '')
+        return 'badges, rules, freezing, trades, clubs, news channels, joining from another copy' + (', creator earnings' if self.world.has_tolls else '')
 
     def transactions(self):
         """What AtomicTransaction can do, one by one."""
@@ -173,6 +174,62 @@ class Badges:
         self.world.send_asset(self.owner, self.friend, coin, Decimal('10'))
         self.world.mine()
         check(Decimal(self.node.asset(self.friend.address, coin)) == 10, 'the coin did not arrive')
+        pair = self.offer_on_market(self.friend, coin, '10', '2')
+        self.buy(self.stranger, pair, '2', expect='can only be held by people with the badge #READERS')
+        check('can only be held by people with the badge #READERS' in self.world.page(self.stranger, 'dex_orderbook', [pair.pair_slug]), 'the market does not say who can buy')
+        self.buy(self.owner, pair, '2', expect='executed successfully')
+        self.world.mine()
+        check(Decimal(self.node.asset(self.friend.address, coin)) == 8, 'the sale did not happen')
+
+    def offer_on_market(self, seller, coin, price, quantity):
+        from django.contrib.messages import get_messages
+        from Listings.models import LimitOrder, TradingPair
+        pair, _created = TradingPair.objects.get_or_create(base_token=coin, quote_token='EVR', network_mode=MODE)
+        response = self.world.client(seller).post('/listings/dex/limit-order/', {
+            'pair_id': pair.pk, 'side': 'sell', 'price': price, 'quantity': quantity,
+        })
+        shown = [str(message) for message in get_messages(response.wsgi_request)]
+        check(LimitOrder.objects.filter(trading_pair=pair, status='pending').exists(), f'no order was placed: {shown}')
+        self.world.mine()
+        return pair
+
+    def buy(self, buyer, pair, quantity, expect):
+        from django.contrib.messages import get_messages
+        response = self.world.client(buyer).post('/listings/dex/market-order/', {'pair_id': pair.pk, 'side': 'buy', 'quantity': quantity})
+        shown = [str(message) for message in get_messages(response.wsgi_request)]
+        check(any(expect in message for message in shown), f'buying said {shown}, expected "{expect}"')
+
+    def news(self):
+        """A creator hands a news channel to a friend, who posts with it. Another copy finds that on the network."""
+        import uuid
+
+        from Announcements import reader
+        from Announcements.models import Announcement, ReadPosition
+        from django.core.cache import cache
+        world, channel = self.world, 'READERS.NEWS~DAILY'
+        root = channel.partition('~')[0]
+        cid = world.ipfs.upload(b'{}').cid
+        world.issue('main', root, quantity='1', units=0, reissuable=True)
+        world.issue('messaging_channel', channel, ipfs_hash=cid)
+        world.send_asset(self.owner, self.friend, channel, 1)
+        world.mine()
+        world.post(self.friend, 'sync_balance')
+        form = {'title': 'From the channel', 'message': 'Hello readers', 'understood': 'on'}
+        world.post(self.friend, 'announcement_create', {**form, 'post_id': str(uuid.uuid4()), 'asset': channel}, expect='is published')
+        world.mine()
+        check(self.node.asset(self.friend.address, channel) == 1, 'the channel was lost')
+        posted = Announcement.objects.get()
+        check(channel.partition('~')[2] in world.page(self.friend, 'explorer_asset_detail', [root]), 'the page does not name the channel')
+
+        # As a copy that knows nothing of it: only the network and IPFS are left.
+        Announcement.objects.all().delete()
+        ReadPosition.objects.all().delete()
+        for _round in range(2):
+            cache.clear()
+            reader.read_all()
+        found = Announcement.objects.get()
+        check((found.title, found.body, found.txid, found.channel) == ('From the channel', 'Hello readers', posted.txid, channel), f'read {found}')
+        check('From the channel' in world.page(self.friend, 'announcements'), 'the news is not shown')
 
     def across_copies(self):
         """Someone on another copy joins, leaves, and asks to join a club that is here."""
@@ -245,6 +302,31 @@ class Badges:
             self.world.mine()
             check(node.confirmations(txid['txid']) == 1, f'the wallet could not send {name}')
             check(node.evr(creator) - before == amount, f'{name}: the creator was not paid by the wallet')
+        self.earn_from_trades(creator)
+
+    def earn_from_trades(self, creator):
+        """The toll is paid by the buyer on the market, and when an item is offered and swapped."""
+        world, node = self.world, self.node
+        world.post(self.owner, 'asset_creation_wizard', {
+            'asset_kind': 'main', 'asset_name': 'EARNER', 'quantity': '100', 'units': '0', 'toll': '0.25',
+            'details_mode': 'none', 'execution_mode': 'broadcast',
+        }, expect='was sent to the blockchain')
+        world.mine()
+        data = node.rpc('getassetdata', 'EARNER')
+        check(Decimal(str(data['toll_amount'])) == Decimal('0.25') and data['toll_address'] == self.owner.address, f'{data}')
+        world.send_asset(self.owner, self.friend, 'EARNER', 10)
+        world.mine()
+        pair = self.offer_on_market(self.friend, 'EARNER', '3', '8')
+        before = node.evr(self.owner.address)
+        self.buy(self.stranger, pair, '8', expect='executed successfully')
+        world.mine()
+        check(node.asset(self.stranger.address, 'EARNER') == 8, 'the sale did not happen')
+        check(node.evr(self.owner.address) - before == 2, f'the creator got {node.evr(self.owner.address) - before} from the sale')
+        note = 'gets 0.25 EVR for each one that is sent'
+        check(note in world.page(self.stranger, 'dex_orderbook', [pair.pair_slug]), 'the market does not tell what the creator gets')
+        world.post(self.stranger, 'sync_balance')
+        check(note in world.page(self.stranger, 'send_funds'), 'the send page does not tell what the creator gets')
+        check('Its creator earns' in world.page(self.stranger, 'explorer_asset_detail', ['EARNER']), 'the asset page does not tell it')
 
 
 def node_address(node):
