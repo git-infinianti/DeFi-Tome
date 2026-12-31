@@ -105,7 +105,9 @@ class OpeningTests(NetworkCase):
     def test_a_lost_answer_waits(self):
         self.answers = [None, BroadcastUncertain('lost')]
         land = self.town()
-        self.assertEqual((land.problem, land.ware_set.exclude(action=None).count()), ('', 2))
+        # The admin has to know that there is more to send.
+        self.assertIn('not answered yet about Berry, so the rest was not sent', land.problem)
+        self.assertEqual((land.status, land.ware_set.exclude(action=None).count()), ('setting_up', 2))
         self.refuses('not answered yet about Berry', opening.continue_opening, land)
         # It never happened, so it is sent again.
         fail_action(land.ware_set.get(unit=BERRY).action, 'lost')
@@ -113,6 +115,13 @@ class OpeningTests(NetworkCase):
         self.confirm()
         self.assertEqual(opening.refresh_land(land).status, 'open')
         self.check_books(land)
+
+    def test_a_lost_answer_about_the_last_one_leaves_nothing_to_do(self):
+        self.answers = [None, None, None, BroadcastUncertain('lost')]
+        land = self.town()
+        self.assertEqual((land.problem, land.ware_set.exclude(action=None).count()), ('', 4))
+        self.confirm()
+        self.assertEqual(ChainAction.objects.filter(status='sending').count(), 1)
 
     def test_two_go_on_at_once(self):
         self.answers = [None, TransactionRejected('no')]

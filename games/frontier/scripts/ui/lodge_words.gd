@@ -37,7 +37,7 @@ static func percent(value: Variant) -> String:
 ## What a loan has to fear, in one or two sentences. `from` is a loan or the answer to loan_quote.
 static func trouble(from: Dictionary) -> String:
 	var parts: Array[String] = []
-	var prices: Dictionary = Town.state.lodge.prices
+	var prices: Dictionary = Town.state.lodge.held_prices
 	for good in Town.GOODS:
 		if from.get("falls_below", {}).has(good):
 			parts.append("%s falls below %s (now %s)" % [Town.name_of(good), WatchScreen.price(from.falls_below[good]),

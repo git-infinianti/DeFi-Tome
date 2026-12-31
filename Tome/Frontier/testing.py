@@ -96,9 +96,9 @@ class TownCase(TestCase):
         with turns.take_turn(land or self.land) as turn:
             play.tick(turn)
 
-    def do(self, settler, name, **data):
+    def do(self, settler, what, /, **data):
         """What the browser would send. Returns the state after it, with result."""
-        return play.act(settler.land, settler.user, name, data)
+        return play.act(settler.land, settler.user, what, data)
 
     def see(self, settler=None):
         return play.look(self.land, settler and settler.user)

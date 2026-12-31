@@ -203,6 +203,7 @@ body.in-arcade:has(.container.town) {
 .town-lobby article { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: center; gap: 1.25rem 2rem; }
 .town-lobby article + article { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--app-line); }
 .town-lobby article > img { display: block; width: 100%; height: 210px; border-radius: var(--app-radius-sm); object-fit: cover; object-position: 38% 50%; image-rendering: pixelated; }
+.town-elsewhere { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--app-line); }
 .town-lobby article p { max-width: 62ch; margin-bottom: 1rem; color: var(--app-text-secondary); }
 
 @media (max-width: 760px) {

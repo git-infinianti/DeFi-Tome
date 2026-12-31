@@ -22,6 +22,9 @@ AVERAGE_OVER = clock.HOUR
 # The chart shows a day.
 POINT_EVERY, POINTS = clock.HOUR // 2, 48
 BONUS_LASTS = clock.WEEK
+# See _slow. In percent a day.
+RISES, FALLS = 10, 50
+TOGETHER = 10 * clock.MINUTE
 
 OPTIONS = (
     Option('stall_seed', 'Market', 'Part of the chest that goes into the three stalls at the start', PERCENT, 10, 1, 50,
@@ -81,7 +84,7 @@ def spot(land, good):
     return Fraction(coins, goods) if coins and goods else None
 
 
-def average(land, good, now=None):
+def average(land, good, now=None, over=AVERAGE_OVER):
     """What one of a good cost on average during the last hour, as a Fraction. Each price counts for as long as it stood, so a
     trade that is undone in the same second changes nothing. None while there is no stall."""
     stall = Stall.objects.filter(land=land, good=good).first()
@@ -91,14 +94,49 @@ def average(land, good, now=None):
     total = seconds = 0
     until = now
     for since, price in reversed(stall.samples):
-        lasted = until - max(since, now - AVERAGE_OVER)
+        lasted = until - max(since, now - over)
         if lasted > 0:
             total += price * lasted
             seconds += lasted
             until = since
-        if since <= now - AVERAGE_OVER:
+        if since <= now - over:
             break
     return Fraction(total, seconds * SCALE) if seconds else Fraction(stall.samples[-1][1], SCALE)
+
+
+def _slow(stall, now):
+    """Follows the price, up by at most RISES percent a day and down by at most FALLS, by how long each price stood. So nobody gets a
+    large loan on goods whose price they pushed up themselves, however thin the stall is."""
+    price, slow, passed = stall.samples[-1][1], int(stall.slow), max(0, now - stall.slow_at)
+    if price > slow:
+        return min(price, slow + slow * RISES * passed // (100 * clock.DAY))
+    return max(price, slow - slow * FALLS * passed // (100 * clock.DAY))
+
+
+def slow_price(land, good, now=None):
+    """A Fraction, or None while there is no stall."""
+    stall = Stall.objects.filter(land=land, good=good).first()
+    return Fraction(_slow(stall, clock.now(land) if now is None else now), SCALE) if stall else None
+
+
+def in_stall(land, good):
+    """How much of a good lies in its stall."""
+    return _holds(land, good)[1]
+
+
+def _thin(samples, now):
+    """Of what is older than an hour, prices of the same TOGETHER seconds become their average, so that a busy day stays short."""
+    found = samples[:1]
+    for i in range(1, len(samples)):
+        since, price = samples[i]
+        ends = samples[i + 1][0] if i + 1 < len(samples) else None
+        before = found[-1]
+        if ends is not None and ends <= now - AVERAGE_OVER and before[0] // TOGETHER == since // TOGETHER:
+            lasted, more = since - before[0], ends - since
+            found[-1] = [before[0], (before[1] * lasted + price * more) // (lasted + more)]
+        else:
+            found.append([since, price])
+    return found
 
 
 def _draw_points(stall, now):
@@ -113,11 +151,12 @@ def _draw_points(stall, now):
 def _sample(stall, now):
     """Remember the price after something changed what lies in a stall."""
     _draw_points(stall, now)
+    stall.slow, stall.slow_at = _slow(stall, now), max(now, stall.slow_at)
     coins, goods = _holds(stall.land_id, stall.good)
     # The price before this moment, if several things happen in the same second, is the one that counted until now.
     samples = [one for one in stall.samples if one[0] < now] + [[now, coins * SCALE // goods]]
-    old = [one for one in samples if one[0] <= now - AVERAGE_OVER]
-    stall.samples = samples[max(0, len(old) - 1):]
+    old = [one for one in samples if one[0] <= now - clock.DAY]
+    stall.samples = _thin(samples[max(0, len(old) - 1):], now)
 
 
 # ---------- Bonus ----------
@@ -319,6 +358,7 @@ def begin(turn):
         stall = Stall(land=turn.land, good=good, shares=shares, bonus_at=turn.now, next_point=turn.now + POINT_EVERY)
         stall.samples = [[turn.now, coins * SCALE // goods]]
         stall.history = [stall.samples[0][1]]
+        stall.slow, stall.slow_at = stall.samples[0][1], turn.now
         stall.save()
         turn.note('stall_opened', good=good)
 

@@ -59,6 +59,10 @@ func _draw_health(column: VBoxContainer) -> void:
 
 
 func _draw_danger(column: VBoxContainer, color: Color) -> void:
+	if loan.is_late:
+		column.add_child(LodgeWords.small("The time for this loan is over. It is only safe again when all of it is paid.", color))
+	elif loan.due != null:
+		column.add_child(LodgeWords.small("Pay all of it back within %s." % LodgeWords.span(ceili(float(loan.due) / 86400.0)), UiTheme.MUTED))
 	if loan.status == "good":
 		if loan.get("is_close", false):
 			column.add_child(LodgeWords.small("Close to trouble. %s Pay some back now, or add security." % (
@@ -68,13 +72,13 @@ func _draw_danger(column: VBoxContainer, color: Color) -> void:
 	match loan.status:
 		"trouble":
 			column.add_child(LodgeWords.small("Anyone can pay off a part of this loan now and take goods of yours for it, worth %d%% of what they pay. " % [
-				int(Town.state.lodge.goods_percent)] + "Pay back at least %s, or add security, to stop that." % least, color))
+				int(Town.state.lodge.goods_percent)] + ("Pay it all back to stop that." if loan.is_late else "Pay back at least %s, or add security, to stop that." % least), color))
 		"sale":
 			column.add_child(LodgeWords.small("Anyone can buy your quib for %s right now. " % LodgeWords.about(loan.price)
 				+ "After the savings are paid back and %d%% for the town, the rest of the price is yours." % int(Town.state.lodge.sale_percent), color))
 			column.add_child(LodgeWords.countdown(loan.left, "The price still falls for %s, down to " + LodgeWords.about(loan.low).replace("%", "%%") + ".",
 				"The price does not fall any further.", UiTheme.MUTED))
-			column.add_child(LodgeWords.small("Until somebody buys it, paying back at least %s, or adding security, stops the sale." % least, UiTheme.TEXT))
+			column.add_child(LodgeWords.small("Until somebody buys it, paying all of it back stops the sale." if loan.is_late else "Until somebody buys it, paying back at least %s, or adding security, stops the sale." % least, UiTheme.TEXT))
 
 
 # ---------- What can be done ----------

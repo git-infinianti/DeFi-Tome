@@ -6,6 +6,7 @@ POST api/act/  {do, key, ...}  -> the same after doing something, with result. k
 
 A refusal is {ok: false, problem: 'a sentence'} with status 200, so that the game can show it.
 """
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
@@ -13,10 +14,14 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
 from Lucky.api import _problem, json_object
+from Lucky.guests import require_here
+from Practice.chain import PracticeError
 
 from . import play
 from .models import Land
 from .turn import TownError
+
+VISITORS_SHARE = 5  # seconds
 
 
 def _land(land_id):
@@ -28,7 +33,16 @@ def _land(land_id):
 @require_GET
 @never_cache
 def state(request, land_id):
-    return JsonResponse({'ok': True, **play.look(_land(land_id), request.user)})
+    land = _land(land_id)
+    if request.user.is_authenticated:
+        return JsonResponse({'ok': True, **play.look(land, request.user)})
+    # Looking lets time catch up, which takes the write lock of the site. Visitors share one look for a few seconds.
+    key = f'frontier-look-{land.pk}'
+    shown = cache.get(key)
+    if shown is None:
+        shown = play.look(land)
+        cache.set(key, shown, VISITORS_SHARE)
+    return JsonResponse({'ok': True, **shown})
 
 
 @require_POST
@@ -41,6 +55,7 @@ def act(request, land_id):
     if data is None or not isinstance(data.get('do'), str):
         return _problem(400, 'The game sent something the site cannot read. Please reload the page.')
     try:
+        require_here(request.user)
         return JsonResponse({'ok': True, **play.act(_land(land_id), request.user, data['do'], data)})
-    except TownError as exc:
+    except (TownError, PracticeError) as exc:
         return JsonResponse({'ok': False, 'problem': str(exc)})

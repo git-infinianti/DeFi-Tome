@@ -289,9 +289,9 @@ def continue_opening(land, user=None):
     _check_can_pay(cost(user, left))
     for ware in left:
         action = quibs._in_turn(lambda: _send(land, ware, user))
-        if action.status == ChainAction.STATUS_SENDING:
+        if action.status == ChainAction.STATUS_SENDING and ware != left[-1]:
             # What follows would spend the change of this one.
-            break
+            raise PracticeError(f'The network has not answered yet about {ware.name}, so the rest was not sent. Look again in a few minutes, and go on then.')
     return refresh_land(land)
 
 

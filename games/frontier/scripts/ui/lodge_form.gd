@@ -204,6 +204,9 @@ func _what_then() -> String:
 		parts.append("In trouble, others can pay off a part of the loan and take goods of yours for it.")
 	if quib_id:
 		parts.append("In trouble, your quib is for sale at once, and anyone can buy it unless you pay first.")
+	var days := int(Town.state.lodge.loan_days)
+	if days > 0:
+		parts.append("Pay it all back within %s. After that it is in trouble too." % LodgeWords.span(days))
 	var first := int(Town.state.lodge.repay_first)
 	if first > 0:
 		parts.append("Until the loan is paid, %s you earn in town goes to it first." % ("all" if first == 100 else "%d%% of what" % first))

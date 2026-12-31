@@ -81,9 +81,10 @@ class LodgeTests(TownCase):
     def setUp(self):
         super().setUp()
         self.prices = {BERRY: Fraction(2, 100), TIMBER: Fraction(5, 100), CRYSTAL: Fraction(25, 100)}
-        patcher = patch('Frontier.watch.safe_price', lambda land, good: self.prices[good])
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ('safe_price', 'held_price'):
+            patcher = patch(f'Frontier.watch.{name}', lambda land, good: self.prices[good])
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.ann, self.bob = self.player(coin=1_000, berry=10_000), self.player(coin=10_000)
 
     def tearDown(self):
@@ -471,6 +472,42 @@ class LodgeTests(TownCase):
         quib.refresh_from_db()
         self.assertEqual((quib.hold, quib.job, self.loan()['status']), ('for_sale', 'standing_down', 'sale'))
 
+    # ---------- In time ----------
+
+    def test_a_loan_has_to_be_paid_in_time(self):
+        quib, loan = self.on_quib()
+        self.wait(24 * DAY)
+        self.assertEqual((self.loan()['status'], self.loan()['is_close'], self.loan()['due']), ('good', True, 6 * DAY))
+        self.wait(6 * DAY)
+        shown = self.loan()
+        self.assertEqual((shown['status'], shown['is_late'], shown['to_be_good']), ('sale', True, shown['owed']))
+        self.do(self.ann, 'repay', loan=loan, amount=40)
+        self.assertEqual(self.loan()['status'], 'sale')
+        self.do(self.ann, 'repay', loan=loan, all=True)
+        quib.refresh_from_db()
+        self.assertEqual(quib.hold, '')
+
+    def test_others_clear_a_late_loan_on_goods(self):
+        loan = self.on_berries(50)
+        self.wait(30 * DAY)
+        while self.other():
+            self.do(self.bob, 'pay_off', loan=loan, amount=1_000)
+        self.assertEqual(Loan.objects.get(pk=loan).status, 'paid')
+        self.assertGreater(self.has(self.ann, BERRY), 7_000 * SATS)
+
+    def test_a_town_can_lend_without_an_end(self):
+        self.land = self.open_land(loan_days=0)
+        self.ann = self.player()
+        self.on_quib()
+        self.wait(400 * DAY)
+        self.assertEqual((self.loan()['status'], self.loan()['due']), ('good', None))
+
+    def test_no_more_security_than_the_market_could_take(self):
+        self.give(self.ann, crystal=100_000)
+        self.refused('the market is too small', self.ann, 'borrow', amount=1, goods={CRYSTAL: 70_000})
+        self.do(self.ann, 'borrow', amount=1, goods={CRYSTAL: 60_000})
+        self.refused('the market is too small', self.ann, 'borrow', amount=1, goods={CRYSTAL: 10_000})
+
     # ---------- Earning ----------
 
     def earn(self, settler, coins):
@@ -576,7 +613,7 @@ class LodgeTests(TownCase):
         with take_turn(self.land) as turn:
             for number in range(300):
                 quib = Resident.objects.create(land=self.land, settler=self.ann, status=Resident.HERE, hold='pledged')
-                loan = Loan.objects.create(land=self.land, settler=self.ann, resident=quib, worth=100 * SATS)
+                loan = Loan.objects.create(land=self.land, settler=self.ann, resident=quib, worth=100 * SATS, began=turn.now)
                 loan.settler = self.ann
                 Books(turn).lend(loan, 40 * SATS)
                 loan.save()

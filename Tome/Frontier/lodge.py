@@ -4,6 +4,10 @@ A loan is good while the debt is at most limit_percent of what its security coun
     goods   Anyone may pay a part of the debt and gets goods for it, worth a little more than they paid (pay_off).
     a quib  It is for sale at once and gets no new jobs. Anybody can buy it without asking its owner, and its price falls until
             somebody does (buy_quib). Before that, is_close tells the owner that it could happen soon.
+A loan is also in trouble when it is older than loan_days, until all of it is paid: a debt is there to be paid back. Two prices count
+for goods (watch.py): a careful one for new loans, and a patient one for loans that are open. Goods can only be security up to a part of
+what lies in their stall, because more could not be sold for that price.
+
 Paying enough back at any moment before somebody bought it undoes all of that. When a loan has no security left, what is still
 owed is a loss for the savings.
 
@@ -16,8 +20,10 @@ part of.
 """
 from fractions import Fraction
 
-from . import build, residents, watch, work
-from .clock import HOUR
+from django.db.models import Sum
+
+from . import build, market, residents, watch, work
+from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
 from .options import COIN as COIN_OPTION
@@ -44,6 +50,10 @@ OPTIONS = (
     Option('limit_percent', 'Loans', 'A loan is in trouble when more than this part of the security is owed', PERCENT, 75, 2, 95),
     Option('repay_first', 'Loans', 'How much of what a borrower earns goes to their loans first', PERCENT, 100, 0, 100,
            help='Wages, rewards, bonuses, treasure, and what they get for goods and quibs that they sell.'),
+    Option('loan_days', 'Loans', 'Days until a loan has to be paid back', WHOLE, 30, 0, 3650,
+           help='After that it is in trouble until it is paid. 0 for never.'),
+    Option('pledge_percent', 'Loans', 'How much of a good can be security in all, compared with what lies in its stall', PERCENT, 50, 1, 100,
+           help='What is behind loans has to be sold when they are not paid, and a small market can\'t take a lot.'),
     Option('sale_hours', 'Loans', 'Hours in which the price of a quib falls to what is owed', WHOLE, 24, 1, 720),
     Option('least_loan', 'Loans', 'Smallest loan', COIN_OPTION, 1, 0, 1_000_000),
     Option('small_loan', 'Loans', 'Others can pay off all of a loan up to this size at once', COIN_OPTION, 20, 0, 1_000_000,
@@ -150,7 +160,29 @@ def _worth(turn, resident):
 
 
 def _prices(turn):
+    """For loans that are open."""
+    return {good: watch.held_price(turn.land, good) for good in GOODS}
+
+
+def _new_prices(turn):
+    """For borrowing, and for taking security back."""
     return {good: watch.safe_price(turn.land, good) for good in GOODS}
+
+
+def _check_market(turn, goods, held=()):
+    """Refuse more security than the market could take. goods: what would be added. held: goods that are already security here."""
+    for good in {*held, *(good for good, sats in goods.items() if sats)}:
+        most = market.in_stall(turn.land, good) * turn.rules['pledge_percent'] // 100
+        pledged = Account.objects.filter(land=turn.land, unit=good, owner__startswith='pledge:').aggregate(sum=Sum('sats'))['sum'] or 0
+        left = most - pledged
+        if goods.get(good, 0) > left:
+            name = turn.land.wares[good].name
+            raise TownError(f'The lodge can take only {plain(max(0, left))} more {name} as security right now, because the market is too small for more.')
+
+
+def _is_late(turn, loan):
+    days = turn.rules['loan_days']
+    return bool(days) and turn.now >= loan.began + days * DAY
 
 
 def _value(goods, prices):
@@ -179,6 +211,8 @@ def _pledged(turn, loans):
 
 def _in_trouble(turn, books, loan, goods, prices):
     """None when nobody can tell, because a good has no price."""
+    if _is_late(turn, loan):
+        return True
     security = _security(loan, goods, prices)
     return None if security is None else is_over(books.owed(loan), security, turn.rules['limit_percent'])
 
@@ -296,10 +330,11 @@ def tick(turn):
 
 def _asked_for(turn, data):
     resident, goods = _read_quib(turn, data), _read_goods(data)
-    prices = _prices(turn)
+    prices = _new_prices(turn)
     for good, sats in goods.items():
         if sats and prices[good] is None:
             raise TownError(f'{turn.land.wares[good].name} has no price right now, so the lodge can\'t lend on it. Try again later.')
+    _check_market(turn, goods)
     return resident, goods, prices, _worth(turn, resident) + _value(goods, prices)
 
 
@@ -368,7 +403,7 @@ def add_security(turn, data):
 
 def take_security(turn, data):
     """goods: what to take back. resident: true, or its id, for the quib."""
-    loan, goods, books, prices = _loan(turn, data, settler=turn.settler), _read_goods(data), Books(turn), _prices(turn)
+    loan, goods, books, prices = _loan(turn, data, settler=turn.settler), _read_goods(data), Books(turn), _new_prices(turn)
     quib = data.get('resident')
     if quib not in (None, False) and not (loan.resident_id and (quib is True or _whole(quib) == loan.resident_id)):
         raise TownError('That quib is not in this loan.')
@@ -383,6 +418,8 @@ def take_security(turn, data):
     debt, security = books.owed(loan), left + (0 if quib else loan.worth)
     if is_over(debt, security, turn.rules['borrow_percent']):
         raise TownError(f'You owe {plain(debt)}. What stays here would only be enough for {plain(most_to_borrow(security, turn.rules["borrow_percent"]))}.')
+    if quib and debt:
+        _check_market(turn, {}, [good for good, sats in has.items() if sats])
     for good, sats in goods.items():
         turn.move(loan.owner, turn.me, good, sats)
     # Where so little is owed, a quib that was for sale is let go first.
@@ -488,11 +525,11 @@ def _outlook(turn, debt, security, goods, prices, a_year):
     }
 
 
-def _show_loan(turn, books, loan, goods, prices):
+def _show_loan(turn, books, loan, goods, prices, new_prices):
     debt, security, rules = books.owed(loan), _security(loan, goods, prices), turn.rules
-    is_known = security is not None
+    is_known, is_late = security is not None, _is_late(turn, loan)
     if loan.status == Loan.OPEN:
-        status = 'trouble' if is_known and is_over(debt, security, rules['limit_percent']) else 'good'
+        status = 'trouble' if is_late or is_known and is_over(debt, security, rules['limit_percent']) else 'good'
     else:
         status = loan.status
     shown = {
@@ -501,16 +538,21 @@ def _show_loan(turn, books, loan, goods, prices):
         'security_worth': plain(security) if is_known else None, 'quib_worth': plain(loan.worth),
         'used_percent': _used(debt, security) if is_known else None,
         'borrow_percent': rules['borrow_percent'], 'limit_percent': rules['limit_percent'],
-        'goods': {good: plain(sats) for good, sats in goods.items()}, 'resident': loan.resident_id,
+        'goods': {good: plain(sats) for good, sats in goods.items()}, 'resident': loan.resident_id, 'is_late': is_late,
+        # Seconds until all of it has to be paid.
+        'due': max(0, loan.began + rules['loan_days'] * DAY - turn.now) if rules['loan_days'] else None,
     }
     if is_known:
         shown.update(_outlook(turn, debt, security, goods, prices, books.rate()))
         over = debt - security * rules['limit_percent'] // 100
         # What has to be paid until the loan is out of trouble, and what of the security is more than it takes.
-        shown['to_be_good'] = plain(max(0, over))
-        spare = security - up(debt * 100, rules['borrow_percent'])
-        shown['can_take'] = {good: plain(spare_goods(sats, spare, prices[good])) for good, sats in goods.items()}
-        shown['is_close'] = status == 'good' and (shown['used_percent'] >= rules['limit_percent'] * CLOSE / 100 or shown['days'] is not None and shown['days'] < CLOSE_DAYS)
+        shown['to_be_good'] = plain(debt if is_late else max(0, over))
+        counts = _security(loan, goods, new_prices)
+        spare = 0 if counts is None else counts - up(debt * 100, rules['borrow_percent'])
+        shown['can_take'] = {good: plain(spare_goods(sats, spare, new_prices[good])) for good, sats in goods.items()}
+        shown['is_close'] = status == 'good' and (
+            shown['used_percent'] >= rules['limit_percent'] * CLOSE / 100 or shown['days'] is not None and shown['days'] < CLOSE_DAYS
+            or shown['due'] is not None and shown['due'] < CLOSE_DAYS * DAY)
         shown['can_take_quib'] = bool(loan.resident_id) and spare >= loan.worth
     if loan.status == Loan.SALE:
         shown.update(_show_sale(turn, books, loan))
@@ -541,8 +583,8 @@ def _show_other(turn, books, loan, goods, prices):
         'id': loan.pk, 'status': 'trouble' if loan.status == Loan.OPEN else loan.status, 'left': _left(turn, loan), 'lasts': _lasts(turn, loan),
         'owed': plain(debt), 'goods': {good: plain(sats) for good, sats in goods.items()}, 'can_pay_off': False, 'resident': None,
     }
-    if trouble and goods:
-        value = _value(goods, prices)
+    value = _value(goods, prices)
+    if trouble and goods and value:
         most = max(1, most_to_pay(debt, value, _sats(turn, 'small_loan')))
         gets = {good: sats for good, sats in goods_for(most, goods, value).items() if sats}
         if gets:
@@ -558,18 +600,19 @@ def _show_other(turn, books, loan, goods, prices):
 
 
 def state(turn):
-    books, prices, rules, me = Books(turn), _prices(turn), turn.rules, turn.settler and turn.settler.pk
+    books, prices, new_prices, rules, me = Books(turn), _prices(turn), _new_prices(turn), turn.rules, turn.settler and turn.settler.pk
     loans = list(Loan.objects.filter(land=turn.land, status__in=Loan.RUNNING).select_related('resident__quib'))
     pledged = _pledged(turn, loans)
     others = (_show_other(turn, books, loan, pledged[loan.pk], prices) for loan in loans if loan.settler_id != me)
     first = {Loan.SALE: 0, 'trouble': 1}
     return {
         'borrow_percent': rules['borrow_percent'], 'limit_percent': rules['limit_percent'], 'goods_percent': GOODS_PERCENT,
-        'sale_percent': SALE_PERCENT, 'repay_first': rules['repay_first'], 'sale_hours': rules['sale_hours'],
+        'sale_percent': SALE_PERCENT, 'repay_first': rules['repay_first'], 'loan_days': rules['loan_days'], 'sale_hours': rules['sale_hours'],
         'least_loan': plain(_sats(turn, 'least_loan')), 'small_loan': plain(_sats(turn, 'small_loan')), 'most_loans': MOST_LOANS,
         'idle': plain(books.idle), 'rate': percent_text(books.rate()),
-        'prices': {good: None if price is None else plain(int(price * SATS)) for good, price in prices.items()},
-        'loans': [_show_loan(turn, books, loan, pledged[loan.pk], prices) for loan in loans if loan.settler_id == me],
+        'prices': {good: None if price is None else plain(int(price * SATS)) for good, price in new_prices.items()},
+        'held_prices': {good: None if price is None else plain(int(price * SATS)) for good, price in prices.items()},
+        'loans': [_show_loan(turn, books, loan, pledged[loan.pk], prices, new_prices) for loan in loans if loan.settler_id == me],
         'others': sorted((one for one in others if one), key=lambda one: first[one['status']])[:MOST_SHOWN],
         # The quibs that can be security, and what each counts for.
         'can_pledge': [] if turn.settler is None else [

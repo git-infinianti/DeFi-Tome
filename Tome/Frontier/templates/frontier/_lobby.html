@@ -1,6 +1,7 @@
 {% load static %}
-{# The open towns, for the arcade lobby. Needs css/frontier.css. #}
-{% if towns or can_manage %}
+{% load site_tags lucky_tags %}
+{# The open towns here and on other copies, for the arcade lobby. Needs css/frontier.css. #}
+{% if towns or can_manage or elsewhere %}
 <section class="panel town-lobby" id="frontier-games" aria-label="Quib Frontier">
     {% for land in towns %}
     <article>
@@ -17,8 +18,18 @@
     </article>
     {% empty %}
     <h2>Quib Frontier</h2>
-    <p>No town is open yet. Only admins see this.</p>
+    <p>Run a small trading town with your grown quibs. No town is open on this site yet.</p>
     {% endfor %}
     {% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'frontier_create' %}">Open a town</a><a class="btn" href="{% url 'frontier_manage' %}">Manage towns</a></div>{% endif %}
+    {% if elsewhere %}
+    <div class="town-elsewhere lucky" id="towns-elsewhere">
+        <h3>Towns on other sites</h3>
+        <p>These are open on other copies of DeFi Tome. Each town runs on the site that opened it, and you play with your wallet from here.</p>
+        <ul class="money-list">{% for one in elsewhere %}<li>
+            <div><strong>{{ one.title }}</strong><small>Wages and prices in {{ one.coin_name }}. {% if one.takes_guests %}At {{ one.url|place }}.{% else %}It can't take players from here right now.{% endif %}</small></div>
+            {% if one.takes_guests %}<a class="btn btn-primary" href="{% url 'game_elsewhere' one.site one.kind one.number %}" aria-label="Go to town: {{ one.title }}">Go to town</a>{% endif %}
+        </li>{% endfor %}</ul>
+    </div>
+    {% endif %}
 </section>
 {% endif %}

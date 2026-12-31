@@ -65,12 +65,18 @@ def lock(land):
     return Land.objects.select_related('pot').get(pk=land.pk)
 
 
+def _now(land):
+    """Never before the last thing that happened: a command's clock can be a minute behind the one of the site, and statements need the order."""
+    last = Event.objects.filter(land=land).order_by('-id').values_list('at', flat=True).first()
+    return max(clock.now(land), last or 0)
+
+
 @contextmanager
 def take_turn(land, settler=None, now=None):
     """settler: whose turn it is, or None for what time does. now: only for tests and for ticks that catch up."""
     with transaction.atomic():
         land = lock(land)
-        turn = Turn(land, settler and Settler.objects.select_related('user').get(pk=settler.pk), clock.now(land) if now is None else now)
+        turn = Turn(land, settler and Settler.objects.select_related('user').get(pk=settler.pk), _now(land) if now is None else now)
         yield turn
         turn.finish()
 

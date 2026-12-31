@@ -122,8 +122,8 @@ Nothing can force the owner of another site to pay out, and the pages say so. Co
 
 ### Quibloom and Hold'em
 
-These have a **Play** button in the arcade of the other copies too. It works the same way, with one difference: Quibloom moves real
-coins and assets at each step, so a guest needs a wallet there. They get a **guest wallet**, whose keys the site of the game holds.
+These, and the towns of Quib Frontier, have a **Play** or **Go to town** button in the arcade of the other copies too. It works the same way, with one difference: Quibloom moves real
+coins and assets at each step, and a town at its wharf, so a guest needs a wallet there. They get a **guest wallet**, whose keys the site of the game holds.
 
 1. The player's own site signs a pass for that site and puts a secret in it, the **ticket**. The other site signs them in as a guest and
    makes the guest wallet. A guest has no password, so they confirm each payment there with a button instead.

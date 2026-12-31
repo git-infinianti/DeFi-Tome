@@ -9,6 +9,14 @@ register = template.Library()
 
 
 @register.simple_tag
+def towns_elsewhere():
+    """The open towns of other copies of DeFi Tome."""
+    from Casino import shared_games
+    from Casino.models import SharedGame
+    return list(shared_games.open_elsewhere().filter(kind=SharedGame.FRONTIER)[:shared_games.SHOWN])
+
+
+@register.simple_tag
 def open_towns():
     """The towns that people can play in now."""
     lands = list(Land.objects.here().filter(status=Land.STATUS_OPEN).prefetch_related('ware_set'))
@@ -33,5 +41,5 @@ def roughly(value):
 
 @register.inclusion_tag('frontier/_lobby.html')
 def frontier_lobby(towns, can_manage=False):
-    """The open towns, for the arcade lobby."""
-    return {'towns': towns, 'can_manage': can_manage}
+    """The open towns here and on other copies, for the arcade lobby."""
+    return {'towns': towns, 'can_manage': can_manage, 'elsewhere': towns_elsewhere()}

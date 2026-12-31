@@ -23,8 +23,8 @@ ATTRIBUTES = frozenset(
 )
 ADDRESSES = frozenset(('href', 'src', 'action'))
 INPUTS = frozenset(('hidden', 'text', 'number', 'range', 'checkbox', 'radio', 'submit'))
-SCRIPT = re.compile(r'/static/js/((?:lucky|poker|quibloom|dec|asset)[a-z-]{0,40}\.js)(?:\?.*)?')
-STYLE = re.compile(r'(?:lucky|poker|quibloom|dec|casino|arcade)[a-z-]{0,40}\.css')
+SCRIPT = re.compile(r'/static/js/((?:lucky|poker|quibloom|frontier|dec|asset)[a-z-]{0,40}\.js)(?:\?.*)?')
+STYLE = re.compile(r'(?:lucky|poker|quibloom|frontier|dec|casino|arcade)[a-z-]{0,40}\.css')
 PICTURE = re.compile(r'/static/[A-Za-z0-9_/-]{1,150}\.(?:png|svg|webp)(?:\?[A-Za-z0-9=._-]{0,40})?')
 # Where a page of the games leads. The rest of that copy is not for people from here.
 GAMES = re.compile(r'/arcade/(?!over/|elsewhere/)[^\s\\]*')

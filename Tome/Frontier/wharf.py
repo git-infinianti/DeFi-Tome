@@ -10,6 +10,7 @@ from decimal import ROUND_UP, Decimal
 from django.db.models import Q
 from django.utils import timezone
 
+from Lucky.guests import require_here
 from Media.asset_metadata import store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import perform, undo_for
@@ -36,7 +37,11 @@ QUIB_RESERVE = quibs.BURN_RESERVE
 # ---------- Who pays, and who gets it ----------
 
 def _payer(user, coin=None, amount=0):
-    """The wallet that pays the network fee, after a look at whether it has enough of a coin and any EVR."""
+    """The wallet that pays the network fee, after a look at whether it has enough of a coin and any EVR.
+
+    That of a guest from another copy is the one that this site keeps for them (Lucky/guest_wallet.py).
+    """
+    require_here(user)
     if coin:
         held = quibloom._spendable(user_addresses(user), coin)
         if held < amount:
@@ -47,7 +52,8 @@ def _payer(user, coin=None, amount=0):
 
 
 def _to_address(user):
-    """Where what leaves the town goes."""
+    """Where what leaves the town goes. From a guest wallet it can only go on to the guest's own address."""
+    require_here(user)
     return user_party(user).change
 
 

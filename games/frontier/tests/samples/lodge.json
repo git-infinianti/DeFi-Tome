@@ -1,11 +1,12 @@
-{"borrow_percent": 50, "limit_percent": 75, "goods_percent": 105, "sale_percent": 5, "repay_first": 100, "sale_hours": 24, "least_loan": "1", "small_loan": "20", "most_loans": 12,
+{"borrow_percent": 50, "limit_percent": 75, "goods_percent": 105, "sale_percent": 5, "repay_first": 100, "loan_days": 30, "sale_hours": 24, "least_loan": "1", "small_loan": "20", "most_loans": 12,
  "idle": "78105.2", "rate": "9.95", "prices": {"berry": "0.0194", "timber": "0.0512", "crystal": "0.2431"},
+ "held_prices": {"berry": "0.0194", "timber": "0.0512", "crystal": "0.2431"},
  "loans": [
   {"id": 11, "status": "good", "left": null, "lasts": null, "owed": "61.20418825", "borrowed": "60", "interest": "1.20418825", "security_worth": "148.62", "quib_worth": "100",
-   "used_percent": 41.2, "borrow_percent": 50, "limit_percent": 75, "goods": {"crystal": "200"}, "resident": 3, "is_close": false,
+   "used_percent": 41.2, "borrow_percent": 50, "limit_percent": 75, "goods": {"crystal": "200"}, "resident": 3, "is_close": false, "is_late": false, "due": 1900000,
    "per_day": "0.01668442", "falls_below": {}, "days": 3004, "trouble_at": "111.465", "to_be_good": "0", "can_take": {"crystal": "107.77"}, "can_take_quib": false},
   {"id": 14, "status": "trouble", "left": null, "lasts": null, "owed": "152.88120412", "borrowed": "150", "interest": "2.88120412", "security_worth": "194", "quib_worth": "0",
-   "used_percent": 78.9, "borrow_percent": 50, "limit_percent": 75, "goods": {"berry": "10000"}, "resident": null, "is_close": false,
+   "used_percent": 78.9, "borrow_percent": 50, "limit_percent": 75, "goods": {"berry": "10000"}, "resident": null, "is_close": false, "is_late": false, "due": 1900000,
    "per_day": "0.04167584", "falls_below": {"berry": "0.02038417"}, "days": 0, "trouble_at": "145.5", "to_be_good": "7.38120412", "can_take": {"berry": "0"}, "can_take_quib": false}
  ],
  "others": [

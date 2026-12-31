@@ -23,8 +23,11 @@ class Stall(models.Model):
     bonus_left = models.BigIntegerField(default=0)
     bonus_at = models.BigIntegerField(default=0)
     bonus_ends = models.BigIntegerField(default=0)
-    # [[since when, price times market.SCALE], ...] of the last hour. Each price stood until the next one.
+    # [[since when, price times market.SCALE], ...] of the last day. Each price stood until the next one.
     samples = models.JSONField(default=list)
+    # A price that follows slowly, times market.SCALE, up to the moment slow_at. See market._slow.
+    slow = WholeField()
+    slow_at = models.BigIntegerField(default=0)
     # The price at the last market.POINTS half hours, oldest first, for the chart. The next one is due at next_point.
     history = models.JSONField(default=list)
     next_point = models.BigIntegerField(db_index=True)

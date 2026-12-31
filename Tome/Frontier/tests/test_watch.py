@@ -4,7 +4,7 @@ from fractions import Fraction
 from unittest.mock import patch
 
 from Frontier import watch
-from Frontier.models import COIN, GOODS, Event, Report, Resident, ScoutRound, Settler
+from Frontier.models import BERRY, COIN, GOODS, Event, Report, Resident, ScoutRound, Settler
 from Frontier.testing import SATS, TownCase
 from Frontier.turn import TownError, take_turn
 
@@ -285,7 +285,7 @@ class ScoutTests(WatchCase):
 
     def test_a_player_has_a_limit(self):
         """However many strong quibs, a quarter of what a round pays."""
-        self.time -= self.time % ROUND
+        self.time += -self.time % ROUND
         chest, ann = self.has('chest'), self.player(coin=100)
         for _ in range(20):
             self.do(ann, 'scout', resident=self.quib(ann, power=100_000).pk, prices=FAIR)
@@ -295,7 +295,7 @@ class ScoutTests(WatchCase):
         self.assertTrue(chest // 4000 - 20 <= won <= chest // 4000, won)
 
     def test_leaving_late_earns_less(self):
-        self.time -= self.time % ROUND
+        self.time += -self.time % ROUND
         early = self.scouts(1, 1)
         self.wait(ROUND - 60)
         late = self.scouts(1)

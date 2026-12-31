@@ -180,12 +180,6 @@ class MarketTests(TownCase):
         self.wait(1800)
         self.assertAlmostEqual(float(market.average(self.land, BERRY)), float(high), 9)
 
-    def test_samples_stay_few(self):
-        for _ in range(30):
-            self.wait(600)
-            self.buy(self.ann, 1)
-        self.assertLessEqual(len(self.stall().samples), 7)
-
     def test_the_chart(self):
         self.wait(market.POINT_EVERY - 1)
         self.assertEqual(len(self.stall().history), 1)

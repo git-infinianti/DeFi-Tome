@@ -4,12 +4,13 @@
 {% block head %}<link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
 {% block content %}
 <div class="container town">
+    {% include "quibloom/_guest.html" %}
     <div class="town-game-head">
         {# For screen readers: the game shows its name itself. #}
         <h1>{{ land.title }}</h1>
         <a href="{% url 'dec_poker_lobby' %}">← Arcade</a>
         <nav aria-label="Town">
-            {% if user.is_authenticated %}<a href="{% url 'frontier_wharf' land.pk %}">Wharf</a>{% endif %}
+            {% if user.is_authenticated %}<a href="{% url 'frontier_wharf' land.pk %}">Wharf</a> <a href="{% url 'frontier_caravan' land.pk %}">Caravans</a>{% endif %}
             <a href="{% url 'frontier_how' land.pk %}">How it works</a>
             <a href="{% url 'frontier_frame' land.pk %}">Full screen</a>
             {% if can_manage %}<a href="{% url 'frontier_manage_land' land.pk %}">Manage</a>{% endif %}

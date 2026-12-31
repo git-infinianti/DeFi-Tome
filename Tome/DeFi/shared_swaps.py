@@ -296,6 +296,7 @@ def exchange():
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_markets.TOPIC], 'limit': 200, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [elsewhere.TOPIC], 'limit': 100, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_games.TOPIC], 'limit': 100, **period})
+        filters.append({'kinds': [KIND_SWAP], '#t': [shared_games.TOWN_TOPIC], 'limit': 100, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [practice.TOPIC], 'limit': 200, **period})
         # These are long, so each one is fetched once. Without an answer, the next round asks for the same time again.
         trades_until = period['until'] - 600
@@ -318,7 +319,7 @@ def exchange():
         shared = [event for event in result.events if event['kind'] == KIND_SWAP]
         is_market = {event['id'] for event in shared if ['t', shared_markets.TOPIC] in event['tags']}
         is_casino = {event['id'] for event in shared if ['t', elsewhere.TOPIC] in event['tags']}
-        is_game = {event['id'] for event in shared if ['t', shared_games.TOPIC] in event['tags']}
+        is_game = {event['id'] for event in shared if ['t', shared_games.TOPIC] in event['tags'] or ['t', shared_games.TOWN_TOPIC] in event['tags']}
         is_trades = {event['id'] for event in shared if ['t', shared_markets.TRADES_TOPIC] in event['tags']}
         is_pools = {event['id'] for event in shared if ['t', practice.TOPIC] in event['tags']}
         others = is_market | is_casino | is_game | is_trades | is_pools

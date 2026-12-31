@@ -211,11 +211,13 @@ def _middle(reports, good):
     return int(median(Fraction(median(map(Fraction, prices))) for prices in said.values()))
 
 
-def _judge(report, middle, goods):
-    """The worst of its prices decides."""
+def _judge(report, middle, goods, average):
+    """The worst of its prices decides. Nobody loses a bond for a report that is near the market, whatever the others said."""
     if not goods:
         return Report.VOID
     off = max(Fraction(abs(report.prices[good] - middle[good]) * 100, middle[good]) for good in goods)
+    if off > FAR and all(abs(Fraction(report.prices[good], SATS) - average[good]) * 100 <= FAR * average[good] for good in goods):
+        return Report.FAIR
     return Report.CLOSE if off <= CLOSE else Report.WRONG if off > FAR else Report.FAIR
 
 
@@ -231,7 +233,7 @@ def _end_round(turn, found):
                  if average[good] and abs(Fraction(sats, SATS) - average[good]) * 100 <= REACH * average[good]]
     pot = turn.balance('chest') * Fraction(turn.rules['scout_percent']) // 100
     for report in reports:
-        report.result = _judge(report, found.middle, goods)
+        report.result = _judge(report, found.middle, goods, average)
         report.back_sats = report.bond_sats // 2 if report.result == Report.WRONG else report.bond_sats
     good_ones = [report for report in reports if report.result == Report.CLOSE]
     lost = sum(report.bond_sats - report.back_sats for report in reports)
@@ -281,8 +283,19 @@ def _safe(average, scouted, good):
 
 
 def safe_price(land, good):
-    """The price that loans go by, in coins as a Fraction. None while there is none, and then nothing can be borrowed or sold."""
-    return _safe(market.average(land, good), _scouted(land, clock.now(land)), good)
+    """What one of a good counts for when somebody borrows on it, in coins as a Fraction. None while there is no price. It is the lowest
+    of the hour's average, what scouts said, and a price that rises only slowly."""
+    now = clock.now(land)
+    safe = _safe(market.average(land, good, now), _scouted(land, now), good)
+    return safe and min(safe, market.slow_price(land, good, now))
+
+
+def held_price(land, good):
+    """What it counts for in a loan that is already open. It has to be low for a day and also now before anybody loses something, and
+    scouts have no part in it. So a rival can't push a good loan into trouble within an hour."""
+    now = clock.now(land)
+    prices = [market.average(land, good, now), market.average(land, good, now, clock.DAY)]
+    return max(prices) if all(prices) else None
 
 
 # ---------- What time does, and what the screen shows ----------

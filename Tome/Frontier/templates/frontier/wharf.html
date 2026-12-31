@@ -10,9 +10,10 @@
             <h1>Wharf</h1>
             <p class="lead">Here you move coins, goods and quibs between your wallet and the town. In your wallet they are yours alone. In town you can use them.</p>
         </div>
-        <div class="page-actions"><a class="btn" href="{% url 'frontier_how' land.pk %}">How this town works</a>{% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}">Manage</a>{% endif %}</div>
+        <div class="page-actions"><a class="btn" href="{% url 'frontier_caravan' land.pk %}">Send a caravan</a><a class="btn" href="{% url 'frontier_how' land.pk %}">How this town works</a>{% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}">Manage</a>{% endif %}</div>
     </div>
 
+    {% include "quibloom/_guest.html" %}
     {% if problem %}<p class="town-note is-warning" role="alert">{{ problem }} What you have in town is safe. Your wallet and the network fees can't be shown right now.</p>{% endif %}
     {% if not is_open %}<p class="town-note is-warning">This town is paused, so nothing can move in right now. You can still move everything out.</p>{% endif %}
     {% if fees and fees.wallet_evr < fees.take %}<p class="town-note is-warning">Each move costs a small network fee in {% evr %}, about {{ fees.take|amount }}, and you have {{ fees.wallet_evr|amount }} in your wallet. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}

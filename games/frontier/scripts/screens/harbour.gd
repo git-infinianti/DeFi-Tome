@@ -33,6 +33,7 @@ func draw_state() -> void:
 		row.add_child(UiTheme.wide_button("How it works", "Quiet", _explain))
 		row.add_child(UiTheme.wide_button("Send out a ship", "Button" if harbour.gathering.size() else "Primary", _open))
 		_cards.add_child(row)
+		_cards.add_child(UiTheme.wide_button("Send a caravan to other towns", "Quiet", func() -> void: Town.site.go("caravan")))
 	_heading("Waiting for a crew", harbour.gathering.size())
 	for ship: Dictionary in harbour.gathering:
 		_cards.add_child(HarbourCards.waiting(ship, _join.bind(int(ship.id)), _leave.bind(ship)))

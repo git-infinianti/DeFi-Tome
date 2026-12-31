@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, manage, views
+from . import api, caravans, manage, views
 
 urlpatterns = [
     path('manage/', manage.manage, name='frontier_manage'),
@@ -18,6 +18,9 @@ urlpatterns = [
     path('<int:land_id>/wharf/take/', views.take, name='frontier_take'),
     path('<int:land_id>/wharf/quib-in/', views.settle, name='frontier_settle'),
     path('<int:land_id>/wharf/quib-out/', views.leave, name='frontier_leave'),
+    path('<int:land_id>/caravan/', caravans.page, name='frontier_caravan'),
+    path('<int:land_id>/caravan/load/', caravans.load, name='frontier_caravan_load'),
+    path('<int:land_id>/caravan/offer/', caravans.offer, name='frontier_caravan_offer'),
     path('<int:land_id>/api/state/', api.state, name='frontier_state'),
     path('<int:land_id>/api/act/', api.act, name='frontier_act'),
     path('statement/<int:shipment_id>/', views.statement, name='frontier_statement'),

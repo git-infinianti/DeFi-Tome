@@ -1,7 +1,7 @@
 """Guests from another copy of DeFi Tome in every game of this arcade, on the site that runs the games.
 
 Lucky/guests.py lets people into a casino, which keeps books of what they have. Quibloom moves real coins and one-of-a-kind
-assets for each step, so it needs a wallet. A guest gets one here: this site holds its keys, as a casino holds chips. They
+assets for each step, and a town takes them in and out at its wharf, so both need a wallet. A guest gets one here: this site holds its keys, as a casino holds chips. They
 fill it from their own wallet, on their own site, and everything in it can only be spent in the games or go home to their address.
 
 Their own site has to know that a request for coins comes from the site that the player went to. It puts a secret, the
@@ -23,6 +23,7 @@ from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
 from Casino.models import SharedGame
+from Frontier.models import Land, Ware
 from Listings.dec_service import _ensure_external_address, _ensure_wallet
 from Poker.models import PokerTable
 from Practice.actions import perform
@@ -70,6 +71,10 @@ def _place(game):
         found = PokerTable.objects.filter(pk=number, network_mode=get_current_network_mode(), house__isnull=False).select_related('house').first()
         if found:
             return found.name, f'{reverse("lucky", args=[found.house_id])}?at=table-{found.pk}'
+    elif kind == SharedGame.FRONTIER:
+        found = Land.objects.here().filter(pk=number, status__in=(Land.STATUS_OPEN, Land.STATUS_PAUSED)).first()
+        if found:
+            return found.title, reverse('frontier', args=[found.pk])
     elif kind != KIND_WALLET:
         raise letters.LetterError('This link does not say which game it is for.')
     return 'Your guest wallet', reverse('arcade_guest_wallet')
@@ -166,6 +171,7 @@ def _wanted_here(names):
     """Those of the assets in somebody's own wallet that are of use in the games here."""
     network = get_current_network_mode()
     coins = set(Garden.objects.filter(network_mode=network, status=Garden.STATUS_OPEN).exclude(coin=EVR).values_list('coin', flat=True))
+    coins |= set(Ware.objects.filter(land__network_mode=network, land__status=Land.STATUS_OPEN).values_list('asset', flat=True))
     return coins | set(Quib.objects.filter(garden__network_mode=network, status=Quib.STATUS_OUT, asset__in=names).values_list('asset', flat=True))
 
 
