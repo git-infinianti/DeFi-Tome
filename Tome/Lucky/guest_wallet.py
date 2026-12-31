@@ -14,7 +14,6 @@ from functools import wraps
 from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -112,8 +111,7 @@ def come_in(request):
         guest = guests._account(content)
     except letters.LetterError as exc:
         return _refused(request, exc)
-    login(request, guest.user, backend='django.contrib.auth.backends.ModelBackend')
-    request.session[guests.SESSION_KEY] = url
+    guests.sign_in(request, guest, url)
     request.session[guests.TICKET_KEY] = content['ticket']
     ensure_wallet(guest)
     return redirect(url)

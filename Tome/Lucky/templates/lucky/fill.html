@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags quibloom_tags %}
+{% load static site_tags quibloom_tags lucky_tags %}
 {% block title %}Fill your guest wallet{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
 {% block content %}
@@ -11,7 +11,7 @@
     <section class="lucky-card is-gold">
         <h2>Send {{ words|shorten }}</h2>
         <dl class="lucky-facts">
-            <div><dt>To</dt><dd>Your guest wallet at {{ url }}, for {{ title }}</dd></div>
+            <div><dt>To</dt><dd>Your guest wallet at {{ url|place }}, for {{ title }}</dd></div>
             {% if fee %}<div><dt>Network fee, on top</dt><dd>about {{ fee|amount }} {% evr %}</dd></div>
             <div><dt>In your wallet</dt><dd>{{ evr|amount }} {% evr %}</dd></div>{% endif %}
         </dl>

@@ -58,7 +58,7 @@ class SharedGameTests(TestCase):
         page = self.client.get(reverse('dec_poker_lobby'))
         self.assertContains(page, 'Games on other sites')
         self.assertContains(page, 'Moss Garden')
-        self.assertContains(page, 'That site has no public address', count=2)
+        self.assertContains(page, 'That site has no web address', count=2)
         self.assertContains(page, 'href="https://there.example/arcade/"', count=1)
         self.assertContains(page, '&lt;b&gt;Fern&lt;/b&gt;')
 

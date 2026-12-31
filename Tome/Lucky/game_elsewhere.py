@@ -66,7 +66,7 @@ def _go_page(request, url, title, target, **more):
         except PracticeError as exc:
             problem = str(exc)
     return render(request, 'lucky/game_elsewhere.html', {
-        'url': url, 'title': title, 'pass': pass_, 'problem': problem, 'sent': _sent(request.user).filter(details__url=url)[:10], **more,
+        'url': url, 'door': letters.door(url), 'title': title, 'pass': pass_, 'problem': problem, 'sent': _sent(request.user).filter(details__url=url)[:10], **more,
     })
 
 
@@ -140,11 +140,11 @@ def _filling(request):
         content, url, _title = _read(request)
     except (letters.LetterError, PracticeError) as exc:
         return str(exc)
-    return f'{_words(content)} from your wallet to your guest wallet at {url}, plus a small network fee.'
+    return f'{_words(content)} from your wallet to your guest wallet at {letters.place_name(url)}, plus a small network fee.'
 
 
 def _return_to(url, action):
-    return f'{url}/arcade/guest/filled/?{urlencode({"txid": action.txid})}'
+    return f'{letters.door(url)}/arcade/guest/filled/?{urlencode({"txid": action.txid})}'
 
 
 @login_required
@@ -186,6 +186,6 @@ def _send(user, content, url, title):
         if _sent(user).filter(details__token=content['token']).exclude(pk=action.pk).exists():
             raise PracticeError('This was sent already.')
     return perform(
-        user, KIND, f'Sent {_words(content)} to your guest wallet at {url}', build,
+        user, KIND, f'Sent {_words(content)} to your guest wallet at {letters.place_name(url)}', build,
         details={'url': url, 'title': title, 'token': content['token'], 'to': content['to']}, record=record,
     )

@@ -1,0 +1,12 @@
+{% extends "site/base.html" %}
+{% load static lucky_tags %}
+{% block title %}No answer{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div><a class="back-link" href="{% url 'dec_poker_lobby' %}">← Arcade</a><h1>That didn't work</h1><p class="lead">You play at {{ site|place }}.</p></div></div>
+    <section class="lucky-card"><p>{{ words }}</p>
+        {% if was_sent %}<p>What you just did may have arrived all the same. Go back and look before you do it again.</p>{% endif %}
+        <div class="lucky-actions"><a class="btn btn-primary" href="{% if was_sent %}{% url 'dec_poker_lobby' %}{% else %}{{ request.get_full_path }}{% endif %}">{% if was_sent %}To the arcade{% else %}Try again{% endif %}</a></div></section>
+</div>
+{% endblock %}

@@ -9,3 +9,5 @@ class LuckyConfig(AppConfig):
     def ready(self):
         # Registers how to take back a payment that never happened.
         from . import bank  # noqa: F401
+        # Answers players of other copies who come over the relays.
+        from . import over  # noqa: F401

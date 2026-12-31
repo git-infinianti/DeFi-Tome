@@ -31,7 +31,110 @@ def run(world):
         other = SecondSite(world.node, relay, world.node.datadir / 'player-site')
         after.callback(other.stop)
         casino = play_there(world, other, relay)
-        return f'{casino}. Quibloom: {keep_a_quib_there(world, other, relay)}'
+        near = f'{casino}. Quibloom: {keep_a_quib_there(world, other, relay)}'
+    with using_network_mode(MODE):
+        return f'{near}. Without an address: {over_the_relay(world)}'
+
+
+class Through:
+    """The browser of a player who only opens their own site, which asks this one over the relay."""
+
+    def __init__(self, other, site):
+        self.other, self.door = other, f'/arcade/over/{site}'
+
+    def open(self, path, data=None, status=200):
+        code, to, text = self.other.ask('browse', path if path.startswith('/arcade/elsewhere/') else self.door + path, data)
+        check(code == status, f'{path} answered {code} and led to {to}: {text[:300]}')
+        return to if status == 302 else text
+
+    def go(self, path, data):
+        return self.open(path, data, 302).removeprefix(self.door)
+
+
+def over_the_relay(world):
+    """The same without an address: nobody can open this site, so all goes over the relay."""
+    import json
+    import re
+    import time
+
+    from django.conf import settings
+    from django.core.cache import cache
+
+    from Casino.limits import confirm_adult
+    from DeFi import calls, shared_swaps
+    from lightning_scenarios.relay import Relay
+    from Lucky import bank, options
+    from Lucky.models import Guest
+    from Quibloom import coin, options as quib_options
+    from Quibloom.models import Quib
+
+    node, all_, relay = world.node, Casinos(world), Relay()
+    with ExitStack() as after, patch.object(settings, 'EVRLIGHT_RELAYS', [relay.url]), patch.object(settings, 'PUBLIC_SITE_URL', '', create=True):
+        after.callback(relay.server_close)
+        after.callback(relay.shutdown)
+        other = SecondSite(node, relay, node.datadir / 'far-player-site')
+        after.callback(other.stop)
+        world.send_evr(world.operator, SimpleNamespace(address=other.address), Decimal(100))
+        world.mine()
+        house = bank.create_house(
+            world.operator.user, title='Hidden', source='new', new_name='HIDCHIP', options={**options.to_json(options.defaults()), 'chip_price': '0.01'})
+        all_.block()
+        garden = coin.create_garden(
+            world.operator.user, title='Hidden Garden', coin_choice='new', new_name='HIDSPARK', options=quib_options.to_json(quib_options.defaults()))
+        world.confirm('quibloom_open')
+        coin.refresh_garden(garden)
+        cache.clear()
+        shared_swaps.exchange()
+        site = shared_swaps._site()
+        check(['Hidden', f'nostr:{site}', house.coin] in other.ask('casinos') and 'Hidden Garden' in other.ask('games'), 'the other site does not show the games')
+        after.enter_context(calls.answering())
+        time.sleep(1.1)  # questions from before that second are refused
+
+        # The casino: in, pay for chips at home, play a round, and take the chips home.
+        there, base = Through(other, site), f'/arcade/lucky/{house.pk}'
+        pass_ = other.ask('casino_pass')
+        check('Play here as a guest?' in there.open(f'{base}/guest/', {'pass': pass_}), 'the pass was refused')
+        check(there.go(f'{base}/guest/in/', {'pass': pass_}) == f'{base}/', 'the guest was not let in')
+        user = Guest.objects.get(address=other.address).user
+        confirm_adult(user)
+        player = SimpleNamespace(user=user, address=other.address)
+        bill = there.go(f'{base}/cashier/buy/', {'amount': '1000'})
+        back = other.ask('casino_pay', parse_qs(urlsplit(bill).query)['bill'][0]).removeprefix(there.door)
+        check(there.go(back, None) == f'{base}/cashier/', f'the payment was not found: {back}')
+        all_.block()
+        floor = json.loads(there.open(f'{base}/api/floor/'))
+        check(floor['balance'] == '1000', f'the guest has {floor["balance"]} chips')
+        played = json.loads(there.open(f'{base}/api/start/', json.dumps({'game': 'wheel', 'bet': '10', 'choice': 'calm', 'word': 'far', 'machine': None})))
+        check(played['ok'] and played['round']['is_done'], f'the round went wrong: {played}')
+        chips = all_.chips(house, player)
+        there.go(f'{base}/cashier/cash-out/', {'coin': house.coin})
+        all_.block()
+        check(node.asset(other.address, house.coin) == chips, 'the chips did not arrive')
+
+        # Quibloom: fill the guest wallet, get a quib, hatch it, and take everything home.
+        pass_, base = other.ask('game_pass', 'Hidden Garden'), f'/arcade/quibloom/{garden.pk}'
+        check(there.go('/arcade/guest/in/', {'pass': pass_}) == f'{base}/', 'the guest was not let in')
+        here = user.user_wallet.addresses.get().address
+        letter = there.go('/arcade/guest/ask/', {'coin': 'EVR', 'amount': '10'})
+        there.go(other.ask('fill', parse_qs(urlsplit(letter).query)['letter'][0]).removeprefix(there.door), None)
+        world.mine()
+        check(node.evr(here) == 10, f'the guest wallet has {node.evr(here)} EVR')
+        check('Get' in there.open(f'{base}/new/'), 'the page for a new quib does not open')
+        there.go(f'{base}/new/', {'agree': '1', 'word': 'far', 'guest_agrees': '1'})
+        world.mine()
+        json.loads(there.open(f'{base}/wallet/'))
+        check(Quib.objects.get(garden=garden).status == 'playing', 'there is no quib')
+        check(json.loads(there.open(f'{base}/api/state/'))['state'], 'the game does not start')
+        picture = re.search(r'/arcade/quibloom/quib/[0-9]+/', there.open(f'{base}/'))
+        check(picture, 'the page does not show the quib')
+        there.go('/arcade/guest/home/', {'coin': 'EVR'})
+        world.mine()
+        check(node.evr(here) == 0, f'{node.evr(here)} EVR stayed in the guest wallet')
+        sent = str(relay.events)
+        check(all(one not in sent for one in (house.pot.wif, user.user_wallet.addresses.get().wif)), 'the relay saw a secret')
+        coin.set_paused(garden, True)
+        bank.set_paused(house, True)
+        return 'a casino and a quib over the relay alone'
 
 
 def play_there(world, other, relay):

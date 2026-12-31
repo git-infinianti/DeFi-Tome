@@ -1,9 +1,9 @@
 """The arcade games of other copies of DeFi Tome, so that every copy sees what there is to play.
 
 Each copy lists its open games in one note on the relays (DeFi/shared_swaps.py), also a copy on somebody's own computer without
-a public address. The game runs on the copy that opened it, so people elsewhere can only play when they can reach that copy.
-They then play with the wallet that they have here: see Lucky/game_elsewhere.py, and Lucky/guest_wallet.py for the other side.
-Casinos with a public address have more to say and take guests: see Lucky/elsewhere.py.
+a public address. The game runs on the copy that opened it. People elsewhere go to its address, or play over the relays when it
+has none (Lucky/over.py). They play with the wallet that they have here: see Lucky/game_elsewhere.py, and Lucky/guest_wallet.py for the other side.
+Casinos have more to say and take guests: see Lucky/elsewhere.py.
 """
 import hashlib
 import json
@@ -12,13 +12,14 @@ from datetime import UTC, datetime, timedelta
 
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from DeFi import shared_swaps
 from DeFi.shared_swaps import NodeAway
 from Lightning import nostr, relays
 from Lucky import letters
-from Lucky.models import House
+from Lucky.models import House, SharedCasino
 from Poker.models import PokerTable
 from Quibloom.models import Garden
 from Settings.networks import site_network
@@ -31,6 +32,8 @@ TOPIC = 'defi-tome-game'
 NOTE_FIELDS = {'v', 'network', 'url', 'games'}
 # A tag and not a field, because older copies drop notes with fields that they don't know.
 TAKES_GUESTS = ['guests', '1']
+# The same from a copy without an address: they come over the relays (Lucky/over.py). Older copies only look for the one above.
+GUESTS_OVER = ['guests', 'nostr']
 MAX_GAMES, MAX_NOTE, MAX_SITES, SHOWN = 30, 12_000, 200, 30
 
 
@@ -40,7 +43,7 @@ def _own_games(network):
     """(kind, number, title, coin, name of the coin) of each open game."""
     gardens = Garden.objects.filter(network_mode=network, status=Garden.STATUS_OPEN)
     games = [(SharedGame.QUIBLOOM, one.pk, one.title, one.coin, one.coin_name) for one in gardens[:MAX_GAMES]]
-    if not (letters.own_url() and shared_swaps.can_send(network)):  # else Lucky/elsewhere.py tells about them
+    if not (letters.own_url() and shared_swaps.can_send(network)):  # older copies only know casinos with an address from Lucky/elsewhere.py
         houses = House.objects.filter(network_mode=network, status=House.STATUS_OPEN)
         games += [(SharedGame.CASINO, one.pk, one.title, one.coin, one.coin_name) for one in houses[:MAX_GAMES]]
     # Only tables in a casino take new players from elsewhere.
@@ -58,8 +61,8 @@ def own_events():
     told_key, shown_key = f'shared-games-told-{network}', f'shared-games-shown-{network}'
     content = {'v': VERSION, 'network': network, 'url': letters.own_url(), 'games': _own_games(network)}
     text, shown = json.dumps(content, separators=(',', ':')), cache.get(shown_key)
-    # Without an address nobody can come, and where nothing can be sent, nobody could play.
-    tags = [TAKES_GUESTS] if letters.own_url() and shared_swaps.can_send(network) else []
+    # Where nothing can be sent, nobody could play.
+    tags = [TAKES_GUESTS if letters.own_url() else GUESTS_OVER] if shared_swaps.can_send(network) else []
     now_is = hashlib.sha256(f'{text} {tags}'.encode()).hexdigest()
     # Without games there is only something to say while the relays still have the last ones.
     if cache.get(told_key) == now_is or not (content['games'] or shown):
@@ -150,9 +153,9 @@ def remember(events):
             mine.delete()
             SharedGame.objects.bulk_create([
                 SharedGame(
-                    site=site, network_mode=network, url=note['url'], seen_at=at,
+                    site=site, network_mode=network, url=note['url'] or (letters.NOSTR + site if GUESTS_OVER in event['tags'] else ''), seen_at=at,
                     kind=kind, number=number, title=title, coin=coin, coin_name=coin_name,
-                    takes_guests=bool(note['url']) and TAKES_GUESTS in event['tags'],
+                    takes_guests=kind != SharedGame.CASINO and (TAKES_GUESTS if note['url'] else GUESTS_OVER) in event['tags'],
                 ) for kind, number, title, coin, coin_name in games
             ])
     SharedGame.objects.filter(seen_at__lt=timezone.now() - timedelta(days=1)).delete()
@@ -162,6 +165,8 @@ def open_elsewhere():
     """Games of other copies on the network in use that were told about a short while ago. Free tables are left out."""
     if not relays.is_configured():
         return SharedGame.objects.none()
-    return SharedGame.objects.filter(
-        network_mode=get_current_network_mode(), seen_at__gte=timezone.now() - shared_swaps.OFFER_LIFETIME,
-    ).exclude(coin='')
+    since = timezone.now() - shared_swaps.OFFER_LIFETIME
+    casinos = SharedCasino.objects.filter(site=OuterRef('site'), network_mode=OuterRef('network_mode'), number=OuterRef('number'), seen_at__gte=since)
+    return SharedGame.objects.filter(network_mode=get_current_network_mode(), seen_at__gte=since).exclude(coin='').exclude(
+        Q(kind=SharedGame.CASINO) & Exists(casinos),  # it says more about itself in Lucky/elsewhere.py
+    )

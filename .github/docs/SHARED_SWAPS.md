@@ -4,8 +4,8 @@ Anyone can run DeFi Tome from this repository. Open swaps, markets, market order
 on one copy show up on all the others, and people can use them there.
 
 This works between all copies, also those without a public address: each one only talks to its own node and
-to the relays. Only a site that wants to have players from elsewhere in its games needs an address, because a game runs
-on the site that opened it. The players' own copy needs none.
+to the relays. That goes for games too: a game runs on the site that opened it, and when that site has no address, each page and
+each move goes over the relays, encrypted. See [CASINO.md](CASINO.md#sites-without-an-address).
 
 ## What you need
 
@@ -34,8 +34,8 @@ while at least one relay that both use works. Without the setting, all use the s
 | Anything for test bitcoin, if the seller allows it | Yes, on Testnet | Yes, see [LIGHTNING.md](LIGHTNING.md) |
 | Open limit orders, to buy and to sell | Yes, the best 40 of each side of a market | Yes, all of it or a part |
 | Markets, their latest price and the last 500 prices for the chart | Yes | |
-| Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies), if it has a public address |
-| Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with a [guest wallet](CASINO.md#quibloom-and-holdem), if it has a public address |
+| Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies) |
+| Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with a [guest wallet](CASINO.md#quibloom-and-holdem) |
 | Token pools: swaps, putting coins in, collecting fees, taking out | Yes | Yes |
 | Lending: lending, borrowing, paying back, paying off unsafe loans | Yes | Yes |
 | Savings desks and certificates | Yes | Yes |

@@ -94,9 +94,9 @@ The dealer game is closed. Open hands finish and pay. An admin can send what is 
 Each copy tells the others about its open casinos over the relays that also carry [swaps and markets](SHARED_SWAPS.md). They are in the
 arcade under **Casinos on other sites**. The site that opened a casino runs its games and holds the money. The others only show it.
 
-A site without an `https://` address is listed under **Games on other sites**, where its casino can be seen but not played.
-For players from elsewhere, a site needs an `https://` address. `scripts/public_site.py` sets it. Otherwise it is the first one in
-`DJANGO_CSRF_TRUSTED_ORIGINS`, or `PUBLIC_SITE_URL`. Players don't need that: their own copy can run on their own computer.
+A site with an `https://` address lets players in there. `scripts/public_site.py` sets it. Otherwise it is the first one in
+`DJANGO_CSRF_TRUSTED_ORIGINS`, or `PUBLIC_SITE_URL`. A site without one lets them in [over the relays](#sites-without-an-address).
+Players need no address either way: their own copy can run on their own computer.
 
 1. A player looks at the casino on their own site, which says whose site holds their chips, and goes there. Their browser carries a
    **pass**, signed with the key of their address and good for 10 minutes and one use. They become a guest there: an account without
@@ -133,6 +133,22 @@ site could take what lies in a guest wallet, so both sites tell the player to ke
 
 Both copies need this version. A game of an older copy is listed without a Play button (`SharedGame.takes_guests`).
 Code: `Lucky/game_elsewhere.py` for the player's site, `Lucky/guest_wallet.py` for the site of the game.
+
+### Sites without an address
+
+A copy on somebody's own computer, such as the Docker one, can't be opened by a browser elsewhere. Its games are played through the
+player's own site: `/arcade/over/<key of the copy>/arcade/...` there is what `/arcade/...` is on that copy. Each page, form and move is
+sent as an encrypted request over the relays (`DeFi/calls.py`), and the copy with the game lets its normal pages answer. Everything
+above about guests, bills and guest wallets stays the same. Games themselves load from the player's own site, so only small texts travel.
+It is slower than a site with an address, and it needs both copies to be running.
+
+- **The site of the game** only answers for pages of the arcade, only for guests, and for each guest only to the site they came through.
+- **The player's site** never shows a page from elsewhere as it comes. `Lucky/clean.py` takes it apart and keeps texts, boxes and forms.
+  No script of the other copy runs, no field for a password gets through, and passwords typed here are never sent on. A line above
+  each page says where it comes from. The session that the other copy gave the player stays on their own site.
+- **When no answer comes**, a page says so. If something was sent, it may have arrived all the same, so it is never sent again by itself.
+
+Code: `Lucky/over.py`, both sides. `EVRLIGHT_RELAYS=off` turns this off too.
 
 ## Fairness and proofs
 

@@ -49,6 +49,36 @@ def clean_url(url, any_scheme=False):
     return f'{parts.scheme}://{f"[{host}]" if ":" in host else host}{port}'
 
 
+# In place of an address: the key of a copy that only the relays reach.
+NOSTR = 'nostr:'
+
+
+def own_place():
+    """Where this site lets people in: at its address, or else over the relays. '' when it does neither."""
+    from DeFi.shared_swaps import _site
+    from Lightning import relays
+    return own_url() or (NOSTR + _site() if relays.is_configured() else '')
+
+
+def is_nostr(place):
+    return isinstance(place, str) and bool(re.fullmatch(NOSTR + '[0-9a-f]{64}', place))
+
+
+def clean_place(place):
+    """An address or the key of a copy, or None."""
+    return place if is_nostr(place) else clean_url(place)
+
+
+def door(place):
+    """What goes in front of the addresses of another copy, for the browser of somebody here."""
+    return f'/arcade/over/{place.removeprefix(NOSTR)}' if is_nostr(place) else place
+
+
+def place_name(place):
+    """What people read about where a copy is."""
+    return f'a copy without a web address ({place.removeprefix(NOSTR)[:8]})' if is_nostr(place) else place
+
+
 def _statement(kind, content):
     return f'DeFi Tome casino {kind} {VERSION}\n' + json.dumps(content, sort_keys=True, separators=(',', ':'))
 
