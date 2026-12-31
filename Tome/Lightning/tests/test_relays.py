@@ -1,13 +1,19 @@
 import base64
 import hashlib
 import json
+import os
 import socketserver
+import subprocess
+import sys
 import threading
 import time
 
+from unittest.mock import patch
+
+from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 
-from Lightning import nostr, relays
+from Lightning import nostr, relay_site, relays
 
 KEY = '0' * 63 + '1'
 OFFERS = [{'kinds': [nostr.KIND_OFFER]}]
@@ -195,7 +201,7 @@ class RelayTests(SimpleTestCase):
         self.assertEqual(self.exchange(server, timeout=0.5).events, [good])
 
     def test_a_relay_that_refuses_the_event(self):
-        mine, again = offer('mine'), offer('again')
+        mine, again = (offer(kind=nostr.KIND_STATUS, tags=[['d', name]]) for name in ('mine', 'again'))
 
         def answer(connection, message):
             if message[0] == 'EVENT':
@@ -250,3 +256,137 @@ class RelayTests(SimpleTestCase):
             self.assertEqual(relays.exchange([], OFFERS), relays.Exchange())
         with override_settings(EVRLIGHT_RELAYS=['ws://relay.example', 'wss://relay.example']):
             self.assertTrue(relays.is_configured())
+
+
+def note(name, content='x', at=None):
+    return nostr.make_event(KEY, 30078, content, [['d', name], ['t', 'defi-tome-swap']], at or time.time())
+
+
+class OutboxTests(SimpleTestCase):
+    """What a relay of other people gets, and when."""
+
+    def setUp(self):
+        self.now = 1000.0
+        self.enterContext(patch.object(relays.time, 'monotonic', side_effect=lambda: self.now))
+        self.box = relays._Outbox('wss://relay.example')
+
+    def send(self, *events, refuse=()):
+        """Line events up, and answer for the relay. Returns the contents that were sent."""
+        self.box.put(events)
+        taken = self.box.take()
+        refusals = {event['id']: 'rate-limited: slow down' for _until, event in taken if event['content'] in refuse}
+        self.box.finish(taken, {event['id'] for _until, event in taken} - set(refusals), refusals)
+        return [event['content'] for _until, event in taken]
+
+    def test_a_few_at_a_time(self):
+        names = [str(number) for number in range(25)]
+        self.assertEqual(self.send(*(note(name, name) for name in names)), names[:10])
+        self.assertEqual(self.send(), [])
+        self.now += 30
+        self.assertEqual(self.send(), names[10:15])
+        self.now += 60
+        self.assertEqual(self.send(), names[15:])
+
+    def test_our_own_kind_of_relay_gets_everything_at_once(self):
+        self.box = relays._Outbox('https://site.example/relay/')
+        self.assertEqual(len(self.send(*(note(str(number)) for number in range(50)))), 50)
+        self.assertEqual(len(self.send(note('1'))), 1)  # it may have been restarted
+
+    def test_the_same_note_only_after_a_while(self):
+        self.assertEqual(self.send(note('a')), ['x'])
+        self.now += 300
+        again = note('a', at=time.time() + 300)
+        self.assertEqual(self.box.put([again]), {again['id']})
+        self.assertEqual(self.send(again), [])
+        self.assertEqual(self.send(note('a', 'changed')), ['changed'])
+        self.now += 600
+        self.assertEqual(self.send(note('a', 'changed')), ['changed'])
+
+    def test_refused_notes_go_later_and_the_pause_grows(self):
+        self.assertEqual(self.send(note('a', 'a'), note('b', 'b'), refuse=['b']), ['a', 'b'])
+        self.assertEqual(self.send(note('c', 'c')), [])
+        self.now += 61
+        self.assertEqual(self.send(refuse=['b', 'c']), ['b', 'c'])
+        self.now += 61
+        self.assertEqual(self.send(), [])
+        self.now += 60
+        self.assertCountEqual(self.send(note('c', 'newer')), ['b', 'newer'])  # not the older one
+        self.assertEqual(self.box.pause, relays.PAUSE_SECONDS)
+
+    def test_somebody_waits_for_a_message(self):
+        self.send(note('a', 'a'), refuse=['a'])
+        message = nostr.make_event(KEY, nostr.KIND_MESSAGE, 'secret', [['p', 'f' * 64]])
+        self.assertEqual(self.send(message), ['secret'])
+
+    def test_what_waited_too_long_is_dropped(self):
+        self.send(note('a', 'a'), refuse=['a'])
+        self.now += relays.KEEP_NOTE_SECONDS + 1
+        self.assertEqual(self.send(), [])
+
+    def test_a_relay_that_could_not_be_reached(self):
+        self.box.put([note('a', 'a')])
+        self.box.finish(self.box.take(), set(), {})
+        self.assertFalse(self.box.is_paused())
+        self.assertEqual(self.send(), ['a'])
+
+    def test_a_warning_is_shown_once(self):
+        self.enterContext(patch.dict(relays._complaints, clear=True))
+        with self.assertLogs(relays.logger, 'WARNING') as logs:
+            for _ in range(5):
+                relays._complain('wss://a', 'too much', 'x')
+            relays._complain('wss://b', 'too much', 'x')
+        self.assertEqual(len(logs.output), 2)
+
+
+class CatchUpTests(SimpleTestCase):
+    def test_every_relay_gets_what_it_missed(self):
+        """The relay of a site is not there yet when the site starts, and other relays took the note."""
+        self.enterContext(patch.dict(relays._outboxes, clear=True))
+        self.enterContext(patch.dict(relays._resting, clear=True))
+        first, late = 'http://127.0.0.1:1/relay/', 'http://127.0.0.1:2/relay/'
+        is_late_up, got = False, []
+
+        def ask(visit):
+            if visit.url == late and not is_late_up:
+                visit.has_failed = True
+                return
+            got.append((visit.url, [event['id'] for event in visit.outgoing]))
+            visit.accepted = {event['id'] for event in visit.outgoing}
+
+        event = note('a')
+        with self.settings(EVRLIGHT_RELAYS=[first, late]), patch.object(relays._Visit, 'ask_site', ask):
+            self.assertEqual(relays.exchange([event], OFFERS).accepted, {event['id']})
+            is_late_up = True
+            relays._resting.clear()
+            relays.exchange([], OFFERS)
+        self.assertEqual(got, [(first, [event['id']]), (first, []), (late, [event['id']])])
+
+    def test_the_site_reaches_its_own_relay_directly(self):
+        url = 'https://site.example/relay/'
+        self.enterContext(patch.dict(relays._outboxes, clear=True))
+        self.enterContext(patch.object(relay_site, 'store', relay_site.Store()))
+        self.enterContext(self.settings(EVRLIGHT_RELAYS=[url], PUBLIC_SITE_URL='https://site.example'))
+        event = note('a')
+        with patch.object(relays.requests, 'post', side_effect=ConnectionError('no')) as post:
+            with patch.object(relay_site, 'is_served_here', True):
+                result = relays.exchange([event], [{'kinds': [30078]}])
+            self.assertEqual((result.events, result.accepted), ([event], {event['id']}))
+            post.assert_not_called()
+            self.assertFalse(relay_site.is_own(url))  # another process has the web pages
+
+
+class SettingTests(SimpleTestCase):
+    def relays(self, setting):
+        code = 'from Tome import settings; print(*settings.EVRLIGHT_RELAYS)'
+        done = subprocess.run(
+            [sys.executable, '-c', code], cwd=settings.BASE_DIR, env={**os.environ, 'DJANGO_DEBUG': 'True', 'EVRLIGHT_RELAYS': setting},
+            capture_output=True, text=True, check=True,
+        )
+        return done.stdout.split()
+
+    def test_the_main_relay_is_there_unless_it_was_left_out_on_purpose(self):
+        main, *others = self.relays('')
+        self.assertEqual((main, len(others)), ('https://defitome.com/relay/', 3))
+        self.assertEqual(self.relays('wss://nos.lol,wss://relay.primal.net'), [main, 'wss://nos.lol', 'wss://relay.primal.net'])
+        self.assertEqual(self.relays('wss://mine.example,wss://nos.lol'), ['wss://mine.example', 'wss://nos.lol'])
+        self.assertEqual(self.relays('off'), [])

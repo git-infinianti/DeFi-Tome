@@ -14,6 +14,7 @@ import threading
 import time
 from collections import OrderedDict, defaultdict, deque
 
+from django.conf import settings
 from django.http import HttpResponse, HttpResponseNotAllowed
 from django.views.decorators.csrf import csrf_exempt
 
@@ -133,6 +134,12 @@ class Limit:
 
 
 store, limit = Store(), Limit()
+is_served_here = False  # whether the process that does the background work also serves the web pages
+
+
+def is_own(url):
+    """Whether this address is the relay of this very process."""
+    return is_served_here and url == settings.PUBLIC_SITE_URL.rstrip('/') + '/relay/'
 
 
 def _first(event, name):

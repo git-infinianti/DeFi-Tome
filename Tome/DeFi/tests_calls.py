@@ -124,6 +124,29 @@ class CallTests(SimpleTestCase):
             self.assertEqual(self.ask({'n': number}), {'n': number})
         self.assertEqual(len(self.asked), 5)
 
+    def test_public_relays_are_left_alone_while_a_site_can_carry_it(self):
+        web, public = self.web_relay(), self.socket_relay()
+        self.copies(web, public)
+        self.answer(lambda body: body)
+        deadline = time.monotonic() + 5
+        while not all(line.is_up for board in (self.anna, self.ben) for line in board.lines.values()):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        sent = []
+        lines = [board.lines[public] for board in (self.anna, self.ben)]
+        for line in lines:
+            line.send = lambda events, line=line: (sent.extend(events), type(line).send(line, events))
+        for number in range(3):
+            self.assertEqual(self.ask({'n': number}), {'n': number})
+        self.assertEqual(sent, [])
+        # The other copy doesn't use that relay: after a moment the question goes everywhere, and later ones the right way.
+        self.ben.lines.pop(web).close()
+        self.assertEqual(self.ask({'n': 9}), {'n': 9})
+        self.assertEqual(self.anna.routes[nostr.public_key(BEN)][0], public)
+        started = time.monotonic()
+        self.assertEqual(self.ask({'n': 10}), {'n': 10})
+        self.assertLess(time.monotonic() - started, calls.ASK_AGAIN_SECONDS)
+
     def test_a_long_answer_over_both_runs_once(self):
         self.copies(self.web_relay(), self.socket_relay())
         self.answer(lambda body: {'long': 'x' * 200_000, 'got': len(body['long'])})

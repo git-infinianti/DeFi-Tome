@@ -126,9 +126,15 @@ Copies meet on [Nostr](https://nostr.com) relays. These are used at the same tim
 | `wss://nostr4evr.evrmorecoin.org` | The Evrmore community's, which EvrLight Desktop uses |
 | `wss://nos.lol`, `wss://relay.primal.net` | Large general ones |
 
+Public relays limit how much one site may send. So each `wss://` relay gets at most 10 notes a minute, and an unchanged
+note only every 9 minutes. When one says it gets too much, its notes wait, for a minute at first and up to
+15 minutes if it goes on. Private messages always go out. What a relay missed is sent to it later, and the Terminal shows a
+warning about a relay only once in 6 hours. Relays of DeFi Tome sites have no such limit here.
+
 **Every copy has a relay at `/relay/`** (`Tome/Lightning/relay_site.py`). It needs no setup, no other program and no open port, because
 the messages of Nostr travel in ordinary web requests. Apps that only speak WebSocket can't use it. To meet on
 a copy of your own as well, add its address to `EVRLIGHT_RELAYS`, together with the ones above.
+A list in `.env` with only the public relays above gets the main one added, because it is from before there was one.
 
 Anyone can write to it, so it only takes signed notes of DeFi Tome and EvrLight apps, up to 60 KB each. It holds at most 48 MB,
 in memory: private messages for 10 minutes and the rest for an hour. One address on the internet can make 600 requests
