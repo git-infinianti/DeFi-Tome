@@ -19,14 +19,22 @@ from Tome.rpc_client import (
     get_current_network_mode,
 )
 from Wallet.asset_names import normalize_asset_name
+from Wallet.holder_rules import HolderRefused, check_transfer
 from Wallet.models import WalletAddress, WalletProfile
 from Wallet.rpc import (
+    MAX_TOLL,
+    MIN_TOLL,
     _estimate_signed_tx_size_bytes,
+    _new_asset_script,
     _resolve_burn_address,
     _resolve_fee_satoshis,
     create_raw_transaction,
+    freeze_all_script,
+    holder_rule_script,
     sign_raw_transaction,
     signed_transaction_id,
+    tag_script,
+    toll_for,
 )
 
 from .models import ChainAction, OutsidePerson
@@ -37,9 +45,6 @@ DUST = 546
 # Mined coins cannot be spent for this many blocks.
 COINBASE_MATURITY = 100
 MAX_INPUTS_PER_COIN = 100
-# Evrmore 2.0 toll limits, from src/amount.h.
-MIN_TOLL = 5_000
-MAX_TOLL = 1_000_000_000 * SATOSHIS
 # Amounts travel to the node as JSON numbers, which are exact up to 2^53.
 MAX_EXACT = 2 ** 53
 
@@ -49,7 +54,18 @@ ISSUE_COSTS = {
     'channel': ('issue_msg_channel_asset', 100 * SATOSHIS),
     'unique': ('issue_unique_asset', 5 * SATOSHIS),
     'reissue': ('reissue_or_remint_asset', 100 * SATOSHIS),
+    'qualifier': ('issue_qualifier_asset', 1000 * SATOSHIS),
+    'sub_qualifier': ('issue_sub_qualifier_asset', 100 * SATOSHIS),
+    'restricted': ('issue_restricted_asset', 1500 * SATOSHIS),
+    'reissue_restricted': ('reissue_or_remint_asset', 100 * SATOSHIS),
 }
+# Evrmore 2.0 wants exactly this for a change that makes no more coins, once its rules are active.
+CHANGE_COST = 1 * SATOSHIS
+REISSUES = ('reissue', 'reissue_restricted')
+# What Evrmore destroys for each badge that is put on an address. Taking one away only costs the network fee.
+TAG_COST = 10_000_000
+# Evrmore has no limit of its own, and this keeps a transaction small.
+MAX_TAGS = 50
 
 
 class PracticeError(Exception):
@@ -200,6 +216,14 @@ def outstanding(asset, vault_address):
     return supply - balance(vault_address, asset)
 
 
+def tolls_work():
+    """Whether creators can earn from transfers on this network. That needs Evrmore 2.0, once its rules are active."""
+    try:
+        return RPC.getblockchaininfo()['bip9_softforks']['toll']['status'] == 'active'
+    except Exception:
+        return False
+
+
 def confirmations(txid):
     """Confirmations of a transaction, or None when the node does not know it."""
     try:
@@ -297,13 +321,10 @@ def new_vault():
     return _ensure_external_address(wallet, network, _next_external_index(wallet, network))
 
 
-def toll_for(sent, toll_per_coin):
-    """The toll on Evrmore 2.0 for sending some of an asset, as CalculateToll works it out."""
-    return min(MAX_TOLL, max(MIN_TOLL, sent * toll_per_coin // SATOSHIS))
-
-
 class AtomicTransaction:
     """Several transfers, and at most one new asset, in one all-or-nothing transaction.
+
+    It can also put badges on addresses, or freeze a members-only coin.
 
     payer pays the network fee, what it costs to issue an asset, and any tolls.
     """
@@ -312,6 +333,9 @@ class AtomicTransaction:
         self.payer = payer
         self.moves = []
         self.issue = None
+        # What it does to addresses or to a whole coin: (script, how the node reads that script).
+        self.marks = []
+        self.burned = {}
         self.fee = Decimal(0)
 
     def move(self, sender, to_address, coin, amount, message='', expires=0):
@@ -324,34 +348,84 @@ class AtomicTransaction:
         self.moves.append((sender, to_address, coin, sats, message, int(expires)))
 
     def issue_asset(self, kind, name, to_address, *, quantity=1, units=0, metadata_cid='', owner=None,
-                    reissuable=False):
+                    reissuable=False, rule='', toll=0, toll_address=''):
         """Create an asset. owner holds the owner token of the asset it belongs to.
 
         reissuable: whether more of a main asset or a coin can be made later.
+        rule: who can hold a members-only coin, for the kind 'restricted' (Wallet/holder_rules.py).
+        toll: EVR that goes to toll_address each time one coin or item is sent. Only main and sub assets and
+        one-of-a-kind items, and only when tolls_work(). Nobody can change it later.
         """
-        if self.issue:
+        if self.issue or self.marks:
             raise ValueError('Evrmore allows one kind of new asset per transaction.')
+        if toll and (kind not in ('main', 'sub', 'unique') or not MIN_TOLL <= to_sats(toll) <= MAX_TOLL):
+            raise ValueError('This asset can\'t have that toll.')
         self.issue = {
             'kind': kind, 'name': name, 'to': to_address, 'quantity': quantity, 'units': units, 'cid': metadata_cid,
-            'reissuable': bool(reissuable),
+            'reissuable': bool(reissuable), 'rule': rule, 'toll': Decimal(str(toll or 0)), 'toll_address': toll_address,
         }
-        if kind != 'main':
+        if kind == 'sub_qualifier':
+            # Whoever holds the badge can make badges under it.
+            self.move(owner, owner.change, name.partition('/')[0], 1)
+        elif kind == 'restricted':
+            self.move(owner, owner.change, f'{name[1:]}!', 1)
+        elif kind not in ('main', 'qualifier'):
             token = f'{name.partition("/")[0].partition("#")[0].partition("~")[0]}!'
             self.move(owner, owner.change, token, 1)
 
-    def reissue_asset(self, name, to_address, quantity, *, owner, metadata_cid='', reissuable=True):
+    def reissue_asset(self, name, to_address, quantity, *, owner, metadata_cid='', reissuable=True, rule=''):
         """Make more of an asset, or none and only change what follows.
+
+        rule: for a members-only coin, who can hold it from now on. Always needed, also when it stays the same.
 
         owner holds its owner token. metadata_cid replaces the metadata, and empty keeps it.
         reissuable: False means that nobody can ever make more again.
         """
-        if self.issue:
+        if self.issue or self.marks:
             raise ValueError('Evrmore allows one kind of new asset per transaction.')
+        is_restricted = name.startswith('$')
+        if is_restricted and not rule:
+            raise ValueError('A members-only coin needs its rule again.')
         self.issue = {
-            'kind': 'reissue', 'name': name, 'to': to_address, 'quantity': quantity, 'cid': metadata_cid,
+            'kind': 'reissue_restricted' if is_restricted else 'reissue', 'rule': rule, 'name': name, 'to': to_address, 'quantity': quantity, 'cid': metadata_cid,
             'reissuable': bool(reissuable),
         }
-        self.move(owner, owner.change, f'{name}!', 1)
+        self.move(owner, owner.change, f'{name.lstrip("$")}!', 1)
+
+    def tag(self, holder, badge, addresses, *, remove=False):
+        """Put a badge (#NAME) on addresses, or take it away. holder has the badge itself, and keeps it.
+
+        The network refuses to add one that is there already, or to take away one that is not.
+        """
+        addresses = list(dict.fromkeys(addresses))
+        if self.issue or self.marks:
+            raise ValueError('Do one thing with badges at a time.')
+        if not badge.startswith('#') or not 0 < len(addresses) <= MAX_TAGS:
+            raise PracticeError(f'Choose between 1 and {MAX_TAGS} addresses.')
+        for address in addresses:
+            self.marks.append((tag_script(address, badge, not remove), {
+                'asset_name': badge, 'qualifier_type': 'removing qualifier' if remove else 'adding qualifier',
+                'address': address,
+            }))
+        if not remove:
+            self.burned = {'add_null_qualifier_tag': TAG_COST * len(addresses)}
+        self.move(holder, holder.change, badge, 1)
+
+    def freeze(self, owner, coin, addresses=None, *, end=False):
+        """Freeze a members-only coin at some addresses, or everywhere when there are none. owner holds NAME!."""
+        if self.issue or self.marks or not coin.startswith('$'):
+            raise ValueError('Freeze one members-only coin at a time.')
+        for address in dict.fromkeys(addresses or []):
+            self.marks.append((tag_script(address, coin, not end), {
+                'asset_name': coin, 'restricted_type': 'unfreezing address' if end else 'freezing address',
+                'address': address,
+            }))
+        if not self.marks:
+            self.marks.append((freeze_all_script(coin, not end), {
+                'restricted_name': coin, 'restricted_type': 'unfreezing' if end else 'freezing',
+                'address': 'all addresses',
+            }))
+        self.move(owner, owner.change, f'{coin[1:]}!', 1)
 
     # ---------- Building ----------
 
@@ -442,10 +516,16 @@ class AtomicTransaction:
             payer_evr += sats
         if self.issue:
             burn_key, cost = ISSUE_COSTS[self.issue['kind']]
+            if self.issue['kind'] in REISSUES and not self.issue['quantity'] and tolls_work():
+                cost = CHANGE_COST
             transfers.append((_resolve_burn_address(burn_key), EVR, cost, '', 0))
             payer_evr += cost
+        for burn_key, cost in self.burned.items():
+            transfers.append((_resolve_burn_address(burn_key), EVR, cost, '', 0))
+            payer_evr += cost
+        self._check_holders(inputs, transfers)
 
-        fee = _resolve_fee_satoshis(None, len(inputs) + 1, len(transfers) + 2)
+        fee = _resolve_fee_satoshis(None, len(inputs) + 1, len(transfers) + 2 + len(self.marks))
         for _attempt in range(6):
             funding = self._pick(self.payer, EVR, payer_evr + fee)
             change = sum(output.sats for output in funding) - payer_evr - fee
@@ -477,6 +557,17 @@ class AtomicTransaction:
         signed = sign_raw_transaction(raw, wif_keys=[keys[address] for address in used])
         return {'signed': signed, 'txid': signed_transaction_id(signed), 'fee': self.fee}
 
+    def _check_holders(self, inputs, transfers):
+        """Say in time who can't receive a members-only coin."""
+        senders = {}
+        for output in inputs:
+            senders.setdefault(output.coin, output.address)
+        try:
+            for address, coin, *_rest in transfers:
+                check_transfer(coin, senders.get(coin), address)
+        except HolderRefused as exc:
+            raise PracticeError(str(exc)) from exc
+
     def _outputs(self, transfers):
         coins, assets = {}, []
         for address, coin, sats, message, expires in transfers:
@@ -489,14 +580,26 @@ class AtomicTransaction:
             else:
                 assets += [{address: {'transfer': {coin: part}}} for part in _exact_parts(sats)]
         outputs = [{address: f'{to_amount(sats):f}'} for address, sats in coins.items()] + assets
+        # The address only holds the place of the script.
+        outputs += [{self.payer.change: {'_script': script}} for script, _meaning in self._all_marks()]
         if self.issue:
+            if self.issue.get('toll'):
+                self._add_owner_token(outputs)
             # Evrmore looks for the new asset in the last output.
             outputs.append({self.issue['to']: self._issue_payload()})
         return outputs
 
+    def _all_marks(self):
+        rule = self.issue and self.issue['rule']
+        return [*self.marks, *([(holder_rule_script(rule), {'verifier_string': rule})] if rule else [])]
+
+    def _add_owner_token(self, outputs):
+        if self.issue['kind'] in ('main', 'sub'):
+            outputs.append({self.issue['to']: {'_new_owner_token': self.issue['name']}})
+
     def _issue_payload(self):
         issue = self.issue
-        if issue['kind'] == 'reissue':
+        if issue['kind'] in REISSUES:
             return {'_reissue_asset': {
                 'asset_name': issue['name'], 'asset_quantity': issue['quantity'],
                 'reissuable': issue['reissuable'], 'ipfs_hash': issue['cid'],
@@ -513,14 +616,18 @@ class AtomicTransaction:
         if issue['reissuable']:
             # Evrmore 2.0 asks about this apart. Evrmore 1.1 does not mind.
             payload['remintable'] = 1
+        if issue['toll']:
+            # The node's own commands can't do this, so the output is written here.
+            payload |= {'toll_amount': issue['toll'], 'toll_address': issue['toll_address']}
         # Evrmore 2.0 refuses 'issue' for one-of-a-kind assets and channels ("remintable must be 0"),
         # and 'issue_unique' would hand the owner token to the buyer. For those two the output
-        # is written here, in the format that both versions accept.
-        return {'issue' if issue['kind'] in ('main', 'sub') else '_issue_new_asset': payload}
+        # is written here, in the format that both versions accept. So are badges and members-only coins.
+        return {'issue' if issue['kind'] in ('main', 'sub') and not issue['toll'] else '_issue_new_asset': payload}
 
     def _verify(self, raw, spent, transfers):
         """Compare the node's reading of the transaction with what was asked, before signing."""
         decoded = call('decoderawtransaction', raw)
+        marks = []
         wanted, found = {}, {}
         for address, coin, sats, *_rest in transfers:
             wanted[address, coin] = wanted.get((address, coin), 0) + sats
@@ -531,6 +638,10 @@ class AtomicTransaction:
                 wanted[issue['to'], f'{issue["name"]}!'] = SATOSHIS
         for output in decoded['vout']:
             script = output['scriptPubKey']
+            if script['type'] == 'nullassetdata':
+                # Evrmore 1.1 explains the ones about an address, and only names the type of the others.
+                marks.append((script['hex'], script.get('asset_data')))
+                continue
             address = (script.get('addresses') or [None])[0]
             asset = script.get('asset')
             if asset:
@@ -539,15 +650,22 @@ class AtomicTransaction:
                 coin, sats = EVR, to_sats(output['value'])
             found[address, coin] = found.get((address, coin), 0) + sats
             if asset and self.issue and coin == self.issue['name']:
-                self._verify_issue(asset)
+                self._verify_issue(asset, script['hex'])
         sources = {(item['txid'], int(item['vout'])) for item in decoded['vin']}
-        if found != wanted or sources != {(output.txid, output.index) for output in spent}:
+        expected = {script.hex(): meaning for script, meaning in self._all_marks()}
+        has_marks = sorted(script for script, _meaning in marks) == sorted(expected) and all(
+            meaning in (None, expected[script]) for script, meaning in marks
+        )
+        if not has_marks or found != wanted or sources != {(output.txid, output.index) for output in spent}:
             raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
 
-    def _verify_issue(self, asset):
+    def _verify_issue(self, asset, script):
         """Whether more can be made, and the metadata, where they can still change or just did."""
         issue = self.issue
-        if issue['kind'] != 'reissue' and not issue['reissuable']:
+        # The node does not say what the toll is before the asset exists, so the output itself is compared.
+        if issue.get('toll') and script != _new_asset_script(issue['to'], self._issue_payload()['_issue_new_asset']).hex():
+            raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
+        if issue['kind'] not in REISSUES and not issue['reissuable']:
             return
         if (bool(asset.get('reissuable')), asset.get('ipfs_hash') or '') != (issue['reissuable'], issue['cid']):
             raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
@@ -570,6 +688,16 @@ _REASONS = (
     ('missing inputs', 'Someone else was just ahead of you, so the numbers changed. Look again and retry.'),
     ('missingorspent', 'Someone else was just ahead of you, so the numbers changed. Look again and retry.'),
     ('premature-spend', 'Mined coins can only be spent after 100 blocks.'),
+    ('add-qualifier-when-already', 'One of these addresses has that badge already.'),
+    ('removing-qualifier-when-not', 'One of these addresses does not have that badge.'),
+    ('freeze-address-when-already', 'It is frozen at that address already.'),
+    ('unfreeze-address-when-not', 'It is not frozen at that address.'),
+    ('global-freeze-when-already', 'That coin is paused already.'),
+    ('global-unfreeze-when-not', 'That coin is not paused.'),
+    ('globally-restricted', 'The creator of that coin has paused it, so nobody can send it right now.'),
+    ('from-frozen-address', 'The creator of that coin has frozen it at the address that would send it.'),
+    ('failed-verification', 'The coin has to go to someone who passes its own rule. Give that person the badge first.'),
+    ('non-issued-qualifier', 'One of the badges in that rule does not exist on this network yet.'),
     ('insufficient-toll', 'The toll on this asset changed. Try again in a moment.'),
 )
 
