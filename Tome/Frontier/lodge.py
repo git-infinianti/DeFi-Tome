@@ -22,7 +22,7 @@ from fractions import Fraction
 
 from django.db.models import Sum
 
-from . import build, market, residents, watch, work
+from . import build, market, residents, runes, watch, work
 from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
@@ -258,11 +258,12 @@ def _finish(turn, books, loan, **data):
 def _end_work(turn, resident):
     """End what a quib that goes on sale does, as far as that takes nothing from anybody else. Its owner gets what is done.
 
-    An expedition under way and a scout stay out, because other people count on them. Whoever buys the quib gets it when it is back,
+    An expedition under way, a scout and an artisan at a rune stay at it, because other people count on them. Whoever buys the quib gets it when it is back,
     and what it brings belongs to the one who sent it.
     """
     work.end_early(turn, resident)
     watch.end_guard(turn, resident)
+    runes.end_early(turn, resident)
     if resident.job == Resident.VOYAGE and resident.job_ends is None:
         residents.end_job(resident)  # the ship is still in the harbour
     resident.refresh_from_db(fields=['job', 'job_ends', 'job_data'])
@@ -487,6 +488,7 @@ def buy_quib(turn, data):
     turn.move(turn.me, owner.owner, COIN, price - to_savings - fee)
     turn.earn(owner, price - to_savings - fee)
     _release(loan)
+    runes.take_all_off(turn, resident)
     resident.settler = turn.settler
     resident.save(update_fields=['settler'])
     loan.status, loan.turns_at = Loan.OPEN, None

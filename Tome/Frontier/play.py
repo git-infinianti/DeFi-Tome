@@ -21,7 +21,7 @@ from . import clock, deeds, draws, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'board')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board')
 
 
 def parts():
@@ -121,10 +121,10 @@ def _state(turn):
     return {
         'title': land.title,
         'is_open': land.status == Land.STATUS_OPEN,
-        'wares': {unit: {'name': ware.name, 'asset': ware.asset} for unit, ware in land.wares.items()},
+        'wares': {unit: {'name': ware.name, 'asset': ware.asset} for unit, ware in land.cargo.items()},
         'me': None if settler is None else {
             'id': settler.pk,
-            'purse': {unit: plain(turn.balance(settler.owner, unit)) for unit in land.wares},
+            'purse': {unit: plain(turn.balance(settler.owner, unit)) for unit in land.cargo},
             'residents': residents.show_all(turn),
             'notes': settler.notes,
         },

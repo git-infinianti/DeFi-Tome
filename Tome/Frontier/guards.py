@@ -41,7 +41,7 @@ from Lightning import nostr, relays
 from Lightning.chain import lock_address
 from Practice.actions import fail_action, perform, undo_for
 from Practice.chain import (
-    MAX_INPUTS_PER_COIN, AtomicTransaction, Lock, NodeUnavailable, Party, PracticeError, call, new_vault, sign_part, spendable_outputs, to_amount,
+    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, Lock, NodeUnavailable, Party, PracticeError, call, new_vault, sign_part, spendable_outputs, to_amount,
     to_sats, user_party,
 )
 from Practice.models import ChainAction
@@ -49,10 +49,10 @@ from Settings.networks import site_network
 from Tome.locks import Busy, hold
 from Tome.rpc_client import using_network_mode
 from Wallet.models import WalletAddress
-from Wallet.rpc import signed_transaction_id, submit_signed_transaction
+from Wallet.rpc import _resolve_burn_address, signed_transaction_id, submit_signed_transaction
 
 from . import deeds, draws
-from .models import UNITS, Deed, Guard, Keeping, KeptPayment, Land, Resident, Shipment
+from .models import CARGO, EVR as EVR_UNIT, UNITS, Deed, Guard, Keeping, KeptPayment, Land, Resident, Rune, Shipment
 from .network import on_its_network
 from .turn import take_turn
 
@@ -210,8 +210,8 @@ def share(land, user, guard_ids):
     script = script_for([public_key(vault.wif), *(guard.key for guard in guards)])
     address = lock_address(bytes.fromhex(script))
     build, sender = AtomicTransaction(payer), Party(keys={old.address: old.wif}, change=old.address)
-    for unit in UNITS:
-        asset = land.wares[unit].asset
+    for ware in land.cargo.values():
+        asset = ware.asset
         outputs = spendable_outputs([old.address], asset)
         if len(outputs) > MAX_INPUTS_PER_COIN:
             return _tidy(land, user, asset, outputs)
@@ -288,7 +288,7 @@ def again(shipment):
     """
     land, old = shipment.land, shipment.action
     with using_network_mode(land.network_mode):
-        ware = land.wares[shipment.unit]
+        ware = land.cargo[shipment.unit]
         first = Deed.objects.filter(land=land, body__contains='"what":"go_out"').filter(body__contains=f'"shipment":{shipment.pk},').first()
         ours = {(one.txid, one.index) for one in spendable_outputs([land.pot.address], ware.asset)}
         pin = next(place for place in places(json.loads(first.body)['data']['raw']) if _is_ours(land, place))
@@ -298,7 +298,7 @@ def again(shipment):
         payer = user_party(old.user)
         build = AtomicTransaction(payer)
         build.move(replace(pot_party(land), first=frozenset({pin})), shipment.statement['sent']['to'], ware.asset, to_amount(shipment.sats),
-                   message=shipment.statement_cid)
+                   message='' if shipment.unit == EVR_UNIT else shipment.statement_cid)
         built = build.build()
 
         def record(action, raw):
@@ -583,13 +583,16 @@ def _look_up(keeping, number, body, held):
     elif not keeping.script:
         return  # nobody asks this site to sign anything yet, and later it looks at what is really there
     elif what == 'come_in':
-        if _paid(data['txid'], keeping.pot).get(keeping.wares[data['unit']], 0) != data['sats']:
+        if _paid(data['txid'], keeping.pot).get(_asset(keeping, data['unit']), 0) != data['sats']:
             raise deeds.Broken('That payment did not come in like this.')
         _count(keeping, data['txid'], number)
     elif what == 'quib_moves':
         # Only that it is there. What kind of quib it is, is the word of the site that made it.
         if data['is'] == Resident.HERE and data['was'] == Resident.ARRIVING and not _came(data['txid'], data['asset']):
             raise deeds.Broken('That quib did not come in.')
+    elif what == 'rune_moves':
+        if data['was'] == Rune.COMING and data['is'] == Rune.HERE and not _was_burned(data['txid'], data['asset']):
+            raise deeds.Broken('That rune was not given up on the network.')
     elif what == 'go_out':
         spent = _check_payment(keeping, data)
         _count(keeping, f'out:{data["shipment"]}', number, raw=data['raw'], pin=':'.join(map(str, spent[0])), terms=_terms(data))
@@ -604,7 +607,7 @@ def _look_up(keeping, number, body, held):
 
 
 # What a town still does once others guard it. Nothing else can put coins into its books.
-ALLOWED = {'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves'}
+ALLOWED = {'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves', 'rune_moves'}
 
 
 def _latest(at):
@@ -640,6 +643,11 @@ def _came(txid, asset):
     return any((output['scriptPubKey'].get('asset') or {}).get('name') == asset for output in _in_a_block(txid)['vout'])
 
 
+def _was_burned(txid, asset):
+    burn = _resolve_burn_address('global_burn_address')
+    return any(_lies(output)[0] == asset and output['scriptPubKey'].get('addresses') == [burn] for output in _in_a_block(txid)['vout'])
+
+
 def _in_a_block(txid):
     try:
         read = call('getrawtransaction', txid, True)
@@ -650,15 +658,25 @@ def _in_a_block(txid):
     return read
 
 
+def _asset(keeping, unit):
+    return EVR if unit == EVR_UNIT else keeping.wares[unit]
+
+
+def _lies(output):
+    """(what an output of a transaction holds, how many satoshis): an asset, or else EVR."""
+    asset = output['scriptPubKey'].get('asset')
+    return (asset['name'], to_sats(asset.get('amount', 1))) if asset else (EVR, to_sats(output['value']))
+
+
 def _paid(txid, address):
     """asset -> satoshis that a transaction in a block pays to an address, less what it spends from there: change is no payment."""
     found, read = Counter(), _in_a_block(txid)
     outputs = [(1, output) for output in read['vout']]
     outputs += [(-1, call('getrawtransaction', item['txid'], True)['vout'][int(item['vout'])]) for item in read['vin'] if 'txid' in item]
     for sign, output in outputs:
-        script = output['scriptPubKey']
-        if script.get('addresses') == [address] and script.get('asset'):
-            found[script['asset']['name']] += sign * to_sats(script['asset'].get('amount', 1))
+        if output['scriptPubKey'].get('addresses') == [address]:
+            name, sats = _lies(output)
+            found[name] += sign * sats
     return found
 
 
@@ -679,7 +697,7 @@ def _check_move(keeping, number, data, held):
     if keeping.public_key not in keys:
         raise deeds.Broken('It is guarded by others.')
     paid = _paid(data['txid'], data['pot'])
-    if any(paid[keeping.wares[unit]] < held[unit] for unit in UNITS):
+    if any(paid[_asset(keeping, unit)] < held[unit] for unit in CARGO):
         raise deeds.Broken('The town does not hold all that it counts.')
     # Or the same coins could be counted once more as somebody's payment.
     _count(keeping, data['txid'], number)
@@ -688,31 +706,32 @@ def _check_move(keeping, number, data, held):
 
 def _check_payment(keeping, data):
     """A payment that this site is to sign: one amount to one player, and the rest back. Returns the outputs of the town that it spends."""
-    read, asset = call('decoderawtransaction', data['raw']), keeping.wares[data['unit']]
+    read, asset = call('decoderawtransaction', data['raw']), _asset(keeping, data['unit'])
     spent, came = [], 0
     for item in read['vin']:
         try:
-            source = call('getrawtransaction', item['txid'], True)['vout'][int(item['vout'])]['scriptPubKey']
+            source = call('getrawtransaction', item['txid'], True)['vout'][int(item['vout'])]
         except NodeUnavailable as exc:
             raise Later('The own node does not know what is spent.') from exc
-        if source.get('addresses') != [keeping.pot]:
+        if source['scriptPubKey'].get('addresses') != [keeping.pot]:
             continue
-        if (source.get('asset') or {}).get('name') != asset:
+        name, sats = _lies(source)
+        if name != asset:
             raise deeds.Broken('The payment spends something else of the town too.')
-        came += to_sats(source['asset'].get('amount', 1))
+        came += sats
         spent.append((item['txid'], int(item['vout'])))
     back = sent = 0
     for output in read['vout']:
-        script = output['scriptPubKey']
-        moved = script.get('asset')
-        if moved is None or moved['name'] != asset:
+        (name, sats), to = _lies(output), output['scriptPubKey'].get('addresses')
+        if name != asset:
             continue
-        sats = to_sats(moved.get('amount', 1))
-        if script.get('addresses') == [keeping.pot]:
+        if to == [keeping.pot]:
             back += sats
-        elif script.get('addresses') == [data['to']]:
+        elif to == [data['to']]:
             sent += sats
-        else:
+        elif asset != EVR:
+            # Other EVR in it is what the wallet of the player gets back from its own. What the town loses is counted below, so the
+            # network fee can't come from it.
             raise deeds.Broken('The payment goes to somebody else too.')
     if not spent or came - back != data['sats'] or sent < data['sats']:
         raise deeds.Broken('The payment is not what the player had.')

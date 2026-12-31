@@ -35,18 +35,24 @@ class Certificate(models.Model):
 
 
 class BoardOffer(models.Model):
-    """Something that a player sells for coins. It stays with them until somebody buys it."""
+    """Something that a player sells for coins, and a rune also for EVR. It stays with them until somebody buys it."""
 
     OPEN, SOLD, ENDED = 'open', 'sold', 'ended'
     STATUS_CHOICES = ((OPEN, 'Open'), (SOLD, 'Sold'), (ENDED, 'Taken down'))
 
     land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='offers')
     settler = models.ForeignKey(Settler, on_delete=models.PROTECT, related_name='offers')
-    # A unit or share, or nothing for a certificate.
+    COIN, EVR = 'coin', 'evr'
+    MONEY = ((COIN, 'Coins'), (EVR, 'EVR'))
+
+    # A unit or share, or nothing for a certificate or a rune.
     unit = models.CharField(max_length=20, blank=True)
     sats = models.BigIntegerField(default=0)
     certificate = models.ForeignKey(Certificate, on_delete=models.PROTECT, null=True, blank=True, related_name='offers')
+    # sats is then what is left in it: an offer ends when it was used or repaired.
+    rune = models.ForeignKey('Frontier.Rune', on_delete=models.PROTECT, null=True, blank=True, related_name='offers')
     price = models.BigIntegerField()
+    money = models.CharField(max_length=4, choices=MONEY, default=COIN)
     began = models.BigIntegerField()
     status = models.CharField(max_length=5, choices=STATUS_CHOICES, default=OPEN, db_index=True)
 

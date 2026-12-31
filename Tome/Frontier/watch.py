@@ -13,7 +13,7 @@ from statistics import median
 
 from django.db.models import Sum
 
-from . import clock, market, residents, work
+from . import clock, market, residents, runes, work
 from .models import COIN, GOODS, Report, Resident, ScoutRound, Watch
 from .options import COIN as AMOUNT, PERCENT, WHOLE, Option
 from .turn import SATS, TownError, plain, read_sats
@@ -108,6 +108,20 @@ def _due(resident, index):
     return resident.power * (index - int(resident.job_data.get('_index', index))) // SCALE
 
 
+def _by_rune(turn, resident, sats):
+    """(what a rune adds to wages that are due, the seconds that it is used for). The chest pays it, on top of what it shares out."""
+    seconds = max(0, turn.now - int(resident.job_data.get('_since', resident.job_began)))
+    more = sats * runes.covered(turn, resident, runes.GUARD, seconds) * runes.boost(turn, resident, runes.GUARD) / 100
+    return min(int(more), turn.balance('chest')), seconds
+
+
+def _pay_rune(turn, resident, sats):
+    more, seconds = _by_rune(turn, resident, sats)
+    turn.move('chest', resident.settler.owner, COIN, more)
+    runes.wear(turn, resident, runes.GUARD, seconds)
+    return more
+
+
 def guard(turn, data):
     resident = residents.mine_idle(turn, data)
     if resident.is_helper:
@@ -123,6 +137,7 @@ def end_guard(turn, resident):
         return 0
     sats = _due(resident, _set_aside(turn, turn.now))
     turn.move('wages', resident.settler.owner, COIN, sats)
+    sats += _pay_rune(turn, resident, sats)
     turn.earn(resident.settler, sats)
     residents.give_job(turn, resident, Resident.STANDING_DOWN, turn.now + turn.rules['guard_leave_hours'] * clock.HOUR)
     turn.note('stand_down', settler=resident.settler, resident=resident.pk, wages=plain(sats))
@@ -138,14 +153,17 @@ def stand_down(turn, data):
 
 
 def collect_wages(turn, data):
-    index, sats = _set_aside(turn, turn.now), 0
-    for resident in _on_guard(turn.land).filter(settler=turn.settler):
-        sats += _due(resident, index)
-        resident.job_data['_index'] = str(index)
+    index, sats, more = _set_aside(turn, turn.now), 0, 0
+    for resident in _on_guard(turn.land).filter(settler=turn.settler).select_related('settler'):
+        due = _due(resident, index)
+        sats += due
+        more += _pay_rune(turn, resident, due)
+        resident.job_data.update(_index=str(index), _since=turn.now)
         resident.save(update_fields=['job_data'])
     if not sats:
         raise TownError('There are no wages to collect yet.')
     turn.move('wages', turn.me, COIN, sats)
+    sats += more
     turn.earn(turn.settler, sats)
     turn.note('collect_wages', wages=plain(sats))
     return {'wages': plain(sats)}
@@ -327,19 +345,26 @@ def _idle(turn):
         job=Resident.IDLE, hold__in=(Resident.FREE, Resident.PLEDGED), quib__isnull=False)
 
 
+def _a_day(turn, one, budget, power):
+    return budget * one.power * (100 + runes.boost(turn, one, runes.GUARD)) // (max(power, FULL) * 100)
+
+
 def _guards_state(turn):
     guards, chest = _on_guard(turn.land), turn.balance('chest')
     power, budget = _power(guards), int(chest * Fraction(turn.rules['wage_percent']) / 100)
     index = _earned(turn, _watch(turn), turn.now)[0]
     mine = [] if turn.settler is None else list(guards.filter(settler=turn.settler))
+    due = {one.pk: _due(one, index) for one in mine}
+    for one in mine:
+        due[one.pk] += _by_rune(turn, one, due[one.pk])[0]
     return {
         'count': guards.count(), 'power': power / 100, 'budget': plain(budget),
         # In percent.
         'shield': int(shield(turn.land) * 1000) / 10, 'most_shield': turn.rules['most_shield'],
         'leave_hours': turn.rules['guard_leave_hours'],
-        'due': plain(sum(_due(one, index) for one in mine)),
-        'mine': [{'resident': one.pk, 'a_day': plain(budget * one.power // max(power, FULL)), 'due': plain(_due(one, index))} for one in mine],
-        'could': [{'resident': one.pk, 'a_day': plain(budget * one.power // max(power + one.power, FULL))} for one in _idle(turn)],
+        'due': plain(sum(due.values())),
+        'mine': [{'resident': one.pk, 'a_day': plain(_a_day(turn, one, budget, power)), 'due': plain(due[one.pk])} for one in mine],
+        'could': [{'resident': one.pk, 'a_day': plain(_a_day(turn, one, budget, power + one.power))} for one in _idle(turn)],
     }
 
 

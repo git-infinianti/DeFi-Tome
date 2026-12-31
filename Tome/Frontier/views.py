@@ -27,7 +27,7 @@ from User.templatetags.site_tags import amount as shown_amount
 from . import play, wharf
 from .api import _land
 from .forms import described
-from .models import COIN, UNITS, Account, Land, Resident, Settler, Shipment
+from .models import CARGO, COIN, Account, Land, Resident, Settler, Shipment
 from .residents import is_grown, name_of
 from .turn import plain
 
@@ -42,6 +42,8 @@ KIND_NAMES = {
     'save': 'Saved in the Granary', 'take_savings': 'Took out savings', 'borrow': 'Borrowed', 'repay': 'Paid back a loan',
     'add_security': 'Gave more security', 'take_security': 'Took security back', 'pay_off': 'Paid a part of a loan', 'buy_quib': 'Bought or sold a quib',
     'fix_savings': 'Fixed savings', 'cash_certificate': 'A certificate was paid out', 'give': 'Given to or by another player', 'board_buy': 'Bought or sold on the notice board',
+    'rune_fund': 'Funded an artisan', 'rune_add': 'Funded an artisan', 'rune_deliver': 'Goods for an artisan', 'rune_off': 'Funds of an artisan came back',
+    'rune_repair': 'Repaired a rune', 'rune_merge': 'Joined two runes',
     'collect_wages': 'Wages of guards', 'scout': 'Put behind a price report', 'scouted': 'Price reports', 'scout_back': 'Price reports',
     'voyage_open': 'Put into a ship', 'voyage_join': 'Put into a ship', 'voyage_leave': 'Left a ship', 'voyage_home': 'A ship came home',
     'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
@@ -61,6 +63,7 @@ PLACES = (
     ('pledge', 'Security for loans', 'Goods of borrowers. They come back when the loan is paid.'),
     ('bond', 'Behind price reports', 'Scouts put them down, and lose half when their report is far off.'),
     ('voyage', 'On expeditions', 'Put in by the crew of a ship.'),
+    ('craft', 'With artisans', 'What players gave them to make runes, and the goods for that.'),
     ('wrecks', 'In the wrecks', 'Lost by ships that failed. Later ships can find it.'),
     ('guild', 'With guilds', 'Their treasuries.'),
     ('banner', 'Under banners', 'Locked for the regions, and returned after the round.'),
@@ -114,7 +117,7 @@ def _catch_up(land, user=None):
 def _purse(land, settler):
     if settler is None:
         return {}
-    return dict(Account.objects.filter(land=land, owner=settler.owner, unit__in=UNITS).values_list('unit', 'sats'))
+    return dict(Account.objects.filter(land=land, owner=settler.owner, unit__in=CARGO).values_list('unit', 'sats'))
 
 
 def _wares(land, settler, fees):
@@ -123,12 +126,12 @@ def _wares(land, settler, fees):
         'unit': unit, 'ware': ware, 'town': to_amount(purse.get(unit, 0)), 'out': plain(wharf.most_out(purse.get(unit, 0), ware.units)),
         'wallet': None if fees is None else fees['wallet'][unit], 'most_in': None if fees is None else f'{fees["wallet"][unit].normalize():f}',
         'step': f'{Decimal(1).scaleb(-ware.units):f}',
-    } for unit, ware in land.wares.items()]
+    } for unit, ware in land.cargo.items()]
 
 
 def _payment(shipment, land):
     return {
-        'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.wares[shipment.unit].name,
+        'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.cargo[shipment.unit].name,
         'failed': shipment.action.status == ChainAction.STATUS_FAILED and not shipment.raw, 'is_signed': bool(shipment.action.signed_tx),
         'is_out': shipment.kind == Shipment.OUT,
     }
@@ -170,7 +173,7 @@ def wharf_page(request, land_id):
 def _about(request):
     """The town and the thing that a form talks about, for the password prompt. Nothing here is checked yet."""
     land = _land(request.resolver_match.kwargs['land_id'])
-    ware = land.wares.get(request.POST.get('unit'))
+    ware = land.cargo.get(request.POST.get('unit'))
     typed = request.POST.get('amount', '').strip()[:30]
     try:
         typed = shown_amount(Decimal(typed)) if typed else 'All'
@@ -221,7 +224,7 @@ def _go(request, land, function, *args, say):
 def bring(request, land_id):
     land = _land(land_id)
     return _go(request, land, wharf.bring, request.POST.get('unit'), request.POST.get('amount'), say=lambda one: (
-        f'{shown_amount(to_amount(one.sats))} {land.wares[one.unit].name} is on its way into town.'
+        f'{shown_amount(to_amount(one.sats))} {land.cargo[one.unit].name} is on its way into town.'
     ))
 
 
@@ -231,7 +234,7 @@ def bring(request, land_id):
 def take(request, land_id):
     land = _land(land_id)
     return _go(request, land, wharf.take, request.POST.get('unit'), request.POST.get('amount'), say=lambda one: (
-        f'{shown_amount(to_amount(one.sats))} {land.wares[one.unit].name} is on its way to your wallet.'
+        f'{shown_amount(to_amount(one.sats))} {land.cargo[one.unit].name} is on its way to your wallet.'
     ))
 
 
@@ -258,13 +261,13 @@ def leave(request, land_id):
 def _where_it_is(land):
     """[(name, explanation, [(ware, amount)])] of all that the town holds."""
     found = {}
-    for owner, unit, sats in Account.objects.filter(land=land, unit__in=UNITS, sats__gt=0).values_list('owner', 'unit', 'sats').iterator():
-        place = found.setdefault(owner.partition(':')[0], dict.fromkeys(UNITS, 0))
+    for owner, unit, sats in Account.objects.filter(land=land, unit__in=CARGO, sats__gt=0).values_list('owner', 'unit', 'sats').iterator():
+        place = found.setdefault(owner.partition(':')[0], dict.fromkeys(CARGO, 0))
         place[unit] += sats
     names = {key: (name, text) for key, name, text in PLACES}
     order = [*names, *(key for key in found if key not in names)]
     return [
-        (*names.get(key, (key.capitalize(), '')), [(land.wares[unit], to_amount(sats)) for unit, sats in found[key].items() if sats])
+        (*names.get(key, (key.capitalize(), '')), [(land.cargo[unit], to_amount(sats)) for unit, sats in found[key].items() if sats])
         for key in order if key in found
     ]
 
@@ -322,7 +325,7 @@ def statement(request, shipment_id):
     is_right, findings = cache.get_or_set(
         f'frontier-statement-{shipment.pk}-{shipment.statement_cid}', lambda: wharf.check_statement(document), CHECK_KEPT_SECONDS,
     )
-    names = {unit: ware.name for unit, ware in land.wares.items()}
+    names = {unit: ware.name for unit, ware in land.cargo.items()}
     if is_right:
         same = document['rules_hash'] == land.rules_hash and document['network'] == land.network_mode
         findings = [*findings, ('Rules', 'The rules are those that the town opened with.' if same else 'The rules are not those of this town.', same)]

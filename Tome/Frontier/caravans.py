@@ -29,7 +29,7 @@ from User.templatetags.site_tags import amount as shown_amount
 
 from . import views, wharf
 from .api import _land
-from .models import COIN, Settler, Shipment
+from .models import COIN, UNITS, Settler, Shipment
 from .templatetags.frontier_tags import towns_elsewhere
 
 OPEN_ORDERS = ('pending', 'partial')
@@ -72,6 +72,8 @@ def page(request, land_id):
     typed = {name: request.GET.get(name, '')[:30] for name in ('unit', 'amount', 'price')}
     wares = []
     for one in views._wares(land, settler, None):
+        if one['unit'] not in UNITS:
+            continue  # EVR is money, and nothing to offer for EVR
         is_typed = one['unit'] == typed['unit']
         wares.append({
             **one, 'price': typed['price'] if is_typed else _short(_best_price(land, one['ware'].asset)),
@@ -127,7 +129,10 @@ def offer(request, land_id):
     def pair_of():
         if guest_of(request.user):
             raise PracticeError('You are a guest here. Send it home first, and offer it on your own site.')
-        return _market(land, wharf._ware(land, request.POST.get('unit')).asset, request.user)
+        ware = wharf._ware(land, request.POST.get('unit'))
+        if ware.unit not in UNITS:
+            raise PracticeError('EVR is what others pay with. Choose the coin or a good.')
+        return _market(land, ware.asset, request.user)
     found = attempt(request, pair_of)
     if found:
         pair, is_new = found

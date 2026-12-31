@@ -17,6 +17,9 @@ from Practice.models import NetworkQuerySet, network_field
 COIN, BERRY, TIMBER, CRYSTAL = 'coin', 'berry', 'timber', 'crystal'
 GOODS = (BERRY, TIMBER, CRYSTAL)
 UNITS = (COIN, *GOODS)
+# EVR that players brought to pay artisans with (runes.py). Every town takes it, and it is none of its wares: it can't be traded at a stall.
+EVR = 'evr'
+CARGO = (*UNITS, EVR)
 
 
 class WholeField(models.CharField):
@@ -85,6 +88,12 @@ class Land(models.Model):
         found = {ware.unit: ware for ware in self.ware_set.all()}
         return {unit: found[unit] for unit in UNITS if unit in found}
 
+    @cached_property
+    def cargo(self):
+        """unit -> Ware of all that goes between a wallet and the town. The one for EVR is not in the database."""
+        from Quibloom.network import evr_name
+        return {**self.wares, EVR: Ware(land=self, unit=EVR, asset='EVR', name=evr_name(self.network_mode), units=8)}
+
 
 class Ware(models.Model):
     """The coin of a town, or one of its goods: an asset on Evrmore."""
@@ -119,7 +128,7 @@ class Account(models.Model):
 
     land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='accounts')
     owner = models.CharField(max_length=40)
-    # A unit of UNITS, or a share such as '~stall:berry', which only exists here.
+    # A unit of CARGO, or a share such as '~stall:berry', which only exists here.
     unit = models.CharField(max_length=40)
     sats = models.BigIntegerField(default=0)
 
@@ -173,9 +182,10 @@ class Resident(models.Model):
     STATUS_CHOICES = ((ARRIVING, 'On its way here'), (HERE, 'In town'), (LEAVING, 'On its way to a wallet'), (GONE, 'Gone'))
     # What it is doing. '' is idle.
     IDLE, GATHER, SALVAGE, GUARD, STANDING_DOWN, SCOUT, VOYAGE = '', 'gather', 'salvage', 'guard', 'standing_down', 'scout', 'voyage'
+    CRAFT, REPAIR = 'craft', 'repair'
     JOBS = (
         (IDLE, 'Resting'), (GATHER, 'Gathering'), (SALVAGE, 'Salvaging in a storm'), (GUARD, 'On guard'),
-        (STANDING_DOWN, 'Coming back from guard'), (SCOUT, 'Scouting prices'), (VOYAGE, 'On an expedition'),
+        (STANDING_DOWN, 'Coming back from guard'), (SCOUT, 'Scouting prices'), (VOYAGE, 'On an expedition'), (CRAFT, 'Making a rune'), (REPAIR, 'Repairing a rune'),
     )
     # Whether it can leave town or work. Only lodge.py changes this.
     FREE, PLEDGED, FOR_SALE = '', 'pledged', 'for_sale'
@@ -247,6 +257,7 @@ class Line(models.Model):
 from .models_board import *  # noqa: E402,F401,F403
 from .models_deeds import *  # noqa: E402,F401,F403
 from .models_guilds import *  # noqa: E402,F401,F403
+from .models_runes import *  # noqa: E402,F401,F403
 from .models_lodge import *  # noqa: E402,F401,F403
 from .models_market import *  # noqa: E402,F401,F403
 from .models_voyages import *  # noqa: E402,F401,F403
