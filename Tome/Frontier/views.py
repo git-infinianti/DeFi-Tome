@@ -24,10 +24,11 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import play, wharf
+from . import play, rune_wharf, runes, wharf
 from .api import _land
+from .clock import HOUR
 from .forms import described
-from .models import CARGO, COIN, Account, Land, Resident, Settler, Shipment
+from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment
 from .residents import is_grown, name_of
 from .turn import plain
 
@@ -150,8 +151,9 @@ def wharf_page(request, land_id):
     land = _land(land_id)
     _catch_up(land, request.user)
     settler = Settler.objects.filter(land=land, user=request.user).first()
-    fees, arriving, problem = None, [], ''
+    fees, arriving, problem, rune_cost, rune_wallet = None, [], '', None, []
     try:
+        rune_cost, rune_wallet = rune_wharf.cost(land), rune_wharf.wallet_runes(land, request.user)
         fees = wharf.fees(land, request.user)
         arriving = wharf.wallet_quibs(land, request.user)
     except PracticeError as exc:
@@ -164,10 +166,21 @@ def wharf_page(request, land_id):
         'arriving': [{'quib': quib, 'name': art.title(quib.traits), 'why_not': why} for quib, why in arriving],
         'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': wharf.why_not_out(one)} for one in here],
         'room': wharf.room_left(settler) if settler else None,
+        'runes': [_rune(one, rune_wharf.why_not_out(one)) for one in settler.runes.filter(status=Rune.HERE).order_by('-level', 'id')] if settler else (),
+        'rune_wallet': [_rune(one) for one in rune_wallet], 'rune_cost': rune_cost,
+        'rune_ways': [{'way': one, 'name': runes.name_of(one.rune), 'failed': one.action.status == ChainAction.STATUS_FAILED}
+                      for one in rune_wharf.on_the_way(land, settler)] if settler else (),
         'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
         'can_manage': _can_manage_dec_admin(request.user),
     })
+
+
+def _rune(rune, why_not=''):
+    return {
+        'rune': rune, 'name': runes.name_of(rune), 'picture': f'images/frontier/rune_{rune.kind}_{rune.level}.png', 'why_not': why_not,
+        'does': [runes.kind_text(kind, rune.level) for kind in (rune.kind, rune.second) if kind], 'hours': round(rune.left / HOUR),
+    }
 
 
 def _about(request):
@@ -204,6 +217,19 @@ def _settling(request):
 def _leaving(request):
     land = _land(request.resolver_match.kwargs['land_id'])
     return f'Your quib leaves {land.title} for your wallet. The {evr_name(land.network_mode)} that came with it pays the fee, and you get the rest.'
+
+
+def _rune_leaving(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    price = rune_wharf.cost(land)
+    return (f'Your rune leaves {land.title} for your wallet as an asset of its own. It costs up to {price["total"]:f} {evr_name(land.network_mode)}: '
+            f'{price["issue"]:f} for the new asset, and the network fee.')
+
+
+def _rune_coming(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    asset = request.POST.get('asset', '')[:40]
+    return f'{asset} from your wallet into {land.title}. The asset is destroyed, and the rune is in your bag in town. You pay a small network fee.'
 
 
 def _go(request, land, function, *args, say):
@@ -254,6 +280,23 @@ def leave(request, land_id):
     # It may have come home since the page was opened.
     _catch_up(land)
     return _go(request, land, wharf.leave_town, request.POST.get('resident'), say=lambda one: f'{name_of(one.resident)} is on its way to your wallet.')
+
+
+@login_required
+@require_POST
+@password_required('move this rune to your wallet', recent_ok=True, summarize=_rune_leaving)
+def rune_out(request, land_id):
+    land = _land(land_id)
+    _catch_up(land)
+    return _go(request, land, rune_wharf.take_out, request.POST.get('rune'), say=lambda one: f'{runes.name_of(one.rune)} is on its way to your wallet.')
+
+
+@login_required
+@require_POST
+@password_required('move this rune into town', recent_ok=True, summarize=_rune_coming)
+def rune_in(request, land_id):
+    land = _land(land_id)
+    return _go(request, land, rune_wharf.bring_in, request.POST.get('asset'), say=lambda one: f'{runes.name_of(one.rune)} is on its way into town.')
 
 
 # ---------- For anybody ----------

@@ -700,6 +700,66 @@ def crest(number):
     return sheet
 
 
+# ---------- Runes ----------
+
+# A stone for each rarity, and a sign for what it helps with.
+STONES = ('stone', 'green', 'blue', 'violet', 'gold')
+SHINE = ('ecedfb', 'a0ec84', 'a8e0ff', 'c3a6ff', 'ffe27a')
+MARKS = {
+    'harvest': ('....#....', '.#..#..#.', '.##.#.##.', '..#####..', '.#..#..#.', '.##.#.##.', '..#####..', '....#....', '....#....'),
+    'haste': ('.....##..', '....##...', '...##....', '..######.', '.######..', '....##...', '...##....', '..##.....', '..#......'),
+    'shelter': ('....#....', '...###...', '..##.##..', '.##...##.', '##.....##', '#.#####.#', '..#...#..', '..#...#..', '..#...#..'),
+    'guard': ('#########', '#...#...#', '#...#...#', '#########', '#...#...#', '##..#..##', '.##.#.##.', '..#####..', '....#....'),
+    'voyage': ('....#....', '....##...', '....###..', '....####.', '....#....', '#########', '.#######.', '..#####..', '.........'),
+    'trade': ('....#....', '..#####..', '.#..#....', '.#..#....', '..#####..', '....#..#.', '....#..#.', '..#####..', '....#....'),
+    'craft': ('.#######.', '#########', '#########', '.#######.', '....#....', '....#....', '....#....', '....#....', '...###...'),
+}
+
+
+def rune(kind, level):
+    sheet, ramp = Sheet(), STONES[level]
+    edge, shade, base, lit, glint = RAMPS[ramp]
+    if level:
+        sheet.glow(16, 16.5, 12 + level, SHINE[level], 50 + 25 * level)
+    body = sheet.polygon((10, 3), (21, 2), (27, 9), (26, 24), (20, 30), (9, 29), (5, 22), (6, 9))
+    sheet.solid(body, ramp, steps=(-.7, .05, .7))
+    sheet.line(8, 12, 9, 24, lit)
+    sheet.line(24, 12, 23, 24, shade)
+    rows = MARKS[kind]
+    cells = {(12 + x, 12 + y) for y, row in enumerate(rows) for x, at in enumerate(row) if at == '#'}
+    sheet.fill({(x + 1, y + 1) for x, y in cells} - cells, glint if level == 4 else edge)
+    sheet.fill(cells, edge if level == 4 else 'ffffff')
+    sheet.fill([(11, 6), (12, 6), (11, 7), (20, 5)], glint)
+    if level >= 3:
+        sheet.twinkle(27, 5, arms=SHINE[level])
+    if level == 4:
+        sheet.twinkle(5, 27, arms=SHINE[level])
+    return sheet
+
+
+def evr():
+    """A coin that nobody takes for that of the town: blue, with an E."""
+    sheet = Sheet()
+    sheet.solid(sheet.oval(16, 16, 13.5), 'water', steps=(-.6, .1, .7))
+    sheet.fill(sheet.oval(16, 16, 10.6) - sheet.oval(16, 16, 9.6), RAMPS['water'][1])
+    letter = sheet.box(11, 9, 14, 22) | sheet.box(11, 9, 21, 11) | sheet.box(11, 14, 19, 16) | sheet.box(11, 20, 21, 22)
+    sheet.fill({(x + 1, y + 1) for x, y in letter} - letter, RAMPS['water'][0])
+    sheet.fill(letter, 'ffffff')
+    return sheet
+
+
+def workshop():
+    """An anvil with a rune on it."""
+    sheet = Sheet()
+    sheet.glow(16, 10, 10, 'c3a6ff', 120)
+    sheet.solid(sheet.polygon((11, 2), (20, 1), (22, 6), (20, 13), (12, 13), (10, 7)), 'violet', steps=(-.6, .1, .7))
+    sheet.fill({(16, y) for y in range(4, 11)} | {(14, 5), (15, 6), (17, 6), (18, 5), (14, 8), (15, 9), (17, 9), (18, 8)}, 'ffffff')
+    sheet.solid(sheet.polygon((1, 15), (30, 15), (30, 18), (22, 21), (20, 25), (12, 25), (10, 21), (4, 19)), 'iron', steps=(-.5, .1, .7))
+    sheet.solid(sheet.box(8, 25, 24, 30), 'iron', steps=(-.8, 0, .6))
+    sheet.twinkle(26, 8, arms='ffe27a')
+    return sheet
+
+
 THINGS = {
     'berry': berry, 'timber': timber, 'crystal': crystal, 'cabin': cabin, 'cart': cart, 'shutters': shutters,
     'stall_berry': lambda: _stall('berry', 'berry'), 'stall_timber': lambda: _stall('timber', 'green'),
@@ -707,8 +767,15 @@ THINGS = {
     'lodge': lodge, 'granary': granary, 'tower': tower, 'harbour': harbour, 'ship': ship, 'guildhall': guildhall, 'banner': banner,
     'shield': shield, 'spyglass': spyglass, 'storm': storm, 'bloom': bloom, 'shortage': shortage, 'sun': sun, 'scroll': scroll,
     'chest': chest, 'lock': lock, 'bell': bell, 'anchor': anchor, 'map': map_, 'hammer': hammer, 'lunch': lunch, 'key': key, 'flag': flag,
+    'evr': evr, 'workshop': workshop,
+    **{f'rune_{kind}_{level}': (lambda kind=kind, level=level: rune(kind, level)) for kind in MARKS for level in range(len(STONES))},
     **{f'crest_{number}': (lambda number=number: crest(number)) for number in range(12)},
 }
+
+
+# What pages of the site show too, enlarged.
+ON_PAGES = ('coin', 'berry', 'timber', 'crystal', 'evr', 'lock', 'chest', 'ship', 'storm', 'solquib', 'workshop')
+PAGES = GAME.parent.parent / 'Tome' / 'static' / 'images' / 'frontier'
 
 
 def contact(pictures, across, scale, path, colour='241b3f', cell=36):
@@ -725,6 +792,13 @@ if __name__ == '__main__':
     drawn = {name: draw().rows for name, draw in THINGS.items()}
     for name, rows in drawn.items():
         (FOLDER / f'{name}.png').write_bytes(write(rows))
+    PAGES.mkdir(parents=True, exist_ok=True)
+    for name in ON_PAGES:
+        (PAGES / f'{name}.png').write_bytes(write(read((FOLDER / f'{name}.png').read_bytes()), 4))
+    for name in drawn:
+        if name.startswith('rune_'):
+            # For the picture of its asset, and for pages.
+            (PAGES / f'{name}.png').write_bytes(write(drawn[name], 4))
     print(f'{len(drawn)} pictures drawn in {FOLDER}')
     if len(sys.argv) > 1:
         old = [read(path.read_bytes()) for path in sorted(FOLDER.glob('*.png')) if path.stem not in drawn]

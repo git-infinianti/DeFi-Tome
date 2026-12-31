@@ -18,6 +18,7 @@
             <li><img src="{% static 'images/frontier/coin.png' %}" alt=""><div><strong>Trade</strong><p>Swap goods for {{ coin }} at the market stalls. You can stock a stall yourself and get a part of each fee.</p></div></li>
             <li><img src="{% static 'images/frontier/lock.png' %}" alt=""><div><strong>Save and borrow</strong><p>Savings earn interest from people who borrow. Borrowers put down goods or a quib as security. For fixed savings you get a certificate, and the chest puts all the interest aside on the first day.</p></div></li>
             <li><img src="{% static 'images/frontier/chest.png' %}" alt=""><div><strong>Give and sell</strong><p>On the notice board you sell goods, savings, stall shares and certificates to other players at your own price, or give them away.</p></div></li>
+            <li><img src="{% static 'images/frontier/workshop.png' %}" alt=""><div><strong>Fund an artisan</strong><p>Give a grown quib of yours some {% evr %}. It buys goods with that from other players and makes a rune, which makes a quib better at a job until it is worn out. Keep it, or sell it.</p></div></li>
             <li><img src="{% static 'images/frontier/ship.png' %}" alt=""><div><strong>Explore</strong><p>Fill a ship with others. It can come home with treasure, or not make it.</p></div></li>
             <li><img src="{% static 'images/frontier/storm.png' %}" alt=""><div><strong>Keep watch</strong><p>Quibs on guard make storms less harmful for everybody, and get wages.</p></div></li>
             <li><img src="{% static 'images/frontier/solquib.png' %}" alt=""><div><strong>Join a guild</strong><p>Guilds compete for the regions of the town. Whoever holds one gets a part of its fees.</p></div></li>
@@ -52,6 +53,7 @@
             <div><dt>Expeditions</dt><dd>A ship fails with a chance of {{ rules.voyage_danger_near }}% to the Near Isles, {{ rules.voyage_danger_misty }}% to the Misty Deep and {{ rules.voyage_danger_reef }}% to the Far Reef. A strong crew lowers that. Then all coins on board are lost. In the long run, crews get back fewer coins than they put in. The quibs always come home.</dd></div>
             <div><dt>Storms</dt><dd>A quib that is outside in a storm loses up to {{ rules.storm_damage }}% of what it carries. There is a warning before. The quib itself is never harmed.</dd></div>
             <div><dt>Price reports</dt><dd>Scouts put {{ rules.scout_bond|amount }} {{ coin }} behind each report and lose half when it is far off.</dd></div>
+            <div><dt>Artisans and runes</dt><dd>What you put into an artisan goes to the players who bring its goods, and is spent. Which rune comes out is a draw, and most of them are plain ones. The chances are shown before you pay. A rune wears out with use, and a repair can go badly. Nobody promises that somebody buys it.</dd></div>
             <div><dt>Buildings and guilds</dt><dd>What you pay for them is spent. You can't sell them.</dd></div>
         </dl>
     </section>
@@ -60,10 +62,10 @@
         <h2>Who holds what</h2>
         <div class="town-prose">
             {% if guards.is_guarded %}
-            <p><strong>What is in the town is guarded by {{ guards.keys }} sites.</strong> All coins and goods of the town lie at one address, and {{ guards.needed }} of these sites have to sign before anything leaves it. Each of them does everything that happens here again and signs only what comes out right, and only to the address of the player whose it is. So this site alone can't take it.</p>
+            <p><strong>What is in the town is guarded by {{ guards.keys }} sites.</strong> All coins, goods and {% evr %} of the town lie at one address, and {{ guards.needed }} of these sites have to sign before anything leaves it. Each of them does everything that happens here again and signs only what comes out right, and only to the address of the player whose it is. So this site alone can't take it.</p>
             <p>You still trust this site with some things. Your quib lies at an address of its own, with keys that only this site has. This site also says who pressed which button, so it could act for a player in its own town. And you trust that these sites belong to different people. If too many of them were gone for good, nothing could leave the town.</p>
             {% else %}
-            <p><strong>What is in the town is held by this site.</strong> All coins and goods of the town lie at one address, and the site has its keys. Your quib lies at an address of its own, also with keys of the site. So you trust the site while something is in town. If the site were lost or broken into, what is in town could be lost too.</p>
+            <p><strong>What is in the town is held by this site.</strong> All coins, goods and {% evr %} of the town lie at one address, and the site has its keys. Your quib lies at an address of its own, also with keys of the site. So you trust the site while something is in town. If the site were lost or broken into, what is in town could be lost too.</p>
             {% endif %}
             <p><strong>What is in your wallet is yours.</strong> Move things there at the <a href="{% url 'frontier_wharf' land.pk %}">wharf</a> whenever you like, also while the town is paused. You pay a small network fee in {% evr %}.</p>
             <p><strong>Inside the town, the site counts.</strong> Harvests, trades, loans and everything else are written in the books of this site, not on the network. That makes them quick and free. All of it is in a <a href="{% url 'frontier_record' land.pk %}">public record</a> that nobody can change afterwards without others noticing. Only what comes in or goes out at the wharf is a payment on the network.</p>

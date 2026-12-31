@@ -180,6 +180,8 @@ def settle(land=None, user=None):
         _settle(shipment)
     for passage in passages:
         _settle_passage(passage)
+    from . import rune_wharf
+    rune_wharf.settle(land, user)
 
 
 def _settle(shipment):

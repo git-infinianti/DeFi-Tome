@@ -4,3 +4,5 @@
 *.jpg
 *.png
 !static/lucky/sprites/*.png
+# Pictures of Quib Frontier on pages of the site, drawn by games/frontier/tools/draw_sprites.py.
+!static/images/frontier/*.png

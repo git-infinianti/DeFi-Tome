@@ -248,7 +248,7 @@ class Replay:
 
     def __init__(self, first=None):
         """first: the body of the first deed, for an empty database."""
-        import_module('Frontier.wharf')  # it registers what comes and goes
+        import_module('Frontier.rune_wharf')  # with wharf.py, it registers what comes and goes
         from .models import Land
         if first is not None:
             self._load(first)

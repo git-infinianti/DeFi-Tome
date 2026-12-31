@@ -194,8 +194,7 @@ def storm_part(turn, resident):
 
 def hand_on(turn, rune, target):
     """To another player."""
-    if _count(target) >= MOST_RUNES:
-        raise TownError(f'{MOST_RUNES} runes are the most that one player can have.')
+    check_bag(target)
     rune.settler = target
     rune.save(update_fields=['settler'])
 
@@ -370,8 +369,7 @@ def fund(turn, data):
     resident = residents.mine_idle(turn, data)
     if resident.is_helper:
         raise TownError('The town helper can only gather. Artisans are grown quibs of your own.')
-    if _count(turn.settler) >= MOST_RUNES:
-        raise TownError(f'You have {MOST_RUNES} runes. Sell or join some first.')
+    check_bag(turn.settler)
     needs = {good: need * SIZES[size].times for good, need in _goods(turn, 100).items()}
     craft = Craft.objects.create(
         land=turn.land, settler=turn.settler, resident=resident, size=size, needs=needs, pays=_split(turn, sats, needs), funded=sats, opened_at=turn.now)
@@ -381,8 +379,10 @@ def fund(turn, data):
     return {'craft': craft.pk}
 
 
-def _count(settler):
-    return settler.runes.exclude(status__in=(Rune.BROKEN, Rune.JOINED)).count()
+def check_bag(settler):
+    """Refuses more runes than a screen can show."""
+    if settler.runes.exclude(status__in=(Rune.BROKEN, Rune.JOINED)).count() >= MOST_RUNES:
+        raise TownError(f'{MOST_RUNES} runes are the most that one player can have. Sell or join some first.')
 
 
 def _craft(turn, data, mine=False):
