@@ -4,8 +4,7 @@ Slot machines, mini games and card games in the arcade, all played with one coin
 `Tome/Lucky`. It runs on the network that the site is on. On the test network nothing in it has money value. **On the main
 network everything is paid in real EVR and coins**, and works the same.
 
-Players have to be signed in and confirm once that they are 18 or older. The site remembers that on the account and refuses bets
-without it. The daily limit and the breaks of the arcade count here too. There is no free play.
+Players have to be signed in. The daily limit and the breaks of the arcade count here too. There is no free play.
 
 ## The app
 
@@ -75,8 +74,15 @@ A **quib prize** is a level, from common to ultra rare. The first wheel starts a
 ordinary egg. The winner has 30 days to have it made, and pays for that as for any new quib. It is drawn with a chance of 100% for its level, which its
 record says, so the draw can be checked like any other. Without an open Quibloom game there are no quibs on the wheel.
 
-One person with many accounts is the main risk. An account needs a confirmed email address and has to be 7 days old. By default
-all players together have 200 spins and 3 quibs a day.
+One person with many accounts is the main risk. So an account needs three things (`deposits.py` and
+`why_not_you` in `daily.py`), on the network of the casino:
+
+- Its wallet received at least 100 EVR in total from outside this site at some time. Free EVR for new accounts, change and payments
+  from others here don't count. This needs `addressindex` on the node, like the rest of the site.
+- It made at least one quib, and the payment for it is confirmed. What became of the quib doesn't matter.
+- It is 1 day old.
+
+By default all players together have 200 spins and 3 quibs a day.
 
 ## Quibs
 
@@ -104,7 +110,7 @@ Players need no address either way: their own copy can run on their own computer
 
 1. A player looks at the casino on their own site, which says whose site holds their chips, and goes there. Their browser carries a
    **pass**, signed with the key of their address and good for 10 minutes and one use. They become a guest there: an account without
-   a password or a wallet, for that address only. They confirm their age there too, and can open nothing but the arcade.
+   a password or a wallet, for that address only. They can open nothing but the arcade there.
 2. When they buy or bring chips, the casino writes a **bill** and sends them back to their own site. That site checks that the pot of the
    casino signed it, shows what it asks for, and pays from their wallet after they entered their password. The payment carries a fingerprint of the bill,
    so nobody can claim the payment of somebody else. The casino finds it on its own node and counts it once it is in a block.

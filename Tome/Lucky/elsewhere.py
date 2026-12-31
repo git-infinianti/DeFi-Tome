@@ -21,7 +21,6 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from Casino.age import adults_only
 from DeFi import shared_swaps
 from Lightning import nostr, relays
 from Practice.actions import perform, refresh_actions
@@ -186,7 +185,6 @@ def _back(casino, action):
 @require_GET
 @login_required
 @never_cache
-@adults_only
 @practice_view
 def visit(request, casino_id):
     """What there is to know before somebody goes there."""
@@ -263,7 +261,6 @@ def _paying(request):
 @login_required
 @require_http_methods(['GET', 'POST'])
 @never_cache
-@adults_only
 @password_required('pay this', recent_ok=True, summarize=_paying)
 @practice_view
 def pay(request):

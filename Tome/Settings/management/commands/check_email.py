@@ -2,8 +2,7 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.core.management.base import BaseCommand, CommandError
 
-from Lucky.daily import sends_email
-from Settings.mail import what_to_check
+from Settings.mail import sends_email, what_to_check
 
 
 class Command(BaseCommand):

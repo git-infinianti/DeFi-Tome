@@ -59,7 +59,6 @@ urlpatterns = [
     path('<int:house_id>/api/move/', api.move, name='lucky_move'),
     path('<int:house_id>/api/reveal/', api.reveal, name='lucky_reveal'),
     path('<int:house_id>/api/floor/', practice_view(app.floor), name='lucky_app_floor'),
-    path('<int:house_id>/api/adult/', app.adult, name='lucky_app_adult'),
     path('<int:house_id>/api/quib/', app.quib_chips, name='lucky_app_quib'),
     path('<int:house_id>/api/daily/', app.daily_wheel, name='lucky_app_daily'),
     path('<int:house_id>/api/tables/', app.tables, name='lucky_app_tables'),

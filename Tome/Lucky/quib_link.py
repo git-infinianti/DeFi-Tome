@@ -20,7 +20,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from Casino.age import adults_only
 from Casino.limits import SpendingLimitReached, check_break, check_player
 from Practice.chain import EVR
 from Quibloom import art, game, rules, upkeep, uptime
@@ -251,7 +250,6 @@ def is_on_break(user):
 
 @login_required
 @require_POST
-@adults_only
 def quib_chips(request, house_id):
     house = get_object_or_404(House.objects.here().exclude(status=House.STATUS_FAILED), pk=house_id)
     try:

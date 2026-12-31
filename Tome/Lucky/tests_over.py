@@ -8,7 +8,6 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from Casino import shared_games
-from Casino.limits import confirm_adult
 from Casino.models import SharedGame
 from DeFi import shared_swaps
 from Practice.models import ChainAction
@@ -204,7 +203,6 @@ class CasinoTests(OverCase):
         frame = self.get(f'/arcade/lucky/{self.house.pk}/app/')
         self.assertContains(frame, f'{self.door}/arcade/lucky/{self.house.pk}/api/floor/')
         self.assertContains(self.get(f'/arcade/lucky/{self.house.pk}/pages/'), 'You play here as a guest from')
-        confirm_adult(Guest.objects.get().user)
         floor = self.get(f'/arcade/lucky/{self.house.pk}/api/floor/', headers={'accept': 'application/json'}).json()
         self.assertEqual((floor['is_adult'], floor['guest_from']), (True, HOME))
         gone = self.post(f'/arcade/lucky/{self.house.pk}/cashier/buy/', {'amount': '100'}).headers['Location']

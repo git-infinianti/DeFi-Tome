@@ -2,7 +2,7 @@
 {% load site_tags quibloom_tags %}{% if house %}
 <section class="panel quib-card" id="casino">
     <h2>Take it to the casino</h2>
-    <p>{{ house.title }} has slot machines and card games, for adults. Your quib can sit with you there. It never changes your odds, and most players lose in the long run.</p>
+    <p>{{ house.title }} has slot machines and card games. Your quib can sit with you there. It never changes your odds, and most players lose in the long run.</p>
     {% if today.can_collect %}
     <p>It's well looked after, so it brings you {{ today.chips|amount }} {{ house.coin_name }} there today.</p>
     <form method="post" action="{% url 'lucky_quib_chips' house.pk %}">{% csrf_token %}<button type="submit">Collect {{ today.chips|amount }} {{ house.coin_name }}</button></form>

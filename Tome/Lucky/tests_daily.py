@@ -10,24 +10,23 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
+from django.core.cache import cache
 from django.template import Context, Template
-from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import confirm_adult, take_break
-from Casino.models import PlayerSettings
+from Casino.limits import take_break
 from Practice.actions import fail_action
-from Practice.chain import EVR, PracticeError, to_sats
+from Practice.models import ChainAction
+from Practice.chain import EVR, NodeUnavailable, PracticeError, to_sats
 from Quibloom import draw, game, quibs
-from Quibloom.models import Garden, Quib
+from Quibloom.models import Garden, Keeper, Quib, QuibMove
 from Quibloom.test_coin import AHEAD
 from Practice.chain import Party
-from User.models import EmailVerification
 from User.testing import confirm_password_recently
 
 from . import bank, daily, daily_pages, play, proof
-from .models import DailySpin, DailyWheel, House, QuibClaim, Transfer
+from .models import DailySpin, DailyWheel, House, QuibClaim, Transfer, WheelDeposit
 from .tests_bank import APPLES, CHIP, BankTestCase
 
 STONE = 'PRACTICE#STONE'
@@ -40,6 +39,10 @@ class DailyCase(BankTestCase):
             patcher = patch(target, stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
+        cache.clear()
+        self.made_in = Garden.objects.create(
+            title='Old meadow', status=Garden.STATUS_PAUSED, options={}, coin='LIGHT', coin_name='Light', units=0, pot=self.address('old-pot'),
+            created_by=self.staff, open_action=ChainAction.objects.create(user=self.staff, kind='test', summary='test', status=ChainAction.STATUS_CONFIRMED))
         for user in (self.anna, self.ben):
             self.trust(user)
         self.house = self.open_house()
@@ -49,9 +52,17 @@ class DailyCase(BankTestCase):
         self.wheel = daily.wheel_of(self.house)
 
     def trust(self, user):
-        User.objects.filter(pk=user.pk).update(date_joined=timezone.now() - timedelta(days=8))
-        EmailVerification.objects.update_or_create(user=user, defaults={'is_verified': True})
+        User.objects.filter(pk=user.pk).update(date_joined=timezone.now() - timedelta(days=2))
+        WheelDeposit.objects.create(user=user)
+        self.make_quib(user)
         user.refresh_from_db()
+
+    def make_quib(self, user, status=ChainAction.STATUS_CONFIRMED):
+        """Someone once paid for a quib, which is gone since."""
+        keeper = Keeper.objects.create(garden=self.made_in, user=user)
+        quib = Quib.objects.create(garden=self.made_in, keeper=keeper, secret='s', commitment='c', status=Quib.STATUS_BURNED)
+        return QuibMove.objects.create(quib=quib, keeper=keeper, kind=QuibMove.KIND_MAKE, action=ChainAction.objects.create(
+            user=user, kind='test', summary='test', txid=f'made{user.pk}', status=status))
 
     def places(self, *places, chips_a_day=1000, **values):
         """A wheel with chips, or nothing for 0, as (amount, weight)."""
@@ -194,26 +205,75 @@ class WhoTests(DailyCase):
         self.places((0, 1), (50, 1))
 
     def refused(self, text):
-        self.assertIn(text, daily.why_not_you(self.anna)['text'])
+        self.assertIn(text, daily.why_not_you(self.house, self.anna)['text'])
         with self.assertRaisesMessage(play.LuckyError, text):
             self.turn()
 
     def test_new_accounts_wait(self):
-        User.objects.filter(pk=self.anna.pk).update(date_joined=timezone.now() - timedelta(days=6, hours=23))
+        User.objects.filter(pk=self.anna.pk).update(date_joined=timezone.now() - timedelta(hours=23))
         self.anna.refresh_from_db()
-        self.refused('once it is 7 days old')
+        self.refused('once it is 1 day old')
 
-    def test_email_has_to_be_confirmed(self):
-        EmailVerification.objects.filter(user=self.anna).update(is_verified=False)
-        self.refused('Confirm your email')
-        EmailVerification.objects.filter(user=self.anna).delete()
-        self.refused('Confirm your email')
-        with override_settings(EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend'):
-            self.refused('can\'t send emails yet')
+    def test_no_email_is_needed(self):
+        User.objects.filter(pk=self.anna.pk).update(email='')
+        self.turn()
 
-    def test_only_adults(self):
-        PlayerSettings.objects.update(adult_since=None)
-        self.refused('18 or older')
+    def test_evr_has_to_have_come_in_from_outside(self):
+        WheelDeposit.objects.filter(user=self.anna).delete()
+        with patch('Lucky.deposits.from_outside', return_value=Decimal('99.99999999')) as look:
+            self.refused('So far it received 99.99999999 test EVR')
+            # Asked once a minute at most.
+            self.assertEqual(look.call_count, 1)
+        cache.clear()
+        with patch('Lucky.deposits.from_outside', return_value=Decimal(100)):
+            self.turn()
+        # From then on nobody asks the node.
+        with patch('Lucky.deposits.from_outside', side_effect=AssertionError):
+            self.turn(day=1)
+
+    def test_what_counts_as_a_deposit(self):
+        """The node is a list of payments to anna: (txid, EVR, who paid)."""
+        WheelDeposit.objects.filter(user=self.anna).delete()
+        self.address('casino-vault')
+        payments = [('gift', 500, 'casino-vault'), ('change', 500, 'anna'), ('a', 60, 'stranger')]
+
+        def node(method, *args):
+            if method == 'getaddressdeltas':
+                return [{'txid': txid, 'satoshis': to_sats(evr), 'assetName': 'EVR'} for txid, evr, _who in payments] + [
+                    {'txid': 'spent', 'satoshis': -to_sats(60), 'assetName': 'EVR'}]
+            return {'vin': [{'address': next(who for txid, _evr, who in payments if txid == args[0])}]}
+        with patch('Welcome.recovery_words.call', node), patch('Welcome.recovery_words.user_addresses', lambda user: ['anna']), \
+                patch('Welcome.recovery_words._is_ours', lambda senders: bool(senders & {'casino-vault', 'anna'})):
+            self.refused('So far it received 60 test EVR')
+            payments.append(('b', 40, 'stranger'))
+            cache.clear()
+            self.turn()
+
+    def test_a_node_that_does_not_answer(self):
+        WheelDeposit.objects.filter(user=self.anna).delete()
+        with patch('Lucky.deposits.from_outside', side_effect=NodeUnavailable('off')):
+            self.refused('can\'t check right now')
+        with patch('Lucky.deposits.from_outside', return_value=Decimal(100)):
+            self.turn()
+
+    def test_test_evr_and_test_quibs_do_not_count_for_real(self):
+        House.objects.update(network_mode='mainnet')
+        self.house.refresh_from_db()
+        with patch('Lucky.deposits.from_outside', return_value=Decimal(3)):
+            self.assertIn('So far it received 3 EVR', daily.why_not_you(self.house, self.anna)['text'])
+        WheelDeposit.objects.create(user=self.anna, network_mode='mainnet')
+        self.assertIn('first quib', daily.why_not_you(self.house, self.anna)['text'])
+
+    def test_a_quib_has_to_have_been_made(self):
+        for status in (ChainAction.STATUS_SENT, ChainAction.STATUS_FAILED):
+            ChainAction.objects.filter(user=self.anna, kind='test').update(status=status)
+            self.refused('Make your first quib')
+        ChainAction.objects.filter(user=self.anna, kind='test').update(status=ChainAction.STATUS_CONFIRMED)
+        # Bringing in one that somebody else made is not enough.
+        QuibMove.objects.filter(action__user=self.anna).update(kind=QuibMove.KIND_BRING_IN)
+        self.refused('no open Quibloom game')
+        Garden.objects.update(status=Garden.STATUS_OPEN)
+        self.assertEqual(daily.why_not_you(self.house, self.anna)['url'], reverse('quibloom', args=[self.made_in.pk]))
 
     def test_a_break_counts_here_too(self):
         take_break(self.anna, 'day')
@@ -457,7 +517,7 @@ class QuibTests(DailyCase):
         claim = self.win()
         quib = daily.prepare(self.house, self.anna, claim)
         self.assertFalse(Quib.objects.filter(pk=ordinary.pk).exists())
-        self.assertEqual((daily.prepare(self.house, self.anna, claim), quibs.offer(self.garden, self.anna), Quib.objects.count()), (quib, quib, 1))
+        self.assertEqual((daily.prepare(self.house, self.anna, claim), quibs.offer(self.garden, self.anna), Quib.objects.exclude(garden=self.made_in).count()), (quib, quib, 1))
 
     def test_a_payment_that_fails_keeps_the_claim(self):
         claim = self.win()
@@ -466,7 +526,7 @@ class QuibTests(DailyCase):
         with self.assertRaises(PracticeError):
             quibs.adopt(self.garden, self.anna, 'moss')
         self.assertTrue(self.is_open(claim))
-        quib = Quib.objects.get()
+        quib = Quib.objects.exclude(garden=self.made_in).get()
         # Trying again gives the same draw, not another one.
         _quib, made = self.collect(claim)
         self.assertEqual((made, made.traits, self.is_open(claim)), (quib, quib.traits, False))
@@ -603,11 +663,12 @@ class PageTests(DailyCase):
         self.assertFalse(self.house.seats.exists())
         self.assertEqual(self.post().status_code, 401)
         self.client.force_login(self.anna)
-        EmailVerification.objects.all().delete()
-        self.assertContains(self.client.get(self.url), 'Confirm your email address first')
-        self.assertIn('Confirm your email', self.post(word='a', seen='').json()['problem'])
-        PlayerSettings.objects.update(adult_since=None)
-        self.assertContains(self.client.get(self.url), reverse('arcade_age'))
+        WheelDeposit.objects.all().delete()
+        self.enterContext(patch('Lucky.deposits.from_outside', return_value=Decimal(12)))
+        page = self.client.get(self.url)
+        self.assertContains(page, 'So far it received 12 test EVR')
+        self.assertContains(page, reverse('recieve_funds'))
+        self.assertIn('So far it received 12', self.post(word='a', seen='').json()['problem'])
 
     def test_odd_requests(self):
         self.client.force_login(self.anna)
@@ -674,10 +735,6 @@ class ManageTests(DailyCase):
         self.assertEqual([one['sats'] // 10 ** 8 for one in self.now().places], [0, 30, 20, 0])
         self.check_books(self.house)
 
-    def test_it_says_when_nobody_can_confirm(self):
-        with override_settings(EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend'):
-            self.assertContains(self.client.get(reverse('lucky_manage_daily', args=[self.house.pk])), 'send emails yet')
-
 
 class AbuseTests(DailyCase):
     def test_many_accounts_end_at_the_limits(self):
@@ -686,7 +743,6 @@ class AbuseTests(DailyCase):
         DailyWheel.objects.update(is_open=True, spins_a_day=5, quibs_a_day=0)
         for number in range(7):
             user = User.objects.create_user(f'many{number}')
-            confirm_adult(user)
             self.trust(user)
             try:
                 self.turn(user, stop=4)

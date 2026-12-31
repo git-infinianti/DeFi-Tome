@@ -434,6 +434,21 @@ class DailySpin(models.Model):
         indexes = [models.Index(fields=('wheel', 'day'), name='lucky_daily_spins_of_a_day')]
 
 
+class WheelDeposit(models.Model):
+    """Someone whose wallet once received enough EVR from outside for the daily wheel. Kept, so that the node is only asked until then (deposits.py)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Test EVR never counts for real.
+    network_mode = network_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('user', 'network_mode'), name='lucky_one_deposit_per_network')]
+
+    def __str__(self):
+        return f'WheelDeposit(user_id={self.user_id}, {self.network_mode})'
+
+
 class QuibClaim(models.Model):
     """A quib of a level that somebody won on a daily wheel, and pays for themselves when they collect it.
 

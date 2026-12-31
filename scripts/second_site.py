@@ -31,7 +31,6 @@ def main():
     from django.urls import reverse
     from django.utils import timezone
 
-    from Casino.limits import confirm_adult
     from DeFi import shared_swaps
     from DeFi.models import SharedSwap, SharedSwapTrade
     from Listings import shared_markets
@@ -148,7 +147,6 @@ def main():
         return found
 
     def casino_pass():
-        confirm_adult(site.buyer.user)
         page = client.get(reverse('casino_elsewhere', args=[elsewhere.open_elsewhere().get().pk])).content.decode()
         return re.search('name="pass" value="([^"]+)"', page)[1]
 

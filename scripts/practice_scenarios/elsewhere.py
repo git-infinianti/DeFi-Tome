@@ -60,7 +60,6 @@ def over_the_relay(world):
     from django.conf import settings
     from django.core.cache import cache
 
-    from Casino.limits import confirm_adult
     from DeFi import calls, shared_swaps
     from lightning_scenarios.relay import Relay
     from Lucky import bank, options
@@ -96,7 +95,6 @@ def over_the_relay(world):
         check('Play here as a guest?' in there.open(f'{base}/guest/', {'pass': pass_}), 'the pass was refused')
         check(there.go(f'{base}/guest/in/', {'pass': pass_}) == f'{base}/', 'the guest was not let in')
         user = Guest.objects.get(address=other.address).user
-        confirm_adult(user)
         player = SimpleNamespace(user=user, address=other.address)
         bill = there.go(f'{base}/cashier/buy/', {'amount': '1000'})
         back = other.ask('casino_pay', parse_qs(urlsplit(bill).query)['bill'][0]).removeprefix(there.door)
@@ -142,7 +140,6 @@ def play_there(world, other, relay):
     from django.test import Client
     from django.urls import reverse
 
-    from Casino.limits import confirm_adult
     from DeFi import shared_swaps
     from Lucky import bank, options
     from Lucky.models import Bill, Guest, Transfer
@@ -172,7 +169,6 @@ def play_there(world, other, relay):
     check(browser.post(reverse('lucky_guest_in', args=[house.pk]), {'pass': pass_}).status_code == 302, 'the guest was not let in')
     guest = Guest.objects.get()
     check(guest.address == other.address, f'the guest is {guest.address}')
-    confirm_adult(guest.user)
     player = SimpleNamespace(user=guest.user, address=guest.address)
 
     def pay(name, **data):
