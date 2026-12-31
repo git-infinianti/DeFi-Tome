@@ -177,9 +177,9 @@ class Resident(models.Model):
         (IDLE, 'Resting'), (GATHER, 'Gathering'), (SALVAGE, 'Salvaging in a storm'), (GUARD, 'On guard'),
         (STANDING_DOWN, 'Coming back from guard'), (SCOUT, 'Scouting prices'), (VOYAGE, 'On an expedition'),
     )
-    # Whether it can leave town or work. Only lodge.py changes this.
-    FREE, PLEDGED, FOR_SALE = '', 'pledged', 'for_sale'
-    HOLDS = ((FREE, 'Free'), (PLEDGED, 'Security for a loan'), (FOR_SALE, 'For sale to pay the loan'))
+    # Whether it can leave town or work. Only lodge.py and rentals.py change this. While it is rented, settler is who rents it.
+    FREE, PLEDGED, FOR_SALE, RENTED = '', 'pledged', 'for_sale', 'rented'
+    HOLDS = ((FREE, 'Free'), (PLEDGED, 'Security for a loan'), (FOR_SALE, 'For sale to pay the loan'), (RENTED, 'Rented from another player'))
 
     land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='residents')
     settler = models.ForeignKey(Settler, on_delete=models.PROTECT, related_name='residents')
@@ -249,6 +249,8 @@ from .models_deeds import *  # noqa: E402,F401,F403
 from .models_guilds import *  # noqa: E402,F401,F403
 from .models_lodge import *  # noqa: E402,F401,F403
 from .models_market import *  # noqa: E402,F401,F403
+from .models_rentals import *  # noqa: E402,F401,F403
+from .models_upkeep import *  # noqa: E402,F401,F403
 from .models_voyages import *  # noqa: E402,F401,F403
 from .models_watch import *  # noqa: E402,F401,F403
 from .models_wharf import *  # noqa: E402,F401,F403

@@ -71,6 +71,9 @@ def check_free(resident):
 
 def give_job(turn, resident, job, ends=None, **data):
     """ends: town time, or None when it goes on until somebody ends it."""
+    from . import rentals, upkeep
+    upkeep.before_job(turn, resident, job)
+    rentals.before_job(turn, resident, job, ends)
     resident.job, resident.job_began, resident.job_ends, resident.job_data = job, turn.now, ends, data
     resident.save(update_fields=['job', 'job_began', 'job_ends', 'job_data'])
 

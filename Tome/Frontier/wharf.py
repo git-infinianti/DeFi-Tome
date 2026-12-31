@@ -532,6 +532,8 @@ def why_not_out(resident):
         return 'This quib is on its way. Try again in about a minute.'
     if resident.hold == Resident.PLEDGED:
         return 'This quib is security for a loan. Pay the loan back first.'
+    if resident.hold == Resident.RENTED:
+        return 'This quib is rented. It goes back to its owner when the time is up.'
     if resident.hold:
         return 'This quib is for sale until your loan is safe again. Pay some of it back first.'
     if resident.job:

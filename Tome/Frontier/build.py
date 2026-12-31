@@ -4,7 +4,7 @@ It costs timber and crystal, which grow back in the wild, and coins, which go to
 """
 from decimal import Decimal
 
-from .models import COIN, CRYSTAL, TIMBER, Resident
+from .models import COIN, CRYSTAL, TIMBER, Lease, Resident
 from .options import COIN as AMOUNT, Option
 from .turn import SATS, TownError, plain
 
@@ -16,8 +16,8 @@ OPTIONS = (
     Option('build_coin', BUILD, 'Coins for the first level', AMOUNT, Decimal(20), Decimal('0.00000001'), help='They go to the chest of the town.'),
 )
 
-CABIN, CART, SHUTTERS = 'cabin', 'cart', 'shutters'
-NAMES = {CABIN: 'Cabin', CART: 'Cart', SHUTTERS: 'Shutters'}
+CABIN, CART, SHUTTERS, TOOLS = 'cabin', 'cart', 'shutters', 'tools'
+NAMES = {CABIN: 'Cabin', CART: 'Cart', SHUTTERS: 'Shutters', TOOLS: 'Tools'}
 MOST_LEVELS = 5
 ROOM, HAUL, STORM = 3, 8, 15
 
@@ -32,22 +32,28 @@ def room(settler):
 
 
 def used(settler):
-    """How many live here, with those that are on their way in or out."""
-    return settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).count()
+    """How many live here, with those that are on their way in or out, and those that are rented out and come back."""
+    here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).count()
+    return here + settler.lent.filter(status=Lease.RUNNING).count()
 
 
 def has_room(settler):
     return used(settler) < room(settler)
 
 
-def haul_percent(settler):
-    """What the cart adds to every haul, in percent: 0 to 40."""
-    return HAUL * level(settler, CART)
+def haul_percent(settler, good=None):
+    """What the cart adds to every haul, in percent, 0 to 40, and the tools to one of timber or crystal. Less when they are worn."""
+    from . import upkeep
+    adds = HAUL * level(settler, CART) * upkeep.kept(settler, CART)
+    if good in (TIMBER, CRYSTAL):
+        adds += settler.land.rules['tool_percent'] * level(settler, TOOLS) * upkeep.kept(settler, TOOLS)
+    return adds
 
 
 def storm_percent(settler):
-    """The part of the damage of a storm that the shutters prevent, in percent: 0 to 75."""
-    return STORM * level(settler, SHUTTERS)
+    """The part of the damage of a storm that the shutters prevent, in percent: 0 to 75. Less when they are worn."""
+    from . import upkeep
+    return STORM * level(settler, SHUTTERS) * upkeep.kept(settler, SHUTTERS)
 
 
 def price(land, now_at):
