@@ -30,7 +30,7 @@ def _coins(amount, coin):
 
 def _pool_url(name, request):
     pool = request.POST.get('pool', '')
-    return reverse(name) + (f'?{urlencode({"pool": pool})}' if pool.isdigit() else '')
+    return reverse(name) + (f'?{urlencode({"pool": pool})}' if pool.removeprefix('x').isdigit() else '')
 
 
 def _choose(request, states, needs_coins=False):
@@ -38,7 +38,7 @@ def _choose(request, states, needs_coins=False):
     wanted = request.POST.get('pool') or request.GET.get('pool')
     usable = [state for state in states if state.is_ready and (state.has_coins or not needs_coins)]
     if wanted:
-        usable = [state for state in usable if str(state.pool.pk) == wanted]
+        usable = [state for state in usable if state.pool.ref == wanted]
     return usable[0] if usable else None
 
 
@@ -99,7 +99,7 @@ def _preview_swap(request, state):
         raise PracticeError('Choose one of the two coins in this pool.')
     quote = pools.quote_swap(state, coin, parse_amount(request.POST.get('amount'), coin))
     return {
-        'title': 'Check your swap', 'assets': (quote.coin_in, quote.coin_out),
+        'elsewhere': state.pool.elsewhere, 'title': 'Check your swap', 'assets': (quote.coin_in, quote.coin_out),
         'rows': [
             ('You give', _coins(quote.amount, quote.coin_in)),
             ('You get about', _coins(quote.receive, quote.coin_out)),
@@ -109,7 +109,7 @@ def _preview_swap(request, state):
         ],
         'action': reverse('swap'),
         'fields': {
-            'pool': state.pool.pk, 'coin': quote.coin_in, 'amount': quote.amount, 'min_receive': quote.min_receive,
+            'pool': state.pool.ref, 'coin': quote.coin_in, 'amount': quote.amount, 'min_receive': quote.min_receive,
         },
         'button': 'Swap now',
     }
@@ -165,7 +165,7 @@ def _confirm_liquidity(request):
 
 def _preview_liquidity(request, state):
     preview = _preview_remove if request.POST.get('action') == 'remove' else _preview_deposit
-    return {'action': reverse('liquidity'), 'assets': (state.pool.coin_a, state.pool.coin_b), **preview(request.POST, state)}
+    return {'action': reverse('liquidity'), 'elsewhere': state.pool.elsewhere, 'assets': (state.pool.coin_a, state.pool.coin_b), **preview(request.POST, state)}
 
 
 def _preview_deposit(form, state):
@@ -191,7 +191,7 @@ def _preview_deposit(form, state):
     return {
         'title': 'Check your deposit', 'rows': rows, 'button': 'Put coins in',
         'fields': {
-            'pool': pool.pk, 'action': 'add', 'amount_a': quote.max_a, 'amount_b': quote.max_b,
+            'pool': pool.ref, 'action': 'add', 'amount_a': quote.max_a, 'amount_b': quote.max_b,
             'min_shares': quote.min_shares,
         },
     }
@@ -218,7 +218,7 @@ def _preview_remove(form, state):
     return {
         'title': 'Check what you take out', 'rows': _payout_rows(quote, state.pool), 'button': 'Take coins out',
         'fields': {
-            'pool': state.pool.pk, 'action': 'remove', 'shares': quote.shares,
+            'pool': state.pool.ref, 'action': 'remove', 'shares': quote.shares,
             'min_a': quote.min_a, 'min_b': quote.min_b,
         },
     }
@@ -257,17 +257,17 @@ def _confirm_claim(request):
 
 
 def _preview_claim(request, fees):
-    chosen = next((item for item in fees if str(item.state.pool.pk) == request.POST.get('pool')), None)
+    chosen = next((item for item in fees if item.state.pool.ref == request.POST.get('pool')), None)
     if chosen is None or chosen.quote is None:
         raise PracticeError('There are no fees to collect here yet, or too few to send.')
     pool, quote = chosen.state.pool, chosen.quote
     kept = chosen.state.user_shares - quote.shares
     return {
         'title': f'Collect fees from {market_symbol(pool.coin_a)} / {market_symbol(pool.coin_b)}',
-        'assets': (pool.coin_a, pool.coin_b),
+        'elsewhere': pool.elsewhere, 'assets': (pool.coin_a, pool.coin_b),
         'rows': [*_payout_rows(quote, pool), ('You keep', f'{show_amount(kept)} shares')],
         'action': reverse('claim_fees'),
-        'fields': {'pool': pool.pk, 'min_a': quote.min_a, 'min_b': quote.min_b},
+        'fields': {'pool': pool.ref, 'min_a': quote.min_a, 'min_b': quote.min_b},
         'button': 'Collect fees',
     }
 

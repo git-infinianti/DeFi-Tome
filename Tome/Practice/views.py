@@ -5,8 +5,9 @@ from django.shortcuts import redirect
 
 from User.password_check import password_required
 
+from . import elsewhere
 from . import issuer as issuers
-from .models import ChainAction, LendingMarket, PriceSource, SavingsDesk
+from .models import ChainAction, LendingMarket, OutsideRequest, PriceSource, SavingsDesk
 from .page import attempt, practice_page, practice_view
 
 
@@ -16,8 +17,8 @@ def testnet_home(request):
         from .pools import list_pools
         return {
             'pools': list_pools(),
-            'market_count': LendingMarket.objects.here().count(),
-            'desk_count': SavingsDesk.objects.here().count(),
+            'market_count': LendingMarket.objects.here().count() + len(elsewhere.markets()),
+            'desk_count': SavingsDesk.objects.here().count() + len(elsewhere.desks()),
             'source_count': PriceSource.objects.here().filter(is_active=True).count(),
         }
     return practice_page(request, 'practice/home.html', load)
@@ -40,4 +41,6 @@ def practice_setup(request):
 def transactions(request):
     return practice_page(request, 'practice/transactions.html', lambda: {
         'actions': ChainAction.objects.here().filter(user=request.user)[:200],
+        'requests': OutsideRequest.objects.here().filter(user=request.user).exclude(status=OutsideRequest.STATUS_DONE)[:50],
+        'is_waiting': OutsideRequest.objects.filter(user=request.user, status__in=OutsideRequest.OPEN_STATUSES).exists(),
     })

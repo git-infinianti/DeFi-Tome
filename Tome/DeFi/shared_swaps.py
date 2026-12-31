@@ -259,6 +259,7 @@ def exchange():
     from Casino import shared_games
     from Listings import shared_markets
     from Lucky import elsewhere
+    from Practice import elsewhere as practice
     if not relays.is_configured():
         return
     now = timezone.now()
@@ -277,10 +278,13 @@ def exchange():
     events += casino_events
     game_events, tell_games = shared_games.own_events()
     events += game_events
+    pool_events, tell_pools = practice.own_events()
+    events += pool_events
 
     filters = []
     is_waiting = SharedSwapTrade.objects.filter(status=SharedSwapTrade.STATUS_ASKED).exists()
-    if is_waiting or SwapOffer.objects.exclude(shared_at=None).exists() or shared_markets.is_listening():
+    if is_waiting or SwapOffer.objects.exclude(shared_at=None).exists() or shared_markets.is_listening() \
+            or practice.is_listening():
         filters.append({
             'kinds': [nostr.KIND_MESSAGE], '#p': [_site()], 'limit': 200,
             'since': int((now - ANSWER_PATIENCE).timestamp()),
@@ -292,6 +296,7 @@ def exchange():
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_markets.TOPIC], 'limit': 200, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [elsewhere.TOPIC], 'limit': 100, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_games.TOPIC], 'limit': 100, **period})
+        filters.append({'kinds': [KIND_SWAP], '#t': [practice.TOPIC], 'limit': 200, **period})
         # These are long, so each one is fetched once. Without an answer, the next round asks for the same time again.
         trades_until = period['until'] - 600
         since = cache.get('shared-trades-until', 0) - 60
@@ -309,12 +314,16 @@ def exchange():
         tell_trades(result.accepted)
         tell_casinos(result.accepted)
         tell_games(result.accepted)
+        tell_pools(result.accepted)
         shared = [event for event in result.events if event['kind'] == KIND_SWAP]
         is_market = {event['id'] for event in shared if ['t', shared_markets.TOPIC] in event['tags']}
         is_casino = {event['id'] for event in shared if ['t', elsewhere.TOPIC] in event['tags']}
         is_game = {event['id'] for event in shared if ['t', shared_games.TOPIC] in event['tags']}
         is_trades = {event['id'] for event in shared if ['t', shared_markets.TRADES_TOPIC] in event['tags']}
-        remember([event for event in shared if event['id'] not in is_market | is_casino | is_game | is_trades])
+        is_pools = {event['id'] for event in shared if ['t', practice.TOPIC] in event['tags']}
+        others = is_market | is_casino | is_game | is_trades | is_pools
+        remember([event for event in shared if event['id'] not in others])
+        practice.remember([event for event in shared if event['id'] in is_pools])
         shared_games.remember([event for event in shared if event['id'] in is_game])
         elsewhere.remember([event for event in shared if event['id'] in is_casino])
         shared_markets.remember([event for event in shared if event['id'] in is_market])
@@ -339,6 +348,7 @@ def exchange():
             relays.exchange(answers, [])
     _follow_trades(now)
     shared_markets.follow_trades(now)
+    practice.follow_requests(now)
 
 
 def _rest(network, exc):
@@ -606,6 +616,17 @@ def _read_message(event):
         return None
     if any(isinstance(part, str) and not part.isascii() for name, part in message.items() if name != 'error'):
         return None
+    if isinstance(message.get('ask'), str):  # about a pool, lending or savings
+        from Practice import elsewhere as practice
+        try:
+            is_done, answer = practice.read_message(
+                event['pubkey'], message, is_old=event['created_at'] < now - ORDER_LIFETIME.total_seconds(),
+            )
+        except NodeAway:
+            is_done, answer = False, None
+        if not is_done:
+            cache.delete(seen)  # look again in the next round
+        return _message(event['pubkey'], json.dumps(answer)) if answer else None
     is_order = isinstance(message.get('fill'), str)  # about an order on a market, not a swap
     if not is_order and not isinstance(message.get('take'), str):
         return None

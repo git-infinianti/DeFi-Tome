@@ -5,17 +5,17 @@ from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 
-from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
 from . import savings
 from .chain import ISSUE_COSTS, PracticeError, call, to_amount
-from .models import LendingMarket, SavingsBond, SavingsDesk
+from .models import SavingsDesk
 from .page import announce, attempt, practice_page, practice_view
 from .pool_views import coins_held
 
@@ -38,9 +38,15 @@ def forms_only(view):
     return wrapped
 
 
+def _or_404(get, ref):
+    try:
+        return get(ref)
+    except PracticeError as exc:
+        raise Http404 from exc
+
+
 def _posted_desk(request):
-    number = request.POST.get('desk', '')
-    return get_object_or_404(SavingsDesk.objects.here(), pk=number if number.isdecimal() else 0)
+    return _or_404(savings.get_desk, request.POST.get('desk', ''))
 
 
 def _posted_limit(request, name):
@@ -103,7 +109,8 @@ def open_desk(request):
     if request.method == 'POST':
         rates = {days: request.POST.get(f'rate_{days}') for days in savings.DEFAULT_RATES}
         if request.POST.get('desk'):
-            desk = _posted_desk(request)
+            number = request.POST['desk']
+            desk = get_object_or_404(SavingsDesk.objects.here(), pk=number if number.isdecimal() else 0)
             attempt(request, _change_desk, request, desk, rates)
         else:
             desk = attempt(request, savings.open_desk, request.user, request.POST.get('coin'), rates)
@@ -113,7 +120,7 @@ def open_desk(request):
                 )
         return redirect('open_savings_desk')
     return practice_page(request, 'practice/open_desk.html', lambda: {
-        'desks': savings.list_desks(),
+        'desks': [savings.desk_state(desk) for desk in savings.own_desks()],
         'coins': coins_held(request.user),
         'default_terms': [
             {'days': days, 'label': savings.term_label(days), 'rate': rate}
@@ -156,7 +163,7 @@ def purchase_fixed_bond(request):
 
     bond = attempt(request, savings.quote_bond, desk, amount, days)
     return _marketplace(request, quote=bond and {
-        'title': f'Save {desk.coin} for {savings.term_label(bond.days)}',
+        'elsewhere': desk.elsewhere, 'title': f'Save {desk.coin} for {savings.term_label(bond.days)}',
         'rows': (
             ('You put in', f'{shown_amount(bond.principal)} {desk.coin}'),
             ('Rate, fixed until the end', f'{shown_amount(bond.rate)}% a year'),
@@ -167,7 +174,7 @@ def purchase_fixed_bond(request):
         ),
         'action': reverse('purchase_fixed_bond'),
         'fields': {
-            'desk': desk.pk, 'amount': f'{bond.principal:f}', 'term_days': bond.days, 'min_rate': f'{bond.rate:f}',
+            'desk': desk.ref, 'amount': f'{bond.principal:f}', 'term_days': bond.days, 'min_rate': f'{bond.rate:f}',
         },
         'button': f'Save {shown_amount(bond.principal)} {desk.coin}',
     })
@@ -178,9 +185,7 @@ def purchase_fixed_bond(request):
 @sends_money
 @practice_view
 def redeem_bond(request, bond_id):
-    bond = get_object_or_404(
-        SavingsBond.objects.select_related('desk__vault'), pk=bond_id, desk__network_mode=get_current_network_mode(),
-    )
+    bond = _or_404(savings.get_bond, bond_id)
     action = attempt(request, savings.redeem_bond, request.user, bond)
     if action:
         announce(request, action, f'{shown_amount(bond.payout)} {bond.desk.coin} is on its way to your wallet.')
@@ -193,8 +198,7 @@ def redeem_bond(request, bond_id):
 @practice_view
 def open_variable_savings(request):
     from . import lending
-    number = request.POST.get('market', '')
-    market = get_object_or_404(LendingMarket.objects.here(), pk=number if number.isdecimal() else 0)
+    market = _or_404(lending.get_market, request.POST.get('market', ''))
     if request.POST.get('step') == 'confirm':
         action = attempt(request, lambda: lending.deposit(
             request.user, market, request.POST.get('amount'), min_receipts=_posted_limit(request, 'min_receipts'),
@@ -209,7 +213,7 @@ def _quote_deposit(market, typed):
     from .lending import quote_deposit
     state, amount, receipts = quote_deposit(market, typed)
     return {
-        'title': f'Save {market.coin} at a changing rate',
+        'elsewhere': market.elsewhere, 'title': f'Save {market.coin} at a changing rate',
         'rows': (
             ('You put in', f'{shown_amount(amount)} {market.coin}'),
             ('Rate today', f'{state.savings_rate:.2f}% a year'),
@@ -218,7 +222,7 @@ def _quote_deposit(market, typed):
         ),
         'action': reverse('open_variable_savings'),
         'fields': {
-            'market': market.pk, 'amount': f'{amount:f}', 'min_receipts': f'{receipts * RECEIPT_TOLERANCE:.8f}',
+            'market': market.ref, 'amount': f'{amount:f}', 'min_receipts': f'{receipts * RECEIPT_TOLERANCE:.8f}',
         },
         'button': f'Save {shown_amount(amount)} {market.coin}',
     }
@@ -230,7 +234,7 @@ def _quote_deposit(market, typed):
 @practice_view
 def withdraw_variable_savings(request, market_id):
     from . import lending
-    market = get_object_or_404(LendingMarket.objects.here(), pk=market_id)
+    market = _or_404(lending.get_market, market_id)
     action = attempt(request, lambda: lending.withdraw(
         request.user, market, request.POST.get('amount'), everything=bool(request.POST.get('everything')),
     ))

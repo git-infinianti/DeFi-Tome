@@ -29,7 +29,7 @@ from Wallet.rpc import (
     signed_transaction_id,
 )
 
-from .models import ChainAction
+from .models import ChainAction, OutsidePerson
 
 EVR = 'EVR'
 SATOSHIS = 100_000_000
@@ -215,6 +215,7 @@ def confirmations(txid):
 class Party:
     """Someone whose coins a transaction spends."""
 
+    # Address -> key. The key is None for a person from another copy of the site, who signs there.
     keys: dict = field(repr=False)
     change: str
     # A vault spends everything it has of a coin. Two transactions priced on the same
@@ -226,10 +227,19 @@ class Party:
         return list(self.keys)
 
 
+def _outside_addresses(user):
+    """Where the coins of someone from another copy of the site are."""
+    return OutsidePerson.objects.filter(
+        user=user, network_mode=get_current_network_mode(),
+    ).values_list('addresses', flat=True).first() or []
+
+
 def user_party(user):
     """All addresses of a person's wallet on the active network. Change goes to the main one."""
     wallet = getattr(user, 'user_wallet', None)
     if wallet is None:
+        if outside := _outside_addresses(user):
+            return Party(keys=dict.fromkeys(outside), change=outside[0])
         raise PracticeError('Create a wallet first.')
     network = get_current_network_mode()
     from Listings.dec_service import _primary_address_and_wif
@@ -248,7 +258,7 @@ def user_addresses(user):
     """The addresses to look at for what a person holds. Never creates a wallet."""
     wallet = getattr(user, 'user_wallet', None)
     if wallet is None:
-        return []
+        return _outside_addresses(user)
     return list(WalletAddress.objects.filter(
         wallet=wallet, network_mode=get_current_network_mode(),
     ).values_list('address', flat=True))
@@ -410,7 +420,11 @@ class AtomicTransaction:
         return due
 
     def build(self):
-        """Create and sign the transaction, and check that it does exactly what was asked."""
+        """Create and sign the transaction, and check that it does exactly what was asked.
+
+        When someone from another copy takes part, it is not signed. Then 'raw' and the 'keys' to sign it with
+        here come back instead of 'signed' and 'txid'.
+        """
         picked, payer_evr = self._collect()
         inputs, transfers = [], []
         for party, coin, needed, outputs in picked.values():
@@ -454,7 +468,12 @@ class AtomicTransaction:
         keys = {}
         for party in [self.payer, *(sender for sender, *_rest in self.moves)]:
             keys.update(party.keys)
+        if None in self.payer.keys.values():
+            # Whatever they say is theirs, they have to sign for. It is never signed here.
+            keys.update(self.payer.keys)
         used = sorted({output.address for output in spent})
+        if any(keys[address] is None for address in used):
+            return {'raw': raw, 'keys': [keys[address] for address in used if keys[address]], 'fee': self.fee}
         signed = sign_raw_transaction(raw, wif_keys=[keys[address] for address in used])
         return {'signed': signed, 'txid': signed_transaction_id(signed), 'fee': self.fee}
 

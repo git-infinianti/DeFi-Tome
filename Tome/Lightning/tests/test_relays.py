@@ -237,10 +237,10 @@ class RelayTests(SimpleTestCase):
 
     def test_only_encrypted_relays_except_on_this_computer(self):
         for url in ('wss://relay.example', 'wss://relay.example:7000/x', 'ws://localhost:1',
-                    'ws://127.0.0.1', 'ws://[::1]:1'):
+                    'ws://127.0.0.1', 'ws://[::1]:1', 'https://site.example/relay/', 'http://127.0.0.1:8000/relay/'):
             self.assertTrue(relays._allowed(url), url)
         for url in ('ws://relay.example', 'ws://10.0.0.1', 'ws://localhost.example', 'ws://localhost@relay.example',
-                    'https://relay.example', 'relay.example', 'wss://', 'wss://relay.example:x', 'wss://[', ''):
+                    'http://relay.example', 'https://a@relay.example', 'ftp://relay.example', 'relay.example', 'wss://', 'wss://relay.example:x', 'wss://[', ''):
             self.assertFalse(relays._allowed(url), url)
 
     def test_is_configured(self):

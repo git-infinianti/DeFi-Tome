@@ -3,7 +3,28 @@
 {% block title %}Practice history{% endblock %}
 {% block heading %}Practice history{% endblock %}
 {% block lead %}Every transaction you made in the practice area, and whether the network has it.{% endblock %}
+{% block head %}{{ block.super }}{% if is_waiting %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block practice %}
+{% if requests %}
+<section class="panel">
+    <h2>Asked of other DeFi Tome sites</h2>
+    <p>These have no transaction yet. Once the other site has sent it, it moves to the list below.</p>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>When</th><th>What</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for item in requests %}
+                <tr>
+                    <td>{{ item.created_at|date:"M j, Y H:i" }}</td>
+                    <td>{{ item.summary|shorten }}</td>
+                    <td class="wide-cell">{{ item.get_status_display }}{% if item.error %}. {{ item.error }}{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
 <section class="panel">
     {% if actions %}
     <div class="table-wrap">

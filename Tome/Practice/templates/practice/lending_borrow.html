@@ -16,7 +16,7 @@
                 <label for="market">Coin to borrow</label>
                 <select name="market" id="market" required>
                     {% for state in markets %}
-                    <option value="{{ state.market.pk }}"{% if form.market == state.market.pk|stringformat:"d" %} selected{% endif %}>{{ state.market.coin|market_symbol }}, {{ state.cash|amount }} left</option>
+                    <option value="{{ state.market.ref }}"{% if form.market == state.market.ref %} selected{% endif %}>{{ state.market.coin|market_symbol }}, {{ state.cash|amount }} left{% if state.market.elsewhere %} (on another site){% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -49,7 +49,7 @@
             <tbody>
             {% for state in markets %}
                 <tr>
-                    <td>{{ state.market.coin|asset_label }}</td>
+                    <td>{{ state.market.coin|asset_label }}{% include "practice/_place.html" with item=state.market.elsewhere %}</td>
                     <td>{{ state.borrow_rate|floatformat:2 }}%</td>
                     <td>{{ state.market.borrow_limit|amount }}% of what you lock up</td>
                     <td>{{ state.market.liquidation_limit|amount }}%</td>

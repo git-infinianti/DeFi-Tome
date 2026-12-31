@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include, re_path
 from Casino.urls import moved_to
+from Lightning.relay_site import relay
 from Lucky import elsewhere, game_elsewhere, guest_wallet
 from User import social_views, views as user_views
 from Welcome.views import welcome_pool
@@ -57,6 +58,7 @@ urlpatterns = [
     path('explorer/', include('Explorer.urls')),
     path('api/v1/companion/', include('Companion.api_urls')),
     path('api/', include('API.urls')),
+    path('relay/', relay, name='relay'),
     path('defi/', include('DeFi.urls')),
     path('media/', include('Media.urls')),
 ]

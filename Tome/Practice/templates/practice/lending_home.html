@@ -26,6 +26,7 @@
     {% for state, price in markets %}
     <section class="panel">
         <h3>{{ state.market.coin|asset_label }}</h3>
+        {% include "practice/_place.html" with item=state.market.elsewhere %}
         {% if state.is_ready %}
         <dl>
             <div><dt>Savers earn about</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
@@ -36,8 +37,8 @@
             {% if state.user_receipts %}<div><dt>Your part</dt><dd>{{ state.user_value|amount }}</dd></div>{% endif %}
         </dl>
         {% if state.market.is_open %}
-        <a class="btn" href="{% url 'deposit_funds' %}?market={{ state.market.pk }}">Lend</a>
-        <a class="btn btn-secondary" href="{% url 'borrow_funds' %}?market={{ state.market.pk }}">Borrow</a>
+        <a class="btn" href="{% url 'deposit_funds' %}?market={{ state.market.ref }}">Lend</a>
+        <a class="btn btn-secondary" href="{% url 'borrow_funds' %}?market={{ state.market.ref }}">Borrow</a>
         {% else %}<p>Closed for new lending and new loans.</p>{% endif %}
         <p><small>Receipt coin: <a href="{% url 'explorer_asset_detail' state.market.receipt_asset %}">{{ state.market.receipt_asset|asset_label }}</a></small></p>
         {% else %}
@@ -49,7 +50,7 @@
 {% else %}
 <div class="panel no-data"><p>No coin can be lent yet.{% if not user.is_staff %} The people who run this site choose the first one.{% endif %}</p></div>
 {% endif %}
-{% if user.is_staff and is_ready %}<p><a class="btn btn-secondary" href="{% url 'open_lending_market' %}">Start lending another coin</a></p>{% endif %}
+{% if user.is_staff and is_set_up %}<p><a class="btn btn-secondary" href="{% url 'open_lending_market' %}">Start lending another coin</a></p>{% endif %}
 
 <section class="panel">
     <h2>Unsafe loans</h2>
@@ -57,9 +58,10 @@
     {% if unsafe_loans %}
     <div class="practice-grid">
         {% for state in unsafe_loans %}
-        <form method="post" action="{% url 'liquidate_loan' state.loan.pk %}">
+        <form method="post" action="{% url 'liquidate_loan' state.loan.ref %}">
             {% csrf_token %}
             <input type="hidden" name="step" value="preview">
+            {% include "practice/_place.html" with item=state.loan.elsewhere %}
             <dl>
                 <div><dt>To pay</dt><dd>{{ state.debt|amount }} {{ state.loan.market.coin|market_symbol }}</dd></div>
                 <div><dt>Locked up</dt><dd>{{ state.loan.collateral_amount|amount }} {{ state.loan.collateral_coin|market_symbol }}</dd></div>

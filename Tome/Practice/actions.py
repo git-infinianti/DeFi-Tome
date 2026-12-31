@@ -1,5 +1,7 @@
 """Send practice transactions, and settle afterwards whether they went through."""
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
@@ -44,6 +46,9 @@ def perform(user, kind, summary, build, *, details=None, record=None):
 
     Raises PracticeError when nothing was sent. An action returned with STATUS_SENDING
     may or may not have reached the network. refresh_actions() finds out later.
+
+    For someone from another copy of the site, a Prepared comes back, and nothing is saved or
+    sent before they have signed (elsewhere.py).
     """
     try:
         assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
@@ -53,7 +58,24 @@ def perform(user, kind, summary, build, *, details=None, record=None):
     except Exception as exc:
         logger.info('Practice %s was not built: %s', kind, exc)
         raise PracticeError(explain(exc)) from exc
+    if 'signed' not in built:
+        return Prepared(built['raw'], built['keys'], lambda signed, txid: _send(
+            user, kind, summary, {'signed': signed, 'txid': txid, 'fee': built['fee']}, details, record,
+        ))
+    return _send(user, kind, summary, built, details, record)
 
+
+@dataclass(frozen=True)
+class Prepared:
+    """A transaction that still needs the signature of someone from another copy of the site."""
+
+    raw: str
+    keys: list = field(repr=False)
+    send: Callable = field(repr=False)
+
+
+def _send(user, kind, summary, built, details, record):
+    """The part of perform() after signing."""
     try:
         with transaction.atomic():
             # Trying again after a refusal can sign the very same transaction. The refused

@@ -12,7 +12,7 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.asset_names import normalize_asset_name
 
-from . import prices
+from . import elsewhere, prices
 from .chain import EVR, PracticeError
 from .models import PriceReport, PriceSource
 from .page import announce, attempt, coin_choices, practice_page, practice_view
@@ -35,6 +35,7 @@ def price_reporter_required(view):
 def price_feeds(request):
     return practice_page(request, 'practice/prices.html', lambda: {
         'prices': prices.list_prices(),
+        'other_prices': elsewhere.prices(),
         'sources': PriceSource.objects.here().select_related('open_action'),
         'can_report': user_has_feature_access(request.user, FEATURE_PRICE_REPORTING),
     })

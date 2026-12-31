@@ -7,10 +7,11 @@ from django.shortcuts import render
 from Tome.rpc_client import get_current_network_mode
 from Wallet.models import TrackedAsset
 
+from . import elsewhere
 from .actions import refresh_actions
 from .chain import EVR, NodeUnavailable, PracticeError, explain, held_coins
 from .issuer import get_issuer
-from .models import ChainAction
+from .models import ChainAction, OutsideRequest
 from .prices import suggested_coins
 
 
@@ -31,11 +32,15 @@ def practice_page(request, template, load):
     without it and says so, with node_problem set.
     """
     issuer = get_issuer()
+    is_set_up = bool(issuer and (issuer.action is None or issuer.action.status == ChainAction.STATUS_CONFIRMED))
+    has_others = elsewhere.exists()
     context = {
         'issuer': issuer,
-        'is_ready': bool(issuer and (
-            issuer.action is None or issuer.action.status == ChainAction.STATUS_CONFIRMED
-        )),
+        'is_set_up': is_set_up,
+        'has_others': has_others,
+        # What other copies have can be used without anything here.
+        'is_ready': is_set_up or has_others,
+        'outside_requests': elsewhere.requests_to_show(request.user) if request.user.is_authenticated else (),
         'open_actions': (
             ChainAction.objects.here().filter(user=request.user, status__in=ChainAction.OPEN_STATUSES)
             if request.user.is_authenticated else ()
@@ -89,6 +94,12 @@ def attempt(request, function, *args, **kwargs):
 
 def announce(request, action, text):
     """Say that a transaction was sent, or that nobody knows yet."""
+    if isinstance(action, OutsideRequest):
+        messages.info(request, (
+            f'We asked the other DeFi Tome site to do this: {action.summary}. It usually takes less than a minute. '
+            'You can see below and in your history when it is done.'
+        ))
+        return
     if action.status == ChainAction.STATUS_SENDING:
         messages.warning(request, f'{text} The network has not answered yet, so check your history in a few minutes.')
     else:

@@ -11,6 +11,7 @@
     {% for state in deposits %}
     <section class="panel">
         <h3>{{ state.market.coin|asset_label }}</h3>
+        {% include "practice/_place.html" with item=state.market.elsewhere %}
         <dl>
             <div><dt>Worth now, with interest</dt><dd>{{ state.user_value|amount }}</dd></div>
             <div><dt>Receipt coins</dt><dd>{{ state.user_receipts|amount }}</dd></div>
@@ -20,10 +21,10 @@
         </dl>
         <form method="post" action="{% url 'withdraw_deposit' %}">
             {% csrf_token %}
-            <input type="hidden" name="market" value="{{ state.market.pk }}">
+            <input type="hidden" name="market" value="{{ state.market.ref }}">
             <div class="form-group">
-                <label for="withdraw_{{ state.market.pk }}">Amount to take out</label>
-                <input type="text" inputmode="decimal" name="amount" id="withdraw_{{ state.market.pk }}" required>
+                <label for="withdraw_{{ state.market.ref }}">Amount to take out</label>
+                <input type="text" inputmode="decimal" name="amount" id="withdraw_{{ state.market.ref }}" required>
             </div>
             <button type="submit" class="btn">Take out</button>
             <button type="submit" class="btn btn-secondary" name="everything" value="1" formnovalidate>Take out everything</button>
@@ -41,6 +42,7 @@
     {% for state in loans %}
     <section class="panel">
         <h3>{{ state.loan.principal|amount }} {{ state.loan.market.coin|asset_label }}</h3>
+        {% include "practice/_place.html" with item=state.loan.elsewhere %}
         {% if state.is_unsafe %}
         <div class="warning-box"><h3>Unsafe</h3><p>Anyone can pay off this loan now and take locked coins as a reward. Pay some of it back to keep them.</p></div>
         {% endif %}
@@ -54,10 +56,10 @@
         </dl>
         <form method="post" action="{% url 'repay_loan' %}">
             {% csrf_token %}
-            <input type="hidden" name="loan" value="{{ state.loan.pk }}">
+            <input type="hidden" name="loan" value="{{ state.loan.ref }}">
             <div class="form-group">
-                <label for="repay_{{ state.loan.pk }}">Amount to pay back</label>
-                <input type="text" inputmode="decimal" name="amount" id="repay_{{ state.loan.pk }}" required>
+                <label for="repay_{{ state.loan.ref }}">Amount to pay back</label>
+                <input type="text" inputmode="decimal" name="amount" id="repay_{{ state.loan.ref }}" required>
                 <small>Interest is paid first. The locked coins come back when everything is paid.</small>
             </div>
             <button type="submit" class="btn">Pay back</button>

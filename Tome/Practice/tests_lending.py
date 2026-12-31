@@ -63,7 +63,7 @@ class LendingTestCase(TestCase):
         self.patch('Practice.lending.holds', side_effect=lambda *_args: self.holds_ticket)
         self.patch('Practice.lending._price', side_effect=self.price)
         self.ranges = {}
-        self.patch('Practice.lending._price_range', side_effect=lambda coin: self.ranges.get(coin) or (self.price(coin),) * 2)
+        self.patch('Practice.lending._price_range', side_effect=lambda coin, market=None: self.ranges.get(coin) or (self.price(coin),) * 2)
         self.patch('Practice.lending.new_vault', side_effect=self.vault)
         self.patch('Practice.lending.publish_metadata', return_value='Qm')
         self.patch('Practice.lending.new_name', side_effect=lambda _issuer, pattern: 'PRACTICE' + pattern.format(next(self.numbers)))
@@ -76,7 +76,7 @@ class LendingTestCase(TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def price(self, coin):
+    def price(self, coin, market=None):
         if coin not in self.prices:
             raise PracticeError(f'No price for {coin}.')
         return self.prices[coin]
