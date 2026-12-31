@@ -168,7 +168,7 @@ class ComingInTests(GuestCase):
                 shared_games.remember([event])
             self.assertEqual(set(json.loads(event['content'])), shared_games.NOTE_FIELDS)
             return SharedGame.objects.filter(kind='quibloom').get().takes_guests
-        self.assertEqual([told(HOST, True), told(HOST, False), told('', True)], [True, False, False])
+        self.assertEqual([told(HOST, True), told(HOST, False), told('', True), told('', False)], [True, False, True, False])
 
 
 class FillingTests(GuestCase):

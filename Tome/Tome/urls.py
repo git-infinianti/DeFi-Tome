@@ -18,7 +18,7 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from Casino.urls import moved_to
 from Lightning.relay_site import relay
-from Lucky import elsewhere, game_elsewhere, guest_wallet
+from Lucky import elsewhere, game_elsewhere, guest_wallet, over
 from User import social_views, views as user_views
 from Welcome.views import welcome_pool
 
@@ -39,6 +39,7 @@ urlpatterns = [
     path('arcade/elsewhere/game/<slug:site>/<slug:kind>/<int:number>/', game_elsewhere.visit, name='game_elsewhere'),
     path('arcade/elsewhere/back/<int:action_id>/', game_elsewhere.back, name='arcade_back'),
     path('arcade/elsewhere/fill/', game_elsewhere.fill, name='arcade_fill'),
+    path('arcade/over/<str:site>/<path:path>', over.page, name='arcade_over'),
     path('arcade/guest/', guest_wallet.arrive, name='arcade_guest'),
     path('arcade/guest/in/', guest_wallet.come_in, name='arcade_guest_in'),
     path('arcade/guest/wallet/', guest_wallet.wallet, name='arcade_guest_wallet'),

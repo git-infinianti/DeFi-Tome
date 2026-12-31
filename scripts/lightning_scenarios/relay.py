@@ -17,9 +17,19 @@ class _Connection(socketserver.StreamRequestHandler):
         accept = base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest())
         self.wfile.write(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                          b'Sec-WebSocket-Accept: ' + accept + b'\r\n\r\n')
-        while (message := self.read()) is not None:
-            for answer in self.server.answers(json.loads(message)):
-                self.write(json.dumps(answer).encode())
+        self.wanted, self.lock = {}, threading.Lock()
+        self.server.connections.append(self)
+        try:
+            while (message := self.read()) is not None:
+                message = json.loads(message)
+                if message[0] == 'REQ':
+                    self.wanted[message[1]] = message[2:]
+                for answer in self.server.answers(message):
+                    self.write(json.dumps(answer).encode())
+                if message[0] == 'EVENT':
+                    self.server.pass_on(message[1])
+        finally:
+            self.server.connections.remove(self)
 
     def read(self):
         head = self.rfile.read(2)
@@ -37,7 +47,8 @@ class _Connection(socketserver.StreamRequestHandler):
         size = len(data)
         head = bytes([size]) if size < 126 else b'\x7e' + struct.pack('>H', size) if size < 65536 \
             else b'\x7f' + struct.pack('>Q', size)
-        self.wfile.write(b'\x81' + head + data)
+        with self.lock:
+            self.wfile.write(b'\x81' + head + data)
 
 
 class Relay(socketserver.ThreadingTCPServer):
@@ -45,9 +56,19 @@ class Relay(socketserver.ThreadingTCPServer):
 
     def __init__(self):
         super().__init__(('127.0.0.1', 0), _Connection)
-        self.events = []
+        self.events, self.connections = [], []
         self.url = f'ws://127.0.0.1:{self.server_address[1]}'
         threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def pass_on(self, event):
+        """Tell whoever is still connected and asked for such events."""
+        for one in list(self.connections):
+            for name, filters in list(one.wanted.items()):
+                if any(self.matches(event, wanted) for wanted in filters):
+                    try:
+                        one.write(json.dumps(['EVENT', name, event]).encode())
+                    except OSError:
+                        pass  # gone in the meantime
 
     def answers(self, message):
         if message[0] == 'EVENT':

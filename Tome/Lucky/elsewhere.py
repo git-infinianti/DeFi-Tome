@@ -56,12 +56,12 @@ MAX_OUTPUTS = 60
 
 def _note(house):
     content = {
-        'v': letters.VERSION, 'network': house.network_mode, 'number': house.pk, 'title': house.title, 'url': letters.own_url(),
+        'v': letters.VERSION, 'network': house.network_mode, 'number': house.pk, 'title': house.title, 'url': letters.own_place(),
         'pot': house.pot.address, 'coin': house.coin, 'coin_name': house.coin_name,
         'games': len(play.games_of(house)) + play.machines_of(house).count(), 'jackpot': plain(coins(play.jackpot(house))),
         'chip_price': plain(house.rules['chip_price']),
     }
-    key = f'casino-note-proof-{house.pk}-{letters.own_url()}'
+    key = f'casino-note-proof-{house.pk}-{letters.own_place()}'
     content['proof'] = cache.get(key)
     if not content['proof']:
         signed = {'site': shared_swaps._site(), **{name: content[name] for name in SIGNED if name != 'site'}}
@@ -76,7 +76,7 @@ def _note(house):
 def own_events():
     """Notes about the casinos of this site, and what to call with the ids that arrived. Without an address of its own, nobody could come."""
     network, events, state = site_network(), [], {}
-    if not letters.own_url() or not shared_swaps.can_send(network) or shared_swaps._is_resting(network):
+    if not letters.own_place() or not shared_swaps.can_send(network) or shared_swaps._is_resting(network):
         return events, lambda accepted: None
     with using_network_mode(network):
         for house in House.objects.here().filter(status=House.STATUS_OPEN).exclude(till=None).select_related('pot')[:MAX_OWN]:
@@ -117,7 +117,7 @@ def parse_note(text):
         return None
     if (
         not 1 <= len(note['title']) <= 60 or not note['title'].isprintable() or not 1 <= len(note['coin_name']) <= 32 or not note['coin_name'].isprintable()
-        or letters.clean_url(note['url']) != note['url'] or not letters.ADDRESS.fullmatch(note['pot']) or len(note['coin']) > 32
+        or letters.clean_place(note['url']) != note['url'] or not letters.ADDRESS.fullmatch(note['pot']) or len(note['coin']) > 32
         or note['coin'] == EVR or not shared_swaps._is_name(note['coin']) or not _is_amount(note['jackpot']) or not _is_amount(note['chip_price'])
     ):
         return None
@@ -131,7 +131,7 @@ def remember(events):
         if event['pubkey'] == shared_swaps._site() or event['created_at'] > now + 600:
             continue
         note = parse_note(event['content'])
-        if note is None or note['network'] != network or note['url'] == letters.own_url() or (event['pubkey'], note['number']) in seen:
+        if note is None or note['network'] != network or note['url'] == letters.own_place() or (event['pubkey'], note['number']) in seen:
             continue
         seen.add((event['pubkey'], note['number']))
         at = datetime.fromtimestamp(event['created_at'], tz=UTC)
@@ -180,7 +180,7 @@ def _payments(user, casino):
 
 
 def _back(casino, action):
-    return f'{casino.url}/arcade/lucky/guest/paid/{action.details["token"]}/?{urlencode({"txid": action.txid})}'
+    return f'{letters.door(casino.url)}/arcade/lucky/guest/paid/{action.details["token"]}/?{urlencode({"txid": action.txid})}'
 
 
 @require_GET
@@ -203,7 +203,7 @@ def visit(request, casino_id):
         except PracticeError as exc:
             problem = str(exc)
     return render(request, 'lucky/elsewhere.html', {
-        'casino': casino, 'pass': pass_, 'problem': problem, 'is_here': open_elsewhere().filter(pk=casino.pk).exists(),
+        'casino': casino, 'door': letters.door(casino.url), 'pass': pass_, 'problem': problem, 'is_here': open_elsewhere().filter(pk=casino.pk).exists(),
         'payments': _payments(request.user, casino),
     })
 
@@ -257,7 +257,7 @@ def _paying(request):
         casino, content = _read_bill(request)
     except (letters.LetterError, PracticeError) as exc:
         return str(exc)
-    return f'{_in_words(casino, _sums(content))} from your wallet to {casino.title} at {casino.url}, plus a small network fee.'
+    return f'{_in_words(casino, _sums(content))} from your wallet to {casino.title} at {letters.place_name(casino.url)}, plus a small network fee.'
 
 
 @login_required
@@ -300,7 +300,7 @@ def _send(user, casino, content, sums):
             if ChainAction.objects.filter(kind=KIND, details__token=content['token']).exclude(pk=action.pk).exclude(status=ChainAction.STATUS_FAILED).exists():
                 raise PracticeError('This bill was paid already.')
         return perform(
-            user, KIND, f'Paid {_in_words(casino, sums)} to {casino.title} at {casino.url}', build,
+            user, KIND, f'Paid {_in_words(casino, sums)} to {casino.title} at {letters.place_name(casino.url)}', build,
             details={'casino': casino.pk, 'token': content['token'], 'evr': plain(sums.get(EVR, Decimal(0)))}, record=record,
         )
     return bank._spending(user, sums[EVR], send) if EVR in sums else send()

@@ -37,7 +37,7 @@ def main():
     from Listings import shared_markets
     from Listings.models import SharedMarketTrade, TradingPair
     from Listings.templatetags.market_tags import pair_label
-    from Lucky import elsewhere
+    from Lucky import elsewhere, letters
     from Tome.rpc_client import using_network_mode
     site = World(None)
     client = site.client(site.buyer)
@@ -144,7 +144,7 @@ def main():
         work()
         page = client.get(reverse('dec_poker_lobby')).content.decode()
         found = [[one.title, one.url, one.coin] for one in elsewhere.open_elsewhere()]
-        assert all(url in page for _title, url, _coin in found), 'the arcade does not show them'
+        assert all(letters.place_name(url) in page for _title, url, _coin in found), 'the arcade does not show them'
         return found
 
     def casino_pass():
@@ -193,6 +193,17 @@ def main():
         assert client.post(url, agreed).headers['Location'] == response.headers['Location'], 'it was sent twice'
         return response.headers['Location']
 
+    def browse(path, data):
+        """What the browser of the player gets from this site. data: a form, or JSON as text."""
+        accept = {'accept': 'application/json'} if '/api/' in path or path.endswith('/wallet/') and '/quibloom/' in path else {}
+        if data is None:
+            found = client.get(path, headers=accept)
+        elif isinstance(data, str):
+            found = client.post(path, data, content_type='application/json', headers=accept)
+        else:
+            found = client.post(path, data)
+        return [found.status_code, found.headers.get('Location', ''), found.content.decode()]
+
     # Pools, lending and savings (practice_scenarios/others.py).
 
     def practice_work():
@@ -240,7 +251,7 @@ def main():
     actions = {
         'practice_work': practice_work, 'practice_post': practice_post, 'practice_page': practice_page,
         'practice_items': practice_items, 'practice_request': practice_request, 'practice_admin': practice_admin,
-        'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill,
+        'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill, 'browse': browse,
         'open_garden': open_garden, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,

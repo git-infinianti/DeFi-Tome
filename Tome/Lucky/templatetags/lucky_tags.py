@@ -20,6 +20,13 @@ def _names(house):
     return list(machines), [game.name for game in play.games_of(house)]
 
 
+@register.filter
+def place(where):
+    """Where another copy is, to read."""
+    from Lucky import letters
+    return letters.place_name(where)
+
+
 @register.simple_tag
 def casinos_elsewhere():
     """Casinos on other copies of this site."""

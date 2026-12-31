@@ -1,0 +1,9 @@
+{% extends "site/base.html" %}
+{% load static lucky_tags %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}{% for name in styles %}<link rel="stylesheet" href="{% static 'css/'|add:name %}">{% endfor %}{% endblock %}
+{% block content %}
+<div class="container"><p class="alert lucky-over"><strong>You play at {{ site|place }}.</strong> The page below comes from there. Never type a password or recovery words in it. <a href="{% url 'dec_poker_lobby' %}">Back to your own arcade</a></p></div>
+{{ body }}
+{% for name in scripts %}<script src="{% static 'js/'|add:name %}" defer></script>{% endfor %}
+{% endblock %}

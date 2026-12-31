@@ -19,6 +19,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -85,7 +86,7 @@ def check_pass(content):
     """What every pass must say, for a casino or for another game (guest_wallet.py)."""
     now = time.time() * 1000
     # Another site that got a pass can't use it here, because it names where it is for.
-    if not letters.own_url() or content['to'] != letters.own_url():
+    if not content['to'] or content['to'] not in (letters.own_url(), letters.own_place()):
         raise letters.LetterError('This link is for another site.')
     if content['network'] != get_current_network_mode():
         raise letters.LetterError('Your site and this one are on different networks right now.')
@@ -113,6 +114,15 @@ def _account(content):
         guest.last_pass, guest.home = content['at'], content['home']
         guest.save()
     return guest
+
+
+def sign_in(request, guest, place):
+    login(request, guest.user, backend='django.contrib.auth.backends.ModelBackend')
+    request.session[SESSION_KEY] = place
+    if getattr(request, 'over', None):
+        # Only the site that they came through can go on with this.
+        from .over import CAME_KEY
+        request.session[CAME_KEY] = request.over
 
 
 def _house_for_guests(house_id):
@@ -143,20 +153,23 @@ def come_in(request, house_id):
         guest = _account(read_pass(request.POST.get('pass', ''), house))
     except letters.LetterError as exc:
         return render(request, 'lucky/arrive.html', {'title': house.title, 'problem': str(exc)}, status=400)
-    login(request, guest.user, backend='django.contrib.auth.backends.ModelBackend')
-    request.session[SESSION_KEY] = house.pk
+    sign_in(request, guest, house.pk)
     return redirect('lucky', house.pk)
 
 
 class GuestMiddleware:
     """Guests only get to the games. Every other page of the site is made for people with an account here."""
 
-    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|dealer/|admin/|elsewhere/|lucky/manage/)|static/|explorer/|user/logout/)')
+    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)|static/|explorer/|user/logout/)')
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        if hasattr(request, 'session'):
+            from .over import may_come
+            if not may_come(request):
+                raise PermissionDenied
         place = request.session.get(SESSION_KEY) if hasattr(request, 'session') else None
         if not place or not request.user.is_authenticated:
             return self.get_response(request)

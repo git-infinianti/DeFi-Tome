@@ -380,7 +380,10 @@ class NoteTests(ElsewhereCase):
             self.assertEqual(elsewhere.own_events()[0], [])
             cache.clear()
             with override_settings(PUBLIC_SITE_URL=''):
-                self.assertEqual(elsewhere.own_events()[0], [])
+                # Then people come over the relays.
+                note = elsewhere.parse_note(elsewhere.own_events()[0][0]['content'])
+                self.assertEqual(note['url'], f'nostr:{shared_swaps._site()}')
+            cache.clear()
             bank.set_paused(self.house, True)
             self.assertEqual(elsewhere.own_events()[0], [])
         elsewhere.remember(events)

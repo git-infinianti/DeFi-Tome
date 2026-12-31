@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags quibloom_tags %}
+{% load static site_tags quibloom_tags lucky_tags %}
 {% block title %}{{ casino.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
 {% block content %}
@@ -14,14 +14,14 @@
     <section class="lucky-card is-gold">
         <h2>Before you go</h2>
         <dl class="lucky-facts">
-            <div><dt>Whose site it is</dt><dd>{{ casino.url }}</dd></div>
+            <div><dt>Whose site it is</dt><dd>{{ casino.url|place }}</dd></div>
             <div><dt>Its chips</dt><dd>{{ casino.coin_name }}{% if casino.chip_price %}, {{ casino.chip_price|amount }} {% evr %} each{% endif %}</dd></div>
             <div><dt>Games</dt><dd>{{ casino.games }}</dd></div>
             {% if casino.jackpot %}<div><dt>Jackpot, as that site says</dt><dd>{{ casino.jackpot|amount }} {% evr %}</dd></div>{% endif %}
         </dl>
         <p><strong>That site holds your chips and what you win until you move them to your wallet.</strong> This site doesn't run it and can't get anything back for you. Only play there if you trust whoever runs it, and only with what you can lose.</p>
         <p>You play with your address from here, without a new account. You pay on this site, with your password, and what you move out comes to your wallet here. Each payout has a proof with which every round can be checked.</p>
-        {% if pass %}<form method="post" action="{{ casino.url }}/arcade/lucky/{{ casino.number }}/guest/"><input type="hidden" name="pass" value="{{ pass }}"><button type="submit" class="btn-primary">Go to {{ casino.title }}</button></form>
+        {% if pass %}<form method="post" action="{{ door }}/arcade/lucky/{{ casino.number }}/guest/">{% if door|first == "/" %}{% csrf_token %}{% endif %}<input type="hidden" name="pass" value="{{ pass }}"><button type="submit" class="btn-primary">Go to {{ casino.title }}</button></form>
         <p class="lucky-note">This button works for 10 minutes. After that, reload the page.</p>{% endif %}
     </section>
     {% if payments %}
