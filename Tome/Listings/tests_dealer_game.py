@@ -17,7 +17,7 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached, check_spend, confirm_adult, limits_for, set_daily_cap
+from Casino.limits import SpendingLimitReached, check_spend, limits_for, set_daily_cap
 from Listings import dec_closing, dec_hands, dec_payments, dec_rules
 from Listings.channel_reconciliation import _hand_mismatches
 from Listings.dec_display import (
@@ -608,7 +608,6 @@ class DealerHiddenCardTests(DealerGameTestCase):
         self.assertNotEqual(self.instance.active_server_seed_hash, hand.server_seed_hash)
 
     def test_each_choice_can_be_made_on_the_page(self):
-        confirm_adult(self.player)
         for value in ("stand", "swap-0", "swap-1", "double"):
             with self.subTest(value):
                 hand = self.deal()
@@ -620,16 +619,6 @@ class DealerHiddenCardTests(DealerGameTestCase):
                 verify = self.client.get(reverse("dec_poker_hand_verify", args=[hand.pk]))
                 self.assertContains(verify, "Everything matches.")
 
-    def test_a_double_asks_for_the_age_first_and_the_other_choices_do_not(self):
-        hand = self.deal()
-        page = self.client.post(self.url, {"action": "choose", "hand_id": hand.pk, "choice": "double"}, headers={"referer": self.url})
-        self.assertRedirects(page, f"{reverse('arcade_age')}?next={self.url}", fetch_redirect_response=False)
-        hand.refresh_from_db()
-        self.assertEqual(hand.settlement_status, "awaiting_choice")
-        self.client.post(self.url, {"action": "choose", "hand_id": hand.pk, "choice": "stand"})
-        hand.refresh_from_db()
-        self.assertEqual(hand.settlement_status, "settled")
-
     def test_nobody_is_dealt_a_new_hand(self):
         page = self.client.post(self.url, {"action": "play_hand", "wager_evr": "0.5"}, follow=True)
         self.assertContains(page, "The dealer game has ended")
@@ -638,7 +627,6 @@ class DealerHiddenCardTests(DealerGameTestCase):
         self.assertEqual((DecPokerHand.objects.count(), self.sent), (0, []))
 
     def test_only_paying_choices_ask_for_the_password(self):
-        confirm_adult(self.player)
         hand = self.deal()
         self.client.logout()
         self.client.force_login(self.player)
@@ -795,7 +783,6 @@ class DailyLimitTests(DealerGameTestCase):
     def setUp(self):
         super().setUp()
         self.mock_check_spend.side_effect = check_spend
-        confirm_adult(self.player)
         set_daily_cap(self.player, Decimal("1"))
 
     def test_a_double_counts_once_and_stays_within_the_limit(self):

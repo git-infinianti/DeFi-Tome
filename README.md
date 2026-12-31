@@ -117,7 +117,7 @@ their choice, and every payout carries a proof of game that anyone can replay.
 Prices move, and loans and expeditions can go wrong.
 
 [The casino](.github/docs/CASINO.md) is in the arcade too: slot machines, mini games and card games with a coin of its own.
-Bets can be lost. Players confirm once that they are 18 or older.
+Bets can be lost.
 
 ## Architecture
 

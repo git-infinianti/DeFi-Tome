@@ -8,7 +8,6 @@ from django.utils import timezone
 
 from Casino.leaderboard import casino_board, holdem_board
 from Casino.limits import SpendingLimitReached, set_hidden, take_break
-from Casino.models import PlayerSettings
 from Casino.stats import casino_stats, holdem_stats, recent_history
 from Poker import engine, services
 from Poker.models import PokerSeat, PokerTable
@@ -185,14 +184,11 @@ class RefusalTests(HoldemTestCase):
             services.join_table(self.ben, table.pk)
         self.assertEqual((table.seats.count(), holdem.on_tables(self.house)), (1, to_sats(140)))
 
-    def test_age_and_breaks(self):
+    def test_not_during_a_break(self):
         table = self.table(seats=3)
         take_break(self.ben, 'day')
         with self.assertRaisesMessage(SpendingLimitReached, 'taking a break'):
             services.join_table(self.ben, table.pk)
-        PlayerSettings.objects.filter(user=self.staff).update(adult_since=None)
-        with self.assertRaisesMessage(SpendingLimitReached, '18 or older'):
-            services.join_table(self.staff, table.pk)
         self.assertEqual((self.chips(self.ben), self.chips(self.staff)), (100, 100))
 
     def test_a_paused_casino_starts_nothing_and_finishes_what_runs(self):
@@ -257,14 +253,6 @@ class PageTests(HoldemTestCase):
         self.assertRedirects(response, f'{self.floor}#holdem', fetch_redirect_response=False)
         self.assertContains(self.client.get(self.floor), 'have enough chips')
         self.assertFalse(PokerTable.objects.exclude(status='cancelled').exists())
-
-    def test_the_question_about_age_comes_first(self):
-        table = self.table(host=self.ben, seats=2)
-        PlayerSettings.objects.update(adult_since=None)
-        for address in (reverse('poker_new_house', args=[self.house.pk]), reverse('poker_join', args=[table.pk])):
-            response = self.client.post(address, {'buy_in': '5', 'seat_count': '2'})
-            self.assertTrue(response['Location'].startswith(reverse('arcade_age')), address)
-        self.assertEqual(self.chips(self.anna), 100)
 
     def test_the_floor_for_visitors_and_during_a_break(self):
         opener = reverse('poker_new_house', args=[self.house.pk])

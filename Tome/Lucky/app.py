@@ -1,7 +1,6 @@
 """The casino as an app: the page with the Godot game (games/lucky) in it, and what the game asks besides Lucky.api.
 
 GET  api/floor/                     -> the casino: every game with its rules and odds, machines, jackpot, daily wheel, tables
-POST api/adult/  {}                 -> the player said that they are 18 or older
 POST api/quib/   {}                 -> take the chips that a well-kept quib brings once a day
 GET  api/daily/                     -> the daily wheel. It is spun at daily/spin/
 POST api/tables/ {name, buy_in, seat_count, turn_seconds}                -> open a Hold'em table. Answers {ok, problem, id}
@@ -25,7 +24,6 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 
-from Casino.limits import confirm_adult, is_adult
 from Listings.dec_views import _can_manage_dec_admin
 from Poker import services as poker
 from Poker.models import PokerTable
@@ -71,7 +69,7 @@ def frame(request, house_id):
     """The game itself. It also works on its own, over the whole screen."""
     house = _house(house_id)
     names = {name: f'lucky_{name}' for name in ('state', 'start', 'move', 'reveal')}
-    names |= {name: f'lucky_app_{name}' for name in ('floor', 'adult', 'quib', 'daily', 'tables')}
+    names |= {name: f'lucky_app_{name}' for name in ('floor', 'quib', 'daily', 'tables')}
     urls = {name: reverse(url, args=[house.pk]) for name, url in names.items()} | {'spin': reverse('lucky_daily_spin', args=[house.pk])}
     return render(request, 'lucky/frame.html', {'house': house, 'site': {'urls': urls, 'at': _place(request)}})
 
@@ -114,7 +112,8 @@ def floor(request, house, _data):
         'title': house.title, 'coin': house.coin_name, 'evr': evr_name(house.network_mode), 'min_bet': plain(house.rules['min_bet']),
         'is_paused': house.status == House.STATUS_PAUSED, 'is_setting_up': house.status == House.STATUS_SETTING_UP,
         'sells_chips': house.sells_chips, 'is_signed_in': user.is_authenticated, 'guest_from': guest.home if guest else '',
-        'is_adult': user.is_authenticated and is_adult(user), 'is_on_break': user.is_authenticated and quib_link.is_on_break(user),
+        # Older versions of the game, on other copies of the site, ask for the age unless this is set.
+        'is_adult': True, 'is_on_break': user.is_authenticated and quib_link.is_on_break(user),
         'balance': plain(coins(seat.balance_sats)) if seat else '0',
         'purses': [{'coin': coin, 'balance': balance} for coin, balance in _purses(seat)],
         'jackpot': _jackpot(house) or '0', 'jackpot_odds': house.rules['jackpot_odds'],
@@ -167,12 +166,6 @@ def _machine(one):
         BY_SLUG[one.game], one, highest=plain(coins(play.highest_at(one))) if is_open else '0', pays=one.coin_name,
         pays_chips=one.pays_chips, pool=_short(one.pool_sats),
     )
-
-
-@_asked(('POST',))
-def adult(request, _house, _data):
-    confirm_adult(request.user)
-    return {'ok': True}
 
 
 @_asked(('POST',))
