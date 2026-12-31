@@ -8,7 +8,6 @@ from django.test import Client
 from django.urls import reverse
 
 from Casino.limits import take_break
-from Casino.models import PlayerSettings
 from Practice.chain import to_sats
 from Practice.models import ChainAction, TokenPool
 from Quibloom import art, coin as quibloom, game, options as garden_options, proof as game_proof, rules, upkeep
@@ -158,11 +157,9 @@ class ChipsTests(QuibTestCase):
         self.assertEqual(options.defaults()['quib_chips'], proof.coins(quib_link.daily_sats(House(
             coin=CHIP, units=0, options=options.to_json(options.defaults())), self.garden)))
 
-    def test_only_adults_who_take_no_break(self):
+    def test_not_during_a_break(self):
         take_break(self.anna, 'day')
         self.refused('taking a break')
-        PlayerSettings.objects.all().delete()
-        self.refused('18 or older')
 
     def test_off_paused_or_not_linked(self):
         House.objects.filter(pk=self.house.pk).update(status=House.STATUS_PAUSED)
@@ -366,9 +363,6 @@ class PageTests(QuibTestCase):
         self.assertEqual(strict.post(self.collect).status_code, 403)
         self.client.logout()
         self.assertIn('login', self.client.post(self.collect)['Location'])
-        PlayerSettings.objects.all().delete()
-        self.client.force_login(self.anna)
-        self.assertIn(reverse('arcade_age'), self.client.post(self.collect)['Location'])
         self.assertFalse(QuibGift.objects.exists())
 
     def test_an_invitation_without_a_quib(self):

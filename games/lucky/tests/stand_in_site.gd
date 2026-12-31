@@ -82,7 +82,6 @@ func _reply(what: String, rest: String, body: Dictionary) -> Dictionary:
 		return refused
 	match what:
 		"floor": return told.floor
-		"adult": return {"ok": true}
 		"quib": return {"ok": true, "problem": "", "amount": "3"}
 		"daily": return told.daily
 		"spin":

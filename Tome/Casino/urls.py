@@ -7,7 +7,7 @@ from django.views.generic import RedirectView
 
 from Listings import dec_views
 
-from . import age, views
+from . import views
 
 
 def moved_to(prefix):
@@ -28,7 +28,6 @@ urlpatterns = [
     path('dealer/hands/', dec_views.dec_poker_hands, name='dec_poker_hands'),
     path('dealer/<int:instance_id>/', dec_views.dec_poker_instance, name='dec_poker_instance'),
     path('dealer/verify/<int:hand_id>/', dec_views.dec_poker_hand_verify, name='dec_poker_hand_verify'),
-    path('age/', age.age, name='arcade_age'),
     path('stats/', views.stats, name='casino_stats'),
     path('stats/limit/', views.save_limit, name='casino_save_limit'),
     path('stats/break/', views.start_break, name='casino_start_break'),

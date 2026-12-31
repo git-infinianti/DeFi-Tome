@@ -28,8 +28,8 @@ def are_locked(user):
                 and WelcomeGift.objects.filter(user=user, words_opened_at=None).exists())
 
 
-def from_outside(user):
-    """How much EVR came from outside on the network in use, in blocks. Stops counting once it is enough."""
+def from_outside(user, needed=NEEDED):
+    """How much EVR came from outside on the network in use, in blocks. Stops counting once it is what is needed."""
     network = get_current_network_mode()
     own = {*user_addresses(user), *RetiredWalletAddress.objects.filter(
         wallet__user=user, network_mode=network,
@@ -42,7 +42,7 @@ def from_outside(user):
             received[delta['txid']] = received.get(delta['txid'], 0) + int(delta['satoshis'])
     total = 0
     for txid, sats in sorted(received.items(), key=lambda item: -item[1])[:MOST_PAYMENTS]:
-        if sats <= 0 or total >= to_sats(NEEDED):
+        if sats <= 0 or total >= to_sats(needed):
             break
         if not _is_ours(_senders(txid)):
             total += sats

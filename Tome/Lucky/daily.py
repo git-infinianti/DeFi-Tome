@@ -12,8 +12,8 @@ as its quib was paid for, and open again if that payment never happened, because
 A spin uses the open book of a seat, with a draw of its own (proof.wheel_place). The places are kept with it as they were,
 so that anyone can check it once the secret of the book is shown.
 
-One person with many accounts is what costs money here. So an account has to be a week old, with a confirmed email address,
-and there is an end to the spins and the chips of a day. The site never looks at where players come from.
+One person with many accounts is what costs money here. So an account has to be a day old, have had 100 EVR from outside
+the site in its wallet (deposits.py) and have made a quib, and there is an end to the spins and the chips of a day. The site never looks at where players come from.
 """
 import hashlib
 import json
@@ -29,25 +29,24 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlencode
 
-from Casino.limits import SpendingLimitReached, check_break, format_time, is_adult
+from Casino.limits import SpendingLimitReached, check_break, format_time
 from Practice.actions import perform, undo_for
 from Practice.chain import EVR, AtomicTransaction, PracticeError, coin_data, parse_amount, to_sats
 from Practice.models import ChainAction
 from Quibloom import draw, game, quibs
 from Quibloom.coin import coin_title
-from Quibloom.models import Garden, Quib
+from Quibloom.models import Garden, Quib, QuibMove
 from Quibloom.rules import RARITIES
-from User.models import EmailVerification
 from Wallet.asset_names import normalize_asset_name
 
-from . import bank, guests, play
+from . import bank, deposits, guests, play
 from .games.fair import commitment
 from .models import DailyPool, DailySpin, DailyWheel, Entry, House, QuibClaim, Transfer
 from .network import on_its_network
 from .proof import coins, plain, wheel_place
 
 DAY = 24 * 60 * 60
-NEW_FOR = timedelta(days=7)
+NEW_FOR = timedelta(days=1)
 LEAST_PLACES, MOST_PLACES, MOST_WEIGHT = 2, 12, 1_000_000
 MOST_SPINS = 100_000
 # Of the bank: the chips a day of a new wheel, and the most that an admin can choose.
@@ -60,8 +59,6 @@ STARTER_WEIGHT = 1000
 CLAIM_DAYS, MOST_QUIBS = 30, 1000
 # How long a claim still holds after a payment for it failed, however late that was.
 TRY_AGAIN = timedelta(days=7)
-# Backends that print or keep emails instead of sending them.
-NOT_SENDING = ('console', 'dummy', 'filebased')
 NOTHING_SPRITE, SINGLE_SPRITES = 'leaf', ('crown', 'queen', 'king', 'wizard', 'joker', 'pirate')
 CHIP_SPRITES = ('chip', 'coin', 'lantern', 'golden_light', 'seven', 'bar')
 QUIB_SPRITES = ('mossquib', 'bloomquib', 'tidequib', 'violquib', 'solquib')
@@ -311,34 +308,39 @@ def why_closed(house, wheel, day, user=None):
     return ''
 
 
-def sends_email():
-    """Whether this site can really send the link that confirms an address."""
-    return not any(f'.{name}.' in settings.EMAIL_BACKEND for name in NOT_SENDING)
+def has_made_quib(house, user):
+    """Whether they ever paid for a quib on the network of a casino. Where it is now, or whether it is still there, doesn't matter."""
+    return QuibMove.objects.filter(
+        kind=QuibMove.KIND_MAKE, keeper__user=user, quib__garden__network_mode=house.network_mode, action__status=ChainAction.STATUS_CONFIRMED,
+    ).exists()
 
 
-def why_not_you(user, back=''):
+def _quib_first(house):
+    garden = next((one for one in (house.garden, *Garden.objects.filter(network_mode=house.network_mode)) if one and one.status == Garden.STATUS_OPEN), None)
+    text = 'Make your first quib before you spin. It counts as soon as the payment for it is confirmed. '
+    if garden is None:
+        return {'text': text + 'There is no open Quibloom game for that right now.', 'url': '', 'label': ''}
+    return {'text': text + 'One quib is enough for all days.', 'url': reverse('quibloom', args=[garden.pk]), 'label': f'Go to {garden.title}'}
+
+
+def why_not_you(house, user, back=''):
     """What this player has to do first, as {'text', 'url', 'label'}, or None. back: the page to come back to."""
     if not user.is_authenticated:
         return {'text': 'Sign in to spin the wheel.', 'url': f'{settings.LOGIN_URL}?{urlencode({"next": back})}', 'label': 'Sign in'}
     if guests.guest_of(user):
         return {'text': 'The daily wheel is for accounts of this site. You play here as a guest from another one.', 'url': '', 'label': ''}
-    if not is_adult(user):
-        return {'text': 'The casino is only for adults. Confirm first that you are 18 or older.',
-                'url': f'{reverse("arcade_age")}?{urlencode({"next": back})}', 'label': 'Answer the question'}
     try:
         check_break(user)
     except SpendingLimitReached as exc:
         # Someone who wanted to stay away should not be drawn back in by a prize.
         return {'text': str(exc), 'url': '', 'label': ''}
-    if not EmailVerification.objects.filter(user=user, is_verified=True).exists():
-        return {
-            'text': 'Confirm your email address first. That keeps one person from spinning with many accounts. ' + (
-                'You can have the link sent again in your settings.' if sends_email()
-                else 'This site can\'t send emails yet, so please ask its admin.'),
-            'url': reverse('settings'), 'label': 'Go to settings',
-        }
+    problem = deposits.why_not(house, user)
+    if problem:
+        return {'text': problem, 'url': reverse('recieve_funds'), 'label': 'Show my address'}
+    if not has_made_quib(house, user):
+        return _quib_first(house)
     if user.date_joined > timezone.now() - NEW_FOR:
-        return {'text': f'Your account is new. You can spin once it is {NEW_FOR.days} days old, from {format_time(user.date_joined + NEW_FOR + timedelta(minutes=1))}. '
+        return {'text': f'Your account is new. You can spin once it is {NEW_FOR.days} day old, from {format_time(user.date_joined + NEW_FOR + timedelta(minutes=1))}. '
                         'That keeps one person from spinning with many accounts.', 'url': '', 'label': ''}
     return None
 
@@ -354,14 +356,15 @@ def spin_today(house, user):
 
 def spin(house, user, word, seen):
     """Spin the wheel once for today. seen: the fingerprint of the wheel on the player's page. Returns the DailySpin."""
+    # Before anything is locked, because this can ask the node.
+    obstacle = why_not_you(house, user)
+    if obstacle:
+        raise play.LuckyError(obstacle['text'])
     with transaction.atomic():
         house, day = play.lock(house), today()
         wheel = DailyWheel.objects.filter(house=house).first()
         if wheel is None:
             raise play.LuckyError('There is no daily wheel here.')
-        obstacle = why_not_you(user)
-        if obstacle:
-            raise play.LuckyError(obstacle['text'])
         seat = play.fresh(play.seat_of(house, user))
         if seat.daily_spins.filter(day=day).exists():
             raise play.LuckyError('You had your spin for today. The next one is after 00:00 UTC.')

@@ -8,8 +8,7 @@ from unittest.mock import patch
 from django.db.models import F
 from django.utils import timezone
 
-from Casino.models import PlayerSettings
-from Casino.limits import confirm_adult, set_daily_cap, take_break
+from Casino.limits import set_daily_cap, take_break
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import fail_action
 from Practice.chain import EVR, Party, PracticeError, to_sats
@@ -41,8 +40,6 @@ class BankTestCase(CoinTestCase):
             patcher = patch(target, stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for user in (self.anna, self.ben, self.staff):
-            confirm_adult(user)
 
     def store(self, document):
         if document.get('practice', {}).get('agreement') == 'casino chips':
@@ -315,13 +312,6 @@ class ChipTests(BankTestCase):
         hits = sum(proof.hits_jackpot('00', 'w', number, to_sats(10), 100) for number in range(4000))
         self.assertTrue(330 < hits < 470, hits)
 
-    def test_only_for_adults(self):
-        PlayerSettings.objects.update(adult_since=None)
-        self.ledger['anna', EVR] = to_sats(10)
-        with self.assertRaisesMessage(PracticeError, '18 or older'):
-            bank.buy(self.house, self.anna, 50)
-        with self.assertRaisesMessage(play.LuckyError, '18 or older'):
-            self.spin(self.house, 1)
 
 
 class MachineCase(BankTestCase):

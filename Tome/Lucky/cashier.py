@@ -21,7 +21,6 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from Casino.age import adults_only
 from Casino.limits import limits_for
 from Practice.chain import EVR, PracticeError
 from Practice.models import ChainAction, TokenPool
@@ -136,7 +135,7 @@ def _places(house):
 @never_cache
 @practice_view
 def cashier(request, house_id):
-    """Not only for adults: whatever somebody has here, they can always take it out."""
+    """Also during a break: whatever somebody has here, they can always take it out."""
     house = _house(house_id)
     bank.settle(house, request.user)
     seat = play.seat_of(house, request.user)
@@ -242,7 +241,6 @@ def _is_no_guest(request):
 
 @login_required
 @require_POST
-@adults_only
 @_guests_pay_at_home(Transfer.KIND_BUY)
 @password_required('buy chips', recent_ok=True, summarize=_buying)
 @practice_view
@@ -256,7 +254,6 @@ def buy(request, house_id):
 
 @login_required
 @require_POST
-@adults_only
 @_guests_pay_at_home(Transfer.KIND_BRING)
 @password_required('bring chips to the casino', recent_ok=True, summarize=_bringing)
 @practice_view
@@ -293,14 +290,12 @@ class _NotAgreed(Exception):
 
 @login_required
 @require_POST
-@adults_only
 def counter_buy(request, house_id, machine_id):
     return _trade(request, house_id, machine_id, counter.buy)
 
 
 @login_required
 @require_POST
-@adults_only
 def counter_sell(request, house_id, machine_id):
     return _trade(request, house_id, machine_id, counter.sell)
 
