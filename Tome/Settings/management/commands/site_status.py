@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from API.models import MessageChannelPolicy
+from Lucky.daily import sends_email
 from Settings.networks import site_network
 from Tome.rpc_client import RPC, using_network_mode
 
@@ -130,6 +131,7 @@ class Command(BaseCommand):
             ('Sending', not settings.CHAIN_BROADCAST_PAUSED, 'paused' if settings.CHAIN_BROADCAST_PAUSED else 'on'),
             ('Admin account', User.objects.filter(is_superuser=True).exists(), ''),
             ('Swap channel', channel, 'active' if channel else 'not set up; swaps are refused until it is'),
+            ('Emails', sends_email(), f'sent from {settings.DEFAULT_FROM_EMAIL}' if sends_email() else 'not set up; they are only printed in the logs'),
             ('Google sign-in', bool(google), 'keys set' if google else 'no keys'),
             ('Discord sign-in', bool(discord), 'keys set' if discord else 'no keys'),
         ]
