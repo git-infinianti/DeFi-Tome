@@ -19,5 +19,10 @@ class ClubForm(forms.ModelForm):
         labels = {'title': 'Name of the club', 'about': 'What is it about?', 'joining': 'How do people join?'}
         widgets = {'about': forms.Textarea(attrs={'rows': 4})}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.initial['price'] = f'{self.instance.price.normalize():f}'
+
     def clean_price(self):
         return self.cleaned_data['price'] or Decimal(0)

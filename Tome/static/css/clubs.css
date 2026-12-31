@@ -13,3 +13,15 @@
 .clubs textarea { width: 100%; }
 .clubs .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .clubs .join-request + .join-request { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--app-line); }
+.clubs .table-wrap { position: relative; }
+.clubs .btn + .muted, .clubs button + p.muted { margin-top: 0.75rem; }
+.clubs input[type="radio"], .clubs input[type="checkbox"] { vertical-align: middle; margin-top: 0; }
+@media (max-width: 40rem) {
+    /* One card for each person, so that the buttons don't end up beside the screen. */
+    .clubs table, .clubs tbody, .clubs tr, .clubs td { display: block; width: auto; min-width: 0; }
+    .clubs thead { display: none; }
+    .clubs tr { padding: 0.9rem 0; border-bottom: 1px solid var(--app-line); }
+    .clubs td { padding: 0.2rem 0; border: 0; white-space: normal; }
+    .clubs td .btn { margin: 0 0.35rem 0.35rem 0; }
+    .clubs td:empty { display: none; }
+}

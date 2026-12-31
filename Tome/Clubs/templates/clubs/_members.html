@@ -5,7 +5,7 @@
     <tr>
         <td class="hash-value"><a href="{% url 'explorer_address' item.address %}">{{ item.address }}</a></td>
         <td>{% for name in item.badges %}<span class="badge-name">{{ name }}</span>{% endfor %}</td>
-        {% if can_change %}<td>{% for name in item.badges %}{% if name in badges %}<form method="post">{% csrf_token %}<input type="hidden" name="badge" value="{{ name }}"><input type="hidden" name="address" value="{{ item.address }}"><button type="submit" class="btn btn-secondary" name="do" value="take" aria-label="Take {{ name }} back from {{ item.address }}">Take back{% if item.badges|length > 1 %} {{ name|market_symbol }}{% endif %}</button></form> {% endif %}{% endfor %}</td>{% endif %}
+        {% if can_change %}<td>{% for name in item.badges %}{% if name in badges %}<form method="post">{% csrf_token %}<input type="hidden" name="badge" value="{{ name }}"><input type="hidden" name="address" value="{{ item.address }}"><button type="submit" class="btn btn-secondary" name="do" value="take" aria-label="Take {{ name }} back from {{ item.address }}">Take back{% if item.badges|length > 1 %} {{ name }}{% endif %}</button></form> {% endif %}{% endfor %}</td>{% endif %}
     </tr>{% endfor %}</tbody>
 </table></div>
 {% if member_count > members|length %}<p class="muted">These are {{ members|length }} of {{ member_count }}.</p>{% endif %}

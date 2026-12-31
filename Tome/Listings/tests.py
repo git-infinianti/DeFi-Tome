@@ -1342,8 +1342,8 @@ class MarketSettlementRoutingTests(TestCase):
 		self.assertEqual(market_symbol('#ROOT/SUB'), 'SUB (sub badge)')
 		self.assertEqual(asset_type_label('ROOT/SUB'), 'Sub asset')
 		self.assertEqual(asset_tooltip('ROOT/SUB'), 'Sub asset: ROOT/SUB')
-		self.assertEqual(asset_tooltip('#ROOT/SUB'), 'Sub-qualifier asset: #ROOT/SUB')
-		self.assertEqual(market_symbol('$EQUITY'), 'EQUITY (restricted)')
+		self.assertEqual(asset_tooltip('#ROOT/SUB'), 'Badge under a badge: #ROOT/SUB')
+		self.assertEqual(market_symbol('$EQUITY'), 'EQUITY (members-only)')
 		self.assertEqual(asset_type_label('$EQUITY'), 'Members-only coin')
 		self.assertEqual(asset_type_label('EVR'), 'Native coin')
 

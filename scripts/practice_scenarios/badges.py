@@ -328,6 +328,47 @@ class Badges:
         check(note in world.page(self.stranger, 'send_funds'), 'the send page does not tell what the creator gets')
         check('Its creator earns' in world.page(self.stranger, 'explorer_asset_detail', ['EARNER']), 'the asset page does not tell it')
 
+        self.swap_with_toll(creator)
+
+    def swap_with_toll(self, creator):
+        """An item with a toll is offered, waits at the address of the offer, and goes to whoever takes it."""
+        import json
+
+        from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
+        from API.models import MessageChannelPolicy
+        from API.unified_workflow_policy import UNIFIED_WORKFLOW_CHANNEL_KEY, UNIFIED_WORKFLOW_POLICY_VERSION
+        from DeFi.models import SwapOffer
+        from Listings.metadata import build_unique_metadata_payload
+        from Practice.chain import AtomicTransaction, user_party
+        world, node, item = self.world, self.node, 'TOLLCOIN#OFFERED'
+        payload, _version = build_unique_metadata_payload(
+            root_name='TOLLCOIN', asset_tag='OFFERED', name='Offered', description='An item', image='ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
+        )
+        cid = world.ipfs.upload(json.dumps(payload).encode()).cid
+        owner = user_party(self.owner.user)
+        build = AtomicTransaction(owner)
+        build.issue_asset('unique', item, self.friend.address, owner=owner, toll='0.5', toll_address=creator, metadata_cid=cid)
+        self.send(self.owner, build)
+        world.issue('messaging_channel', 'TOLLCOIN~SWAPS', ipfs_hash=world.ipfs.upload(b'{}').cid)
+        MessageChannelPolicy.objects.create(
+            channel_key=UNIFIED_WORKFLOW_CHANNEL_KEY, channel_name='TOLLCOIN~SWAPS', network_mode=MODE,
+            version=UNIFIED_WORKFLOW_POLICY_VERSION, status='active', owner_account=self.owner.user, manager_account=self.owner.user,
+            allowed_stages=list(DEFAULT_ALLOWED_STAGES), chain_metadata_status=MessageChannelPolicy.CHAIN_METADATA_STATUS_VERIFIED,
+        )
+        before, had = node.evr(creator), node.evr(self.friend.address)
+        shown = world.post(self.friend, 'create_listing', {'price': '25', 'token_offered': item, 'preferred_token': 'EVR'})
+        offer = SwapOffer.objects.filter(offer_token=item).first()
+        check(offer, f'the offer was not made: {shown}')
+        world.mine()
+        check(node.asset(offer.hold.vault.address, item) == 1, 'the site does not hold the item')
+        check(node.evr(creator) - before == Decimal('0.5'), 'the creator was not paid when the item was offered')
+        check('gets 0.5 EVR for each one' in world.page(self.stranger, 'accept_swap_offer', [offer.pk]), 'the offer does not tell what the creator gets')
+        shown = world.accept(offer)
+        world.mine()
+        check(node.asset(self.stranger.address, item) == 1, f'the item did not arrive: {shown}')
+        check(node.evr(creator) - before == 1, f'the creator got {node.evr(creator) - before} in all')
+        check(node.evr(self.friend.address) - had > 23, 'the seller was not paid')
+
 
 def node_address(node):
     return node.rpc('getnewaddress')

@@ -43,7 +43,7 @@
                     <select id="token_offered" name="token_offered" data-picks required>
                         <option value="">Choose an item from your wallet</option>
                         {% for asset in asset_options %}
-                            <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-terms="{{ asset.symbol|terms }}" {% if token_offered == asset.symbol %}selected{% endif %}>
+                            <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" {% if token_offered == asset.symbol %}selected{% endif %} data-terms="{{ asset.symbol|terms }}">
                                 {{ asset.symbol|market_symbol }}, {{ asset.balance_display }}
                             </option>
                         {% endfor %}
