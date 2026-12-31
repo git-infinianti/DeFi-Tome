@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 VERSION = 1
 PART_CHARS = 24_000  # of JSON in one event, so that every relay takes it
 MAX_PARTS, MAX_QUESTION_PARTS = 16, 4
+ROUTE_SECONDS = 600  # how long the relay that worked for a copy is the only one that is used for it
 KEEP_SECONDS = 60  # how old a question may be, and how long its answer is remembered
 ASK_AGAIN_SECONDS = 4  # it may have got lost while a relay was being connected
 IDLE_SECONDS = 120  # connections of a copy that only asks are closed after this
@@ -97,6 +98,7 @@ class _Line(threading.Thread):
         self.url, self.me, self.received, self.tidy = url, me, received, tidy
         self.outbox = deque(maxlen=500)  # (until when, event)
         self.is_wanted = True
+        self.is_up = False
         self.busy_until = 0
 
     def send(self, events):
@@ -126,6 +128,7 @@ class _Line(threading.Thread):
                 self.work()
             except Exception as exc:  # whatever a relay does wrong must stay with that relay
                 logger.info('Calls: relay %s: %s', self.url, exc or type(exc).__name__)
+            self.is_up = False
             if not self.is_wanted:
                 return
             # A connection that held for a while is made again at once.
@@ -180,10 +183,12 @@ class _SocketLine(_Line):
         filters = self._filters()
         visit = relays._Visit(self.url, [], filters, 0)  # reads and checks what comes in
         say(['REQ', relays.SUBSCRIPTION, *filters])
+        self.is_up = True
         heard = time.monotonic()
         while self.is_wanted:
             self.tidy()
             while (event := self._next()) is not None:
+                visit.unanswered.add(event['id'])
                 say(['EVENT', event])
             pending = getattr(limited.sock, 'pending', None)
             if not (pending and pending()):
@@ -205,10 +210,14 @@ class _SocketLine(_Line):
             if opcode != websocket.ABNF.OPCODE_TEXT:
                 continue
             visit.read(data)
+            visit.accepted.clear()
+            if any(map(relays.is_too_much, visit.refusals.values())):
+                relays.outbox(self.url).slow_down()
+            visit.refusals.clear()
             if visit.is_reading is False and not visit.has_answered:
                 raise ConnectionError('it does not let us listen')
             for event in list(visit.events.values()):
-                self.received(event)
+                self.received(event, self.url)
             visit.events.clear()
 
 
@@ -240,9 +249,10 @@ class _SiteLine(_Line):
                 if visit.has_failed:
                     self.send(events)
                     raise ConnectionError('no answer')
+                self.is_up = True
                 self.after = visit.after or self.after
                 for event in sorted(visit.events.values(), key=lambda event: event['created_at']):
-                    self.received(event)
+                    self.received(event, self.url)
                 if not self.outbox:
                     self.rest(POLL_FAST_SECONDS if time.monotonic() < self.busy_until else POLL_SECONDS)
 
@@ -262,6 +272,7 @@ class _Board:
     def __init__(self):
         self.lock = threading.RLock()
         self.lines, self.calls = {}, {}
+        self.routes = {}  # site -> (address of the relay that worked, until)
         self.key, self.me = None, None
         self.used_until = 0
         self.listening_since = None  # by the clock on the wall, or None when this process does not answer
@@ -301,8 +312,16 @@ class _Board:
             if self.listening_since is None and not self.calls and time.monotonic() > self.used_until:
                 self._close()
 
-    def send(self, site, head, value):
-        """Encrypt JSON for another copy, in as many parts as it takes, and give it to every relay."""
+    def _best_lines(self, site):
+        """The relay that worked for a copy, or else those of our own kind, so that public ones get less to do."""
+        up = {url: line for url, line in self.lines.items() if line.is_up and not relays.outbox(url).is_paused()}
+        url, until = self.routes.get(site, ('', 0))
+        if url in up and time.monotonic() < until:
+            return [up[url]]
+        return [line for line in up.values() if isinstance(line, _SiteLine)] or list(self.lines.values())
+
+    def send(self, site, head, value, url=None, everywhere=False):
+        """Encrypt JSON for another copy, in as many parts as it takes. url: the relay to use, if it still works."""
         text = json.dumps(value, separators=(',', ':'))  # plain ASCII, so characters are bytes
         parts = [text[at:at + PART_CHARS] for at in range(0, len(text), PART_CHARS)]
         if len(parts) > (MAX_QUESTION_PARTS if 'q' in head else MAX_PARTS):
@@ -311,14 +330,19 @@ class _Board:
             'v': VERSION, **head, 'n': number, 'of': len(parts), 'text': part,
         }, separators=(',', ':'))), [['p', site]]) for number, part in enumerate(parts)]
         with self.lock:
-            lines = list(self.lines.values())
+            if everywhere:
+                lines = list(self.lines.values())
+            elif url in self.lines and self.lines[url].is_up:
+                lines = [self.lines[url]]
+            else:
+                lines = self._best_lines(site)
         for line in lines:
             line.busy_until = time.monotonic() + FAST_FOR_SECONDS
             line.send(events)
 
     # What comes in, in the thread of a line
 
-    def received(self, event):
+    def received(self, event, url=None):
         now = time.monotonic()
         with self.lock:
             _forget(self.seen, now, lambda until: until)
@@ -358,8 +382,10 @@ class _Board:
         if not isinstance(value, dict):
             return
         if is_question:
-            self._take(site, number, *head, value)
+            self._take(site, number, *head, value, url)
         else:
+            with self.lock:
+                self.routes[site] = url, now + ROUTE_SECONDS
             call.answer = value
             call.done.set()
 
@@ -383,7 +409,7 @@ class _Board:
 
     # Answering
 
-    def _take(self, site, number, service, at, body):
+    def _take(self, site, number, service, at, body, url=None):
         """Work a question out, unless that was done before or there are too many."""
         name, now, clock = (site, number), time.monotonic(), time.time()
         with self.lock:
@@ -394,6 +420,7 @@ class _Board:
                 if answer is None or now - sent < ASK_AGAIN_SECONDS / 2:
                     return  # it is being worked out, or this came along with the first one
                 known[2] = now
+                url = None  # it seems to have got lost there
             elif at < clock - KEEP_SECONDS or at <= self.listening_since:
                 # Maybe it was done before this process started. So no answer, rather than doing it twice.
                 return
@@ -409,9 +436,9 @@ class _Board:
                     self.answered.popitem(last=False)
                 self.at_work[site] = self.at_work.get(site, 0) + 1
                 self.pool = self.pool or ThreadPoolExecutor(WORKERS, thread_name_prefix='calls-answer')
-                self.pool.submit(self._work_out, name, service, body)
+                self.pool.submit(self._work_out, name, service, body, url)
                 return
-        self._reply(site, number, answer)
+        self._reply(site, number, answer, url)
 
     def _has_room(self, site, now):
         if self.at_work.get(site, 0) >= MAX_AT_ONCE or sum(self.at_work.values()) >= MAX_AT_ONCE_ALL:
@@ -427,7 +454,7 @@ class _Board:
             self.times.setdefault(who, deque()).append(now)
         return True
 
-    def _work_out(self, name, service, body):
+    def _work_out(self, name, service, body, url=None):
         site, number = name
         try:
             close_old_connections()
@@ -449,11 +476,11 @@ class _Board:
         with self.lock:
             if name in self.answered:
                 self.answered[name][1:] = answer, time.monotonic()
-        self._reply(site, number, answer)
+        self._reply(site, number, answer, url)
 
-    def _reply(self, site, number, answer):
+    def _reply(self, site, number, answer, url=None):
         try:
-            self.send(site, {'a': number}, answer)
+            self.send(site, {'a': number}, answer, url, everywhere=url is None)
         except (LightningError, ValueError):
             logger.warning('Calls: an answer could not be sent.', exc_info=True)
 
@@ -484,8 +511,10 @@ def ask(site, service, body, timeout=12):
     _board.calls[number] = call
     try:
         _board.open()
+        is_again = False
         while (left := end - time.monotonic()) > 0 and not call.done.is_set():
-            _board.send(site, head, body)
+            _board.send(site, head, body, everywhere=is_again)
+            is_again = True
             call.done.wait(min(left, ASK_AGAIN_SECONDS))
     except (LightningError, ValueError) as exc:
         raise CallError('That could not be sent to the other site.', is_known=True) from exc

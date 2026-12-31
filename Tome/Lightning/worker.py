@@ -313,6 +313,9 @@ def run_forever(stop=None):
 
 
 def start_in_background():
+    """For a process that also serves the web pages."""
+    from . import relay_site
+    relay_site.is_served_here = True
     thread = threading.Thread(target=run_forever, name='lightning', daemon=True)
     thread.start()
     return thread

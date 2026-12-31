@@ -327,9 +327,12 @@ CACHES = {'default': {
 # An https:// address is the relay of another copy of this site, which each one has at /relay/.
 # Empty = the one of defitome.com, the relay EvrLight Desktop uses, and two large general ones, because copies see
 # nothing of each other while the only relay they have in common is down. "off" = this site only. Tests never use a public one.
-EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS') or [
-    'https://defitome.com/relay/', 'wss://nostr4evr.evrmorecoin.org', 'wss://nos.lol', 'wss://relay.primal.net',
-]
+MAIN_RELAY = 'https://defitome.com/relay/'
+OTHER_RELAYS = ['wss://nostr4evr.evrmorecoin.org', 'wss://nos.lol', 'wss://relay.primal.net']
+EVRLIGHT_RELAYS = _csv('EVRLIGHT_RELAYS') or [MAIN_RELAY, *OTHER_RELAYS]
+if set(EVRLIGHT_RELAYS) <= set(OTHER_RELAYS):
+    # Written down before there was a main relay, where the copies now meet first. A list with a relay of one's own stays as it is.
+    EVRLIGHT_RELAYS.insert(0, MAIN_RELAY)
 if EVRLIGHT_RELAYS == ['off'] or sys.argv[1:2] == ['test']:
     EVRLIGHT_RELAYS = []
 
