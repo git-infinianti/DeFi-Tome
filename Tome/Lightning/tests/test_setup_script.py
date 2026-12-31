@@ -86,7 +86,7 @@ class EnvFileTests(SetupScriptTestCase):
         self.assertEqual(self.script.relay_setting(['off']), 'off')
         self.assertEqual(self.script.relay_setting(['wss://a.example', 'wss://b.example/x']),
                          'wss://a.example,wss://b.example/x')
-        for bad in ('ws://a.example', 'https://a.example', 'wss://a.example,b', 'wss://a.example/ x'):
+        for bad in ('ws://a.example', 'http://a.example', 'wss://a.example,b', 'wss://a.example/ x'):
             with self.subTest(bad), self.assertRaises(self.script.SetupError):
                 self.script.relay_setting([bad])
 

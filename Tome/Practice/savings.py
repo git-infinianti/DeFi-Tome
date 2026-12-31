@@ -14,6 +14,7 @@ from django.utils import timezone
 from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address
 
+from . import elsewhere
 from .actions import perform, undo_for
 from .chain import (
     MAX_INPUTS_PER_COIN,
@@ -95,6 +96,8 @@ def promised(desk):
     A payout that the network does not know yet is still counted, because it could be
     refused, and then the certificate is due again.
     """
+    if desk.elsewhere:
+        return Decimal(desk.elsewhere.data['promised'])
     due = sum((bond.payout for bond in desk.bonds.filter(status=SavingsBond.STATUS_ACTIVE)), Decimal(0))
     leaving = desk.bonds.filter(
         status=SavingsBond.STATUS_REDEEMED, close_action__status__in=ChainAction.OPEN_STATUSES,
@@ -132,16 +135,50 @@ def desk_state(desk):
 
 
 def list_desks():
-    return [desk_state(desk) for desk in SavingsDesk.objects.here().select_related('vault')]
+    """Every desk, also those on other copies of the site."""
+    return [desk_state(desk) for desk in [*own_desks(), *elsewhere.desks()]]
+
+
+def own_desks():
+    return SavingsDesk.objects.here().select_related('vault')
+
+
+def get_desk(ref):
+    """A desk someone chose on a page."""
+    if elsewhere.is_ref(ref):
+        return elsewhere.desk_of(elsewhere.find(elsewhere.SharedItem.DESK, ref, 'This is not there any more, or its site has gone offline.'))
+    desk = own_desks().filter(pk=ref if str(ref).isdecimal() else None).first()
+    if desk is None:
+        raise PracticeError('Choose a coin.')
+    return desk
+
+
+def get_bond(ref):
+    """A certificate someone chose on a page."""
+    if elsewhere.is_ref(ref):
+        item = elsewhere.find(elsewhere.SharedItem.BOND, ref, 'This was paid out already, or its site has gone offline.')
+        bond = next(iter(elsewhere.bonds(pk=item.pk)), None)
+    else:
+        bond = SavingsBond.objects.select_related('desk__vault').filter(
+            pk=ref if str(ref).isdecimal() else None, desk__network_mode=get_current_network_mode(),
+        ).first()
+    if bond is None:
+        raise PracticeError('Choose a certificate.')
+    return bond
 
 
 def fund_desk(user, desk, amount):
     """Give coins to a desk, from which it can promise interest."""
     amount = parse_amount(amount, desk.coin)
+    summary = f'Gave {amount:f} {desk.coin} to the interest fund'
+    if desk.elsewhere:
+        return elsewhere.ask(
+            user, desk.elsewhere, 'savings_fund', {'amount': amount}, summary=summary, gives={desk.coin: amount}, gets={},
+        )
     payer = user_party(user)
     build = AtomicTransaction(payer)
     build.move(payer, desk.vault.address, desk.coin, amount)
-    return perform(user, 'savings_fund', f'Gave {amount:f} {desk.coin} to the interest fund', build)
+    return perform(user, 'savings_fund', summary, build)
 
 
 # ---------- Saving ----------
@@ -193,10 +230,17 @@ def quote_bond(desk, amount, days):
 
 def buy_bond(user, desk, amount, days, min_rate=0):
     """Hand over savings and get a certificate for them and the interest, in one step."""
-    issuer = require_issuer()
     quote = quote_bond(desk, amount, days)
     if quote.rate < Decimal(min_rate):
         raise PracticeError(f'The rate has dropped to {quote.rate:f}% a year. Look at the new numbers first.')
+    summary = f'Saved {quote.principal:f} {desk.coin} for {term_label(quote.days)}'
+    if desk.elsewhere:
+        return elsewhere.ask(
+            user, desk.elsewhere, 'savings_buy',
+            {'amount': quote.principal, 'days': str(quote.days), 'least_rate': Decimal(min_rate) or quote.rate},
+            summary=summary, gives={desk.coin: quote.principal}, gets={}, ticket='#BOND-',
+        )
+    issuer = require_issuer()
     certificate = new_name(issuer, CERTIFICATE_PATTERN)
     cid = publish_metadata(
         certificate, name=f'{desk.coin} savings certificate', type='Savings certificate',
@@ -231,9 +275,7 @@ def buy_bond(user, desk, amount, days, min_rate=0):
             desk=desk, buyer=user, certificate_asset=certificate, principal=quote.principal, interest=quote.interest,
             rate=quote.rate, term_days=quote.days, matures_at=quote.matures_at, metadata_cid=cid, open_action=action,
         )
-    return perform(
-        user, 'savings_buy', f'Saved {quote.principal:f} {desk.coin} for {term_label(quote.days)}', build, record=record,
-    )
+    return perform(user, 'savings_buy', summary, build, record=record)
 
 
 @undo_for('savings_buy')
@@ -251,9 +293,10 @@ def certificates_of(user):
         for name in call('listassetbalancesbyaddress', address) or {}
         if CERTIFICATE_PATTERN.format('') in name
     }
-    return list(SavingsBond.objects.filter(
+    own = SavingsBond.objects.filter(
         desk__network_mode=get_current_network_mode(), certificate_asset__in=names, status=SavingsBond.STATUS_ACTIVE,
-    ).select_related('desk').order_by('matures_at', 'id'))
+    ).select_related('desk').order_by('matures_at', 'id')
+    return sorted([*own, *elsewhere.bonds(key__in=names)], key=lambda bond: bond.matures_at)
 
 
 def redeem_bond(user, bond):
@@ -269,6 +312,12 @@ def redeem_bond(user, bond):
             'If you need the money sooner, you can sell or swap the certificate.'
         )
     desk = bond.desk
+    summary = f'Paid out {bond.payout.normalize():f} {desk.coin} from savings'
+    if bond.elsewhere:
+        return elsewhere.ask(
+            user, bond.elsewhere, 'savings_redeem', {}, summary=summary,
+            gives={bond.certificate_asset: Decimal(1)}, gets={desk.coin: bond.payout},
+        )
     holder = user_party(user)
     build = AtomicTransaction(holder)
     build.move(holder, _resolve_burn_address('global_burn_address'), bond.certificate_asset, 1)
@@ -280,9 +329,7 @@ def redeem_bond(user, bond):
         )
         if not changed:
             raise PracticeError('This certificate has already been paid out.')
-    return perform(
-        user, 'savings_redeem', f'Paid out {bond.payout.normalize():f} {desk.coin} from savings', build, record=record,
-    )
+    return perform(user, 'savings_redeem', summary, build, record=record)
 
 
 @undo_for('savings_redeem')

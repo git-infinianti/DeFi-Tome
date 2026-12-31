@@ -13,6 +13,7 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, InvalidOperation, localc
 
 from django.db import IntegrityError, transaction
 
+from . import elsewhere
 from .actions import perform, undo_for
 from .chain import (
     DUST,
@@ -31,7 +32,7 @@ from .chain import (
     vault_party,
 )
 from .issuer import new_name, new_vault, publish_metadata, require_issuer, treasury_party
-from .models import ChainAction, PoolEntry, TokenPool
+from .models import ChainAction, OutsideEntry, PoolEntry, TokenPool
 
 SHARE_SUPPLY = 10_000_000
 FIRST_SHARES = Decimal(100)
@@ -114,12 +115,14 @@ def _pools():
 
 
 def list_pools(user=None):
-    """Every pool with its live amounts. With user, also how many shares that person holds."""
-    return [load_state(pool, user) for pool in _pools()]
+    """Every pool with its live amounts, also those on other copies of the site. With user, also how many shares they hold."""
+    return [load_state(pool, user) for pool in [*_pools(), *elsewhere.pools()]]
 
 
 def get_pool(pool_id):
     """A pool someone chose on a page."""
+    if elsewhere.is_ref(pool_id):
+        return elsewhere.pool_of(elsewhere.find(elsewhere.SharedItem.POOL, pool_id, 'This pool is not there any more, or its site has gone offline.'))
     try:
         return _pools().get(pk=int(pool_id))
     except (TypeError, ValueError, TokenPool.DoesNotExist) as exc:
@@ -328,9 +331,14 @@ class Fees:
 def fees_for(user, state):
     """The fees a holder can claim. Counting starts now for someone who was given shares."""
     current = state.share_value
-    entry, _created = PoolEntry.objects.get_or_create(
-        pool=state.pool, user=user, defaults={'share_value': current},
-    )
+    if state.pool.elsewhere:
+        entry, _created = OutsideEntry.objects.get_or_create(
+            user=user, share_asset=state.pool.share_asset, defaults={'share_value': current},
+        )
+    else:
+        entry, _created = PoolEntry.objects.get_or_create(
+            pool=state.pool, user=user, defaults={'share_value': current},
+        )
     with localcontext(prec=60):
         gained = max(Decimal(0), 1 - entry.share_value / current)
         shares = to_amount(to_sats(state.user_shares * gained))
@@ -490,6 +498,12 @@ def swap(user, pool, coin_in, amount, min_receive):
     quote = quote_swap(state, coin_in, amount)
     if quote.receive < min_receive:
         raise PracticeError(MOVED)
+    summary = f'Swapped {_text(amount, coin_in)} for {_text(quote.receive, quote.coin_out)}'
+    if pool.elsewhere:
+        return elsewhere.ask(
+            user, pool.elsewhere, 'swap', {'coin': coin_in, 'amount': amount, 'least': min_receive},
+            summary=summary, gives={coin_in: amount}, gets={quote.coin_out: min_receive},
+        )
     person = user_party(user)
     build = PoolTransaction(person, state)
     build.move(person, pool.vault.address, coin_in, amount)
@@ -498,7 +512,6 @@ def swap(user, pool, coin_in, amount, min_receive):
         build.hold(coin_in, state.reserve_a, state.units_a)
     else:
         build.hold(coin_in, state.reserve_b, state.units_b)
-    summary = f'Swapped {_text(amount, coin_in)} for {_text(quote.receive, quote.coin_out)}'
     return perform(user, 'pool_swap', summary, build, details={'pool': pool.pk})
 
 
@@ -508,6 +521,24 @@ def deposit(user, pool, amount_a, amount_b, min_shares):
     quote = quote_deposit(state, amount_a, amount_b)
     if quote.shares < min_shares:
         raise PracticeError(MOVED)
+    held = state.user_shares
+    current = share_value(
+        state.reserve_a + quote.amount_a, state.reserve_b + quote.amount_b, state.shares_out + quote.shares,
+    )
+
+    def new_entry(entry):
+        with localcontext(prec=60):
+            value = (held * (current if entry is None else entry) + quote.shares * current) / (held + quote.shares)
+            return value.quantize(VALUE_PLACES, rounding=ROUND_CEILING)
+    summary = f'Put {_text(quote.amount_a, pool.coin_a)} and {_text(quote.amount_b, pool.coin_b)} into a pool'
+    if pool.elsewhere:
+        entry = OutsideEntry.objects.filter(user=user, share_asset=pool.share_asset).values_list('share_value', flat=True).first()
+        most_a, most_b = amount_a or quote.max_a, amount_b or quote.max_b
+        return elsewhere.ask(
+            user, pool.elsewhere, 'pool_deposit', {'a': most_a, 'b': most_b, 'least': min_shares},
+            summary=summary, gives={pool.coin_a: most_a, pool.coin_b: most_b}, gets={pool.share_asset: min_shares},
+            details={'share': pool.share_asset, 'entry': str(new_entry(entry))},
+        )
     person = user_party(user)
     build = PoolTransaction(person, state)
     build.move(person, pool.vault.address, pool.coin_a, quote.amount_a)
@@ -516,26 +547,26 @@ def deposit(user, pool, amount_a, amount_b, min_shares):
     build.hold(pool.coin_a, state.reserve_a, state.units_a)
     build.hold(pool.coin_b, state.reserve_b, state.units_b)
 
-    held = state.user_shares
-    current = share_value(
-        state.reserve_a + quote.amount_a, state.reserve_b + quote.amount_b, state.shares_out + quote.shares,
-    )
-
     def record(action):
         entry = PoolEntry.objects.filter(pool=pool, user=user).values_list('share_value', flat=True).first()
-        with localcontext(prec=60):
-            value = (held * (current if entry is None else entry) + quote.shares * current) / (held + quote.shares)
-            value = value.quantize(VALUE_PLACES, rounding=ROUND_CEILING)
-        _set_entry(action, pool, value)
-    summary = f'Put {_text(quote.amount_a, pool.coin_a)} and {_text(quote.amount_b, pool.coin_b)} into a pool'
+        _set_entry(action, pool, new_entry(entry))
     return perform(user, 'pool_deposit', summary, build, record=record)
 
 
-def _give_back(user, state, quote, min_a, min_b, kind, summary, record=None):
-    """Exchange shares for their part of both coins."""
+def _give_back(user, state, quote, min_a, min_b, kind, summary, record=None, details=None):
+    """Exchange shares for their part of both coins. details: for a pool elsewhere, instead of record."""
     if quote.amount_a < min_a or quote.amount_b < min_b:
         raise PracticeError(MOVED)
-    pool, person = state.pool, user_party(user)
+    pool = state.pool
+    if pool.elsewhere:
+        # For the other copy, collecting fees is the same as giving back so many shares.
+        paid = f'{_text(quote.amount_a, pool.coin_a)} and {_text(quote.amount_b, pool.coin_b)}'
+        return elsewhere.ask(
+            user, pool.elsewhere, 'pool_remove', {'shares': quote.shares, 'a': min_a, 'b': min_b},
+            summary=f'{summary} {paid}', gives={pool.share_asset: quote.shares},
+            gets={pool.coin_a: min_a, pool.coin_b: min_b}, details=details,
+        )
+    person = user_party(user)
     build = PoolTransaction(person, state)
     build.move(person, pool.vault.address, pool.share_asset, quote.shares)
     build.move(build.vault, person.change, pool.coin_a, quote.amount_a)
@@ -554,7 +585,8 @@ def remove(user, pool, shares, min_a, min_b):
     def record(action):
         if shares == state.user_shares:
             _set_entry(action, pool, None)
-    return _give_back(user, state, quote, min_a, min_b, 'pool_remove', 'Took out', record)
+    details = {'share': pool.share_asset, 'entry': None} if shares == state.user_shares else None
+    return _give_back(user, state, quote, min_a, min_b, 'pool_remove', 'Took out', record, details)
 
 
 def claim(user, pool, min_a, min_b):
@@ -566,5 +598,5 @@ def claim(user, pool, min_a, min_b):
     current = state.share_value
     return _give_back(
         user, state, fees.quote, min_a, min_b, 'pool_claim', 'Collected fees of',
-        lambda action: _set_entry(action, pool, current),
+        lambda action: _set_entry(action, pool, current), {'share': pool.share_asset, 'entry': str(current)},
     )

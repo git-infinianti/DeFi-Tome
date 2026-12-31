@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import certifi
+import requests
 import websocket
 from django.conf import settings
 
@@ -52,14 +53,14 @@ def _allowed(url):
         return False
     if not host or parts.username is not None:
         return False
-    return parts.scheme == 'wss' or (parts.scheme == 'ws' and host in LOCAL_HOSTS)
+    return parts.scheme in ('wss', 'https') or (parts.scheme in ('ws', 'http') and host in LOCAL_HOSTS)
 
 
 def _relays():
     urls = list(dict.fromkeys(settings.EVRLIGHT_RELAYS))
     for url in urls:
         if not _allowed(url):
-            logger.warning('Skipping the relay %r: its address must start with wss://', url)
+            logger.warning('Skipping the relay %r: its address must start with wss:// or https://', url)
     return [url for url in urls if _allowed(url)]
 
 
@@ -139,11 +140,13 @@ def _matches(event, wanted):
 class _Visit:
     """One conversation with one relay. What it has found so far can be read at any time."""
 
-    def __init__(self, url, outgoing, filters, deadline):
+    def __init__(self, url, outgoing, filters, deadline, session=requests):
         self.url = url
         self.outgoing = outgoing
         self.filters = filters
         self.deadline = deadline
+        self.session = session  # for a relay that is asked again and again
+        self.after = None  # where to go on next time, if the relay said so
         self.events = {}
         self.accepted = set()
         self.seen = 0
@@ -153,6 +156,9 @@ class _Visit:
         self.has_failed = False
 
     def run(self):
+        if urlsplit(self.url).scheme in ('https', 'http'):
+            self.ask_site()
+            return
         connection = None
         try:
             connection = _connect(self.url, self.deadline)
@@ -171,6 +177,29 @@ class _Visit:
         finally:
             if connection:
                 connection.shutdown()
+
+    def ask_site(self):
+        """The same conversation with the relay of another copy of this site (relay_site.py), in one web request."""
+        messages = [['EVENT', event] for event in self.outgoing]
+        if self.filters:
+            messages.append(['REQ', SUBSCRIPTION, *self.filters])
+        try:
+            with self.session.post(
+                self.url, json=messages, timeout=max(self.deadline - time.monotonic(), 0.01), stream=True,
+                allow_redirects=False,
+            ) as response:
+                if response.status_code != 200:
+                    raise ConnectionError(f'HTTP {response.status_code}')
+                size = 0
+                for line in response.iter_lines(chunk_size=16_384):
+                    size += len(line)
+                    if size > MAX_TOTAL_BYTES or self.seen >= MAX_EVENTS or time.monotonic() > self.deadline:
+                        raise ConnectionError('the relay sent too much or was too slow')
+                    if line:
+                        self.read(line)
+        except Exception as exc:  # whatever a relay does wrong must stay with that relay
+            self.has_failed = True
+            logger.warning('Relay %s: %s', self.url, exc or type(exc).__name__)
 
     def read(self, data):
         if len(data) > MAX_MESSAGE_BYTES:
@@ -201,6 +230,8 @@ class _Visit:
         elif kind in ('EOSE', 'CLOSED'):
             self.is_reading = False
             self.has_answered = kind == 'EOSE'
+            if len(message) > 2 and type(message[2]) is int:
+                self.after = message[2]
 
 
 def exchange(events_to_publish, filters, timeout=8):

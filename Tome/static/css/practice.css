@@ -14,3 +14,6 @@
 .practice .table-wrap + p { margin-top: 1rem; }
 .practice td { white-space: nowrap; }
 .practice .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 1rem; }
+.practice .other-site { display: block; margin: 0.25rem 0; color: var(--app-muted); font-weight: 400; }
+.practice .other-site-note { margin-top: 1rem; color: var(--app-muted); }
+.practice td.wide-cell { white-space: normal; min-width: 16rem; }

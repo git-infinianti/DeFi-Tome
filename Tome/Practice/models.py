@@ -4,6 +4,7 @@ Balances are never stored here. How much a pool or a lending market holds, and w
 which share of it, is always read from the Evrmore network. These tables hold the names,
 the terms and the history that go with it.
 """
+import uuid
 from decimal import Decimal
 
 from django.conf import settings
@@ -19,6 +20,17 @@ class NetworkQuerySet(models.QuerySet):
     def here(self):
         """Only what belongs to the network in use. Real and test coins never show up together."""
         return self.filter(network_mode=get_current_network_mode())
+
+
+class Placed:
+    """Something that is here, or on another copy of the site (elsewhere.py). One from there is never saved here."""
+
+    elsewhere = None  # the SharedItem it was read from
+
+    @property
+    def ref(self):
+        """How forms and links name it."""
+        return self.elsewhere.ref if self.elsewhere else str(self.pk)
 
 
 def network_field():
@@ -87,7 +99,7 @@ class PracticeIssuer(models.Model):
         return self.root_name
 
 
-class TokenPool(models.Model):
+class TokenPool(Placed, models.Model):
     """Two coins at one address. Whoever holds its share coin owns part of both."""
 
     network_mode = network_field()
@@ -126,7 +138,7 @@ class PoolEntry(models.Model):
         ]
 
 
-class LendingMarket(models.Model):
+class LendingMarket(Placed, models.Model):
     """One coin that people lend together. Its receipt coin is a claim on the shared pot."""
 
     network_mode = network_field()
@@ -157,7 +169,7 @@ class LendingMarket(models.Model):
         return self.coin
 
 
-class Loan(models.Model):
+class Loan(Placed, models.Model):
     """A loan. Its ticket is a one-of-a-kind asset, and whoever holds that can repay it."""
 
     STATUS_ACTIVE = 'active'
@@ -209,7 +221,7 @@ class LoanPayment(models.Model):
         ordering = ('-id',)
 
 
-class SavingsDesk(models.Model):
+class SavingsDesk(Placed, models.Model):
     """Fixed-rate savings in one coin. The interest must already be in the vault."""
 
     network_mode = network_field()
@@ -231,7 +243,7 @@ class SavingsDesk(models.Model):
         return self.coin
 
 
-class SavingsBond(models.Model):
+class SavingsBond(Placed, models.Model):
     """Fixed-rate savings. Whoever holds the certificate asset is paid at the end."""
 
     STATUS_ACTIVE = 'active'
@@ -302,3 +314,105 @@ class PriceReport(models.Model):
 
     class Meta:
         ordering = ('-id',)
+
+
+# ---------- Other copies of the site ----------
+
+class SharedItem(models.Model):
+    """A pool, lending market, loan, savings desk, certificate or price on another copy of DeFi Tome, as that copy describes it."""
+
+    POOL, MARKET, LOAN, DESK, BOND, PRICE = KINDS = ('pool', 'market', 'loan', 'desk', 'bond', 'price')
+
+    site = models.CharField(max_length=64)
+    network_mode = network_field()
+    kind = models.CharField(max_length=10, choices=[(kind, kind) for kind in KINDS])
+    key = models.CharField(max_length=32)  # what that copy calls it
+    note = models.PositiveSmallIntegerField()  # which of its notes this came with
+    data = models.JSONField()
+    seen_at = models.DateTimeField(db_index=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        ordering = ('id',)
+        constraints = [
+            models.UniqueConstraint(fields=('site', 'network_mode', 'kind', 'key'), name='practice_one_shared_item'),
+        ]
+
+    def __str__(self):
+        return f'{self.kind} {self.key} of {self.site[:8]}'
+
+    @property
+    def ref(self):
+        return f'x{self.pk}'
+
+
+class OutsidePerson(models.Model):
+    """Someone from another copy who uses what is on this one. Their keys stay there, so they have no wallet here."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='practice_outside')
+    site = models.CharField(max_length=64)
+    network_mode = network_field()
+    person = models.CharField(max_length=64)  # what their copy calls them, which is not their name
+    addresses = models.JSONField(default=list)  # the first one gets what they are paid
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('site', 'network_mode', 'person'), name='practice_one_outside_person'),
+        ]
+
+
+class OutsideRequest(models.Model):
+    """Something a person here asked another copy to do."""
+
+    STATUS_ASKED, STATUS_SIGNED, STATUS_DONE, STATUS_FAILED, STATUS_UNANSWERED = (
+        'asked', 'signed', 'done', 'failed', 'unanswered',
+    )
+    STATUS_CHOICES = (
+        (STATUS_ASKED, 'Waiting for the other site'),
+        (STATUS_SIGNED, 'Signed, waiting for the other site to send it'),
+        (STATUS_DONE, 'Done'),
+        (STATUS_FAILED, 'Did not happen'),
+        (STATUS_UNANSWERED, 'No answer'),
+    )
+    OPEN_STATUSES = (STATUS_ASKED, STATUS_SIGNED)
+
+    network_mode = network_field()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='practice_requests')
+    site = models.CharField(max_length=64)
+    number = models.UUIDField(default=uuid.uuid4, unique=True)
+    kind = models.CharField(max_length=20)
+    summary = models.CharField(max_length=255)
+    # What the person agreed to: at most this goes out, and at least this comes in, by coin.
+    gives = models.JSONField(default=dict)
+    gets = models.JSONField(default=dict)
+    ticket = models.CharField(max_length=10, blank=True)  # part of the name of the new one-of-a-kind item they get
+    details = models.JSONField(default=dict, blank=True)
+    address = models.CharField(max_length=40)
+    half = models.TextField(blank=True, editable=False)  # the transaction with only their signatures
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ASKED, db_index=True)
+    error = models.CharField(max_length=300, blank=True)
+    action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        ordering = ('-id',)
+
+    def __str__(self):
+        return f'{self.kind} {self.number} ({self.status})'
+
+
+class OutsideEntry(models.Model):
+    """What one share of a pool elsewhere was worth when this person put coins in. See PoolEntry."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    share_asset = models.CharField(**COIN_FIELD)
+    share_value = models.DecimalField(max_digits=40, decimal_places=18)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('user', 'share_asset'), name='practice_one_outside_entry'),
+        ]

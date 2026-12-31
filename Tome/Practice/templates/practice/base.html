@@ -13,6 +13,8 @@
     <p class="practice-note">{% if user_network_mode == 'testnet' %}Everything here is a real transaction on the Evrmore test network. Test coins have no value.{% else %}Everything here uses real coins on the Evrmore main network, and you can lose them. A transaction can't be undone.{% endif %}</p>
     {% if node_problem %}
     <div class="warning-box" role="alert"><h3>The {% if user_network_mode == 'testnet' %}test {% endif %}network can't be reached</h3><p>{{ node_problem }}</p></div>
+    {% elif has_others and not is_set_up %}
+    <p class="practice-note">What you see here is on other DeFi Tome sites, and you can use it from this one.{% if user.is_staff and not issuer %} To open pools here too, <a href="{% url 'practice_setup' %}">set up the practice area</a>.{% endif %}</p>
     {% elif not issuer %}
     <div class="warning-box">
         <h3>Not set up yet</h3>
@@ -28,6 +30,15 @@
         <ul>{% for action in open_actions %}
             <li>{{ action.summary|shorten }} <a href="{% url 'transaction_detail' action.txid %}">View on the network</a></li>
         {% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if outside_requests %}
+    <section class="panel practice-waiting" aria-label="On another site">
+        <h2>On another DeFi Tome site</h2>
+        <ul>{% for item in outside_requests %}
+            <li>{{ item.summary|shorten }} <strong>{{ item.get_status_display }}.</strong>{% if item.error %} {{ item.error }}{% endif %}</li>
+        {% endfor %}</ul>
+        <p><a href="{% url 'transactions' %}">See how it goes in your history</a></p>
     </section>
     {% endif %}
     {% block practice %}{% endblock %}

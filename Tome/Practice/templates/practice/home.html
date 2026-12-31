@@ -34,7 +34,7 @@
     {% else %}
     <p>There are no pools yet. Be the first to open one.</p>
     {% endif %}
-    <p><a href="{% url 'open_pool' %}">Open a new pool</a></p>
+    {% if is_set_up %}<p><a href="{% url 'open_pool' %}">Open a new pool</a></p>{% endif %}
 </section>
 {% endif %}
 {% endblock %}

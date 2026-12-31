@@ -14,11 +14,11 @@
             <tbody>
             {% for state in positions %}
                 <tr>
-                    <td><strong>{% pair_label state.pool.coin_a state.pool.coin_b %}</strong></td>
+                    <td><strong>{% pair_label state.pool.coin_a state.pool.coin_b %}</strong>{% include "practice/_place.html" with item=state.pool.elsewhere %}</td>
                     <td>{{ state.user_shares|amount }}</td>
                     <td>{{ state.user_percent }}%</td>
                     <td>{{ state.user_a|amount }} {{ state.pool.coin_a|market_symbol }}<br>{{ state.user_b|amount }} {{ state.pool.coin_b|market_symbol }}</td>
-                    <td><a href="{% url 'liquidity' %}?pool={{ state.pool.pk }}">Add or take out</a></td>
+                    <td><a href="{% url 'liquidity' %}?pool={{ state.pool.ref }}">Add or take out</a></td>
                 </tr>
             {% endfor %}
             </tbody>
@@ -31,6 +31,7 @@
 <div class="practice-grid">
     <section class="panel">
         <h2>Put coins into {{ pool.coin_a|market_symbol }} / {{ pool.coin_b|market_symbol }}</h2>
+        {% include "practice/_place.html" with item=pool.elsewhere %}
         {% if selected.shares_out %}
         <p>Both coins go in together, at the pool's current price. Fill in one amount and the other is worked out. Fill in both, and neither goes above what you enter.</p>
         {% else %}
@@ -45,7 +46,7 @@
             {% csrf_token %}
             <input type="hidden" name="step" value="preview">
             <input type="hidden" name="action" value="add">
-            <input type="hidden" name="pool" value="{{ pool.pk }}">
+            <input type="hidden" name="pool" value="{{ pool.ref }}">
             <div class="form-row">
                 <div class="form-group">
                     <label for="amount_a">{{ pool.coin_a|asset_label }}</label>
@@ -67,7 +68,7 @@
             {% csrf_token %}
             <input type="hidden" name="step" value="preview">
             <input type="hidden" name="action" value="remove">
-            <input type="hidden" name="pool" value="{{ pool.pk }}">
+            <input type="hidden" name="pool" value="{{ pool.ref }}">
             <div class="form-group">
                 <label for="shares">Shares to give back</label>
                 <input type="number" name="shares" id="shares" step="any" min="0" inputmode="decimal" value="{{ form.shares }}" placeholder="0">
@@ -83,7 +84,7 @@
 <section class="panel">
     <h2>All pools</h2>
     {% if pools %}{% include "practice/_pools.html" with link="liquidity" %}{% else %}<p>There are no pools yet.</p>{% endif %}
-    <p><a href="{% url 'open_pool' %}">Open a new pool</a></p>
+    {% if is_set_up %}<p><a href="{% url 'open_pool' %}">Open a new pool</a></p>{% endif %}
 </section>
 <details class="explain">
     <summary>What can go wrong?</summary>

@@ -2,7 +2,8 @@
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -11,7 +12,7 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as plain
 
-from . import lending
+from . import elsewhere, lending
 from .chain import EVR, PracticeError, balance, user_addresses
 from .lending import money
 from .models import LendingMarket, Loan, PriceReport
@@ -23,15 +24,6 @@ RECEIPT_TOLERANCE = Decimal('0.999')
 
 def _is_confirm(request):
     return request.POST.get('step') == 'confirm'
-
-
-def _market(value):
-    market = LendingMarket.objects.here().select_related('vault', 'open_action').filter(
-        pk=value if str(value).isdecimal() else None,
-    ).first()
-    if market is None:
-        raise PracticeError('Choose a coin.')
-    return market
 
 
 def _limit(value):
@@ -60,7 +52,7 @@ def _home_page(request, quote_for=None):
         user = request.user if request.user.is_authenticated else None
         states = lending.list_markets(user)
         return {
-            'markets': [(state, lending.current_price(state.market.coin)) for state in states],
+            'markets': [(state, lending.current_price(state.market.coin, state.market)) for state in states],
             'unsafe_loans': lending.unsafe_loans(),
             'quote': attempt(request, _liquidation_quote, quote_for) if quote_for else None,
         }
@@ -95,11 +87,11 @@ def open_market(request):
 # ---------- Lending coins ----------
 
 def _deposit_quote(form):
-    state, amount, receipts = lending.quote_deposit(_market(form.get('market')), form.get('amount'))
+    state, amount, receipts = lending.quote_deposit(lending.get_market(form.get('market')), form.get('amount'))
     market = state.market
     least = lending.to_amount(int(lending.to_sats(receipts) * RECEIPT_TOLERANCE))
     return {
-        'assets': (market.coin, ''),
+        'elsewhere': market.elsewhere, 'assets': (market.coin, ''),
         'title': f'Lend {money(amount, market.coin)}',
         'rows': [
             ('You put in', money(amount, market.coin)),
@@ -109,13 +101,13 @@ def _deposit_quote(form):
             ('In the pot to take out now', money(state.cash, market.coin)),
         ],
         'action': reverse('deposit_funds'),
-        'fields': {'market': market.pk, 'amount': f'{amount:f}', 'min_receipts': f'{least:f}'},
+        'fields': {'market': market.ref, 'amount': f'{amount:f}', 'min_receipts': f'{least:f}'},
         'button': f'Lend {money(amount, market.coin)}',
     }
 
 
 def _deposit(user, form):
-    return lending.deposit(user, _market(form.get('market')), form.get('amount'), _limit(form.get('min_receipts')))
+    return lending.deposit(user, lending.get_market(form.get('market')), form.get('amount'), _limit(form.get('min_receipts')))
 
 
 @login_required
@@ -159,7 +151,7 @@ def _preview(request, quote):
 def withdraw_deposit(request):
     def withdraw():
         return lending.withdraw(
-            request.user, _market(request.POST.get('market')), request.POST.get('amount'),
+            request.user, lending.get_market(request.POST.get('market')), request.POST.get('amount'),
             everything='everything' in request.POST,
         )
     action = attempt(request, withdraw)
@@ -172,12 +164,12 @@ def withdraw_deposit(request):
 
 def _borrow_quote(form):
     terms = lending.quote_borrow(
-        _market(form.get('market')), form.get('amount'), form.get('collateral_coin'), form.get('collateral_amount'),
+        lending.get_market(form.get('market')), form.get('amount'), form.get('collateral_coin'), form.get('collateral_amount'),
     )
     market = terms.market
     a_month = round(terms.amount * terms.rate / 100 * 30 / 365, 4)
     return {
-        'assets': (market.coin, terms.collateral_coin),
+        'elsewhere': market.elsewhere, 'assets': (market.coin, terms.collateral_coin),
         'title': f'Borrow {money(terms.amount, market.coin)}',
         'rows': [
             ('You receive', money(terms.amount, market.coin)),
@@ -190,7 +182,7 @@ def _borrow_quote(form):
         ],
         'action': reverse('borrow_funds'),
         'fields': {
-            'market': market.pk, 'amount': f'{terms.amount:f}', 'collateral_coin': terms.collateral_coin,
+            'market': market.ref, 'amount': f'{terms.amount:f}', 'collateral_coin': terms.collateral_coin,
             'collateral_amount': f'{terms.collateral_amount:f}', 'max_rate': str(terms.rate),
         },
         'button': f'Lock up {money(terms.collateral_amount, terms.collateral_coin)} and borrow',
@@ -199,7 +191,7 @@ def _borrow_quote(form):
 
 def _borrow(user, form):
     return lending.borrow(
-        user, _market(form.get('market')), form.get('amount'),
+        user, lending.get_market(form.get('market')), form.get('amount'),
         form.get('collateral_coin'), form.get('collateral_amount'), max_rate=_limit(form.get('max_rate')),
     )
 
@@ -209,7 +201,7 @@ def _priced_coins():
     coins = PriceReport.objects.filter(
         expires_at__gt=timezone.now(), source__is_active=True, source__network_mode=get_current_network_mode(),
     ).order_by('coin').values_list('coin', flat=True).distinct()
-    return [EVR, *(coin for coin in coins if coin != EVR)]
+    return [EVR, *sorted({*coins, *(price.coin for price in elsewhere.prices())} - {EVR})]
 
 
 @login_required
@@ -235,14 +227,8 @@ def borrow_funds(request):
 @practice_view
 def repay_loan(request):
     def repay():
-        loan_id = request.POST.get('loan', '')
-        loan = Loan.objects.filter(
-            pk=loan_id if loan_id.isdecimal() else None, market__network_mode=get_current_network_mode(),
-        ).first()
-        if loan is None:
-            raise PracticeError('Choose a loan.')
         return lending.repay(
-            request.user, loan, request.POST.get('amount'), everything='everything' in request.POST,
+            request.user, lending.get_loan(request.POST.get('loan', '')), request.POST.get('amount'), everything='everything' in request.POST,
         )
     action = attempt(request, repay)
     if action:
@@ -279,10 +265,10 @@ def _liquidation_quote(loan):
     if terms.receive_value <= terms.debt_value:
         rows.append(('Careful', 'You would get less than you pay'))
     return {
-        'assets': (loan_coin, terms.loan.collateral_coin),
+        'elsewhere': terms.loan.elsewhere, 'assets': (loan_coin, terms.loan.collateral_coin),
         'title': 'Pay off an unsafe loan',
         'rows': rows,
-        'action': reverse('liquidate_loan', args=[terms.loan.pk]),
+        'action': reverse('liquidate_loan', args=[terms.loan.ref]),
         'fields': {'min_receive': f'{terms.receive:f}'},
         'button': f'Pay {money(terms.debt, loan_coin)}',
     }
@@ -292,12 +278,12 @@ def _liquidation_quote(loan):
 @password_required('pay off this loan', recent_ok=True, when=_is_confirm)
 @practice_view
 def liquidate_loan(request, loan_id):
-    loan = get_object_or_404(
-        Loan.objects.select_related('market__open_action'),
-        pk=loan_id, market__network_mode=get_current_network_mode(),
-    )
     if request.method != 'POST':
         return redirect('lending_home')
+    try:
+        loan = lending.get_loan(loan_id)
+    except PracticeError as exc:
+        raise Http404 from exc
     if not _is_confirm(request):
         return _home_page(request, quote_for=loan)
 

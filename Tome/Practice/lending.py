@@ -21,6 +21,7 @@ from User.templatetags.site_tags import amount as plain
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
 
+from . import elsewhere
 from .actions import perform, refresh_actions, undo_for
 from .chain import (
     AtomicTransaction,
@@ -65,22 +66,29 @@ def money(amount, coin):
     return f'{plain(amount)} {market_symbol(coin)}'
 
 
-def _price(coin):
-    """What one coin is worth in EVR. Raises PracticeError when nobody reported it lately."""
+def _price(coin, market=None):
+    """What one coin is worth in EVR. Raises PracticeError when nobody reported it lately.
+
+    market: a market of another copy of the site counts with the prices there.
+    """
+    if market is not None and market.elsewhere:
+        return elsewhere.price_at(market.elsewhere.site, coin)[0]
     from .prices import trusted_price
     return trusted_price(coin)
 
 
-def _price_range(coin):
+def _price_range(coin, market=None):
     """The lowest and highest price of the last 24 hours."""
+    if market is not None and market.elsewhere:
+        return elsewhere.price_at(market.elsewhere.site, coin)[1:]
     from .prices import price_range
     return price_range(coin)
 
 
-def current_price(coin):
+def current_price(coin, market=None):
     """The price for showing, or None when there is none."""
     try:
-        return _price(coin)
+        return _price(coin, market)
     except NodeUnavailable:
         raise
     except PracticeError:
@@ -156,7 +164,7 @@ def market_state(market, user=None):
         return MarketState(market, is_ready=False)
     units, now = coin_units(market.coin), timezone.now()
     cash = balance(market.vault.address, market.coin)
-    loans = list(market.loans.filter(status=Loan.STATUS_ACTIVE))
+    loans = elsewhere.loans(market) if market.elsewhere else list(market.loans.filter(status=Loan.STATUS_ACTIVE))
     lent = sum((loan.principal + interest_due(loan, units, now) for loan in loans), ZERO)
     yearly = sum((loan.principal * loan.rate for loan in loans), ZERO)
     receipts_out = outstanding(market.receipt_asset, market.vault.address)
@@ -166,12 +174,41 @@ def market_state(market, user=None):
 
 
 def list_markets(user=None):
+    """Every market, also those on other copies of the site."""
     markets = LendingMarket.objects.here().select_related('vault', 'open_action')
-    return [market_state(market, user) for market in markets]
+    return [market_state(market, user) for market in [*markets, *elsewhere.markets()]]
+
+
+def get_market(ref):
+    """A market someone chose on a page."""
+    if elsewhere.is_ref(ref):
+        return elsewhere.market_of(elsewhere.find(elsewhere.SharedItem.MARKET, ref, 'This is not there any more, or its site has gone offline.'))
+    market = LendingMarket.objects.here().select_related('vault', 'open_action').filter(
+        pk=ref if str(ref).isdecimal() else None,
+    ).first()
+    if market is None:
+        raise PracticeError('Choose a coin.')
+    return market
+
+
+def get_loan(ref):
+    """A loan someone chose on a page."""
+    if elsewhere.is_ref(ref):
+        item = elsewhere.find(elsewhere.SharedItem.LOAN, ref, 'This loan has ended, or its site has gone offline.')
+        loan = next(iter(elsewhere.loans(pk=item.pk)), None)
+    else:
+        loan = Loan.objects.select_related('market__open_action').filter(
+            pk=ref if str(ref).isdecimal() else None, market__network_mode=get_current_network_mode(),
+        ).first()
+    if loan is None:
+        raise PracticeError('Choose a loan.')
+    return loan
 
 
 def _require_settled(market):
     """Refuse while a transaction that counts in this market may or may not exist."""
+    if market.elsewhere:
+        return  # the other copy looks after this
     if market.open_action.status != ChainAction.STATUS_CONFIRMED:
         raise PracticeError(f'Lending {market_symbol(market.coin)} starts after the next block, in about a minute.')
     sending = ChainAction.STATUS_SENDING
@@ -287,6 +324,12 @@ def deposit(user, market, amount, min_receipts=0):
     _state, amount, receipts = quote_deposit(market, amount)
     if receipts < min_receipts:
         raise PracticeError('You would now get fewer receipt coins than you agreed to. Look at the new numbers.')
+    if market.elsewhere:
+        least = max(Decimal(min_receipts), to_amount(1))
+        return elsewhere.ask(
+            user, market.elsewhere, 'lend', {'amount': amount, 'least': least},
+            summary=f'Lent {money(amount, market.coin)}', gives={market.coin: amount}, gets={market.receipt_asset: least},
+        )
     payer, vault = user_party(user), vault_party(market.vault)
     build = AtomicTransaction(payer)
     build.move(payer, market.vault.address, market.coin, amount)
@@ -313,6 +356,14 @@ def withdraw(user, market, amount, *, everything=False):
         raise PracticeError(
             f'Only {money(state.cash, market.coin)} is in the pot right now, because the rest is lent out. '
             'Take out less, or wait until loans are paid back.'
+        )
+    if market.elsewhere:
+        # What a receipt is worth moves a little until the other copy answers.
+        return elsewhere.ask(
+            user, market.elsewhere, 'lend_withdraw', {} if everything else {'amount': amount},
+            summary=f'Took out {money(amount, market.coin)}',
+            gives={market.receipt_asset: receipts if everything else min(state.user_receipts, receipts / FAIR_SHARE)},
+            gets={market.coin: round_down(amount * FAIR_SHARE, market.coin) if everything else amount},
         )
     payer, vault = user_party(user), vault_party(market.vault)
     build = AtomicTransaction(payer)
@@ -352,10 +403,11 @@ def loan_states(loans):
     """Work out several loans, asking once for each coin."""
     units, prices, now = {}, {}, timezone.now()
 
-    def value(amount, coin):
-        if coin not in prices:
-            prices[coin] = current_price(coin)
-        return None if prices[coin] is None else amount * prices[coin]
+    def value(amount, coin, market):
+        key = market.elsewhere and market.elsewhere.site, coin
+        if key not in prices:
+            prices[key] = current_price(coin, market)
+        return None if prices[key] is None else amount * prices[key]
 
     states = []
     for loan in loans:
@@ -365,7 +417,8 @@ def loan_states(loans):
         interest = interest_due(loan, units[coin], now)
         states.append(LoanState(
             loan, interest,
-            value(loan.principal + interest, coin), value(loan.collateral_amount, loan.collateral_coin),
+            value(loan.principal + interest, coin, loan.market),
+            value(loan.collateral_amount, loan.collateral_coin, loan.market),
         ))
     return states
 
@@ -386,12 +439,17 @@ def held_loans(user):
         for name in call('listassetbalancesbyaddress', address) or {}
         if '#LOAN-' in name
     }
-    return loan_states(active_loans().filter(ticket_asset__in=tickets)) if tickets else []
+    if not tickets:
+        return []
+    return loan_states([*active_loans().filter(ticket_asset__in=tickets), *elsewhere.loans(key__in=tickets)])
 
 
 def unsafe_loans():
     """Loans anyone may pay off, the most unsafe first."""
-    loans = active_loans().filter(open_action__status=ChainAction.STATUS_CONFIRMED)
+    loans = [
+        *active_loans().filter(open_action__status=ChainAction.STATUS_CONFIRMED),
+        *(loan for loan in elsewhere.loans() if loan.open_action.status == ChainAction.STATUS_CONFIRMED),
+    ]
     return sorted((state for state in loan_states(loans) if state.is_unsafe), key=lambda state: state.health)
 
 
@@ -417,10 +475,10 @@ def quote_borrow(market, amount, collateral_coin, collateral_amount):
     if collateral_coin == market.coin:
         raise PracticeError('Lock up a different coin from the one you borrow.')
     collateral_amount = parse_amount(collateral_amount, collateral_coin, 'The amount to lock up')
-    loan_price, collateral_price = _price(market.coin), _price(collateral_coin)
+    loan_price, collateral_price = _price(market.coin, market), _price(collateral_coin, market)
     value = collateral_amount * collateral_price
     # The least favourable prices of the last day decide how much can be borrowed.
-    highest, lowest = _price_range(market.coin)[1], _price_range(collateral_coin)[0]
+    highest, lowest = _price_range(market.coin, market)[1], _price_range(collateral_coin, market)[0]
     if amount * highest * 100 > collateral_amount * lowest * market.borrow_limit:
         most = round_down(collateral_amount * lowest * market.borrow_limit / (highest * 100), market.coin)
         raise PracticeError(
@@ -441,6 +499,18 @@ def borrow(user, market, amount, collateral_coin, collateral_amount, max_rate=No
     terms = quote_borrow(market, amount, collateral_coin, collateral_amount)
     if max_rate is not None and terms.rate > max_rate:
         raise PracticeError(f'The yearly rate is now {terms.rate}%, more than you agreed to. Look at the new numbers.')
+    if market.elsewhere:
+        # The least a rate can be is not zero in a form, so a free loan still names a limit.
+        most_rate = max(terms.rate if max_rate is None else max_rate, Decimal('0.01'))
+        return elsewhere.ask(
+            user, market.elsewhere, 'borrow',
+            {'amount': terms.amount, 'coin': terms.collateral_coin, 'locked': terms.collateral_amount, 'most_rate': most_rate},
+            summary=(
+                f'Borrowed {money(terms.amount, market.coin)}, '
+                f'with {money(terms.collateral_amount, terms.collateral_coin)} locked up'
+            ),
+            gives={terms.collateral_coin: terms.collateral_amount}, gets={market.coin: terms.amount}, ticket='#LOAN-',
+        )
     issuer = require_issuer()
     payer, escrow = user_party(user), new_vault()
     ticket = new_name(issuer, '#LOAN-{}')
@@ -501,6 +571,10 @@ def _change_loan(loan, **changes):
 
 def _open_loan(loan):
     """The loan as it is now, or a refusal when it has ended."""
+    if loan.elsewhere:
+        if loan.open_action.status != ChainAction.STATUS_CONFIRMED:
+            raise PracticeError('This loan is waiting for the next block. Try again in about a minute.')
+        return loan
     _require_settled(loan.market)
     current = active_loans().filter(pk=loan.pk).first()
     if current is None:
@@ -533,6 +607,18 @@ def repay(user, loan, amount=None, *, everything=False):
     amount = debt if is_full else amount
     interest_paid = min(amount, interest)
     principal_paid = amount - interest_paid
+    summary = f'Paid back {money(amount, market.coin)}'
+    if is_full:
+        summary += f' and got {money(loan.collateral_amount, loan.collateral_coin)} back'
+    if loan.elsewhere:
+        # Interest grows until the other copy works it out.
+        later = loan.principal + interest_due(loan, coin_units(market.coin), now + elsewhere.INTEREST_AHEAD)
+        gives, gets = {market.coin: later if is_full else amount}, {}
+        if is_full:
+            gives[loan.ticket_asset], gets[loan.collateral_coin] = Decimal(1), loan.collateral_amount
+        return elsewhere.ask(
+            user, loan.elsewhere, 'repay', {} if is_full else {'amount': amount}, summary=summary, gives=gives, gets=gets,
+        )
 
     payer, escrow = user_party(user), vault_party(loan.escrow)
     build = AtomicTransaction(payer)
@@ -554,9 +640,6 @@ def repay(user, loan, amount=None, *, everything=False):
             loan, principal=loan.principal - principal_paid,
             unpaid_interest=interest - interest_paid, interest_from=now, **closing,
         )
-    summary = f'Paid back {money(amount, market.coin)}'
-    if is_full:
-        summary += f' and got {money(loan.collateral_amount, loan.collateral_coin)} back'
     return perform(user, 'repay', summary, build, record=record)
 
 
@@ -596,7 +679,7 @@ class LiquidationTerms:
 def quote_liquidation(loan):
     """What someone pays and gets for an unsafe loan. Refuses while it is safe."""
     loan = _open_loan(loan)
-    loan_price, collateral_price = _price(loan.market.coin), _price(loan.collateral_coin)
+    loan_price, collateral_price = _price(loan.market.coin, loan.market), _price(loan.collateral_coin, loan.market)
     state = loan_states([loan])[0]
     if not state.is_unsafe:
         raise PracticeError('This loan is safe again, so its locked coins are not for sale.')
@@ -628,6 +711,14 @@ def liquidate(user, loan, min_receive=0):
     loan, market = terms.loan, terms.loan.market
     if terms.receive < min_receive:
         raise PracticeError('You would now get less than you agreed to. Look at the new numbers.')
+    summary = f'Paid off a loan of {money(terms.debt, market.coin)} for {money(terms.receive, loan.collateral_coin)}'
+    if loan.elsewhere:
+        later = loan.principal + interest_due(loan, coin_units(market.coin), timezone.now() + elsewhere.INTEREST_AHEAD)
+        least = max(Decimal(min_receive), Decimal(1).scaleb(-coin_units(loan.collateral_coin)))
+        return elsewhere.ask(
+            user, loan.elsewhere, 'liquidate', {'least': least},
+            summary=summary, gives={market.coin: later}, gets={loan.collateral_coin: least},
+        )
     payer, escrow = user_party(user), vault_party(loan.escrow)
     build = AtomicTransaction(payer)
     build.move(payer, market.vault.address, market.coin, terms.debt)
@@ -637,7 +728,6 @@ def liquidate(user, loan, min_receive=0):
 
     def record(action):
         _change_loan(loan, status=Loan.STATUS_LIQUIDATED, close_action=action)
-    summary = f'Paid off a loan of {money(terms.debt, market.coin)} for {money(terms.receive, loan.collateral_coin)}'
     return perform(user, 'liquidate', summary, build, record=record)
 
 

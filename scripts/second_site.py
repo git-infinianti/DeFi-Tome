@@ -1,7 +1,8 @@
-"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py and "elsewhere" of e2e_practice.py, which start it.
+"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py and "elsewhere" and "others" of e2e_practice.py, which start it.
 
 It has its own process and database, and does what it reads from standard input.
 """
+import html
 import json
 import os
 import re
@@ -10,7 +11,9 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from e2e_practice import MemoryIPFS
 from e2e_regtest import MODE, World, configure_django
 
 
@@ -33,7 +36,9 @@ def main():
     from DeFi.models import SharedSwap, SharedSwapTrade
     from Listings import shared_markets
     from Listings.models import SharedMarketTrade, TradingPair
+    from Listings.templatetags.market_tags import pair_label
     from Lucky import elsewhere
+    from Tome.rpc_client import using_network_mode
     site = World(None)
     client = site.client(site.buyer)
 
@@ -81,7 +86,7 @@ def main():
             name, pair = f'{market.base_token}/{market.quote_token}', (market.base_token, market.quote_token)
             has_own = TradingPair.objects.filter(base_token=pair[0], quote_token=pair[1]).exists()
             url = reverse('dex_orderbook' if has_own else 'shared_market', args=[market.slug])
-            assert f'<a href="{url}">{name}</a>' in page, f'{name} is not on the markets page'
+            assert f'<a href="{url}">{pair_label(*pair)}</a>' in page, f'{name} is not on the markets page'
             orders = list(shared_markets.current_orders(MODE, *pair))
             shown = client.get(url).content.decode()
             for order in orders:
@@ -156,9 +161,10 @@ def main():
         assert client.post(url, {'bill': bill}).headers['Location'] == response.headers['Location'], 'it was paid twice'
         return response.headers['Location']
 
-    def open_table(name):
-        from Poker.models import PokerTable
-        PokerTable.objects.create(name=name, host=site.buyer.user, network_mode=MODE)
+    def open_garden(title, coin):
+        from Quibloom import test_game
+        from Quibloom.models import Garden
+        Garden.objects.filter(pk=test_game.open_garden(coin=coin).pk).update(title=title, network_mode=MODE)
 
     def games():
         from Casino import shared_games
@@ -187,18 +193,70 @@ def main():
         assert client.post(url, agreed).headers['Location'] == response.headers['Location'], 'it was sent twice'
         return response.headers['Location']
 
+    # Pools, lending and savings (practice_scenarios/others.py).
+
+    def practice_work():
+        cache.delete('shared-swaps-read')
+        cache.delete('practice-refresh')
+        shared_swaps.exchange()
+
+    def practice_post(name, data, *args):
+        """Send a form the way a person does. A form with a preview is sent twice, the second time with what the page filled in."""
+        url = reverse(name, args=args)
+        if data.get('step') == 'preview':
+            response = client.post(url, data)
+            found = re.search(r'id="quote".*?</section>', response.content.decode(), re.S)
+            assert found, f'{name} showed no numbers: {said(response)}'
+            assert 'This is on another DeFi Tome site' in found.group() or data.get('is_own'), 'the page does not say where it is'
+            url = html.unescape(re.search('action="([^"]+)"', found.group())[1])
+            data = {key: html.unescape(value) for key, value in re.findall(r'name="(\w+)" value="([^"]*)"', found.group())}
+            data.pop('csrfmiddlewaretoken')
+        return said(client.post(url, data))
+
+    def practice_page(name):
+        response = client.get(reverse(name))
+        assert response.status_code == 200, response.status_code
+        return response.content.decode()
+
+    def practice_items():
+        from Practice.models import SharedItem
+        with using_network_mode(MODE):
+            return {f'{item.kind} {item.key}': [item.ref, item.data] for item in SharedItem.objects.here()}
+
+    def practice_request():
+        from Practice.models import OutsideRequest
+        request = OutsideRequest.objects.first()
+        return request and [request.status, request.error, request.action.txid if request.action else '']
+
+    def practice_admin():
+        site.buyer.user.is_staff = True
+        site.buyer.user.save()
+
+    def practice_refresh():
+        from Practice.actions import refresh_actions
+        with using_network_mode(MODE):
+            refresh_actions(limit=100)
+
     actions = {
-        'game_pass': game_pass, 'fill': fill,
-        'open_table': open_table, 'games': games,
+        'practice_work': practice_work, 'practice_post': practice_post, 'practice_page': practice_page,
+        'practice_items': practice_items, 'practice_request': practice_request, 'practice_admin': practice_admin,
+        'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill,
+        'open_garden': open_garden, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,
         'chart': chart, 'go_to_best_offer': go_to_best_offer, 'name_price': name_price,
         'look_markets': look_markets, 'take_order': take_order, 'market_state': market_state, 'withdraw': withdraw,
     }
-    for line in sys.stdin:
-        name, *arguments = json.loads(line)
-        answers.write(json.dumps(actions[name](*arguments)) + '\n')
-        answers.flush()
+    # Files of this site are only in its memory, under the same names as on IPFS.
+    files = MemoryIPFS()
+    with (
+        patch('Media.kubo_api.KuboAPIUploader.upload_bytes', side_effect=files.upload),
+        patch('Media.kubo_api.KuboAPIUploader.download_json', side_effect=files.json),
+    ):
+        for line in sys.stdin:
+            name, *arguments = json.loads(line)
+            answers.write(json.dumps(actions[name](*arguments)) + '\n')
+            answers.flush()
 
 
 if __name__ == '__main__':

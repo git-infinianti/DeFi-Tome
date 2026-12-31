@@ -240,9 +240,8 @@ their own LND at `/lightning/node/`:
 
 ## Share offers with other EvrLight apps
 
-This is on by default, through `wss://nostr4evr.evrmorecoin.org`, the relay
-[EvrLight Desktop](https://github.com/cdonnachie/evrlight-desktop) uses too. `wss://nos.lol` and
-`wss://relay.primal.net` carry offers between copies of this site while that one is down. Offers made there show
+This is on by default, through the relays in [SHARED_SWAPS.md](SHARED_SWAPS.md#the-relays): `wss://nostr4evr.evrmorecoin.org`, the relay
+[EvrLight Desktop](https://github.com/cdonnachie/evrlight-desktop) uses too. The others carry offers between copies of this site while that one is down. Offers made there show
 up under Swaps and Markets, and offers made here show up there. **Shared offers are public**, and
 relays may keep them. Sellers see a box for it, which is ticked, when they make an offer. For an
 older offer, "Show it outside this site" is under My offers.

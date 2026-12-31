@@ -8,6 +8,7 @@
 {% if selected %}{% with pool=selected.pool %}
 <section class="panel">
     <h2>Swap {{ pool.coin_a|asset_label }} and {{ pool.coin_b|asset_label }}</h2>
+    {% include "practice/_place.html" with item=pool.elsewhere %}
     <dl>
         <div><dt>Price now</dt><dd>1 {{ pool.coin_b|market_symbol }} = {{ selected.price|amount }} {{ pool.coin_a|market_symbol }}</dd></div>
         <div><dt>In the pool</dt><dd>{{ selected.reserve_a|amount }} {{ pool.coin_a|market_symbol }} and {{ selected.reserve_b|amount }} {{ pool.coin_b|market_symbol }}</dd></div>
@@ -17,7 +18,7 @@
     <form method="post" action="{% url 'swap' %}#quote">
         {% csrf_token %}
         <input type="hidden" name="step" value="preview">
-        <input type="hidden" name="pool" value="{{ pool.pk }}">
+        <input type="hidden" name="pool" value="{{ pool.ref }}">
         <div class="form-row">
             <div class="form-group">
                 <label for="coin">You give</label>
@@ -47,7 +48,7 @@
 <section class="panel">
     <h2>All pools</h2>
     {% if pools %}{% include "practice/_pools.html" with link="swap" %}{% endif %}
-    <p><a href="{% url 'open_pool' %}">Open a new pool</a></p>
+    {% if is_set_up %}<p><a href="{% url 'open_pool' %}">Open a new pool</a></p>{% endif %}
 </section>
 <details class="explain">
     <summary>How is the price set?</summary>

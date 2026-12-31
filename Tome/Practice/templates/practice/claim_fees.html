@@ -10,6 +10,7 @@
     {% for item in fees %}{% with pool=item.state.pool %}
     <section class="panel">
         <h2>{% pair_label pool.coin_a pool.coin_b %}</h2>
+        {% include "practice/_place.html" with item=pool.elsewhere %}
         <dl>
             <div><dt>Your shares</dt><dd>{{ item.state.user_shares|amount }} ({{ item.state.user_percent }}% of the pool)</dd></div>
             <div><dt>Earned in {{ pool.coin_a|market_symbol }}</dt><dd>{{ item.earned_a|amount }}</dd></div>
@@ -19,7 +20,7 @@
         <form method="post" action="{% url 'claim_fees' %}#quote">
             {% csrf_token %}
             <input type="hidden" name="step" value="preview">
-            <input type="hidden" name="pool" value="{{ pool.pk }}">
+            <input type="hidden" name="pool" value="{{ pool.ref }}">
             <button type="submit" class="btn">Collect</button>
         </form>
         {% elif item.shares %}

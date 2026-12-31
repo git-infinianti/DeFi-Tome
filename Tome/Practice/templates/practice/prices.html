@@ -45,6 +45,27 @@
     <section class="panel"><p>No prices have been reported yet.</p></section>
     {% endfor %}
 </div>
+{% if other_prices %}
+<h2>Prices on other DeFi Tome sites</h2>
+<p>These come from people whom other sites trust. Loans on this site don't use them, and loans on those sites do.</p>
+<div class="practice-grid">
+    {% for item in other_prices %}
+    <section class="panel">
+        <h3>{{ item.coin|asset_label }}</h3>
+        {% include "practice/_place.html" with item=item.elsewhere %}
+        <p class="price-now">{{ item.price|amount }} EVR</p>
+        <dl>
+            <div><dt>Lowest in 24 hours</dt><dd>{{ item.lowest|amount }} EVR</dd></div>
+            <div><dt>Highest in 24 hours</dt><dd>{{ item.highest|amount }} EVR</dd></div>
+            <div><dt>Sources</dt><dd>{{ item.elsewhere.data.sources }}</dd></div>
+            <div><dt>Last report</dt><dd>{{ item.updated_at|timesince }} ago</dd></div>
+            <div><dt>Runs out in</dt><dd>{{ item.expires_at|timeuntil }}</dd></div>
+        </dl>
+        <a href="{% url 'transaction_detail' item.elsewhere.data.txid %}">See the newest report on the network</a>
+    </section>
+    {% endfor %}
+</div>
+{% endif %}
 <section class="panel">
     <h2>Who reports prices</h2>
     {% if sources %}

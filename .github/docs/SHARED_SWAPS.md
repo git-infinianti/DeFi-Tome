@@ -1,10 +1,10 @@
-# Swaps and markets on every copy of DeFi Tome
+# Everything on every copy of DeFi Tome
 
-Anyone can run DeFi Tome from this repository. Open swaps, markets and market orders on one copy show up
-on all the others.
+Anyone can run DeFi Tome from this repository. Open swaps, markets, market orders, pools, lending, savings and prices
+on one copy show up on all the others, and people can use them there.
 
 This works between all copies, also those without a public address: each one only talks to its own node and
-to the relay. Only a site that wants to have players from elsewhere in its games needs an address, because a game runs
+to the relays. Only a site that wants to have players from elsewhere in its games needs an address, because a game runs
 on the site that opened it. The players' own copy needs none.
 
 ## What you need
@@ -24,7 +24,7 @@ Each database has its own identity on the relay. Don't start a second site from 
 would take each other for themselves and show nothing of each other.
 
 `EVRLIGHT_RELAYS=off` in `.env` turns sharing off. Two copies see each other
-while at least one relay that both use works. Without the setting, all use the same three.
+while at least one relay that both use works. Without the setting, all use the same four, listed below.
 
 ## What is shared
 
@@ -36,6 +36,10 @@ while at least one relay that both use works. Without the setting, all use the s
 | Markets, their latest price and the last 500 prices for the chart | Yes | |
 | Open casinos | Yes | On the site that opened it, as a [guest](CASINO.md#players-of-other-defi-tome-copies), if it has a public address |
 | Quibloom games and casino Hold'em tables that wait for players | Yes | On the site that opened it, with a [guest wallet](CASINO.md#quibloom-and-holdem), if it has a public address |
+| Token pools: swaps, putting coins in, collecting fees, taking out | Yes | Yes |
+| Lending: lending, borrowing, paying back, paying off unsafe loans | Yes | Yes |
+| Savings desks and certificates | Yes | Yes |
+| Reported prices | Yes | They count for loans on the site that they were reported on |
 | Stop-loss orders | No | No |
 | Offers to one person | No | No |
 
@@ -87,6 +91,49 @@ of that network only, so test coins and real coins never meet. On Mainnet, it si
 item or coins by itself once another copy sends a valid payment. `MAINNET_BROADCAST_ENABLED=False` in `.env` and
 a restart stop everything that sends real coins; offers can then only be looked at.
 
+## Pools, lending and savings elsewhere
+
+The copy that has a pool, pot or desk holds its keys. So both copies take part in each transaction (`Tome/Practice/elsewhere.py`):
+
+1. The visitor's copy asks, in a private message, and names the addresses of the person. It sends no username.
+2. The other copy works it out as for its own people, and answers with the transaction, unsigned.
+3. The visitor's copy looks up every coin in it. It signs only if the person gives at most, and gets at least, what they
+   agreed to on the page, and the network fee is no more than twice what this copy would pay.
+4. The other copy checks that this is the very transaction it made, adds its own signatures and sends it.
+
+This usually takes less than a minute. The page and **Your history** say how it ended. The rest to know about:
+
+- What a pool or pot holds is read from the own node. Loans, interest rates and prices are what the other site says.
+- **Whoever runs the other site holds what is in its pools and pots.** Each page says when something is on another site.
+- A copy signs nothing with an address of its own for a stranger: a request that names one is refused.
+- A site can answer 40 requests of one other site in 5 minutes, and 300 in all.
+- When a site is gone for good, so is the way to its pools. Shares, receipts and tickets stay in the wallet.
+
+To let other copies use something new, register it with `@doer('name')` there and call `ask()`.
+
+## Quick questions between copies
+
+`Tome/DeFi/calls.py` asks another copy something and has the answer within a second or two, for games. Its
+docstring says how to use it and what to count on.
+
+## The relays
+
+Copies meet on [Nostr](https://nostr.com) relays. These are used at the same time, so one that is down doesn't matter:
+
+| Relay | |
+|---|---|
+| `https://defitome.com/relay/` | The main one, part of DeFi Tome |
+| `wss://nostr4evr.evrmorecoin.org` | The Evrmore community's, which EvrLight Desktop uses |
+| `wss://nos.lol`, `wss://relay.primal.net` | Large general ones |
+
+**Every copy has a relay at `/relay/`** (`Tome/Lightning/relay_site.py`). It needs no setup, no other program and no open port, because
+the messages of Nostr travel in ordinary web requests. Apps that only speak WebSocket can't use it. To meet on
+a copy of your own as well, add its address to `EVRLIGHT_RELAYS`, together with the ones above.
+
+Anyone can write to it, so it only takes signed notes of DeFi Tome and EvrLight apps, up to 60 KB each. It holds at most 48 MB,
+in memory: private messages for 10 minutes and the rest for an hour. One address on the internet can make 600 requests
+and send 1,500 notes a minute. After a restart it is empty, and the copies fill it again within 5 minutes.
+
 ## Test
 
 ```bash
@@ -95,3 +142,9 @@ python scripts/e2e_regtest.py --evrmored PATH --only other-sites,other-markets
 
 This runs two copies, or three for the markets, with their own databases on a private network, with a relay on this computer. Add `--mainnet` to
 put both copies on Mainnet, still on that private network with worthless coins.
+
+For pools, lending and savings, two copies use each other's over the relay that is part of the site:
+
+```bash
+python scripts/e2e_practice.py --evrmored PATH --only others
+```

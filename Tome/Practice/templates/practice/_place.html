@@ -1,0 +1,2 @@
+{# Says that something is on another copy of the site. item: its SharedItem, or None. #}
+{% if item %}<small class="other-site" title="Site {{ item.site|slice:":16" }}">On another DeFi Tome site</small>{% endif %}

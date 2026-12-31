@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 NETWORKS = (NETWORK_MAINNET, NETWORK_TESTNET)
 PAUSE_SECONDS = 8
+BUSY_PAUSE_SECONDS = 2  # while somebody waits for another copy of the site, or that copy for us
 LEASE = timedelta(seconds=60)
 PUBLISH_AGAIN = timedelta(minutes=5)
 READ_OFFERS_SECONDS = 45
@@ -290,16 +291,25 @@ def run_forever(stop=None):
     holder = secrets.token_hex(8)
     while not stop.is_set():
         close_old_connections()
+        pause = PAUSE_SECONDS
         try:
             if _hold(holder):
+                from DeFi import calls
+                from Practice import elsewhere
+                _try(calls.listen)
                 run_once()
+                if relays.is_configured() and elsewhere.is_busy():
+                    pause = BUSY_PAUSE_SECONDS
+            else:
+                from DeFi import calls
+                calls.stop_listening()
         except DatabaseError as exc:
             logger.warning('Lightning: the database is not ready: %s', exc)
         except Exception:
             logger.exception('Lightning: this round failed.')
         finally:
             close_old_connections()
-        stop.wait(PAUSE_SECONDS)
+        stop.wait(pause)
 
 
 def start_in_background():

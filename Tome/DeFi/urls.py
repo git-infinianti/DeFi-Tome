@@ -29,7 +29,7 @@ urlpatterns = [
     path('oracle/manage/', price_views.manage_oracle, name='manage_oracle'),
     path('lending/', lending_views.lending_home, name='lending_home'),
     path('lending/open/', lending_views.open_market, name='open_lending_market'),
-    path('lending/liquidate/<int:loan_id>/', lending_views.liquidate_loan, name='liquidate_loan'),
+    path('lending/liquidate/<str:loan_id>/', lending_views.liquidate_loan, name='liquidate_loan'),
     path('lending/deposit/', lending_views.deposit_funds, name='deposit_funds'),
     path('lending/borrow/', lending_views.borrow_funds, name='borrow_funds'),
     path('lending/repay/', lending_views.repay_loan, name='repay_loan'),
@@ -41,6 +41,6 @@ urlpatterns = [
     path('rates/fund/', savings_views.fund_desk, name='fund_savings_desk'),
     path('rates/fixed-bond/purchase/', savings_views.purchase_fixed_bond, name='purchase_fixed_bond'),
     path('rates/variable-savings/open/', savings_views.open_variable_savings, name='open_variable_savings'),
-    path('rates/bond/redeem/<int:bond_id>/', savings_views.redeem_bond, name='redeem_bond'),
-    path('rates/savings/withdraw/<int:market_id>/', savings_views.withdraw_variable_savings, name='withdraw_variable_savings'),
+    path('rates/bond/redeem/<str:bond_id>/', savings_views.redeem_bond, name='redeem_bond'),
+    path('rates/savings/withdraw/<str:market_id>/', savings_views.withdraw_variable_savings, name='withdraw_variable_savings'),
 ]

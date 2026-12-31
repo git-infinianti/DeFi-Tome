@@ -44,6 +44,7 @@ def sharing_report(network):
     from Lightning.models import WorkerState
     from Listings import shared_markets
     from Lucky import elsewhere
+    from Practice import elsewhere as practice
 
     if not relays.is_configured():
         return False, 'off, because of EVRLIGHT_RELAYS in .env'
@@ -51,6 +52,7 @@ def sharing_report(network):
         return False, 'the background worker is not running; start the site the usual way, or run_lightning'
     names = {
         shared_swaps.TOPIC: 'swap', shared_markets.TOPIC: 'market', elsewhere.TOPIC: 'casino', shared_games.TOPIC: 'game list',
+        practice.TOPIC: 'pools and lending note',
     }
     now = timezone.now()
     since = int((now - shared_swaps.OFFER_LIFETIME).timestamp())
