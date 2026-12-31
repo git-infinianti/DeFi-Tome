@@ -160,7 +160,7 @@ See `watch.py`.
 A crew twice as strong halves the danger. A ship that comes home brings all coins back and a treasure of goods and of coins that earlier ships
 lost. If it fails, the coins are lost: 70% to the wrecks, 20% to the chest, 10% to the guild that holds the harbour. Quibs always come home.
 **On average a crew gets back fewer coins than it puts in**, about 98, 93 and 87 of 100 when the wrecks are full, and less in a new town. The game
-shows chance and average before anybody joins. Sending coins needs the 18+ confirmation of the arcade.
+shows chance and average before anybody joins. Who takes a break from betting can only send quibs.
 
 The result follows from the hash of an Evrmore block that is found 10 blocks after the ship sailed, together with the crew list
 when it sailed. Nobody can know it before, and anybody can check it afterwards. A block counts once 6 others follow it. Ships that
@@ -219,8 +219,12 @@ coins of the town, so that only one of the two can ever count. The questions go 
 What people still trust the site of the town with, also then:
 
 - that a player really asked for what the record says they did,
+- who brought a payment in: the guards see that it arrived, not whose it was,
 - what a quib is and how strong it is, and the quibs themselves, which lie at addresses of that site alone,
 - to choose guards that belong to different people. More than half of them together could take everything.
+
+All sites need the same version of DeFi-Tome, because a guard does everything again and has to come out the same. A guard that stopped
+because of an older version goes on after an update with **Check again** on its page **Arcade admin → Towns**.
 
 What is missing: a guard can't be exchanged, and if half of the sites or more are gone for good, nothing leaves the town any more.
 

@@ -4,7 +4,7 @@ from fractions import Fraction
 from hashlib import sha256
 from unittest.mock import patch
 
-from Casino.limits import confirm_adult, take_break
+from Casino.limits import take_break
 from Frontier import play, voyages
 from Frontier.draws import AHEAD, NONE
 from Frontier.models import COIN, CRYSTAL, GOODS, Event, Land, Resident, Voyage, VoyageCrew
@@ -26,7 +26,6 @@ def secret_for(voyage, wanted):
 class VoyageCase(TownCase):
     def sailor(self, coins=1000, powers=(10_000,), **purse):
         settler = self.player(coin=coins, **purse)
-        confirm_adult(settler.user)
         settler.quibs = [self.quib(settler, power=power) for power in powers]
         return settler
 
@@ -253,16 +252,12 @@ class CrewTests(VoyageCase):
         self.assertFalse(VoyageCrew.objects.exists())
 
 
-class AdultTests(VoyageCase):
-    def test_the_question_and_breaks(self):
+class BreakTests(VoyageCase):
+    def test_nobody_is_asked_for_their_age_but_a_break_counts(self):
         ann = self.player(coin=100)
         quib = self.quib(ann)
         ship = self.ship(ann)
-        self.assertFalse(self.see(ann)['voyages']['is_adult'])
-        self.refuse('18 or older', ann, 'voyage_join', voyage=ship.pk, coins=1)
-        self.refuse('only for adults', ann, 'voyage_adult', yes='yes')
         self.join(ann, ship, None, quib)
-        self.assertTrue(self.do(ann, 'voyage_adult', yes=True)['voyages']['is_adult'])
         self.join(ann, ship, 1)
         take_break(ann.user, 'day')
         self.assertIn('break', self.see(ann)['voyages']['break'])

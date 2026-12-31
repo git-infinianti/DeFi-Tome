@@ -51,7 +51,7 @@ from Tome.rpc_client import using_network_mode
 from Wallet.models import WalletAddress
 from Wallet.rpc import signed_transaction_id, submit_signed_transaction
 
-from . import deeds
+from . import deeds, draws
 from .models import UNITS, Deed, Guard, Keeping, KeptPayment, Land, Resident, Shipment
 from .network import on_its_network
 from .turn import take_turn
@@ -61,6 +61,7 @@ logger = logging.getLogger(__name__)
 SERVICE = 'frontier'
 LEAST, MOST = 2, 8  # guards of one town
 MAX_KEEPING = 50
+TIP_ROOM = 2 * 3600  # seconds. More than draws.STALE and clocks that go wrong a little
 PATIENCE = 25  # seconds for an answer of a guard, which may have to catch up first
 ANSWER_BYTES, QUESTION_BYTES = 200_000, 40_000
 QUIET_AFTER = timedelta(minutes=30)
@@ -336,7 +337,9 @@ def start(user, kind, summary, built, record):
 
 
 def finish(shipment, patience=None):
-    """Collect the signatures of a payment and send it. Returns whether it was sent. Safe to call again at any time, and from several places."""
+    """patience: how many seconds all of it can take, for somebody who waits.
+
+    Collect the signatures of a payment and send it. Returns whether it was sent. Safe to call again at any time, and from several places."""
     land, action = shipment.land, shipment.action
     if action.signed_tx or action.status not in ChainAction.OPEN_STATUSES:
         return True
@@ -349,11 +352,12 @@ def finish(shipment, patience=None):
             return again(shipment)
         keys = [*user_party(action.user).keys.values(), land.pot.wif]
         signed, is_complete = sign_part(shipment.raw, keys, address, lock)
-        halves = [signed]
+        halves, end = [signed], time.monotonic() + (patience or 10 ** 6)
         for guard in land.guards.filter(status=Guard.ACTIVE).order_by('-seen_at'):
-            if is_complete:
+            left = min(PATIENCE, end - time.monotonic())
+            if is_complete or left < 1:
                 break
-            half = _ask_for_signature(land, guard, shipment, patience)
+            half = _ask_for_signature(land, guard, shipment, left)
             if half:
                 halves.append(half)
                 signed = call('combinerawtransaction', halves)
@@ -384,7 +388,7 @@ def _ask_for_signature(land, guard, shipment, patience):
     packed, _count = deeds_after(land, guard.number, QUESTION_BYTES)
     asked = {'do': 'sign', 'network': land.network_mode, 'town': land.pk, 'shipment': shipment.pk, 'after': guard.number, 'deeds': packed}
     try:
-        found = calls.ask(guard.site, SERVICE, asked, timeout=patience or PATIENCE)
+        found = calls.ask(guard.site, SERVICE, asked, timeout=patience)
         number, half, problem = int(found['number']), found.get('hex'), str(found.get('problem') or '')[:300]
     except calls.CallError as exc:
         logger.info('The guard %s of %s did not sign: %s', guard.site[:8], land, exc)
@@ -498,13 +502,17 @@ def learn(keeping, texts):
         for number, text in new:
             rows.append((number, text, before))
             before = deeds.digest(text)
+        # The payment behind a move can fail for good. Then the town takes that back, and this site has no say in it yet.
+        moves = [(number, json.loads(text)['data']['script']) for number, text, _before in rows if '"what":"guarded"' in text]
+        undone = {number for (number, script), (_next, after) in zip(moves, moves[1:]) if script and not after}
         result = replay(keeping, rows)
         for number, text, _before in rows:
             if number > result['number']:
                 break
             try:
                 with transaction.atomic():
-                    _look_up(keeping, number, json.loads(text), result['facts'].get(str(number)))
+                    if number not in undone:
+                        _look_up(keeping, number, json.loads(text), result['facts'].get(str(number)))
                     keeping.number, keeping.digest = number, deeds.digest(text)
                     keeping.save(update_fields=['number', 'digest', 'pot', 'script'])
             except Later as exc:
@@ -532,6 +540,11 @@ def _one_at_a_time(keeping):
         raise PracticeError('This town is being checked right now. Try again in a moment.') from exc
 
 
+def check_again(keeping):
+    """After an admin found out why it did not come out right, for example because this site had an older version than the town."""
+    Keeping.objects.filter(pk=keeping.pk).update(problem='')
+
+
 def replay(keeping, rows, where=None):
     """Run the deeds in the database of that town, in a process that knows no other."""
     database = str((where or folder()) / f'{keeping.pk}.sqlite3')
@@ -553,6 +566,11 @@ def replay(keeping, rows, where=None):
 def _look_up(keeping, number, body, held):
     """What the rules can't know: whether the network says the same. Raises Broken, or Later."""
     what, data = body['what'], body['data']
+    if keeping.script and what not in ALLOWED:
+        raise deeds.Broken('That can\'t happen any more in a town that is guarded.')
+    if _latest(body['at']) > time.time() + 600:
+        raise Later('That is still to come by the clock of this site.')
+    _check_tip(keeping, body)
     for height, block in (body.get('blocks') or {}).items():
         if int(call('getblockcount')) < int(height):
             raise Later('The own node has not seen a block that was drawn from.')
@@ -561,7 +579,7 @@ def _look_up(keeping, number, body, held):
     if what == 'set_home' and data['proof'] and call('verifymessage', data['was'], data['proof'], home_text(keeping.town, data['is'])) is not True:
         raise deeds.Broken('Nobody with the old address of that player agreed to the new one.')
     if what == 'guarded':
-        _check_move(keeping, data, held)
+        _check_move(keeping, number, data, held)
     elif not keeping.script:
         return  # nobody asks this site to sign anything yet, and later it looks at what is really there
     elif what == 'come_in':
@@ -583,6 +601,24 @@ def _look_up(keeping, number, body, held):
             raise deeds.Broken('It could be paid twice.')
         payment.raw = data['raw']
         payment.save(update_fields=['raw'])
+
+
+# What a town still does once others guard it. Nothing else can put coins into its books.
+ALLOWED = {'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves'}
+
+
+def _latest(at):
+    """The time of a town as a time of the clock on the wall. It never runs ahead of that, and stands still during a break."""
+    return at
+
+
+def _check_tip(keeping, body):
+    """A draw has to come from a block that nobody could know. The town names it by the newest block that it knew."""
+    height = (body.get('tip') or 0) + draws.AHEAD
+    if not body.get('tip') or int(call('getblockcount')) < height:
+        return
+    if int(call('getblock', call('getblockhash', height))['time']) < _latest(body['at']) - TIP_ROOM:
+        raise deeds.Broken('It drew from a block that was known already.')
 
 
 def _terms(data):
@@ -615,21 +651,22 @@ def _in_a_block(txid):
 
 
 def _paid(txid, address):
-    """asset -> satoshis that a transaction in a block pays to an address."""
-    found = Counter()
-    for output in _in_a_block(txid)['vout']:
+    """asset -> satoshis that a transaction in a block pays to an address, less what it spends from there: change is no payment."""
+    found, read = Counter(), _in_a_block(txid)
+    outputs = [(1, output) for output in read['vout']]
+    outputs += [(-1, call('getrawtransaction', item['txid'], True)['vout'][int(item['vout'])]) for item in read['vin'] if 'txid' in item]
+    for sign, output in outputs:
         script = output['scriptPubKey']
         if script.get('addresses') == [address] and script.get('asset'):
-            found[script['asset']['name']] += to_sats(script['asset'].get('amount', 1))
+            found[script['asset']['name']] += sign * to_sats(script['asset'].get('amount', 1))
     return found
 
 
-def _check_move(keeping, data, held):
+def _check_move(keeping, number, data, held):
     """The coins lie at an address where this site has a say, and all of them do."""
     if not data['script']:
-        if keeping.script and KeptPayment.objects.filter(keeping=keeping).exists():
+        if keeping.script:
             raise deeds.Broken('The town tried to get its coins back for itself.')
-        keeping.pot = keeping.script = ''
         return
     if keeping.script:
         raise deeds.Broken('The town tried to change who guards it.')
@@ -644,6 +681,8 @@ def _check_move(keeping, data, held):
     paid = _paid(data['txid'], data['pot'])
     if any(paid[keeping.wares[unit]] < held[unit] for unit in UNITS):
         raise deeds.Broken('The town does not hold all that it counts.')
+    # Or the same coins could be counted once more as somebody's payment.
+    _count(keeping, data['txid'], number)
     keeping.pot, keeping.script = data['pot'], data['script']
 
 

@@ -212,12 +212,12 @@ def _wanted(data):
 
 
 def _check_player(turn):
-    """The same questions as before a bet, because coins can be lost here by a draw."""
+    """Whoever takes a break from betting brings no coins, because they can be lost here by a draw."""
     if turn.is_replay:
         return  # that is between the player and their own site
-    from Casino.limits import SpendingLimitReached, check_player
+    from Casino.limits import SpendingLimitReached, check_break
     try:
-        check_player(turn.settler.user)
+        check_break(turn.settler.user)
     except SpendingLimitReached as exc:
         raise TownError(str(exc)) from exc
 
@@ -330,16 +330,8 @@ def quote(turn, data):
     }
 
 
-def answer_adult(turn, data):
-    from Casino.limits import confirm_adult
-    if data.get('yes') is not True:
-        raise TownError('Expeditions with coins are only for adults. Your quibs can still sail along.')
-    if not turn.is_replay:
-        confirm_adult(turn.settler.user)
-
-
 ACTIONS = {
-    'voyage_open': open_ship, 'voyage_join': join, 'voyage_leave': leave, 'voyage_quote': quote, 'voyage_adult': answer_adult,
+    'voyage_open': open_ship, 'voyage_join': join, 'voyage_leave': leave, 'voyage_quote': quote,
 }
 
 
@@ -495,15 +487,15 @@ def state(turn):
 
 
 def _player(me):
-    """Whether this player can bring coins, and if not, why: the question for adults, or a break."""
+    """Whether this player can bring coins, and if not, why: they take a break from betting."""
     if me is None:
-        return {'is_adult': False, 'break': ''}
-    from Casino.limits import SpendingLimitReached, check_break, is_adult
+        return {'break': ''}
+    from Casino.limits import SpendingLimitReached, check_break
     try:
         check_break(me.user)
     except SpendingLimitReached as exc:
-        return {'is_adult': is_adult(me.user), 'break': str(exc)}
-    return {'is_adult': is_adult(me.user), 'break': ''}
+        return {'break': str(exc)}
+    return {'break': ''}
 
 
 def _odds(turn, sea, route, coins, power, danger=None, aside=None):

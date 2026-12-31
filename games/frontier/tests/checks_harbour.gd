@@ -57,20 +57,6 @@ func check_a_refused_number() -> void:
 	need(main.sheet._quibs.is_empty() and "all the crew" in main._toast.text, "a refusal changes nothing")
 
 
-func check_the_question() -> void:
-	site.state.voyages.is_adult = false
-	site.answers["voyage_adult"] = func(_body: Dictionary) -> Dictionary:
-		site.state.voyages.is_adult = true
-		return {}
-	await _go()
-	main.screen._join(6)
-	await frames()
-	await press("Choose", main.sheet)
-	need("18 or older" in texts(main.sheet), "the question comes before coins")
-	await press("Yes", main.sheet)
-	need(site.asked[-1].body.yes == true and not "18 or older" in texts(main.sheet), "it is asked once")
-
-
 func check_a_break() -> void:
 	site.state.voyages["break"] = "You are taking a break from betting until Jan 5, 10:00 UTC."
 	await _go()

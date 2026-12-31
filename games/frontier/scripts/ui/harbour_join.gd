@@ -7,7 +7,6 @@ var _coins := 0
 var _quibs: Array[int] = []
 var _quote := {}
 var _problem := ""
-var _asks_age := false
 
 
 func _init(ship: int) -> void:
@@ -28,9 +27,6 @@ func draw() -> void:
 	var ship := ship_now()
 	if ship.is_empty():
 		body.add_child(UiTheme.label("This ship is not at the pier any more."))
-		return
-	if _asks_age:
-		_draw_age()
 		return
 	body.add_child(UiTheme.label("If the ship comes home, you get your coins back and a share of what it found. If it fails, your coins are gone. Your quibs always come home.", UiTheme.SMALL, UiTheme.MUTED))
 	_draw_coins(ship)
@@ -116,23 +112,7 @@ func _result(sprite: String, chance: Variant, text: String, color: Color) -> HBo
 	return UiTheme.line(sprite, text, percent)
 
 
-func _draw_age() -> void:
-	body.add_child(UiTheme.title("Are you 18 or older?", 17))
-	body.add_child(UiTheme.label("Coins on a ship can be lost by a draw, so this is only for adults. We ask once and remember it for your account."))
-	body.add_child(UiTheme.wide_button("Yes, I'm 18 or older", "Primary", func() -> void:
-		if (await Town.do("voyage_adult", {"yes": true})).has("done") and is_inside_tree():
-			_asks_age = false
-			draw()))
-	body.add_child(UiTheme.wide_button("No, only my quibs will sail", "Quiet", func() -> void:
-		_asks_age = false
-		draw()))
-
-
 func _choose_coins(most: int) -> void:
-	if not Town.state.voyages.is_adult:
-		_asks_age = true
-		draw()
-		return
 	var keys := AmountSheet.new("How many coins?", "Only bring what you can do without. They are gone if the ship fails.", 1, most)
 	keys.chosen.connect(func(sats: int) -> void: _change(sats, _quibs.duplicate()))
 	add_child(keys)

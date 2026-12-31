@@ -12,6 +12,7 @@ urlpatterns = [
     path('manage/<int:land_id>/pause/', manage.set_paused, name='frontier_pause'),
     path('manage/<int:land_id>/share/', guarding.share, name='frontier_share'),
     path('manage/guard/', guarding.offer, name='frontier_guard'),
+    path('manage/guard/<int:keeping_id>/again/', guarding.check_again, name='frontier_guard_again'),
     path('<int:land_id>/', views.page, name='frontier'),
     path('<int:land_id>/record/', guarding.record, name='frontier_record'),
     path('<int:land_id>/record/file/', guarding.record_file, name='frontier_record_file'),

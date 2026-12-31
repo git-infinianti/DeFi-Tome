@@ -38,6 +38,8 @@
         {% if kept %}<ul class="town-list">{% for one in kept %}
             <li><div><strong>{{ one.keeping.title }}</strong><small>Site {{ one.code }}{% if one.url %}, {{ one.url }}{% endif %}</small>
             {% if one.keeping.problem %}<span class="is-failed">Something is wrong there, so this site signs nothing for it: {{ one.keeping.problem }}</span>
+            <small>Two sites with different versions of DeFi Tome can cause this too. Update both, then check again.</small>
+            <form method="post" action="{% url 'frontier_guard_again' one.keeping.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Check again</button></form>
             {% elif one.keeping.script %}<small>This site guards it. {{ one.keeping.number|amount }} entries of its record checked, {{ one.keeping.signed|amount }} payment{{ one.keeping.signed|pluralize }} signed.</small>
             {% elif one.keeping.number %}<small>Offered. {{ one.keeping.number|amount }} entries of its record checked, and all are right. Its admins can choose this site now.</small>
             {% else %}<small>Offered. The first check is still to come.</small>{% endif %}</div>

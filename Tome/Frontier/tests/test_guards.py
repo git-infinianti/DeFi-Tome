@@ -1,6 +1,7 @@
 """Towns that several sites guard, without a network. scripts/practice_scenarios/guards.py does it with real ones."""
 import json
 import tempfile
+import time
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,8 +13,8 @@ from django.urls import reverse
 
 from Frontier import deeds, guards, play, wharf
 from Frontier.models import Deed
-from Frontier.testing import TownCase
-from Frontier.turn import SATS, take_turn, totals
+from Frontier.testing import SATS, TownCase
+from Frontier.turn import take_turn, totals
 
 
 class LockTests(SimpleTestCase):
@@ -108,3 +109,64 @@ class ReplayTests(TownCase):
         found = self.replay(rows)
         self.assertEqual(found['number'], len(rows) - 1)
         self.assertTrue(found['problem'])
+
+
+class LookingUpTests(SimpleTestCase):
+    """What a guard compares with its own node."""
+
+    POT, COIN = 'pot', 'TOWN/COIN'
+
+    def setUp(self):
+        self.blocks, self.paid = {}, []
+        self.sent = {'in': ([('ann', 5)], [('pot', 5)]), 'out': ([('pot', 100)], [('ann', 1), ('pot', 99)]), 'ann': ([], [('ann', 5)])}
+        self.enterContext(patch('Frontier.guards.call', self.call))
+        self.enterContext(patch('Frontier.guards._count', lambda _keeping, name, _number, **_more: self.paid.append(name)))
+        self.keeping = SimpleNamespace(pot=self.POT, script='00', wares={'coin': self.COIN}, town=1)
+
+    def call(self, what, *asked):
+        if what == 'getblockcount':
+            return 1000
+        if what == 'getblockhash':
+            return f'hash{asked[0]}'
+        if what == 'getblock':
+            return {'time': self.blocks.get(asked[0], 0)}
+        # Every transaction spends the whole of one with all that it spends in it.
+        name = asked[0]
+        spent = name.startswith('spent ')
+        came, went = self.sent[name.removeprefix('spent ')]
+        outputs = [{'scriptPubKey': {'addresses': [who], 'asset': {'name': self.COIN, 'amount': amount}}} for who, amount in (came if spent else went)]
+        return {'confirmations': 1, 'vout': outputs, 'vin': [{'txid': f'spent {name}', 'vout': place} for place in range(len(came))]}
+
+    def look(self, what, data, at=0, **more):
+        guards._look_up(self.keeping, 7, {'what': what, 'data': data, 'at': at, **more}, None)
+
+    def test_a_payment(self):
+        self.look('come_in', {'txid': 'in', 'unit': 'coin', 'sats': 5 * SATS})
+        self.assertEqual(self.paid, ['in'])
+        with self.assertRaisesMessage(deeds.Broken, 'did not come in'):
+            self.look('come_in', {'txid': 'in', 'unit': 'coin', 'sats': 6 * SATS})
+
+    def test_change_is_no_payment(self):
+        with self.assertRaisesMessage(deeds.Broken, 'did not come in'):
+            self.look('come_in', {'txid': 'out', 'unit': 'coin', 'sats': 99 * SATS})
+
+    def test_nothing_else_brings_coins(self):
+        for what in ('opened', 'begin', 'come_back', 'unnamed'):
+            with self.assertRaisesMessage(deeds.Broken, 'any more'):
+                self.look(what, {'wares': {}})
+
+    def test_the_time_does_not_run_ahead(self):
+        self.look('tick', {}, at=int(time.time()))
+        with self.assertRaises(guards.Later):
+            self.look('tick', {}, at=int(time.time()) + 3600)
+
+    def test_a_draw_from_a_known_block(self):
+        now = int(time.time())
+        self.blocks['hash910'] = now - 300
+        self.look('tick', {}, at=now, tip=900)
+        self.look('tick', {}, at=now, tip=995)
+        self.blocks['hash910'] = now - 9000
+        with self.assertRaisesMessage(deeds.Broken, 'known already'):
+            self.look('tick', {}, at=now, tip=900)
+        with self.assertRaisesMessage(deeds.Broken, 'another one'):
+            self.look('tick', {}, at=now, blocks={'900': 'other'})

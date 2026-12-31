@@ -126,9 +126,9 @@ class Guarded:
         return patch('Frontier.clock.now', lambda land: usual(land) + ahead)
 
     def hours(self, hours):
-        with self.later():
-            pass
         self.towns.ahead += hours * 3600
+        for site in self.sites:
+            site.ask('guard_ahead', self.towns.ahead)
         with self.later():
             from Frontier import play
             play.pass_time(self.land)
@@ -205,6 +205,10 @@ class Guarded:
         problems = list(land.guards.values_list('problem', flat=True))
         check(all(problems), f'the town does not know: {problems}')
         count += 1
+
+        # Their admins look again, and nothing changes.
+        found = [site.ask('guard_again') for site in self.sites]
+        check(all(one[1] for one in found), f'it was forgotten: {found}')
 
         # And change the past: the digest of every later deed would be another one.
         first = Deed.objects.filter(land=land).order_by('number')[5]

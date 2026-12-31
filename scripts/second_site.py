@@ -268,12 +268,17 @@ def main():
         guards.work()
         return guard_state()
 
+    def guard_again():
+        guards.check_again(Keeping.objects.first())
+        return guard_work()
+
     def guard_state():
         one = Keeping.objects.first()
         return [one.number, one.problem, one.pot, one.signed]
 
     actions = {
-        'guard_listen': guard_listen, 'guard_offer': guard_offer, 'guard_work': guard_work, 'guard_state': guard_state,
+        'guard_ahead': lambda seconds: setattr(guards, '_latest', lambda at: at - seconds),
+        'guard_again': guard_again, 'guard_listen': guard_listen, 'guard_offer': guard_offer, 'guard_work': guard_work, 'guard_state': guard_state,
         'practice_work': practice_work, 'practice_post': practice_post, 'practice_page': practice_page,
         'practice_items': practice_items, 'practice_request': practice_request, 'practice_admin': practice_admin,
         'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill, 'browse': browse,

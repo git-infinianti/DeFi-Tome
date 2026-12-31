@@ -265,7 +265,7 @@ def _take(land, settler, user, ware, typed):
         action = guards.start(user, 'frontier_take', summary, build.build(), record)
         shipment = Shipment.objects.select_related('land__pot', 'action__user').get(action=action)
         # Somebody waits for this page. Whoever does not answer soon is asked again later, by work().
-        guards.finish(shipment, patience=8)
+        guards.finish(shipment, patience=15)
         return Shipment.objects.select_related('action').get(pk=shipment.pk)
     action = perform(user, 'frontier_take', summary, build, record=record)
     return Shipment.objects.select_related('action').get(action=action)
@@ -485,6 +485,11 @@ def settle_quib(land, user, asset):
 def _quib_coming(turn, data):
     _check_room(turn.settler)
     deeds.add_quib(data['quib'])
+    if turn.is_replay:
+        quib = Quib.objects.get(pk=data['quib']['id'])
+        # The exact strength follows from its draw, which only the site of the quib has.
+        if quib.asset != data['quib']['asset'] or residents.talent_of(quib) != data['talent'] or not residents.can_have(quib, data['power']):
+            raise PracticeError('That quib is not as strong as it says.')
     return Resident.objects.create(
         land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.ARRIVING, power=data['power'], talent=data['talent'])
 

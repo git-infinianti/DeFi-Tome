@@ -6,6 +6,7 @@ A block only counts once DEPTH more are on top of it, because the network can st
 
 A turn never asks the node itself, as the whole site waits while it lasts. look() asks before, and Turn.draws has the answer.
 """
+import time
 from dataclasses import dataclass, field
 
 from Practice.chain import PracticeError, call
@@ -13,6 +14,7 @@ from Practice.chain import PracticeError, call
 from .network import on_its_network
 
 AHEAD, DEPTH = 10, 6
+STALE = 45 * 60  # seconds since the newest block
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,9 @@ def look(land):
     """What the network knows now. Outside of a turn."""
     try:
         tip = int(call('getblockcount'))
+        # A node that is behind would name a block that others know already.
+        if time.time() - int(call('getblock', call('getblockhash', tip))['time']) > STALE:
+            return NONE
         return Draws(tip, {height: str(call('getblockhash', height)) for height in waiting(land) if height + DEPTH <= tip})
     except (PracticeError, TypeError, ValueError):
         return NONE

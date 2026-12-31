@@ -107,6 +107,15 @@ def offer(request):
     return redirect('frontier_manage')
 
 
+@admins_only
+@require_POST
+def check_again(request, keeping_id):
+    guards.check_again(get_object_or_404(Keeping, pk=keeping_id))
+    guards.work_soon(at_once=True)
+    messages.success(request, 'This site checks the town again. Look here in a minute.')
+    return redirect('frontier_manage')
+
+
 # ---------- For everybody ----------
 
 def _town(land_id):

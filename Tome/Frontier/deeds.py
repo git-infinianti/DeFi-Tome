@@ -292,8 +292,10 @@ class Replay:
     def _do(self, body):
         from .draws import Draws
         from .models import Settler
-        from .turn import take_turn
+        from .turn import _last, take_turn
         what, data, at = body['what'], body['data'], body['at']
+        if type(at) is not int or at < _last(self.land):
+            raise Broken('It happened before the deed before.')
         if what not in _known:
             raise Broken('The rules know nothing like that.')
         who = None if body['who'] is None else Settler.objects.get(pk=body['who'])
