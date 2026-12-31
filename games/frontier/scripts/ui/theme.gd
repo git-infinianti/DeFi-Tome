@@ -59,7 +59,7 @@ static func build() -> Theme:
 	t.default_font_size = BODY
 	t.set_color("font_color", "Label", TEXT)
 	_button(t, "Button", RAISED, LINE_UP, TEXT)
-	_kind(t, "Primary", GOLD, GOLD, INK)
+	_kind(t, "Primary", GOLD, Color("b8701f"), INK)
 	t.set_font("font", "Primary", bold())
 	t.set_font_size("font_size", "Primary", 17)
 	_kind(t, "Quiet", Color(PANEL, 0.6), LINE, MUTED)
@@ -68,6 +68,16 @@ static func build() -> Theme:
 	_kind(t, "Chosen", Color("4a3a1c"), GOLD, GOLD)
 	t.set_font_size("font_size", "Chosen", SMALL)
 	_kind(t, "Cabinet", PANEL, LINE_UP, TEXT)
+	_place(t, "Place", Color.TRANSPARENT, Color.TRANSPARENT, MUTED)
+	_place(t, "PlaceChosen", Color("3a2d5c"), GOLD, GOLD)
+	var track := box(INPUT, LINE, Color.TRANSPARENT, 0)
+	track.set_corner_radius_all(3)
+	var done := box(GOLD, Color("fff0b8"), Color.TRANSPARENT, 0)
+	done.set_corner_radius_all(3)
+	done.set_border_width_all(0)
+	done.border_width_top = 2
+	t.set_stylebox("background", "ProgressBar", track)
+	t.set_stylebox("fill", "ProgressBar", done)
 	t.set_stylebox("panel", "PanelContainer", box(PANEL, LINE))
 	var field := box(INPUT, LINE_UP, Color.TRANSPARENT, 10)
 	t.set_stylebox("normal", "LineEdit", field)
@@ -94,18 +104,45 @@ static func _kind(t: Theme, kind: String, fill: Color, border: Color, text: Colo
 	_button(t, kind, fill, border, text)
 
 
+## One of the places at the bottom: a picture over a word, and a line on top of the one that is open.
+static func _place(t: Theme, kind: String, fill: Color, border: Color, text: Color) -> void:
+	_kind(t, kind, fill, border, text)
+	t.set_font_size("font_size", kind, 11)
+	t.set_constant("h_separation", kind, 1)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := box(fill if state == "normal" else Color("3a2d5c"), border, Color.TRANSPARENT, 3)
+		style.set_border_width_all(0)
+		style.border_width_top = 2
+		style.set_corner_radius_all(4)
+		style.content_margin_top = 5
+		t.set_stylebox(state, kind, style)
+
+
 static func _button(t: Theme, kind: String, fill: Color, border: Color, text: Color) -> void:
-	t.set_stylebox("normal", kind, box(fill, border, Color.TRANSPARENT, 8))
-	t.set_stylebox("hover", kind, box(fill.lightened(0.06), border, Color.TRANSPARENT, 8))
-	t.set_stylebox("pressed", kind, box(fill.lightened(0.18), GOLD, Color(GOLD, 0.25), 8))
-	t.set_stylebox("hover_pressed", kind, box(fill.lightened(0.18), GOLD, Color(GOLD, 0.25), 8))
-	t.set_stylebox("disabled", kind, box(Color(fill, fill.a * 0.35), Color(border, border.a * 0.4), Color.TRANSPARENT, 8))
+	t.set_stylebox("normal", kind, _raised(fill, border, 3))
+	t.set_stylebox("hover", kind, _raised(fill.lightened(0.08), border, 3))
+	for state: String in ["pressed", "hover_pressed"]:
+		var down := _raised(fill.lightened(0.18), GOLD, 1)
+		down.shadow_color = Color(GOLD, 0.25)
+		down.shadow_size = 10
+		t.set_stylebox(state, kind, down)
+	t.set_stylebox("disabled", kind, _raised(Color(fill, fill.a * 0.35), Color(border, border.a * 0.4), 1))
 	var focus := box(Color.TRANSPARENT, TEXT, Color.TRANSPARENT, 8)
 	focus.draw_center = false
 	t.set_stylebox("focus", kind, focus)
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, kind, text)
 	t.set_color("font_disabled_color", kind, Color(MUTED, 0.7))
+
+
+## A button has a thick lower edge that goes flat when it is pressed. The text goes down with it.
+static func _raised(fill: Color, border: Color, lip: int) -> StyleBoxFlat:
+	var style := box(fill, border, Color.TRANSPARENT, 8)
+	if border.a > 0.0:
+		style.border_width_bottom = lip
+		style.content_margin_top = 10 - lip
+		style.content_margin_bottom = 6 + lip
+	return style
 
 
 # Small builders so the screens stay short.

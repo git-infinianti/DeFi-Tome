@@ -1,0 +1,24 @@
+{% load static %}
+{# The open towns, for the arcade lobby. Needs css/frontier.css. #}
+{% if towns or can_manage %}
+<section class="panel town-lobby" id="frontier-games" aria-label="Quib Frontier">
+    {% for land in towns %}
+    <article>
+        <img src="{% static 'images/frontier/town.png' %}" alt="" width="640" height="270">
+        <div>
+            <h2>{{ land.title }}</h2>
+            <p>Run a small trading town with your grown quibs. Gather goods, trade them, save your {{ land.coin_name }}, or lend it to others.{% if land.has_helper %} Everybody gets a free helper to start with.{% endif %} Prices move, and loans and expeditions can go wrong.</p>
+            <div class="page-actions">
+                <a class="btn btn-primary" href="{% url 'frontier' land.pk %}" aria-label="Go to town: {{ land.title }}">Go to town</a>
+                <a class="btn" href="{% url 'frontier_how' land.pk %}" aria-label="How {{ land.title }} works">How it works</a>
+                {% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}" aria-label="Manage {{ land.title }}">Manage</a>{% endif %}
+            </div>
+        </div>
+    </article>
+    {% empty %}
+    <h2>Quib Frontier</h2>
+    <p>No town is open yet. Only admins see this.</p>
+    {% endfor %}
+    {% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'frontier_create' %}">Open a town</a><a class="btn" href="{% url 'frontier_manage' %}">Manage towns</a></div>{% endif %}
+</section>
+{% endif %}

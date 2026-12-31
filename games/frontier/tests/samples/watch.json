@@ -1,0 +1,32 @@
+{
+ "guards": {
+  "count": 37, "power": 4120.5, "budget": "2184.32", "shield": 41.6, "most_shield": 60, "leave_hours": 24, "due": "7.48213055",
+  "mine": [{"resident": 3, "a_day": "13.324352", "due": "7.48213055"}],
+  "could": [{"resident": 4, "a_day": "21.42817921"}]
+ },
+ "scouts": {
+  "prices": {
+   "berry": {"safe": "0.02984", "market": "0.03143371", "scouted": "0.02984", "by": "scouts", "is_limited": false,
+    "guess": "0.03143", "step": "0.0003143", "least": "0.00628675", "most": "0.15716855"},
+   "timber": {"safe": "0.02551339", "market": "0.02551339", "scouted": "0.0262", "by": "market", "is_limited": false,
+    "guess": "0.02551", "step": "0.0002551", "least": "0.00510268", "most": "0.12756695"},
+   "crystal": {"safe": "0.2217108", "market": "0.2771385", "scouted": "0.21", "by": "scouts", "is_limited": true,
+    "guess": "0.2771", "step": "0.002771", "least": "0.0554277", "most": "1.3856925"}
+  },
+  "scouted_ago": 5520, "good_for": 43200,
+  "round": {"left": 8880, "lasts": 14400, "reports": 4, "settlers": 2, "mine": []},
+  "bond": "5", "needed": 3, "close": 5, "far": 15, "reach": 20,
+  "could": [{"resident": 4, "earns": "4.80217341"}],
+  "last": [
+   {"ago": 5520, "counted": true, "settlers": 6, "prices": {"berry": "0.02984", "timber": "0.0262", "crystal": "0.21"},
+    "mine": [{"resident": 4, "name": "Night Murkquib with a Scarf", "form": "murkquib", "prices": {"berry": "0.03", "timber": "0.026", "crystal": "0.215"},
+      "result": "close", "bond": "5", "back": "5", "earned": "6.41180213"}]},
+   {"ago": 19920, "counted": true, "settlers": 4, "prices": {"berry": "0.0281", "timber": "0.0271", "crystal": "0.2684"},
+    "mine": [{"resident": 4, "name": "Night Murkquib with a Scarf", "form": "murkquib", "prices": {"berry": "0.0281", "timber": "0.035", "crystal": "0.26"},
+      "result": "wrong", "bond": "5", "back": "2.5", "earned": "0"},
+     {"resident": 2, "name": "Moss Tidequib in a Wizard hat", "form": "tidequib", "prices": {"berry": "0.0265", "timber": "0.0271", "crystal": "0.26"},
+      "result": "fair", "bond": "5", "back": "5", "earned": "0"}]},
+   {"ago": 34320, "counted": false, "settlers": 2, "prices": {}, "mine": []}
+  ]
+ }
+}

@@ -1,0 +1,19 @@
+{"borrow_percent": 50, "limit_percent": 75, "goods_percent": 105, "sale_percent": 5, "repay_first": 100, "sale_hours": 24, "least_loan": "1", "small_loan": "20", "most_loans": 12,
+ "idle": "78105.2", "rate": "9.95", "prices": {"berry": "0.0194", "timber": "0.0512", "crystal": "0.2431"},
+ "loans": [
+  {"id": 11, "status": "good", "left": null, "lasts": null, "owed": "61.20418825", "borrowed": "60", "interest": "1.20418825", "security_worth": "148.62", "quib_worth": "100",
+   "used_percent": 41.2, "borrow_percent": 50, "limit_percent": 75, "goods": {"crystal": "200"}, "resident": 3, "is_close": false,
+   "per_day": "0.01668442", "falls_below": {}, "days": 3004, "trouble_at": "111.465", "to_be_good": "0", "can_take": {"crystal": "107.77"}, "can_take_quib": false},
+  {"id": 14, "status": "trouble", "left": null, "lasts": null, "owed": "152.88120412", "borrowed": "150", "interest": "2.88120412", "security_worth": "194", "quib_worth": "0",
+   "used_percent": 78.9, "borrow_percent": 50, "limit_percent": 75, "goods": {"berry": "10000"}, "resident": null, "is_close": false,
+   "per_day": "0.04167584", "falls_below": {"berry": "0.02038417"}, "days": 0, "trouble_at": "145.5", "to_be_good": "7.38120412", "can_take": {"berry": "0"}, "can_take_quib": false}
+ ],
+ "others": [
+  {"id": 21, "status": "sale", "left": 32100, "lasts": 86400, "owed": "391.44218", "goods": {}, "can_pay_off": false, "quib_worth": "500", "price": "431.77120001", "most": "432.20297122", "low": "391.44218",
+   "resident": {"id": 77, "name": "Coral Thornquib with a Lantern", "form": "thornquib", "is_helper": false, "rarity": "Rare", "asset": "TOME#QUIB-7A7B7C7D", "picture": "", "power": 143.2, "talent": "timber", "job": "", "job_name": "Resting", "hold": "for_sale", "left": null, "lasts": null, "doing": {}, "status": "here"}},
+  {"id": 23, "status": "trouble", "left": null, "lasts": null, "owed": "310.5500412", "goods": {"berry": "12000", "timber": "3000"}, "can_pay_off": true, "resident": null,
+   "most_to_pay": "155.2750206", "gets": {"berry": "5062.24187", "timber": "1265.56046"}, "gets_worth": "163.0041"},
+  {"id": 24, "status": "sale", "left": 80000, "lasts": 86400, "owed": "151.02", "goods": {}, "can_pay_off": false, "quib_worth": "200", "price": "196.37", "most": "196.56637", "low": "151.02",
+   "resident": {"id": 81, "name": "Dusk Bloomquib", "form": "bloomquib", "is_helper": false, "rarity": "Uncommon", "asset": "TOME#QUIB-8A8B8C8D", "picture": "", "power": 88, "talent": "berry", "job": "voyage", "job_name": "On an expedition", "hold": "for_sale", "left": 20000, "lasts": 86400, "doing": {}, "status": "here"}}
+ ],
+ "can_pledge": [{"id": 2, "worth": "500"}, {"id": 4, "worth": "200"}], "has_room": true}

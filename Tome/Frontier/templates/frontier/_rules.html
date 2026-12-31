@@ -1,0 +1,6 @@
+{# groups: from forms.described. #}
+{% for name, rows in groups %}
+<details class="town-more"><summary>{{ name }}</summary>
+    <div class="town-table"><table><tbody>{% for label, text in rows %}<tr><th scope="row">{{ label }}</th><td class="is-number">{{ text }}</td></tr>{% endfor %}</tbody></table></div>
+</details>
+{% endfor %}

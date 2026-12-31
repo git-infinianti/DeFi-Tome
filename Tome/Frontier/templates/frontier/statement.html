@@ -1,0 +1,43 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Statement of a shipment{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town">
+    <div class="page-head"><div>
+        <h1>Statement</h1>
+        <p class="lead">A player of {{ land.title }} moved {{ amount|amount }} {{ name }} to their wallet on {{ shipment.created_at|date:"F j, Y" }}. This is all that they got and gave in town since the time before. The site just added it up again.</p>
+    </div></div>
+    {% if shipment.action.status == 'failed' %}<p class="town-note is-warning">The network did not take this payment, so nothing was moved. The player still has it in town.</p>
+    {% elif shipment.action.status != 'confirmed' %}<p class="town-note is-warning">This payment is still on its way.</p>{% endif %}
+
+    <section class="town-card {{ is_right|yesno:'is-leaf,is-lamp' }}">
+        <h2>{% if is_right %}Everything adds up{% else %}Something is not right{% endif %}</h2>
+        <ul class="town-findings">{% for label, detail, ok in findings %}<li><strong>{{ label }}</strong><span>{{ detail }}</span><span class="{{ ok|yesno:'is-right,is-wrong' }}">{{ ok|yesno:"Right,Wrong" }}</span></li>{% endfor %}</ul>
+    </section>
+
+    {% if kinds %}
+    <section class="town-card">
+        <h2>What happened</h2>
+        <div class="town-table" role="region" aria-label="What happened" tabindex="0"><table>
+            <thead><tr><th scope="col">What</th><th scope="col">Of what</th><th scope="col" class="is-number">Times</th><th scope="col" class="is-number">Came</th><th scope="col" class="is-number">Went</th></tr></thead>
+            <tbody>{% for row in kinds %}<tr><th scope="row">{{ row.kind }}</th><td>{{ row.name }}</td><td class="is-number">{{ row.count|amount }}</td><td class="is-number">{{ row.came|amount }}</td><td class="is-number">{{ row.went|amount }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+    </section>
+    {% endif %}
+
+    <section class="town-card">
+        <h2>Check it without us</h2>
+        <p>The payment itself carries the fingerprint of this statement, so nobody can swap it for another one later. Look up the payment, then get the file with that fingerprint from IPFS, a public file network.</p>
+        <dl class="town-risks">
+            <div><dt>Payment</dt><dd class="town-hash"><a href="{% url 'transaction_detail' shipment.action.txid %}?network={{ shipment.action.network_mode }}">{{ shipment.action.txid }}</a></dd></div>
+            <div><dt>Fingerprint (IPFS)</dt><dd class="town-hash"><code>{{ shipment.statement_cid }}</code></dd></div>
+            <div><dt>Rules of the town</dt><dd class="town-hash"><code>{{ land.rules_hash }}</code></dd></div>
+            {% if previous %}<div><dt>The one before</dt><dd><a href="{% url 'frontier_statement' previous.pk %}">Statement of {{ previous.created_at|date:"F j, Y" }}</a></dd></div>{% endif %}
+        </dl>
+        <div class="town-actions"><a class="btn" href="?file" download>Download the statement</a></div>
+        <p class="town-note">It shows that the amounts add up, that the player never spent what they didn't have, and that nothing was left out between two shipments. It can't show by itself that the site counted each harvest or trade by the rules.</p>
+        {% if document %}<details class="town-more town-raw"><summary>Read the whole statement here</summary><pre tabindex="0">{{ document }}</pre></details>{% endif %}
+    </section>
+</div>
+{% endblock %}

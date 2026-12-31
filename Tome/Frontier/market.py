@@ -1,20 +1,373 @@
-"""The stalls: one for each good, where it is traded for the coin."""
-from .options import PERCENT, Option  # noqa: F401
+"""The stalls: one for each good, where it is traded for the coin.
+
+A stall holds coins and goods, and its price is the one divided by the other. A trade never lets their product fall, so a
+stall can't be emptied. Whoever puts in both, in the proportion of the stall, owns a share of all that lies in it. Every trade
+pays a fee. Most of it stays in the stall, so the shares are worth more. The rest goes to the chest and to whoever holds the region.
+
+A bonus from the chest lies at 'bonus:GOOD' and is paid out over a week, so that nobody gets it for a share of one minute.
+"""
+from decimal import Decimal
+from fractions import Fraction
+from math import ceil, isqrt
+
+from . import clock
+from .models import COIN, GOODS, Account, Stall, StallShare
+from .options import COIN as COIN_AMOUNT, PERCENT, Option
+from .turn import SATS, TownError, plain, read_sats
+
+SCALE = 10**18
+# One of so many parts of a fee leaves the stall.
+LEAVES = 5
+AVERAGE_OVER = clock.HOUR
+# The chart shows a day.
+POINT_EVERY, POINTS = clock.HOUR // 2, 48
+BONUS_LASTS = clock.WEEK
 
 OPTIONS = (
+    Option('stall_seed', 'Market', 'Part of the chest that goes into the three stalls at the start', PERCENT, 10, 1, 50,
+           help='Shared evenly, with goods of the same value from the wild. The town keeps these shares for good, so there is always something to trade with.'),
+    *(Option(f'price_{good}', 'Market', f'First price of one {good}, in coins', COIN_AMOUNT, Decimal(price), Decimal('0.00000001'),
+             help='From then on trades decide the price.')
+      for good, price in (('berry', '0.02'), ('timber', '0.05'), ('crystal', '0.25'))),
+    Option('stall_fee', 'Market', 'Fee of a trade', PERCENT, Decimal(1), 0, 10, places=2,
+           help='Four fifths stay in the stall for those who stock it. A tenth goes to the chest, and a tenth to the guild that holds the region.'),
 )
 
-ACTIONS = {}
+
+# ---------- Counting. MarketMath in the game counts the same, see tests/samples/market_cases.json ----------
+def up(number, by):
+    return -(-number // by)
 
 
-def state(turn):
-    return {}
+def work_out(coins, goods, side, amount, fee_parts):
+    """What a trade does to a stall. amount: coins for 'buy', goods for 'sell'. fee_parts: of 10000. Rounded in favour of the stall."""
+    if side == 'buy':
+        fee = up(amount * fee_parts, 10_000)
+        get = goods * (amount - fee) // (coins + amount - fee)
+        leaves = fee // LEAVES
+        after = coins + amount - leaves, goods - get
+    else:
+        gross = coins * amount // (goods + amount)
+        fee = up(gross * fee_parts, 10_000)
+        get = gross - fee
+        leaves = fee // LEAVES
+        after = coins - get - leaves, goods + amount
+    return {'get': get, 'fee': fee, 'leaves': leaves, 'after': after}
+
+
+def moves(before, after):
+    """How far a trade moves the price, in hundredths of a percent."""
+    return ceil(abs(Fraction(after[0] * before[1], after[1] * before[0]) - 1) * 10_000)
+
+
+def fee_parts(turn):
+    return int(turn.rules['stall_fee'] * 100)
+
+
+# ---------- What a stall holds and what it costs ----------
+def _unit(good):
+    return f'~stall:{good}'
+
+
+def _holds(land, good):
+    """(coins, goods) in a stall."""
+    found = dict(Account.objects.filter(land=land, owner=f'stall:{good}', unit__in=(COIN, good)).values_list('unit', 'sats'))
+    return found.get(COIN, 0), found.get(good, 0)
 
 
 def spot(land, good):
-    """How many coins one of a good costs right now, as a Fraction. None while the stall is empty."""
-    return None
+    """How many coins one of a good costs right now, as a Fraction. None while there is no stall."""
+    coins, goods = _holds(land, good)
+    return Fraction(coins, goods) if coins and goods else None
+
+
+def average(land, good, now=None):
+    """What one of a good cost on average during the last hour, as a Fraction. Each price counts for as long as it stood, so a
+    trade that is undone in the same second changes nothing. None while there is no stall."""
+    stall = Stall.objects.filter(land=land, good=good).first()
+    if stall is None:
+        return None
+    now = clock.now(land) if now is None else now
+    total = seconds = 0
+    until = now
+    for since, price in reversed(stall.samples):
+        lasted = until - max(since, now - AVERAGE_OVER)
+        if lasted > 0:
+            total += price * lasted
+            seconds += lasted
+            until = since
+        if since <= now - AVERAGE_OVER:
+            break
+    return Fraction(total, seconds * SCALE) if seconds else Fraction(stall.samples[-1][1], SCALE)
+
+
+def _draw_points(stall, now):
+    """Fill in the chart up to now. The last price stood all the time since then."""
+    if stall.next_point > now:
+        return
+    due = (now - stall.next_point) // POINT_EVERY + 1
+    stall.history = (stall.history + [stall.samples[-1][1]] * min(due, POINTS))[-POINTS:]
+    stall.next_point += due * POINT_EVERY
+
+
+def _sample(stall, now):
+    """Remember the price after something changed what lies in a stall."""
+    _draw_points(stall, now)
+    coins, goods = _holds(stall.land_id, stall.good)
+    # The price before this moment, if several things happen in the same second, is the one that counted until now.
+    samples = [one for one in stall.samples if one[0] < now] + [[now, coins * SCALE // goods]]
+    old = [one for one in samples if one[0] <= now - AVERAGE_OVER]
+    stall.samples = samples[max(0, len(old) - 1):]
+
+
+# ---------- Bonus ----------
+def _let_bonus_flow(stall, town, now):
+    """Count what became due of a bonus. town: shares of the town. Returns the part of the town, which goes back to the chest."""
+    if not stall.bonus_left:
+        stall.bonus_at = now
+        return 0
+    if now >= stall.bonus_ends:
+        due = stall.bonus_left
+    else:
+        due = stall.bonus_left * max(0, now - stall.bonus_at) // (stall.bonus_ends - stall.bonus_at)
+    players = stall.shares - town
+    theirs = due * players // stall.shares
+    if players:
+        stall.bonus_each += theirs * SCALE // players
+    stall.bonus_left -= due
+    stall.bonus_at = max(now, stall.bonus_at)
+    return due - theirs
+
+
+def _catch_up(turn, stall):
+    """Before shares change or a bonus is paid: whoever has shares now gets what came until now."""
+    back = _let_bonus_flow(stall, turn.balance('chest', _unit(stall.good)), turn.now)
+    turn.move(f'bonus:{stall.good}', 'chest', COIN, back)
 
 
 def reward(turn, good, sats):
-    """Give coins from the chest to everyone who stocks a stall, by their share."""
+    """Give coins from the chest to everyone who stocks a stall, by their share, over the next week. The part for the town's own
+    shares comes back to the chest. Writes its own note. Returns how much was set aside: never more than the chest has."""
+    stall = Stall.objects.filter(land=turn.land, good=good).first()
+    sats = min(sats, turn.balance('chest'))
+    if stall is None or sats <= 0:
+        return 0
+    _catch_up(turn, stall)
+    turn.move('chest', f'bonus:{good}', COIN, sats)
+    stall.bonus_left += sats
+    stall.bonus_ends = turn.now + BONUS_LASTS
+    stall.save()
+    turn.note('stall_bonus', settler=None, good=good)
+    return sats
+
+
+def _settle(share, stall, shares):
+    """Write down what a player's shares earned until now. In memory only."""
+    share.fees += shares * (stall.fees_each - share.fees_seen) // SCALE
+    share.bonus += shares * (stall.bonus_each - share.bonus_seen) // SCALE
+    share.fees_seen, share.bonus_seen = stall.fees_each, stall.bonus_each
+
+
+# ---------- What a player does ----------
+def _stall(turn, data):
+    good = data.get('good')
+    stall = Stall.objects.filter(land=turn.land, good=good).first() if good in GOODS else None
+    if stall is None:
+        raise TownError('There is no such stall in this town.')
+    return stall
+
+
+def _worked_out(turn, stall, data):
+    side = data.get('side')
+    if side not in ('buy', 'sell'):
+        raise TownError('Choose whether you want to buy or to sell.')
+    amount = read_sats(data.get('amount'))
+    before = _holds(turn.land, stall.good)
+    found = work_out(*before, side, amount, fee_parts(turn))
+    if found['get'] <= 0:
+        raise TownError('That is too little. You would get nothing for it.')
+    return side, amount, found, {
+        'get': plain(found['get']), 'fee': plain(found['fee']), 'moves': plain(moves(before, found['after']) * SATS // 100),
+        'price_after': plain(found['after'][0] * SATS // found['after'][1]),
+    }
+
+
+def quote(turn, data):
+    """What a trade would do."""
+    return _worked_out(turn, _stall(turn, data), data)[3]
+
+
+def trade(turn, data):
+    """amount: what the player gives, coins to buy and goods to sell. least: the worst result that they agreed to."""
+    stall = _stall(turn, data)
+    good, place = stall.good, f'stall:{stall.good}'
+    side, amount, found, shown = _worked_out(turn, stall, data)
+    gives, gets = (COIN, good) if side == 'buy' else (good, COIN)
+    if found['get'] < read_sats(data.get('least'), 'The least that you want to get'):
+        raise TownError(f'The price just changed. You would get {plain(found["get"])} {turn.land.wares[gets].name} now. Look at it again.')
+    turn.move(turn.me, place, gives, amount)
+    turn.move(place, turn.me, gets, found['get'])
+    if side == 'sell':
+        turn.earn(turn.settler, found['get'])
+    to_chest = found['leaves'] // 2
+    turn.move(place, 'chest', COIN, to_chest)
+    turn.move(place, f'dues:{good}', COIN, found['leaves'] - to_chest)
+    stall.fees_each += (found['fee'] - found['leaves']) * SCALE // stall.shares
+    _sample(stall, turn.now)
+    stall.save()
+    turn.note('trade', good=good, side=side, gave=plain(amount), got=shown['get'], fee=shown['fee'])
+    return shown
+
+
+def stock(turn, data):
+    """Put coins and goods into a stall. most_goods: the most goods that the player agreed to add to the coins."""
+    stall = _stall(turn, data)
+    good, place = stall.good, f'stall:{stall.good}'
+    coins, most = read_sats(data.get('coins')), read_sats(data.get('most_goods'), 'The most that you want to add')
+    all_coins, all_goods = _holds(turn.land, good)
+    goods, new = up(coins * all_goods, all_coins), coins * stall.shares // all_coins
+    if not new:
+        raise TownError('That is too little for a share of this stall.')
+    if goods > most:
+        raise TownError(f'The price just changed. It takes {plain(goods)} {turn.land.wares[good].name} now. Look at it again.')
+    _catch_up(turn, stall)
+    share, _is_new = StallShare.objects.get_or_create(stall=stall, settler=turn.settler)
+    _settle(share, stall, turn.balance(turn.me, _unit(good)))
+    turn.move(turn.me, place, COIN, coins)
+    turn.move(turn.me, place, good, goods)
+    turn.arrive(turn.me, _unit(good), new)
+    share.coins_in += coins
+    share.goods_in += goods
+    share.save()
+    stall.shares += new
+    _sample(stall, turn.now)
+    stall.save()
+    turn.note('stock', good=good)
+    return {'coins': plain(coins), 'goods': plain(goods)}
+
+
+def unstock(turn, data):
+    """Take out a part of one's share, in whole percent, as coins and goods."""
+    stall = _stall(turn, data)
+    good, place = stall.good, f'stall:{stall.good}'
+    part = data.get('part')
+    if type(part) not in (int, float) or part not in range(1, 101):
+        raise TownError('Choose how much to take out, from 1 to 100 percent.')
+    part = int(part)
+    shares = turn.balance(turn.me, _unit(good))
+    if not shares:
+        raise TownError('You have no share of this stall.')
+    out = shares * part // 100
+    all_coins, all_goods = _holds(turn.land, good)
+    coins, goods = all_coins * out // stall.shares, all_goods * out // stall.shares
+    if not coins and not goods:
+        raise TownError('That is too little to take out.')
+    _catch_up(turn, stall)
+    share = StallShare.objects.get(stall=stall, settler=turn.settler)
+    _settle(share, stall, shares)
+    turn.depart(turn.me, _unit(good), out)
+    turn.move(place, turn.me, COIN, coins)
+    turn.move(place, turn.me, good, goods)
+    # What was put in and earned is told for the part that stays.
+    for name in ('coins_in', 'goods_in', 'fees'):
+        setattr(share, name, getattr(share, name) * (shares - out) // shares)
+    share.save()
+    stall.shares -= out
+    _sample(stall, turn.now)
+    stall.save()
+    turn.note('unstock', good=good)
+    return {'coins': plain(coins), 'goods': plain(goods)}
+
+
+def collect_stall(turn, data):
+    """Take the bonus that one's share got."""
+    stall = _stall(turn, data)
+    share = StallShare.objects.filter(stall=stall, settler=turn.settler).first()
+    if share is not None:
+        _catch_up(turn, stall)
+        _settle(share, stall, turn.balance(turn.me, _unit(stall.good)))
+    if share is None or not share.bonus:
+        raise TownError('There is no bonus for you to collect yet.')
+    paid, share.bonus = share.bonus, 0
+    turn.move(f'bonus:{stall.good}', turn.me, COIN, paid)
+    turn.earn(turn.settler, paid)
+    share.save()
+    stall.save()
+    turn.note('collect_stall', good=stall.good)
+    return {'coins': plain(paid)}
+
+
+ACTIONS = {'quote': quote, 'trade': trade, 'stock': stock, 'unstock': unstock, 'collect_stall': collect_stall}
+
+
+# ---------- What happens by itself ----------
+def begin(turn):
+    """The town stocks each stall. If the wild has too little for the first price, fewer coins go in, never at another price."""
+    each = turn.balance('chest') * turn.rules['stall_seed'] // 100 // len(GOODS)
+    for good in GOODS:
+        if Stall.objects.filter(land=turn.land, good=good).exists():
+            continue
+        price = Fraction(turn.rules[f'price_{good}'])
+        goods = min(int(each / price), turn.balance('wild', good) // 2)
+        coins = min(each, int(goods * price))
+        if not coins or not goods:
+            continue
+        turn.move('chest', f'stall:{good}', COIN, coins)
+        turn.move('wild', f'stall:{good}', good, goods)
+        shares = isqrt(coins * goods)
+        turn.arrive('chest', _unit(good), shares)
+        stall = Stall(land=turn.land, good=good, shares=shares, bonus_at=turn.now, next_point=turn.now + POINT_EVERY)
+        stall.samples = [[turn.now, coins * SCALE // goods]]
+        stall.history = [stall.samples[0][1]]
+        stall.save()
+        turn.note('stall_opened', good=good)
+
+
+def tick(turn):
+    """Only the chart goes on by itself. A bonus is counted when somebody's shares change."""
+    for stall in Stall.objects.filter(land=turn.land, next_point__lte=turn.now):
+        _draw_points(stall, turn.now)
+        stall.save(update_fields=['history', 'next_point'])
+
+
+def state(turn):
+    return {
+        'fee': f'{turn.rules["stall_fee"]:f}', 'fee_parts': fee_parts(turn),
+        'stalls': {stall.good: _show(turn, stall) for stall in Stall.objects.filter(land=turn.land)},
+    }
+
+
+def _show(turn, stall):
+    # In memory only: nothing is saved by looking.
+    _let_bonus_flow(stall, turn.balance('chest', _unit(stall.good)), turn.now)
+    coins, goods = _holds(turn.land, stall.good)
+    price = Fraction(coins, goods)
+    change = round((price * SCALE / stall.history[0] - 1) * 1000) if stall.history[0] else 0
+    return {
+        'price': plain(coins * SATS // goods), 'coins': plain(coins), 'goods': plain(goods),
+        # In percent, against the oldest point of the chart.
+        'change': f'{change / 10:.1f}',
+        'history': [plain(one * SATS // SCALE) for one in stall.history],
+        'bonus_left': plain(stall.bonus_left),
+        'mine': _show_share(turn, stall, coins, goods) if turn.settler else None,
+    }
+
+
+def _show_share(turn, stall, coins, goods):
+    share = StallShare.objects.filter(stall=stall, settler=turn.settler).first()
+    if share is None:
+        return None
+    shares = turn.balance(turn.me, _unit(stall.good))
+    _settle(share, stall, shares)
+    if not shares and not share.bonus:
+        return None
+    my_coins, my_goods = coins * shares // stall.shares, goods * shares // stall.shares
+    return {
+        'percent': f'{shares * 10_000 // stall.shares / 100:.2f}',
+        'coins_in': plain(share.coins_in), 'goods_in': plain(share.goods_in),
+        'coins': plain(my_coins), 'goods': plain(my_goods),
+        # In coins at the price of now: the share, and what was put in if it had just been kept.
+        'worth': plain(my_coins + my_goods * coins // goods),
+        'kept': plain(share.coins_in + share.goods_in * coins // goods),
+        'fees': plain(share.fees), 'bonus': plain(share.bonus),
+    }

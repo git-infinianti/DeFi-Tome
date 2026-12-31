@@ -2,7 +2,7 @@ extends Node
 ## Autoload "Sfx": plays short sounds and remembers whether sound is on.
 
 const NAMES: Array[String] = [
-	"tap", "tick", "chip", "win", "big", "refuse", "light", "turn",
+	"tap", "tick", "chip", "win", "big", "refuse", "light", "turn", "collect", "coin", "build", "storm", "horn", "warn",
 ]
 const VOICES := 6
 

@@ -82,6 +82,8 @@ def act(land, user, name, data):
         if not key or key != turn.settler.last_key:
             result = do(turn, data) or {}
             turn.finish()
+            if turn.repaid.get(settler.pk):
+                result['to_loans'] = plain(turn.repaid[settler.pk])
             Settler.objects.filter(pk=settler.pk).update(last_key=key, last_result=result, seen_at=timezone.now())
         else:
             # The same thing sent again, because its answer got lost.

@@ -1,0 +1,83 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags frontier_tags %}
+{% block title %}Manage {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town">
+    <a href="{% url 'frontier_manage' %}" class="back-link">← All towns</a>
+    <div class="page-head">
+        <div>
+            <h1>{{ land.title }}</h1>
+            <p class="lead">{% if land.status == 'open' %}Open. Quibs work, and people trade.{% elif land.status == 'paused' %}Paused. Time stands still, and players can still move everything to their wallets.{% elif left %}Not finished yet. Some of what it needs was not sent.{% else %}Being set up. It opens after the next block or two, in a few minutes.{% endif %}</p>
+        </div>
+        {% if is_ready %}<div class="page-actions">
+            <form method="post" action="{% url 'frontier_pause' land.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if land.status == 'open' %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if land.status == 'open' %}Pause the town{% else %}Open it again{% endif %}</button></form>
+            <a class="btn" href="{% url 'frontier' land.pk %}">Go to town</a>
+        </div>{% endif %}
+    </div>
+
+    {% if not is_ready %}
+    <section class="town-card is-sea">
+        <h2>What it needs</h2>
+        <ul class="town-list">{% for ware, amount, action in wares %}
+            <li><div><strong>{{ amount|amount }} {{ ware.name }}</strong><small>{{ ware.asset }}</small></div>
+            <span>{% if not action %}<span class="is-failed">Not sent yet</span>{% elif action.status == 'confirmed' %}<span class="is-right">Done</span>{% else %}<a href="{% url 'transaction_detail' action.txid %}?network={{ land.network_mode }}">{% if action.status == 'sending' %}No answer from the network yet{% else %}Waiting for the next block{% endif %}</a>{% endif %}</span></li>
+        {% endfor %}</ul>
+        {% if left %}
+        {% if price %}<p>What is missing costs about <strong>{{ price.total|amount }} {% evr %}</strong>. You have {{ price.wallet|amount }} in your wallet. Nothing is paid twice.</p>{% endif %}
+        <div class="town-actions">
+            <form method="post" action="{% url 'frontier_go_on' land.pk %}">{% csrf_token %}<button type="submit">Go on opening the town</button></form>
+            {% if can_give_up %}<form method="post" action="{% url 'frontier_give_up' land.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Give this town up</button></form>{% endif %}
+        </div>
+        <p class="town-note">Whoever presses the button pays, and coins that were to come from a wallet come from theirs.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <div class="town-columns">
+        <section class="town-card is-lamp">
+            <h2>At a glance</h2>
+            <dl class="quib-facts">
+                <div><dt>In the chest</dt><dd>{{ chest|roughly }} {{ coin }}</dd></div>
+                <div><dt>Players</dt><dd>{{ players|amount }}</dd></div>
+                <div><dt>Quibs in town</dt><dd>{{ quibs|amount }}</dd></div>
+                <div><dt>On the way in or out</dt><dd>{{ waiting|amount }}</dd></div>
+            </dl>
+            {% if is_ready %}<div class="town-actions"><a class="btn" href="{% url 'frontier_how' land.pk %}">See where everything is</a></div>{% endif %}
+        </section>
+
+        <section class="town-card is-sea">
+            <h2>Does it add up?</h2>
+            {% if not is_ready %}<p>There is something to check once the town is open.</p>
+            {% elif is_down %}<p class="town-note is-warning" role="alert">The network can't be reached, so this can't be checked right now. People can still play.</p>
+            {% else %}
+            {% if money.state == 'right' %}<p><strong class="is-right">Yes.</strong> Everything that is counted in the town is there.</p>
+            {% elif money.state == 'waiting' %}<p class="town-note is-warning">Not yet, because something is still on its way. Look again after the next block, in about a minute.</p>
+            {% elif money.state == 'more' %}<p>Yes, and there is more than was counted. Someone may have sent something to the address by hand. Nobody is missing anything.</p>
+            {% else %}<p class="town-note is-problem" role="alert"><strong>No, something is missing.</strong> The address holds less than what is counted in the town, and nothing is on its way. Pause the town and find out why before you go on.</p>{% endif %}
+            <div class="town-table"><table>
+                <thead><tr><th scope="col">What</th><th scope="col" class="is-number">Counted</th><th scope="col" class="is-number">Is there</th></tr></thead>
+                <tbody>{% for one in money.rows %}<tr{% if one.gap < 0 and money.state == 'missing' %} class="is-missing"{% endif %}><th scope="row">{{ one.ware.name }}</th><td class="is-number">{{ one.should|amount }}</td><td class="is-number">{{ one.pot|amount }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            {% endif %}
+            <p class="town-note town-hash">Address: {{ land.pot.address }}</p>
+        </section>
+    </div>
+
+    {% if is_ready %}
+    <section class="town-card">
+        <h2>Give something to the town</h2>
+        <p>Coins go to the chest, and goods to the wild, where quibs can find them. They come from your wallet, and you pay a small network fee. <strong>You can't take them out again.</strong></p>
+        <form method="post" action="{% url 'frontier_supply' land.pk %}" class="town-supply">
+            {% csrf_token %}
+            <div><label for="supply-unit">What</label><select id="supply-unit" name="unit">{% for unit, ware in land.wares.items %}<option value="{{ unit }}">{{ ware.name }}</option>{% endfor %}</select></div>
+            <div><label for="supply-amount">How many</label><input id="supply-amount" name="amount" inputmode="decimal" autocomplete="off" required></div>
+            <button type="submit">Give it</button>
+        </form>
+        {% if given %}<h3>Given before</h3><ul class="town-list">{% for one, amount, name in given %}<li><div><strong>{{ amount|amount }} {{ name }}</strong><small>{{ one.created_at|date:"M j, H:i" }} UTC</small></div><span>{% if one.action.status == 'failed' %}<span class="is-failed">Did not go through</span>{% else %}<a href="{% url 'transaction_detail' one.action.txid %}?network={{ land.network_mode }}">On the network</a>{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+    </section>
+    {% endif %}
+
+    <section class="town-card"><h2>Rules</h2><p>Fixed since the town was opened.</p>{% include "frontier/_rules.html" %}</section>
+</div>
+{% endblock %}

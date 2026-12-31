@@ -1,0 +1,8 @@
+{% load quibloom_tags %}
+{# The name of a new asset, behind the main asset that it belongs to. #}
+<div class="quib-field{% if field.errors %} has-error{% endif %}">
+    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    <div class="town-with-root"><span>{{ root }}</span>{{ field|widget_error }}</div>
+    {% if field.errors %}<p class="quib-error" id="{{ field.id_for_label }}_error">{{ field.errors.0 }}</p>{% endif %}
+    <small id="{{ field.id_for_label }}_help">{{ field.help_text }}</small>
+</div>

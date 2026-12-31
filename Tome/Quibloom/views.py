@@ -678,6 +678,8 @@ def quib_page(request, quib_id):
     shown = _shown(quib)
     context = {
         **shown, 'garden': quib.garden,
+        # A town of Quib Frontier where it works now.
+        'stay': quib.frontier_stays.exclude(status='gone').select_related('land').first(),
         'is_mine': request.user.is_authenticated and quib.keeper.user_id == request.user.pk,
         'history': quib.moves.exclude(action__status=ChainAction.STATUS_FAILED).select_related('action', 'keeper__garden'),
         'burn': quib.moves.filter(

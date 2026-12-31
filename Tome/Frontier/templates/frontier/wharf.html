@@ -1,0 +1,115 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Wharf of {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}"><script src="{% static 'js/frontier-wharf.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="container town" data-wharf="{% if waiting or travelling %}waiting{% endif %}">
+    <div class="page-head">
+        <div>
+            <a class="back-link" href="{% url 'frontier' land.pk %}">← {{ land.title }}</a>
+            <h1>Wharf</h1>
+            <p class="lead">Here you move coins, goods and quibs between your wallet and the town. In your wallet they are yours alone. In town you can use them.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'frontier_how' land.pk %}">How this town works</a>{% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}">Manage</a>{% endif %}</div>
+    </div>
+
+    {% if problem %}<p class="town-note is-warning" role="alert">{{ problem }} What you have in town is safe. Your wallet and the network fees can't be shown right now.</p>{% endif %}
+    {% if not is_open %}<p class="town-note is-warning">This town is paused, so nothing can move in right now. You can still move everything out.</p>{% endif %}
+    {% if fees and fees.wallet_evr < fees.take %}<p class="town-note is-warning">Each move costs a small network fee in {% evr %}, about {{ fees.take|amount }}, and you have {{ fees.wallet_evr|amount }} in your wallet. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
+
+    {% if waiting or travelling %}
+    <section class="town-card is-sea" aria-labelledby="waiting-title">
+        <h2 id="waiting-title">On the way</h2>
+        <ul class="town-list">
+            {% for one in waiting %}{% include "frontier/_payment.html" %}{% endfor %}
+            {% for one in travelling %}<li><div><strong>{{ one.name }}</strong><small>{% if one.passage.kind == 'in' %}Moving into town{% else %}Moving to your wallet{% endif %}</small></div><a href="{% url 'transaction_detail' one.passage.action.txid %}?network={{ one.passage.action.network_mode }}">On the network</a></li>{% endfor %}
+        </ul>
+        <p class="town-note">The network adds a block about once a minute. This page looks again by itself.</p>
+    </section>
+    {% endif %}
+
+    {% if is_leaving %}<p class="town-note">Your last shipment to the wallet is still on its way. You can send the next one when it is through.</p>{% endif %}
+    <div class="town-wares">
+        {% for one in wares %}
+        <section class="town-card{% if one.unit == 'coin' %} is-lamp{% endif %}" aria-labelledby="ware-{{ one.unit }}">
+            <div class="town-ware-head">
+                <img class="town-icon" src="{% static 'images/frontier/' %}{{ one.unit }}.png" alt="" width="48" height="48">
+                <div><h2 id="ware-{{ one.unit }}">{{ one.ware.name }}</h2><small><a href="{% url 'explorer_asset_detail' one.ware.asset %}?network={{ land.network_mode }}">{{ one.ware.asset }}</a></small></div>
+            </div>
+            <div class="town-sides">
+                <div class="town-side">
+                    <p><span>In your wallet</span><strong>{% if one.wallet is None %}Not known now{% else %}{{ one.wallet|amount }}{% endif %}</strong></p>
+                    {% if one.wallet is None or one.wallet %}
+                    <form method="post" action="{% url 'frontier_bring' land.pk %}" data-most="{{ one.most_in|default_if_none:'' }}" data-short="That is more than your wallet has.">
+                        {% csrf_token %}<input type="hidden" name="unit" value="{{ one.unit }}">
+                        <label for="in-{{ one.unit }}">How many {% if one.most_in %}<button type="button" class="town-all" data-all aria-label="All {{ one.ware.name }} in your wallet">All</button>{% endif %}</label>
+                        <input type="number" inputmode="decimal" id="in-{{ one.unit }}" name="amount" min="{{ one.step }}" step="{{ one.step }}" required{% if not is_open %} disabled{% endif %}>
+                        <button type="submit" class="btn-primary"{% if not is_open %} disabled{% endif %}>Into town</button>
+                        <p class="town-short" data-note role="status"></p>
+                    </form>
+                    {% endif %}
+                </div>
+                <div class="town-side">
+                    <p><span>In town</span><strong>{{ one.town|amount }}</strong></p>
+                    {% if one.out != '0' %}
+                    <form method="post" action="{% url 'frontier_take' land.pk %}" data-most="{{ one.out }}" data-short="That is more than can leave now.">
+                        {% csrf_token %}<input type="hidden" name="unit" value="{{ one.unit }}">
+                        <label for="out-{{ one.unit }}">How many <button type="button" class="town-all" data-all aria-label="All {{ one.ware.name }} in town">All</button></label>
+                        <input type="number" inputmode="decimal" id="out-{{ one.unit }}" name="amount" min="{{ one.step }}" step="{{ one.step }}" required{% if is_leaving %} disabled{% endif %}>
+                        <button type="submit" class="btn-secondary"{% if is_leaving %} disabled{% endif %}>To my wallet</button>
+                        <p class="town-short" data-note role="status"></p>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </section>
+        {% endfor %}
+    </div>
+    <p class="town-note">{% if fees %}You pay the network fee from your wallet: about {{ fees.bring|amount }} {% evr %} to move something in, and {{ fees.take|amount }} {% evr %} to move it out. {% endif %}“In town” is what lies free in your purse. What you saved, stocked, lent against or sent out is counted in the game. A wallet holds only so many decimal places, so a tiny rest can stay in town.</p>
+
+    <section class="town-card is-leaf" id="quibs" aria-labelledby="quibs-title">
+        <h2 id="quibs-title">Your quibs in town</h2>
+        {% if here %}
+        <ul class="town-quibs">{% for one in here %}
+            <li>
+                <img src="{% url 'frontier_picture' one.quib.pk %}" alt="" width="72" height="72">
+                <strong>{{ one.name }}</strong>
+                <small><a href="{% url 'quibloom_quib' one.quib.pk %}">{{ one.quib.asset|asset_label }}</a></small>
+                {% if one.why_not %}<p>{{ one.why_not }}</p>
+                {% else %}<form method="post" action="{% url 'frontier_leave' land.pk %}">{% csrf_token %}<input type="hidden" name="resident" value="{{ one.resident.pk }}"><button type="submit" class="btn-secondary" aria-label="Move {{ one.name }} to my wallet">To my wallet</button></form>{% endif %}
+            </li>
+        {% endfor %}</ul>
+        <p class="town-note">The {% evr %} that came along with a quib pays the network fee of its way back. What is left of it goes to you.</p>
+        {% else %}<p>None yet. A grown quib of your own works much better than the free town helper.</p>{% endif %}
+    </section>
+
+    {% if not problem %}
+    <section class="town-card is-leaf" aria-labelledby="arriving-title">
+        <h2 id="arriving-title">Quibs in your wallet</h2>
+        {% if room == 0 %}<p class="town-note is-warning">Your cabins are full. Build a bigger cabin in the town, or let another quib go first.</p>{% endif %}
+        {% if arriving %}
+        <ul class="town-quibs">{% for one in arriving %}
+            <li>
+                <img src="{% url 'frontier_picture' one.quib.pk %}" alt="" width="72" height="72">
+                <strong>{{ one.name }}</strong>
+                <small><a href="{% url 'quibloom_quib' one.quib.pk %}">{{ one.quib.asset|asset_label }}</a></small>
+                {% if one.why_not %}<p>{{ one.why_not }}</p>
+                {% else %}<form method="post" action="{% url 'frontier_settle' land.pk %}">{% csrf_token %}<input type="hidden" name="asset" value="{{ one.quib.asset }}"><button type="submit" class="btn-primary" aria-label="Move {{ one.name }} into town"{% if not is_open or room == 0 %} disabled{% endif %}>Into town</button></form>{% endif %}
+            </li>
+        {% endfor %}</ul>
+        {% else %}
+        <p>There are none. Quibs are pets from Quibloom, the other game of this arcade. Raise one until it is fully grown, move it to your wallet there, and bring it here.</p>
+        {% endif %}
+        <div class="town-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}#quibloom-games">Go to Quibloom</a></div>
+        <p class="town-note">{% if fees %}Moving a quib in costs about {{ fees.settle_total|amount }} {% evr %}. {{ fees.reserve|amount }} of it stays with the quib for its way back, and the rest is the network fee. {% endif %}While it lives here it can't play in Quibloom. It keeps its stats and does not get hungry.</p>
+    </section>
+    {% endif %}
+
+    <section class="town-card" aria-labelledby="last-title">
+        <h2 id="last-title">Last shipments</h2>
+        {% if last %}<ul class="town-list">{% for one in last %}{% include "frontier/_payment.html" %}{% endfor %}</ul>
+        {% else %}<p>Nothing yet. Each time you move something to your wallet, you get a statement of all you did in town since the last time. Anyone can check it.</p>{% endif %}
+    </section>
+    <p class="town-note">{% if land.network_mode == 'mainnet' %}This is the Evrmore main network. Coins, goods and quibs are real, and a payment can't be taken back.{% else %}This is the Evrmore test network. Nothing here has any money value.{% endif %}</p>
+</div>
+{% endblock %}

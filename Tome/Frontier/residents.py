@@ -41,7 +41,7 @@ def in_town(turn):
 def mine(turn, data, key='resident'):
     """The quib that a player means."""
     number = data.get(key)
-    found = in_town(turn).filter(pk=number).first() if type(number) is int or type(number) is float and number == int(number) else None
+    found = in_town(turn).filter(pk=number).first() if type(number) is int or type(number) is float and number.is_integer() else None
     if found is None:
         raise TownError('That quib is not in your town.')
     return found
@@ -55,8 +55,8 @@ def mine_idle(turn, data, key='resident'):
 
 
 def check_free(resident):
-    if resident.hold in (Resident.LOCKED, Resident.FOR_SALE):
-        raise TownError('This quib is locked at the lodge until your loan is paid.')
+    if resident.hold == Resident.FOR_SALE:
+        raise TownError('This quib is for sale until your loan is safe again. Pay some of it back first.')
     if resident.job:
         raise TownError(f'This quib is busy: {resident.get_job_display().lower()}.')
 

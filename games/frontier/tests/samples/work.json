@@ -1,0 +1,207 @@
+{
+ "weather": {
+  "berry": {
+   "kind": "bloom",
+   "percent": 150,
+   "left": 16400,
+   "next": "calm",
+   "next_percent": 100
+  },
+  "timber": {
+   "kind": "calm",
+   "percent": 100,
+   "left": 16400,
+   "next": "bloom",
+   "next_percent": 150
+  },
+  "crystal": {
+   "kind": "shortage",
+   "percent": 40,
+   "left": 16400,
+   "next": "calm",
+   "next_percent": 100
+  }
+ },
+ "storm": {
+  "is_on": false,
+  "starts_in": 1100,
+  "left": 2300,
+  "damage": 22.2
+ },
+ "fairness": {
+  "day": 23149,
+  "commitment": "f12c7bee4c915172dfea70b325cfbd3476a81c30a86627fbff591abe22948f01",
+  "last": {
+   "day": 23148,
+   "secret": "d7da30b780804ab7e41160f5cebdf3863633fb6d520dd3df4ef783edcdaa554b",
+   "commitment": "58304dbcf2a0ebde8277f4f26429bcb1a1c15c9b84ca9fa1b188fbe13b853c0d"
+  }
+ },
+ "gathering": {
+  "berry": 0.0,
+  "timber": 0.0,
+  "crystal": 1.724
+ },
+ "lunch": {
+  "gain": 20
+ },
+ "idle": {
+  "1": {
+   "trips": {
+    "berry": {
+     "1": {
+      "haul": "22.6562",
+      "worth": "0.47",
+      "with_lunch": "27.1875",
+      "lunch_worth": "0.56",
+      "lunch": "1.0417"
+     },
+     "4": {
+      "haul": "86.0937",
+      "worth": "1.79",
+      "with_lunch": "103.3125",
+      "lunch_worth": "2.15",
+      "lunch": "3.9584"
+     },
+     "8": {
+      "haul": "163.125",
+      "worth": "3.39",
+      "with_lunch": "195.75",
+      "lunch_worth": "4.07",
+      "lunch": "7.5001"
+     }
+    },
+    "timber": {
+     "1": {
+      "haul": "5.6388",
+      "worth": "0.29",
+      "with_lunch": "6.7666",
+      "lunch_worth": "0.35",
+      "lunch": "1.0417"
+     },
+     "4": {
+      "haul": "21.4277",
+      "worth": "1.12",
+      "with_lunch": "25.7133",
+      "lunch_worth": "1.35",
+      "lunch": "3.9584"
+     },
+     "8": {
+      "haul": "40.6",
+      "worth": "2.13",
+      "with_lunch": "48.72",
+      "lunch_worth": "2.56",
+      "lunch": "7.5001"
+     }
+    },
+    "crystal": {
+     "1": {
+      "haul": "0.4768",
+      "worth": "0.12",
+      "with_lunch": "0.5722",
+      "lunch_worth": "0.14",
+      "lunch": "1.0417"
+     },
+     "4": {
+      "haul": "1.8121",
+      "worth": "0.47",
+      "with_lunch": "2.1746",
+      "lunch_worth": "0.56",
+      "lunch": "3.9584"
+     },
+     "8": {
+      "haul": "3.4335",
+      "worth": "0.89",
+      "with_lunch": "4.1203",
+      "lunch_worth": "1.07",
+      "lunch": "7.5001"
+     }
+    }
+   },
+   "salvage": null
+  },
+  "4": {
+   "trips": {
+    "berry": {
+     "1": {
+      "haul": "71.1225",
+      "worth": "1.48",
+      "with_lunch": "85.347",
+      "lunch_worth": "1.77",
+      "lunch": "4.0876"
+     },
+     "4": {
+      "haul": "270.2655",
+      "worth": "5.63",
+      "with_lunch": "324.3186",
+      "lunch_worth": "6.75",
+      "lunch": "15.5326"
+     },
+     "8": {
+      "haul": "512.082",
+      "worth": "10.66",
+      "with_lunch": "614.4984",
+      "lunch_worth": "12.8",
+      "lunch": "29.4301"
+     }
+    },
+    "timber": {
+     "1": {
+      "haul": "27.6587",
+      "worth": "1.45",
+      "with_lunch": "33.1905",
+      "lunch_worth": "1.74",
+      "lunch": "4.0876"
+     },
+     "4": {
+      "haul": "105.1032",
+      "worth": "5.53",
+      "with_lunch": "126.1239",
+      "lunch_worth": "6.63",
+      "lunch": "15.5326"
+     },
+     "8": {
+      "haul": "199.143",
+      "worth": "10.48",
+      "with_lunch": "238.9716",
+      "lunch_worth": "12.57",
+      "lunch": "29.4301"
+     }
+    },
+    "crystal": {
+     "1": {
+      "haul": "1.8713",
+      "worth": "0.48",
+      "with_lunch": "2.2455",
+      "lunch_worth": "0.58",
+      "lunch": "4.0876"
+     },
+     "4": {
+      "haul": "7.1109",
+      "worth": "1.84",
+      "with_lunch": "8.5331",
+      "lunch_worth": "2.21",
+      "lunch": "15.5326"
+     },
+     "8": {
+      "haul": "13.4734",
+      "worth": "3.5",
+      "with_lunch": "16.1681",
+      "lunch_worth": "4.2",
+      "lunch": "29.4301"
+     }
+    }
+   },
+   "salvage": null
+  }
+ },
+ "out": {
+  "2": {
+   "good": "crystal",
+   "sats": "15.6209",
+   "is_back": false,
+   "lost": "0",
+   "so_far": "11.28176111"
+  }
+ }
+}

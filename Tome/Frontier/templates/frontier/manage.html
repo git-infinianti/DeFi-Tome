@@ -1,0 +1,34 @@
+{% extends "site/base.html" %}
+{% load static site_tags frontier_tags %}
+{% block title %}Towns{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town">
+    <div class="page-head">
+        <div>
+            <h1>Towns</h1>
+            <p class="lead">Each town of Quib Frontier has its own coin, goods and rules.</p>
+        </div>
+        <div class="page-actions"><a class="btn btn-primary" href="{% url 'frontier_create' %}">Open a town</a><a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a></div>
+    </div>
+    {% if lands %}
+    <ul class="town-lands">{% for one in lands %}
+        <li class="town-card is-lamp">
+            <h2><a href="{% url 'frontier_manage_land' one.land.pk %}">{{ one.land.title }}</a> <span class="town-state{% if one.land.status == 'open' %} is-open{% endif %}">{{ one.land.get_status_display }}</span></h2>
+            <dl class="quib-facts">
+                <div><dt>In the chest</dt><dd>{{ one.chest|roughly }} {{ one.coin }}</dd></div>
+                <div><dt>Players</dt><dd>{{ one.players|amount }}</dd></div>
+                <div><dt>Quibs in town</dt><dd>{{ one.quibs|amount }}</dd></div>
+            </dl>
+            <div class="town-actions"><a class="btn" href="{% url 'frontier_manage_land' one.land.pk %}" aria-label="Manage {{ one.land.title }}">Manage</a>{% if one.land.status != 'setting_up' %}<a class="btn" href="{% url 'frontier' one.land.pk %}" aria-label="Go to {{ one.land.title }}">Go to town</a>{% endif %}</div>
+        </li>
+    {% endfor %}</ul>
+    {% else %}
+    <section class="town-card is-lamp">
+        <h2>No town yet</h2>
+        <p>Open the first one. You choose a coin and three goods. The rules are filled in already.</p>
+        <div class="town-actions"><a class="btn btn-primary" href="{% url 'frontier_create' %}">Open a town</a></div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

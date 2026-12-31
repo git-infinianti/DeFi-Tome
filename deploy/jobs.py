@@ -32,6 +32,7 @@ CHAIN_JOBS = [
 SHARED_JOBS = [
     (['refresh_quibloom'], 5 * MINUTE),
     (['refresh_lucky'], 5 * MINUTE),
+    (['refresh_frontier'], 5 * MINUTE),
 ]
 DATABASES = [
     Path('/data/db.sqlite3'),

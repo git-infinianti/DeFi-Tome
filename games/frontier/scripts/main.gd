@@ -1,6 +1,7 @@
 extends Control
 ## The frame around every screen: what the player has on top, the places below, and which screen is shown.
 
+const ICONS := {"town": "cabin", "market": "stall_berry", "lodge": "lodge", "watch": "tower", "harbour": "harbour", "guilds": "guildhall"}
 const PLACES := {"town": "Town", "market": "Market", "lodge": "Lodge", "watch": "Tower", "harbour": "Harbour", "guilds": "Guilds"}
 
 var screen: UiScreen
@@ -8,7 +9,8 @@ var sheet: UiSheet
 var place := ""
 var _purse := UiTheme.row(10)
 var _body := UiTheme.column(0)
-var _places := UiTheme.row(4)
+var _places := UiTheme.row(2)
+var _marks: Dictionary[String, Control] = {}
 var _toast: Label
 var _wait := 0.0
 
@@ -22,7 +24,7 @@ func _ready() -> void:
 	all.add_child(_bar(_purse, SIDE_BOTTOM))
 	_body.size_flags_vertical = SIZE_EXPAND_FILL
 	all.add_child(_body)
-	all.add_child(_bar(_places, SIDE_TOP))
+	all.add_child(_bar(_places, SIDE_TOP, 3))
 	_toast = UiTheme.title("", UiTheme.BODY, UiTheme.INK, true)
 	_toast.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	_toast.offset_left = 16
@@ -38,9 +40,9 @@ func _ready() -> void:
 	_start()
 
 
-func _bar(content: Control, line_at: Side) -> PanelContainer:
+func _bar(content: Control, line_at: Side, pad := 5) -> PanelContainer:
 	var bar := UiTheme.panel(content)
-	var style := UiTheme.box(Color("15132e"), UiTheme.LINE, Color.TRANSPARENT, 5)
+	var style := UiTheme.box(Color("15132e"), UiTheme.LINE, Color.TRANSPARENT, pad)
 	style.set_corner_radius_all(0)
 	style.set_border_width_all(0)
 	style.set_border_width(line_at, 1)
@@ -96,15 +98,40 @@ func _draw_all() -> void:
 			one.add_child(amount)
 			_purse.add_child(one)
 		_purse.add_child(UiTheme.button("Wallet", "Quiet", func() -> void: Town.site.go("wharf")))
-	UiTheme.clear(_places)
-	for where: String in PLACES:
-		var button := UiTheme.button(PLACES[where], "Chosen" if where == place else "Quiet", go.bind(where))
-		button.size_flags_horizontal = SIZE_EXPAND_FILL
-		button.custom_minimum_size.x = 0
-		button.add_theme_font_size_override("font_size", 11)
-		_places.add_child(button)
+	_draw_places()
 	if screen:
 		screen.draw_state()
+
+
+## The places below stay as they are, so that no tap gets lost. Only the chosen one changes, and the dot of the lodge.
+func _draw_places() -> void:
+	if _places.get_child_count() == 0:
+		for where: String in PLACES:
+			var button := UiTheme.button(PLACES[where], "Place", go.bind(where))
+			button.name = where
+			button.icon = Art.sprite(ICONS[where])
+			button.expand_icon = true
+			button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			button.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			button.size_flags_horizontal = SIZE_EXPAND_FILL
+			button.custom_minimum_size = Vector2(0, 54)
+			var dot := Panel.new()
+			dot.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.WARN, UiTheme.INK, Color(UiTheme.WARN, 0.5), 0))
+			dot.mouse_filter = MOUSE_FILTER_IGNORE
+			dot.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
+			dot.offset_left = 9
+			dot.offset_right = 19
+			dot.offset_top = 4
+			dot.offset_bottom = 14
+			button.add_child(dot)
+			_marks[where] = dot
+			_places.add_child(button)
+	var loans: Variant = Town.state.get("lodge", {}).get("loans", [])
+	for button: Button in _places.get_children():
+		button.theme_type_variation = &"PlaceChosen" if button.name == place else &"Place"
+		_marks[str(button.name)].visible = button.name == "lodge" and loans is Array and loans.any(
+			func(loan: Dictionary) -> bool: return loan.get("status", "good") != "good")
 
 
 ## An amount that fits in the bar: 950, 12.5k or 3.2M.
@@ -131,6 +158,9 @@ func _process(delta: float) -> void:
 
 
 func tell(text: String, is_good := true) -> void:
+	if is_good and Town.to_loans != "":
+		text += " %s of it paid back your loan." % LodgeWords.about(Town.to_loans)
+	Town.to_loans = ""
 	_toast.text = text
 	var style := UiTheme.box(UiTheme.GOLD if is_good else UiTheme.WARN, UiTheme.INK, Color(UiTheme.NIGHT, 0.6), 10)
 	_toast.add_theme_stylebox_override("normal", style)

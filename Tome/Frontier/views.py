@@ -1,25 +1,78 @@
-"""The pages of Quib Frontier. The game itself is games/frontier, shown in frame()."""
-from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, render
+"""The pages of Quib Frontier around the game. The game itself is games/frontier, shown in frame(). Running a town is in manage.py."""
+import json
+from decimal import Decimal, InvalidOperation
+
+from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.db.models import Sum
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import cache_control, never_cache
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 
-from Practice.page import practice_view
-from Quibloom import art
+from Listings.dec_views import _can_manage_dec_admin
+from Practice.chain import PracticeError, to_amount
+from Practice.models import ChainAction
+from Practice.page import announce, attempt, practice_view
+from Quibloom import art, uptime
 from Quibloom.models import Quib
+from Quibloom.network import evr_name
+from User.password_check import password_required
+from User.templatetags.site_tags import amount as shown_amount
 
+from . import play, wharf
 from .api import _land
-from .residents import is_grown
+from .forms import described
+from .models import COIN, UNITS, Account, Land, Resident, Settler, Shipment
+from .residents import is_grown, name_of
+from .turn import plain, take_turn
 
+LAST_SHOWN = 8
+SHOWN_STATEMENT = 200_000
+CHECK_KEPT_SECONDS = 3600
+# What the kinds of Event are called in a statement. All others are their own name in words.
+KIND_NAMES = {
+    'shipment_in': 'Came from the wallet', 'shipment_out': 'Moved to the wallet', 'shipment_back': 'A shipment that did not go through',
+    'gather': 'Lunch for a trip', 'collect': 'Brought home by quibs', 'call_home': 'Called a quib home', 'salvage': 'Salvaged in a storm', 'build': 'Built something',
+    'trade': 'Traded at a stall', 'swap': 'Traded at a stall', 'stock': 'Stocked a stall', 'unstock': 'Took goods from a stall', 'collect_stall': 'Bonus of a stall',
+    'save': 'Saved in the Granary', 'take_savings': 'Took out savings', 'borrow': 'Borrowed', 'repay': 'Paid back a loan',
+    'add_security': 'Gave more security', 'take_security': 'Took security back', 'pay_off': 'Paid a part of a loan', 'buy_quib': 'Bought or sold a quib',
+    'collect_wages': 'Wages of guards', 'scout': 'Put behind a price report', 'scouted': 'Price reports', 'scout_back': 'Price reports',
+    'voyage_open': 'Put into a ship', 'voyage_join': 'Put into a ship', 'voyage_leave': 'Left a ship', 'voyage_home': 'A ship came home',
+    'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
+    'banner_back': 'A banner came back', 'council': 'Shared out by the council', 'guild_collect': 'Fees of a region',
+}
+# Owners of an Account, by what stands before the colon: what players read about each. In the order of the page.
+PLACES = (
+    ('settler', 'With players', 'In their purses. It is theirs, and they can move it to a wallet at any time.'),
+    ('chest', 'The town chest', 'Pays wages, prizes and bonuses, always as a small part of what is in it. Fees and lost coins fill it up again.'),
+    ('wild', 'Out in the wild', 'Goods that nobody has found yet. Quibs gather from here, and what players use up comes back here.'),
+    ('trip', 'On the way home', 'What quibs are bringing home right now.'),
+    ('stall', 'In the market stalls', 'What people trade with. It belongs to those who stocked the stalls, and a part of it to the town.'),
+    ('granary', 'In the Granary', 'Savings that nobody has borrowed at the moment.'),
+    ('wages', 'Wages', 'Earned by guards and not collected yet.'),
+    ('bonus', 'Bonuses for the stalls', 'Paid out over the next days to those who stock them.'),
+    ('pledge', 'Security for loans', 'Goods of borrowers. They come back when the loan is paid.'),
+    ('bond', 'Behind price reports', 'Scouts put them down, and lose half when their report is far off.'),
+    ('voyage', 'On expeditions', 'Put in by the crew of a ship.'),
+    ('wrecks', 'In the wrecks', 'Lost by ships that failed. Later ships can find it.'),
+    ('guild', 'With guilds', 'Their treasuries.'),
+    ('banner', 'Under banners', 'Locked for the regions, and returned after the round.'),
+    ('dues', 'Fees of the regions', 'Waiting for the guilds that hold them.'),
+)
+
+
+# ---------- The game ----------
 
 @require_GET
 @never_cache
 @practice_view
 def page(request, land_id):
-    return render(request, 'frontier/play.html', {'land': _land(land_id)})
+    land = _land(land_id)
+    return render(request, 'frontier/play.html', {'land': land, 'can_manage': _can_manage_dec_admin(request.user)})
 
 
 @require_GET
@@ -30,7 +83,10 @@ def frame(request, land_id):
     land = _land(land_id)
     urls = {name: reverse(f'frontier_{name}', args=[land.pk]) for name in ('state', 'act')}
     # Other pages of the site that the game can open. site.go('wharf').
-    pages = {'wharf': reverse('frontier', args=[land.pk]), 'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}'}
+    pages = {
+        'wharf': reverse('frontier_wharf', args=[land.pk]), 'how': reverse('frontier_how', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
+        'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}',
+    }
     return render(request, 'frontier/frame.html', {'land': land, 'site': {'urls': urls, 'pages': pages}})
 
 
@@ -41,3 +97,232 @@ def picture(request, quib_id):
     quib = get_object_or_404(Quib.objects.exclude(status__in=Quib.UNPAID_STATUSES), pk=quib_id)
     form = quib.pet.get('form') if is_grown(quib) else quib.traits['kind']
     return HttpResponse(art.picture(quib.traits, form, scale=1, scene=False), content_type='image/png')
+
+
+# ---------- The wharf ----------
+
+def _catch_up(land, user=None):
+    """Count what arrived, and let quibs come home whose work is done. Without a node too."""
+    wharf.settle(land, user)
+    if land.status == Land.STATUS_OPEN:
+        uptime.ensure()
+        with take_turn(land) as turn:
+            play.tick(turn)
+
+
+def _purse(land, settler):
+    if settler is None:
+        return {}
+    return dict(Account.objects.filter(land=land, owner=settler.owner, unit__in=UNITS).values_list('unit', 'sats'))
+
+
+def _wares(land, settler, fees):
+    purse = _purse(land, settler)
+    return [{
+        'unit': unit, 'ware': ware, 'town': to_amount(purse.get(unit, 0)), 'out': plain(wharf.most_out(purse.get(unit, 0), ware.units)),
+        'wallet': None if fees is None else fees['wallet'][unit], 'most_in': None if fees is None else f'{fees["wallet"][unit].normalize():f}',
+        'step': f'{Decimal(1).scaleb(-ware.units):f}',
+    } for unit, ware in land.wares.items()]
+
+
+def _payment(shipment, land):
+    return {
+        'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.wares[shipment.unit].name,
+        'failed': shipment.action.status == ChainAction.STATUS_FAILED, 'is_out': shipment.kind == Shipment.OUT,
+    }
+
+
+def _travel(passage):
+    return {'passage': passage, 'name': name_of(passage.resident), 'quib': passage.resident.quib, 'failed': passage.action.status == ChainAction.STATUS_FAILED}
+
+
+@login_required
+@require_GET
+@never_cache
+@practice_view
+def wharf_page(request, land_id):
+    """Between a wallet and the town. Also while the town is paused: what somebody has here, they can always take out."""
+    land = _land(land_id)
+    _catch_up(land, request.user)
+    settler = Settler.objects.filter(land=land, user=request.user).first()
+    fees, arriving, problem = None, [], ''
+    try:
+        fees = wharf.fees(land, request.user)
+        arriving = wharf.wallet_quibs(land, request.user)
+    except PracticeError as exc:
+        problem = str(exc)
+    shipments, passages = wharf.on_the_way(land, settler) if settler else ((), ())
+    here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).select_related('quib') if settler else ()
+    done = [one for one in settler.shipments.select_related('action')[:LAST_SHOWN * 2] if one not in shipments][:LAST_SHOWN] if settler else ()
+    return render(request, 'frontier/wharf.html', {
+        'land': land, 'is_open': land.status == Land.STATUS_OPEN, 'fees': fees, 'problem': problem, 'wares': _wares(land, settler, fees),
+        'arriving': [{'quib': quib, 'name': art.title(quib.traits), 'why_not': why} for quib, why in arriving],
+        'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': wharf.why_not_out(one)} for one in here],
+        'room': wharf.room_left(settler) if settler else None,
+        'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
+        'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
+        'can_manage': _can_manage_dec_admin(request.user),
+    })
+
+
+def _about(request):
+    """The town and the thing that a form talks about, for the password prompt. Nothing here is checked yet."""
+    land = _land(request.resolver_match.kwargs['land_id'])
+    ware = land.wares.get(request.POST.get('unit'))
+    typed = request.POST.get('amount', '').strip()[:30]
+    try:
+        typed = shown_amount(Decimal(typed)) if typed else 'All'
+    except (InvalidOperation, ValueError):
+        pass
+    if ware is None:
+        return land, 'Nothing'
+    return land, f'{typed} {ware.name}' + (f' ({ware.asset})' if ware.name != ware.asset else '')
+
+
+def _bringing(request):
+    land, what = _about(request)
+    return f'{what} from your wallet into {land.title}, plus a small network fee in {evr_name(land.network_mode)}.'
+
+
+def _taking(request):
+    land, what = _about(request)
+    return f'{what} from {land.title} to your wallet. You pay a small network fee in {evr_name(land.network_mode)}.'
+
+
+def _settling(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    evr = evr_name(land.network_mode)
+    asset = request.POST.get('asset', '')[:40]
+    return f'{asset} from your wallet into {land.title}. {wharf.QUIB_RESERVE} {evr} goes along for its way back, plus a small network fee.'
+
+
+def _leaving(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    return f'Your quib leaves {land.title} for your wallet. The {evr_name(land.network_mode)} that came with it pays the fee, and you get the rest.'
+
+
+def _go(request, land, function, *args, say):
+    done = attempt(request, function, land, request.user, *args)
+    if done:
+        announce(request, done.action, say(done))
+    return redirect('frontier_wharf', land.pk)
+
+
+@login_required
+@require_POST
+@password_required('move this into town', recent_ok=True, summarize=_bringing)
+def bring(request, land_id):
+    land = _land(land_id)
+    return _go(request, land, wharf.bring, request.POST.get('unit'), request.POST.get('amount'), say=lambda one: (
+        f'{shown_amount(to_amount(one.sats))} {land.wares[one.unit].name} is on its way into town.'
+    ))
+
+
+@login_required
+@require_POST
+@password_required('move this to your wallet', recent_ok=True, summarize=_taking)
+def take(request, land_id):
+    land = _land(land_id)
+    return _go(request, land, wharf.take, request.POST.get('unit'), request.POST.get('amount'), say=lambda one: (
+        f'{shown_amount(to_amount(one.sats))} {land.wares[one.unit].name} is on its way to your wallet.'
+    ))
+
+
+@login_required
+@require_POST
+@password_required('move this quib into town', recent_ok=True, summarize=_settling)
+def settle(request, land_id):
+    land = _land(land_id)
+    return _go(request, land, wharf.settle_quib, request.POST.get('asset'), say=lambda one: f'{name_of(one.resident)} is on its way into town.')
+
+
+@login_required
+@require_POST
+@password_required('move this quib to your wallet', recent_ok=True, summarize=_leaving)
+def leave(request, land_id):
+    land = _land(land_id)
+    # It may have come home since the page was opened.
+    _catch_up(land)
+    return _go(request, land, wharf.leave_town, request.POST.get('resident'), say=lambda one: f'{name_of(one.resident)} is on its way to your wallet.')
+
+
+# ---------- For anybody ----------
+
+def _where_it_is(land):
+    """[(name, explanation, [(ware, amount)])] of all that the town holds."""
+    found = {}
+    for owner, unit, sats in Account.objects.filter(land=land, unit__in=UNITS, sats__gt=0).values_list('owner', 'unit', 'sats').iterator():
+        place = found.setdefault(owner.partition(':')[0], dict.fromkeys(UNITS, 0))
+        place[unit] += sats
+    names = {key: (name, text) for key, name, text in PLACES}
+    order = [*names, *(key for key in found if key not in names)]
+    return [
+        (*names.get(key, (key.capitalize(), '')), [(land.wares[unit], to_amount(sats)) for unit, sats in found[key].items() if sats])
+        for key in order if key in found
+    ]
+
+
+@require_GET
+@practice_view
+def how(request, land_id):
+    """How a town works, and what somebody can lose in it. Open to everybody."""
+    land = _land(land_id)
+    return render(request, 'frontier/how.html', {
+        'land': land, 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules),
+        'made': [(ware, to_amount(ware.amount_sats)) for ware in land.wares.values()], 'players': land.settlers.count(),
+        'quibs': land.residents.filter(status=Resident.HERE, quib__isnull=False).count(),
+        'given': [
+            (land.wares[unit], to_amount(sats)) for unit, sats in land.shipments.filter(kind=Shipment.SUPPLY).exclude(settled_at=None)
+            .order_by().values_list('unit').annotate(Sum('sats'))
+        ],
+    })
+
+
+def _unit_name(unit, names):
+    """What to call something in a statement. Shares only exist in the town."""
+    if unit == '~granary':
+        return 'Granary shares'
+    if unit.startswith('~stall:'):
+        return f'Shares of the stall of {names.get(unit.partition(":")[2], "goods")}'
+    return names.get(unit, unit)
+
+
+def _kinds(document, names):
+    """What happened, added up for each kind and thing."""
+    found = {}
+    for _number, _at, kind, lines in document['events']:
+        for unit, amount, _who in lines:
+            row = found.setdefault((kind, unit), {
+                'kind': KIND_NAMES.get(kind) or kind.replace('_', ' ').capitalize(), 'name': _unit_name(unit, names), 'came': Decimal(0), 'went': Decimal(0), 'count': 0,
+            })
+            row['count'] += 1
+            amount = Decimal(amount)
+            row['came' if amount > 0 else 'went'] += abs(amount)
+    return list(found.values())
+
+
+@require_GET
+def statement(request, shipment_id):
+    """Add up a statement again and show what came out, for anyone. It names no player."""
+    shipment = get_object_or_404(Shipment.objects.select_related('action', 'land'), pk=shipment_id, kind=Shipment.OUT)
+    land, document = shipment.land, shipment.statement
+    if 'file' in request.GET:
+        return JsonResponse(document, json_dumps_params={'indent': 1, 'sort_keys': True}, headers={
+            'Content-Disposition': f'attachment; filename="town-statement-{shipment.pk}.json"',
+        })
+    # A statement never changes, and adding up thousands of lines takes a moment.
+    is_right, findings = cache.get_or_set(
+        f'frontier-statement-{shipment.pk}-{shipment.statement_cid}', lambda: wharf.check_statement(document), CHECK_KEPT_SECONDS,
+    )
+    names = {unit: ware.name for unit, ware in land.wares.items()}
+    if is_right:
+        same = document['rules_hash'] == land.rules_hash and document['network'] == land.network_mode
+        findings = [*findings, ('Rules', 'The rules are those that the town opened with.' if same else 'The rules are not those of this town.', same)]
+        is_right = same
+    text = json.dumps(document, indent=1, sort_keys=True)
+    previous = Shipment.objects.filter(settler=shipment.settler_id, kind=Shipment.OUT, statement_cid=document.get('previous') or None).first()
+    return render(request, 'frontier/statement.html', {
+        'land': land, 'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': names[shipment.unit], 'is_right': is_right,
+        'findings': [(_unit_name(label, names), *rest) for label, *rest in findings], 'kinds': _kinds(document, names) if is_right else [],
+        'previous': previous, 'document': text if len(text) <= SHOWN_STATEMENT else '',
+    })

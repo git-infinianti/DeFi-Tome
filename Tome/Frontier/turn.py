@@ -10,8 +10,10 @@ Everything is undone when something in it raises.
 Owners:
     settler:ID   a player                       wild        goods that nobody has found yet, from which harvests come
     chest        the coins of the town, from which wages and bonuses come
+    wages        coins that guards have earned and not collected yet
     trip:ID      the harvest that a Resident is bringing home
     stall:GOOD   what lies in a stall           granary     coins that were saved and are not lent out
+    bonus:GOOD   coins that the owners of a stall get over the next days
     pledge:ID    goods given as security for a Loan
     bond:ID      coins behind a price Report    voyage:ID   what was put into a Voyage
     guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
@@ -76,7 +78,8 @@ def take_turn(land, settler=None, now=None):
 class Turn:
     def __init__(self, land, settler, now):
         self.land, self.settler, self.now = land, settler, now
-        self._lines, self._noted = [], False
+        self._lines = []
+        self.earned, self.repaid = {}, {}  # Settler id -> satoshis
 
     @property
     def me(self):
@@ -112,6 +115,11 @@ class Turn:
             self._add(source, unit, -sats)
             self._lines.append((source, '', unit, sats))
 
+    def earn(self, settler, sats):
+        """Coins that a player got for something, after they moved. When the turn ends, they pay back what that player owes first."""
+        if sats:
+            self.earned[settler.pk] = self.earned.get(settler.pk, 0) + sats
+
     def note(self, kind, settler='', **data):
         """Write down what happened, with all that moved since the last note. settler: whose event it is, if not of whose turn it is."""
         event = Event.objects.create(
@@ -127,6 +135,9 @@ class Turn:
     def finish(self):
         if self._lines:
             raise AssertionError('Something moved in this turn that no note tells of.')
+        if self.earned:
+            from .lodge import pay_debts
+            pay_debts(self)
 
     def _check(self, unit, sats):
         if type(sats) is not int or sats < 0:

@@ -7,6 +7,9 @@ signal changed
 ## A sentence for the player, shown for a moment. is_good: something worked.
 signal told(text: String, is_good: bool)
 
+## How much of what the last thing earned went to loans, for whoever tells about it.
+var to_loans := ""
+
 const UNITS: Array[String] = ["coin", "berry", "timber", "crystal"]
 const GOODS: Array[String] = ["berry", "timber", "crystal"]
 const LOOK_AGAIN := 20.0
@@ -107,6 +110,7 @@ func do(what: String, data := {}) -> Dictionary:
 		_take(got)
 		var result: Dictionary = got.get("result", {})
 		result["done"] = true
+		to_loans = result.get("to_loans", "")
 		return result
 	told.emit(got.get("problem", got.get("gone", "The town can't be reached right now. Look again in a moment.")), false)
 	Sfx.play("refuse")

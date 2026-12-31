@@ -1,0 +1,471 @@
+{
+ "routes": [
+  {
+   "key": "near",
+   "name": "Near Isles",
+   "about": "A short trip in calm water, for a small crew.",
+   "hours": 6,
+   "goal": "50",
+   "crew": 100.0,
+   "sailed": 1,
+   "lost": 1,
+   "most_percent": 40,
+   "alone": true,
+   "odds": {
+    "danger": 8.0,
+    "usual": 8,
+    "most": "119.47",
+    "average": "97.59",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 50.6,
+      "coins": "102.43"
+     },
+     {
+      "name": "A good find",
+      "chance": 27.6,
+      "coins": "106.08"
+     },
+     {
+      "name": "A great find",
+      "chance": 13.8,
+      "coins": "119.47"
+     }
+    ],
+    "goods": {
+     "berry": "82.89450594",
+     "timber": "38.80351303",
+     "crystal": "8.21861087"
+    }
+   }
+  },
+  {
+   "key": "misty",
+   "name": "Misty Deep",
+   "about": "A day in thick fog. Some ships never find the way.",
+   "hours": 24,
+   "goal": "200",
+   "crew": 300.0,
+   "sailed": 1,
+   "lost": 0,
+   "most_percent": 40,
+   "alone": false,
+   "odds": {
+    "danger": 25.0,
+    "usual": 25,
+    "most": "148.08",
+    "average": "86.27",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 41.2,
+      "coins": "106.01"
+     },
+     {
+      "name": "A good find",
+      "chance": 22.5,
+      "coins": "115.02"
+     },
+     {
+      "name": "A great find",
+      "chance": 11.2,
+      "coins": "148.08"
+     }
+    ],
+    "goods": {
+     "berry": "994.7340713",
+     "timber": "465.64215639",
+     "crystal": "98.6233305"
+    }
+   }
+  },
+  {
+   "key": "reef",
+   "name": "Far Reef",
+   "about": "Three days to a reef full of wrecks. Almost half of the ships fail.",
+   "hours": 72,
+   "goal": "1000",
+   "crew": 800.0,
+   "sailed": 0,
+   "lost": 0,
+   "most_percent": 40,
+   "alone": false,
+   "odds": {
+    "danger": 45.0,
+    "usual": 45,
+    "most": "109.61",
+    "average": "56.65",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 30.2,
+      "coins": "101.2"
+     },
+     {
+      "name": "A good find",
+      "chance": 16.5,
+      "coins": "103"
+     },
+     {
+      "name": "A great find",
+      "chance": 8.2,
+      "coins": "109.61"
+     }
+    ],
+    "goods": {
+     "berry": "7957.87257045",
+     "timber": "3725.13725118",
+     "crystal": "788.98664405"
+    }
+   }
+  }
+ ],
+ "gathering": [
+  {
+   "id": 5,
+   "name": "Velvet Anchor",
+   "route": "reef",
+   "route_name": "Far Reef",
+   "hours": 72,
+   "status": "gathering",
+   "commitment": "8486208a24025cbee25ed7deeac9b6552b9438ffb5c1b8c9dd50196e67dfb27e",
+   "players": 3,
+   "coins": "650",
+   "goal": "1000",
+   "power": 268.0,
+   "need": 800.0,
+   "quibs": 2,
+   "full": 65,
+   "left": 68400,
+   "lasts": 86400,
+   "odds": {
+    "danger": 45.0,
+    "usual": 45,
+    "most": "109.61",
+    "average": "56.65",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 30.2,
+      "coins": "101.2"
+     },
+     {
+      "name": "A good find",
+      "chance": 16.5,
+      "coins": "103"
+     },
+     {
+      "name": "A great find",
+      "chance": 8.2,
+      "coins": "109.61"
+     }
+    ],
+    "goods": {
+     "berry": "7957.87257045",
+     "timber": "3725.13725118",
+     "crystal": "788.98664405"
+    }
+   },
+   "can_add": "300",
+   "takes_quibs": true,
+   "is_mine": false,
+   "me": {
+    "coins": "100",
+    "quibs": []
+   }
+  },
+  {
+   "id": 6,
+   "name": "Quiet Kettle",
+   "route": "near",
+   "route_name": "Near Isles",
+   "hours": 6,
+   "status": "gathering",
+   "commitment": "acaf3debcb9cc1f6329753aaffcad1578b586ee998e79bfac44d2488ee9bf04c",
+   "players": 1,
+   "coins": "12.5",
+   "goal": "50",
+   "power": 0.0,
+   "need": 100.0,
+   "quibs": 0,
+   "full": 25,
+   "left": 68400,
+   "lasts": 86400,
+   "odds": {
+    "danger": 8.0,
+    "usual": 8,
+    "most": "119.47",
+    "average": "97.59",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 50.6,
+      "coins": "102.43"
+     },
+     {
+      "name": "A good find",
+      "chance": 27.6,
+      "coins": "106.08"
+     },
+     {
+      "name": "A great find",
+      "chance": 13.8,
+      "coins": "119.47"
+     }
+    ],
+    "goods": {
+     "berry": "82.89450594",
+     "timber": "38.80351303",
+     "crystal": "8.21861087"
+    }
+   },
+   "can_add": "20",
+   "takes_quibs": true,
+   "is_mine": false,
+   "me": null
+  }
+ ],
+ "sailing": [
+  {
+   "id": 4,
+   "name": "Brave Turnip",
+   "route": "misty",
+   "route_name": "Misty Deep",
+   "hours": 24,
+   "status": "sailing",
+   "commitment": "a287aa6b030baf8539ac7f4e60e465c09e8f13230d6ed69349f065ee3d3779f4",
+   "players": 3,
+   "coins": "200",
+   "left": 36000,
+   "lasts": 86400,
+   "power": 438.0,
+   "quibs": 3,
+   "word": "fa6c086ab23826f68e5247daa2e27ba9ea27a9de4d0c8a2725b0c1e3fca7e776",
+   "odds": {
+    "danger": 17.13,
+    "usual": 25,
+    "most": "146.3",
+    "average": "94.86",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 45.6,
+      "coins": "105.78"
+     },
+     {
+      "name": "A good find",
+      "chance": 24.9,
+      "coins": "114.46"
+     },
+     {
+      "name": "A great find",
+      "chance": 12.4,
+      "coins": "146.3"
+     }
+    ],
+    "goods": {
+     "berry": "1453.1264249",
+     "timber": "679.99639549",
+     "crystal": "143.99679006"
+    }
+   },
+   "me": {
+    "number": 1,
+    "is_me": true,
+    "coins": "70",
+    "quibs": 1,
+    "share": 36.14,
+    "got": {}
+   }
+  },
+  {
+   "id": 3,
+   "name": "Second Breakfast",
+   "route": "reef",
+   "route_name": "Far Reef",
+   "hours": 72,
+   "status": "sailing",
+   "commitment": "565c47babff3d5fe217cd16c0889262d7af41f9bff3944ba02c0e6ace21fce17",
+   "players": 3,
+   "coins": "1000",
+   "left": 100800,
+   "lasts": 259200,
+   "power": 1070.0,
+   "quibs": 4,
+   "word": "966e5ca58592cc365310c75f44d2abaff7763a51ea7ac2e1f883ddfc8b8469b9",
+   "odds": {
+    "danger": 33.65,
+    "usual": 45,
+    "most": "128.49",
+    "average": "72.25",
+    "finds": [
+     {
+      "name": "A small find",
+      "chance": 36.5,
+      "coins": "103.56"
+     },
+     {
+      "name": "A good find",
+      "chance": 19.9,
+      "coins": "108.9"
+     },
+     {
+      "name": "A great find",
+      "chance": 10.0,
+      "coins": "128.49"
+     }
+    ],
+    "goods": {
+     "berry": "10693.56288",
+     "timber": "4992.0816711",
+     "crystal": "1055.6804059"
+    }
+   },
+   "me": null
+  }
+ ],
+ "log": [
+  {
+   "id": 2,
+   "name": "Salty Biscuit",
+   "route": "misty",
+   "route_name": "Misty Deep",
+   "hours": 24,
+   "status": "back",
+   "commitment": "0d7828be6779dad65c260a0d2b5cc1436e91f25fa6bd409c6544dcd3f3e84362",
+   "players": 3,
+   "coins": "200",
+   "ago": 158400,
+   "danger": 15.96,
+   "find": "A great find",
+   "size": 2,
+   "treasure": {
+    "coin": "85.07948595",
+    "berry": "5013.33333333",
+    "timber": "2339.55555555",
+    "crystal": "494.64888888"
+   },
+   "crew": [
+    {
+     "number": 3,
+     "is_me": false,
+     "coins": "80",
+     "quibs": 1,
+     "share": 47.14,
+     "got": {
+      "coin": "40.11407252",
+      "berry": "2363.73333333",
+      "timber": "1103.07555555",
+      "crystal": "233.22168888"
+     }
+    },
+    {
+     "number": 1,
+     "is_me": true,
+     "coins": "60",
+     "quibs": 1,
+     "share": 31.85,
+     "got": {
+      "coin": "27.09872136",
+      "berry": "1596.79999999",
+      "timber": "745.17333332",
+      "crystal": "157.55093332"
+     }
+    },
+    {
+     "number": 4,
+     "is_me": false,
+     "coins": "60",
+     "quibs": 0,
+     "share": 21.0,
+     "got": {
+      "coin": "17.86669204",
+      "berry": "1052.79999999",
+      "timber": "491.30666666",
+      "crystal": "103.87626666"
+     }
+    }
+   ],
+   "me": {
+    "number": 1,
+    "is_me": true,
+    "coins": "60",
+    "quibs": 1,
+    "share": 31.85,
+    "got": {
+     "coin": "27.09872136",
+     "berry": "1596.79999999",
+     "timber": "745.17333332",
+     "crystal": "157.55093332"
+    }
+   },
+   "secret": "d584c30766204165cab37caaf52cf5b40f6468f63a350d3852b7ee7bd2b7f98e",
+   "word": "9707f119e4680c8e8f69369f62204cc418cbc3b1e8d615369ce07ba1a8a6666c",
+   "list": "ship 2 to misty, sailed at 2000021600\nplayer 3: 80 coins, 300 crew power\nplayer 1: 60 coins, 170 crew power\nplayer 4: 60 coins, 0 crew power"
+  },
+  {
+   "id": 1,
+   "name": "Paper Moon",
+   "route": "near",
+   "route_name": "Near Isles",
+   "hours": 6,
+   "status": "lost",
+   "commitment": "860058f73f2bfb8e2ae4701ee3fec41b5f482b39e24dccb7d017ec26ce0a8ccc",
+   "players": 3,
+   "coins": "50",
+   "ago": 244800,
+   "danger": 6.67,
+   "find": null,
+   "size": null,
+   "treasure": {},
+   "crew": [
+    {
+     "number": 2,
+     "is_me": false,
+     "coins": "20",
+     "quibs": 1,
+     "share": 58.0,
+     "got": {}
+    },
+    {
+     "number": 3,
+     "is_me": false,
+     "coins": "20",
+     "quibs": 0,
+     "share": 28.0,
+     "got": {}
+    },
+    {
+     "number": 1,
+     "is_me": true,
+     "coins": "10",
+     "quibs": 0,
+     "share": 14.0,
+     "got": {}
+    }
+   ],
+   "me": {
+    "number": 1,
+    "is_me": true,
+    "coins": "10",
+    "quibs": 0,
+    "share": 14.0,
+    "got": {}
+   },
+   "secret": "d4e1bb73064448e23abc8f243caf4345aaa0198ece40b06d7f7a03fe7b90fe31",
+   "word": "841ff54cdba4969a9b1f87811442612cb0af9a770fb4f487ed21f2d433b98eab",
+   "list": "ship 1 to near, sailed at 2000000000\nplayer 2: 20 coins, 120 crew power\nplayer 3: 20 coins, 0 crew power\nplayer 1: 10 coins, 0 crew power"
+  }
+ ],
+ "wrecks": "192.35448897",
+ "by_coins": 70,
+ "rest_hours": 2,
+ "lost_to": {
+  "chest": 20,
+  "harbour": 10,
+  "wrecks": 70
+ },
+ "is_adult": true,
+ "break": ""
+}

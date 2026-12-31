@@ -1,0 +1,45 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags frontier_tags %}
+{% block title %}Check your town{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town town-form">
+    <div class="page-head"><div>
+        <h1>Check your town</h1>
+        <p class="lead">Nothing has been sent yet. Once the town is open, its rules can't be changed.</p>
+    </div></div>
+    {% if not quote.price.enough %}<p class="town-note is-problem" role="alert">This takes about {{ quote.price.total|amount }} {{ quote.evr }}, and you have {{ quote.price.wallet|amount }} in your wallet. <a href="{% url 'recieve_funds' %}">Receive more first</a>.</p>{% endif %}
+    <section class="town-card is-lamp">
+        <h2>{{ quote.title }}</h2>
+        <dl class="quib-facts">
+            {% if quote.price.new %}<div><dt>For {{ quote.price.new }} new asset{{ quote.price.new|pluralize }}</dt><dd>{{ quote.price.issue|amount }} {{ quote.evr }}</dd></div>{% endif %}
+            <div><dt>Network fees, about</dt><dd>{{ quote.price.fee|amount }} {{ quote.evr }}</dd></div>
+            <div><dt>You pay in all, about</dt><dd><strong>{{ quote.price.total|amount }} {{ quote.evr }}</strong></dd></div>
+            <div><dt>In your wallet</dt><dd>{{ quote.price.wallet|amount }} {{ quote.evr }}</dd></div>
+        </dl>
+        <p class="town-note">The network takes one new asset at a time, so this is sent as {{ quote.price.payments }} payments, one after the other. If one of them fails, nothing is paid twice and you can go on from there.</p>
+    </section>
+    <section class="town-card">
+        <h2>What the town gets</h2>
+        <div class="town-table"><table>
+            <thead><tr><th scope="col">Full name</th><th scope="col" class="is-number">How many</th></tr></thead>
+            <tbody>{% for ware in quote.wares %}<tr><th scope="row">{{ ware.asset }}<small>{{ ware.is_new|yesno:"New,From your wallet" }}</small></th><td class="is-number">{{ ware.amount|amount }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        <p class="town-note is-warning">All of this goes to the town for good. You can't take it out again.</p>
+    </section>
+    <section class="town-card">
+        <h2>The first day</h2>
+        <dl class="quib-facts">{% for name, held in quote.start %}<div><dt>{{ name }}</dt><dd>{% for one, amount in held %}{% if not forloop.first %}, {% endif %}{{ amount|roughly }} {{ one }}{% endfor %}</dd></div>{% endfor %}</dl>
+    </section>
+    <section class="town-card"><h2>Rules</h2>{% include "frontier/_rules.html" with groups=quote.groups %}</section>
+    <form method="post" action="{% url 'frontier_create' %}">
+        {% csrf_token %}
+        {% for name, value in form.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <div class="town-actions">
+            <button type="submit" name="step" value="confirm"{% if not quote.price.enough %} disabled{% endif %}>{{ quote.button }}</button>
+            <button type="submit" name="step" value="edit" class="btn-secondary">Change something</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

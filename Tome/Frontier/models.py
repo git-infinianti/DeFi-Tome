@@ -172,8 +172,8 @@ class Resident(models.Model):
         (STANDING_DOWN, 'Coming back from guard'), (SCOUT, 'Scouting prices'), (VOYAGE, 'On an expedition'),
     )
     # Whether it can leave town or work. Only lodge.py changes this.
-    FREE, PLEDGED, LOCKED, FOR_SALE = '', 'pledged', 'locked', 'for_sale'
-    HOLDS = ((FREE, 'Free'), (PLEDGED, 'Security for a loan'), (LOCKED, 'Locked until the loan is paid'), (FOR_SALE, 'For sale to pay the loan'))
+    FREE, PLEDGED, FOR_SALE = '', 'pledged', 'for_sale'
+    HOLDS = ((FREE, 'Free'), (PLEDGED, 'Security for a loan'), (FOR_SALE, 'For sale to pay the loan'))
 
     land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='residents')
     settler = models.ForeignKey(Settler, on_delete=models.PROTECT, related_name='residents')

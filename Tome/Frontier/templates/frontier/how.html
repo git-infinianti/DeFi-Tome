@@ -1,0 +1,83 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags frontier_tags %}
+{% block title %}How {{ land.title }} works{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'frontier' land.pk %}">← {{ land.title }}</a>
+        <h1>How {{ land.title }} works</h1>
+        <p class="lead">A small town that grown quibs run. You send them to work, trade what they bring home, save, lend and explore. All coins that you can earn here come from the town's own supply or from other players.</p>
+    </div></div>
+    <img class="town-view" src="{% static 'images/frontier/town.png' %}" alt="A pixel town at night with market stalls, a tower, a lodge and a harbour. Four quibs walk around." width="640" height="270">
+
+    <section class="town-card is-lamp">
+        <h2>What you do here</h2>
+        <ul class="town-steps">
+            <li><img src="{% static 'images/frontier/berry.png' %}" alt=""><div><strong>Gather</strong><p>Quibs bring home {{ wares.berry.name }}, {{ wares.timber.name }} and {{ wares.crystal.name }}. {% if rules.helper_power %}A free town helper lets everybody start without paying.{% else %}You need a grown quib to begin.{% endif %}</p></div></li>
+            <li><img src="{% static 'images/frontier/coin.png' %}" alt=""><div><strong>Trade</strong><p>Swap goods for {{ coin }} at the market stalls. You can stock a stall yourself and get a part of each fee.</p></div></li>
+            <li><img src="{% static 'images/frontier/lock.png' %}" alt=""><div><strong>Save and borrow</strong><p>Savings earn interest from people who borrow. Borrowers put down goods or a quib as security.</p></div></li>
+            <li><img src="{% static 'images/frontier/ship.png' %}" alt=""><div><strong>Explore</strong><p>Fill a ship with others. It can come home with treasure, or not make it.</p></div></li>
+            <li><img src="{% static 'images/frontier/storm.png' %}" alt=""><div><strong>Keep watch</strong><p>Quibs on guard make storms less harmful for everybody, and get wages.</p></div></li>
+            <li><img src="{% static 'images/frontier/solquib.png' %}" alt=""><div><strong>Join a guild</strong><p>Guilds compete for the regions of the town. Whoever holds one gets a part of its fees.</p></div></li>
+        </ul>
+    </section>
+
+    <section class="town-card">
+        <h2>Where every coin comes from</h2>
+        <div class="town-prose">
+            <p>The town opened with {% for ware, amount in made %}{% if not forloop.first %}{% if forloop.last %} and {% else %}, {% endif %}{% endif %}<strong>{{ amount|amount }} {{ ware.name }}</strong>{% endfor %}.{% if given %} Since then its admins added {% for ware, amount in given %}{% if not forloop.first %} and {% endif %}{{ amount|amount }} {{ ware.name }}{% endfor %}.{% endif %} <strong>No new coins are made for rewards.</strong> Everything that is paid out was in the chest before, or belonged to another player.</p>
+            <p>Wages and prizes are always a small part of what the chest still holds. When it gets emptier they get smaller. Fees and lost coins fill it up again. Nobody promises that you earn anything, or that {{ coin }} is worth something to others.</p>
+            <p>Admins can add to the chest and the wild. The site gives them no way to take anything out.</p>
+        </div>
+    </section>
+
+    <section class="town-card">
+        <h2>Where everything is right now</h2>
+        <dl class="town-places">{% for name, text, amounts in places %}
+            <div><dt>{{ name }}{% if text %}<small>{{ text }}</small>{% endif %}</dt><dd>{% for ware, amount in amounts %}<span>{{ amount|roughly }} {{ ware.name }}</span>{% endfor %}</dd></div>
+        {% endfor %}</dl>
+        <p class="town-note">{{ players|amount }} player{{ players|pluralize }} and {{ quibs|amount }} quib{{ quibs|pluralize }} live here.</p>
+    </section>
+
+    <section class="town-card is-sea" id="risks">
+        <h2>What you can lose</h2>
+        <p>Only bring what you can do without. These are the ways in which people lose here:</p>
+        <dl class="town-risks">
+            <div><dt>Prices</dt><dd>What goods cost in {{ coin }} changes with every trade, and can fall a lot. A large trade moves the price against you. The market shows what you get before you agree. Each trade costs a fee of {{ rules.stall_fee|amount }}%.</dd></div>
+            <div><dt>Stocking a stall</dt><dd>When prices move a lot, you can get back less than if you had just kept your goods and coins. The fees that you earn may not make up for it.</dd></div>
+            <div><dt>Borrowing</dt><dd>You can borrow up to {{ rules.borrow_percent }}% of what your security counts for. When you owe more than {{ rules.limit_percent }}%, because of interest or because prices fell, others can pay a part of the loan and take goods of yours for it. <strong>You can lose a quib.</strong> It goes on sale at once, anybody can buy it without asking you, and then you can't get it back. Paying enough back before that stops the sale. {% if rules.repay_first %}While you owe something, {% if rules.repay_first == 100 %}all{% else %}{{ rules.repay_first }}%{% endif %} that you earn in town pays back your loans first.{% endif %}</dd></div>
+            <div><dt>Saving</dt><dd>Your savings are lent to others. If a loan is not paid and its security sells for too little, all savers carry the loss. When most of it is lent out, you may have to wait until somebody pays back before you can take yours out.</dd></div>
+            <div><dt>Expeditions</dt><dd>A ship fails with a chance of {{ rules.voyage_danger_near }}% to the Near Isles, {{ rules.voyage_danger_misty }}% to the Misty Deep and {{ rules.voyage_danger_reef }}% to the Far Reef. A strong crew lowers that. Then all coins on board are lost. In the long run, crews get back fewer coins than they put in. The quibs always come home.</dd></div>
+            <div><dt>Storms</dt><dd>A quib that is outside in a storm loses up to {{ rules.storm_damage }}% of what it carries. There is a warning before. The quib itself is never harmed.</dd></div>
+            <div><dt>Price reports</dt><dd>Scouts put {{ rules.scout_bond|amount }} {{ coin }} behind each report and lose half when it is far off.</dd></div>
+            <div><dt>Buildings and guilds</dt><dd>What you pay for them is spent. You can't sell them.</dd></div>
+        </dl>
+    </section>
+
+    <section class="town-card">
+        <h2>Who holds what</h2>
+        <div class="town-prose">
+            <p><strong>What is in the town is held by this site.</strong> All coins and goods of the town lie at one address, and the site has its keys. Your quib lies at an address of its own, also with keys of the site. So you trust the site while something is in town. If the site were lost or broken into, what is in town could be lost too.</p>
+            <p><strong>What is in your wallet is yours.</strong> Move things there at the <a href="{% url 'frontier_wharf' land.pk %}">wharf</a> whenever you like, also while the town is paused. You pay a small network fee in {% evr %}.</p>
+            <p><strong>Inside the town, the site counts.</strong> Harvests, trades, loans and everything else are written in the books of this site, not on the network. That makes them quick and free. Only what comes in or goes out at the wharf is a payment on the network.</p>
+            <p>Each time somebody moves something to their wallet, the payment carries the fingerprint of a statement with all that they got and gave since the last time. Anybody can add it up again.</p>
+        </div>
+        <details class="town-more"><summary>See it on the network</summary>
+            <dl class="town-risks">
+                <div><dt>Address of the town</dt><dd class="town-hash"><a href="{% url 'explorer_address' land.pot.address %}?network={{ land.network_mode }}">{{ land.pot.address }}</a></dd></div>
+                {% for unit, ware in wares.items %}<div><dt>{{ ware.name }}</dt><dd class="town-hash"><a href="{% url 'explorer_asset_detail' ware.asset %}?network={{ land.network_mode }}">{{ ware.asset }}</a></dd></div>{% endfor %}
+                <div><dt>Fingerprint of the rules</dt><dd class="town-hash"><code>{{ land.rules_hash }}</code></dd></div>
+            </dl>
+        </details>
+    </section>
+
+    <section class="town-card">
+        <h2>The rules of this town</h2>
+        <p>They were set when the town opened and can't be changed.</p>
+        {% include "frontier/_rules.html" %}
+    </section>
+    <p class="town-note">{% if land.network_mode == 'mainnet' %}This town is on the Evrmore main network. Coins, goods and quibs are real.{% else %}This town is on the Evrmore test network. Nothing in it has any money value.{% endif %}</p>
+    <div class="town-actions"><a class="btn btn-primary" href="{% url 'frontier' land.pk %}">Go to town</a><a class="btn" href="{% url 'frontier_wharf' land.pk %}">Go to the wharf</a></div>
+</div>
+{% endblock %}
