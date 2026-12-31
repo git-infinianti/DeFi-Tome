@@ -33,6 +33,13 @@ def games_elsewhere():
     return list(shared_games.open_elsewhere()[:shared_games.SHOWN])
 
 
+@register.simple_tag
+def guest_wallets(user):
+    """The last payment to each site where someone has a guest wallet."""
+    from Lucky import game_elsewhere
+    return game_elsewhere.places(user) if user.is_authenticated else []
+
+
 @register.inclusion_tag('lucky/_lobby.html')
 def lucky_lobby(can_manage=False):
     """The open casinos, for the arcade lobby. Admins also see which machines ran empty."""

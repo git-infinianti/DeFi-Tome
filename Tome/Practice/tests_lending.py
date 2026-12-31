@@ -18,6 +18,7 @@ from . import lending
 from .actions import fail_action
 from .chain import NodeUnavailable, Party, PracticeError
 from .models import ChainAction, LendingMarket, Loan, PracticeIssuer
+from .page import coin_choices
 
 UNITS = {'APPLES': 2, 'TICKETS': 0, 'EVR': 8}
 
@@ -401,6 +402,26 @@ class PageTests(LendingTestCase):
             response = self.client.get(reverse(page))
             self.assertContains(response, 'The node is off.', msg_prefix=page)
         self.assertEqual(self.client.get(reverse('open_lending_market')).status_code, 200)
+
+    def test_the_coin_to_lend_is_picked_from_a_menu(self):
+        self.log_in(self.staff)
+        held = {'EVR': 5, 'APPLES': 3, 'FRUIT/PEAR': 2, 'PRACTICE/LEND_1': 1}
+        self.patch('Practice.page.held_coins', return_value=[(coin, Decimal(amount)) for coin, amount in held.items()])
+        self.patch('Practice.page.suggested_coins', return_value=['APPLES', 'PLUM', 'PRACTICE/POOL_2'])
+        page = self.client.get(reverse('open_lending_market'))
+        # APPLES has a pot already, and receipts and pool shares are not coins to lend.
+        self.assertEqual(page.context['coins'], {'mine': [('EVR', 5), ('FRUIT/PEAR', 2)], 'others': ['PLUM']})
+        self.assertContains(page, '<select name="coin"')
+        self.assertContains(page, 'PEAR, you have 2')
+
+        page = self.client.post(reverse('open_lending_market'), {'step': 'confirm', 'coin': 'FRUIT/PEAR', 'base_rate': 'x'})
+        self.assertContains(page, 'title="FRUIT/PEAR" selected')
+
+    def test_a_menu_offers_evr_and_no_coin_twice(self):
+        self.patch('Practice.page.held_coins', return_value=[('PLUM', Decimal(1))])
+        self.patch('Practice.page.suggested_coins', return_value=['PLUM'])
+        self.assertEqual(coin_choices(self.staff), {'mine': [('PLUM', 1)], 'others': ['EVR']})
+        self.assertEqual(coin_choices(self.staff, skip={'EVR'}, chosen='FIG')['others'], ['FIG'])
 
     def test_pages_show_a_missing_price(self):
         self.log_in(self.user)

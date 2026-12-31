@@ -1,0 +1,48 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Your guest wallet{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div>
+        <a class="back-link" href="{{ back|default:'/arcade/' }}">← {% if back %}Back to the game{% else %}Arcade{% endif %}</a>
+        <h1>Your guest wallet</h1>
+        <p class="lead">What you play with on this site. You come from {{ guest.home }}.</p>
+    </div></div>
+    {% if problem %}<p class="lucky-note is-warning">{{ problem }}</p>{% endif %}
+    <section class="lucky-card is-gold">
+        <h2>{% if evr is None %}…{% else %}{{ evr|amount }} {% evr %}{% endif %}</h2>
+        {% if can_ask %}
+        <form method="post" action="{% url 'arcade_guest_ask' %}">{% csrf_token %}<input type="hidden" name="coin" value="EVR">
+            <label for="add-evr">Add {% evr %} from your own wallet</label>
+            <input id="add-evr" name="amount" inputmode="decimal" value="{{ usual }}" required>
+            <button type="submit" class="btn-primary">Add</button>
+        </form>
+        <p class="lucky-note">You agree to it on your own site, with your password there. The smallest amount is 10.</p>
+        {% else %}<p class="lucky-note">To add something, open the game again from the <a href="{{ guest.home }}/arcade/" rel="noopener">arcade of your own site</a>.</p>{% endif %}
+        {% if evr %}<form method="post" action="{% url 'arcade_guest_home' %}">{% csrf_token %}<input type="hidden" name="coin" value="EVR"><button type="submit" class="btn-secondary">Send all {% evr %} home</button></form>
+        <p class="lucky-note">Quibs and coins need a little {% evr %} for the network fee, so send those home first.</p>{% endif %}
+    </section>
+    {% if here %}
+    <section class="lucky-card">
+        <h2>Also here</h2>
+        <ul class="money-list">{% for one in here %}<li>
+            <div><strong>{% if one.is_single %}{{ one.coin|asset_label }}{% else %}{{ one.amount|amount }} {{ one.coin|asset_label }}{% endif %}</strong></div>
+            <form method="post" action="{% url 'arcade_guest_home' %}">{% csrf_token %}<input type="hidden" name="coin" value="{{ one.coin }}"><button type="submit" class="btn-secondary">Send home</button></form>
+        </li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if at_home and can_ask %}
+    <section class="lucky-card">
+        <h2>In your own wallet, of use here</h2>
+        <ul class="money-list">{% for one in at_home %}<li>
+            <div><strong>{% if one.is_single %}{{ one.coin|asset_label }}{% else %}{{ one.amount|amount }} {{ one.coin|asset_label }}{% endif %}</strong></div>
+            <form method="post" action="{% url 'arcade_guest_ask' %}">{% csrf_token %}<input type="hidden" name="coin" value="{{ one.coin }}">
+                {% if one.is_single %}<input type="hidden" name="amount" value="1">{% else %}<input name="amount" inputmode="decimal" value="{{ one.plain }}" aria-label="How much {{ one.coin|asset_label }}" required>{% endif %}
+                <button type="submit" class="btn-secondary">Bring here</button></form>
+        </li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    <p class="lucky-note"><strong>This site holds the keys of this wallet.</strong> Everything in it can go into the games here or to your own address, <code>{{ guest.address }}</code>, and nowhere else.</p>
+</div>
+{% endblock %}

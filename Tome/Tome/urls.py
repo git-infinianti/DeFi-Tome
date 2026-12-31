@@ -17,7 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include, re_path
 from Casino.urls import moved_to
-from Lucky import elsewhere
+from Lucky import elsewhere, game_elsewhere, guest_wallet
 from User import social_views, views as user_views
 from Welcome.views import welcome_pool
 
@@ -35,6 +35,15 @@ urlpatterns = [
     path('announcements/', include('Announcements.urls')),
     path('arcade/elsewhere/<int:casino_id>/', elsewhere.visit, name='casino_elsewhere'),
     path('arcade/elsewhere/pay/', elsewhere.pay, name='casino_elsewhere_pay'),
+    path('arcade/elsewhere/game/<slug:site>/<slug:kind>/<int:number>/', game_elsewhere.visit, name='game_elsewhere'),
+    path('arcade/elsewhere/back/<int:action_id>/', game_elsewhere.back, name='arcade_back'),
+    path('arcade/elsewhere/fill/', game_elsewhere.fill, name='arcade_fill'),
+    path('arcade/guest/', guest_wallet.arrive, name='arcade_guest'),
+    path('arcade/guest/in/', guest_wallet.come_in, name='arcade_guest_in'),
+    path('arcade/guest/wallet/', guest_wallet.wallet, name='arcade_guest_wallet'),
+    path('arcade/guest/ask/', guest_wallet.ask, name='arcade_guest_ask'),
+    path('arcade/guest/home/', guest_wallet.send_home, name='arcade_guest_home'),
+    path('arcade/guest/filled/', guest_wallet.filled, name='arcade_guest_filled'),
     path('arcade/lucky/', include('Lucky.urls')),
     path('arcade/quibloom/', include('Quibloom.urls')),
     path('arcade/holdem/', include('Poker.urls')),

@@ -15,7 +15,7 @@ from . import lending
 from .chain import EVR, PracticeError, balance, user_addresses
 from .lending import money
 from .models import LendingMarket, Loan, PriceReport
-from .page import announce, attempt, practice_page, practice_view
+from .page import announce, attempt, coin_choices, practice_page, practice_view
 
 # Receipts gain value every second, so a deposit gets slightly fewer of them a minute later.
 RECEIPT_TOLERANCE = Decimal('0.999')
@@ -86,6 +86,8 @@ def open_market(request):
     values = request.POST or defaults
     return practice_page(request, 'practice/lending_open.html', lambda: {
         'coin': request.POST.get('coin', ''),
+        # Each coin has one pot.
+        'coins': coin_choices(request.user, skip=set(LendingMarket.objects.here().values_list('coin', flat=True))),
         'settings': [(setting, values.get(setting.name, '')) for setting in lending.SETTINGS],
     })
 

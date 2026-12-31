@@ -1,0 +1,23 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Fill your guest wallet{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky">
+    <div class="page-head"><div><a class="back-link" href="{% url 'dec_poker_lobby' %}">← Arcade</a><h1>{% if problem %}This can't be sent{% else %}Fill your guest wallet{% endif %}</h1></div></div>
+    {% if problem %}<section class="lucky-card"><p>{{ problem }}</p></section>
+    {% else %}
+    {% if node_problem %}<p class="lucky-note is-warning">{{ node_problem }}</p>{% endif %}
+    <section class="lucky-card is-gold">
+        <h2>Send {{ words|shorten }}</h2>
+        <dl class="lucky-facts">
+            <div><dt>To</dt><dd>Your guest wallet at {{ url }}, for {{ title }}</dd></div>
+            {% if fee %}<div><dt>Network fee, on top</dt><dd>about {{ fee|amount }} {% evr %}</dd></div>
+            <div><dt>In your wallet</dt><dd>{{ evr|amount }} {% evr %}</dd></div>{% endif %}
+        </dl>
+        <p>That site holds it from then on, and this one can't get it back for you. There, you can send what is left home at any time.</p>
+        <form method="post" action="{% url 'arcade_fill' %}">{% csrf_token %}<input type="hidden" name="letter" value="{{ letter }}"><button type="submit" class="btn-primary">Send</button></form>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

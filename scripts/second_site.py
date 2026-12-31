@@ -168,7 +168,27 @@ def main():
         assert all(title in page for title in found), 'the arcade does not show them'
         return found
 
+    def game_pass(title):
+        """What the arcade here shows about a game elsewhere, and the pass to it."""
+        from Casino import shared_games
+        game = shared_games.open_elsewhere().get(title=title)
+        url = reverse('game_elsewhere', args=[game.site, game.kind, game.number])
+        assert f'href="{url}"' in client.get(reverse('dec_poker_lobby')).content.decode(), 'the arcade has no Play button'
+        return re.search('name="pass" value="([^"]+)"', client.get(url).content.decode())[1]
+
+    def fill(letter):
+        """Look at a request for coins, agree to it twice, and say where the browser goes from there."""
+        url = reverse('arcade_fill')
+        assert 'guest wallet' in client.get(url, {'letter': letter}).content.decode()
+        assert client.post(url, {'letter': letter}).status_code == 200, 'it was sent without the password'
+        agreed = {'letter': letter, 'confirm_password': 'e2e-only'}
+        response = client.post(url, agreed)
+        assert response.status_code == 302, said(response)
+        assert client.post(url, agreed).headers['Location'] == response.headers['Location'], 'it was sent twice'
+        return response.headers['Location']
+
     actions = {
+        'game_pass': game_pass, 'fill': fill,
         'open_table': open_table, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,

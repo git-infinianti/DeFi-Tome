@@ -1,0 +1,15 @@
+{% load market_tags site_tags %}
+{# A menu of coins. coins: from coin_choices(). coin: the chosen one. #}
+<select name="coin" id="coin" required>
+    <option value="">Choose a coin</option>
+    {% if coins.mine %}
+    <optgroup label="In your wallet">
+        {% for name, held in coins.mine %}<option value="{{ name }}" data-asset="{{ name }}" title="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name|market_symbol }}, you have {{ held|amount }}</option>{% endfor %}
+    </optgroup>
+    {% endif %}
+    {% if coins.others %}
+    <optgroup label="Other coins on this site">
+        {% for name in coins.others %}<option value="{{ name }}" data-asset="{{ name }}" title="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name|market_symbol }}</option>{% endfor %}
+    </optgroup>
+    {% endif %}
+</select>

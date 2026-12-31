@@ -11,8 +11,8 @@
         <input type="hidden" name="step" value="confirm">
         <div class="form-group">
             <label for="coin">Coin</label>
-            <input type="text" name="coin" id="coin" value="{{ coin }}" maxlength="31" placeholder="EVR" required>
-            <small>EVR, or the exact name of a coin on the network. Each coin has one pot.</small>
+            {% include "practice/_coin_menu.html" %}
+            <small>Each coin has one pot, so coins that can already be lent are not in the list.</small>
         </div>
         <div class="form-row">
             {% for setting, value in settings %}

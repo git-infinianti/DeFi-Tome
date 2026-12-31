@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django import forms
 
-from Practice.chain import EVR, PracticeError, call, coin_units, normalize_coin, parse_amount, to_amount, user_addresses
+from Practice.chain import EVR, PracticeError, coin_units, held_coins, normalize_coin, parse_amount
 from User.templatetags.site_tags import amount as shown_amount
 from Wallet.asset_details import AssetDetailsForm
 from Wallet.asset_display import short_name
@@ -27,19 +27,6 @@ GROUP_TEXTS = {
 
 CHANCES = [option.key for option in options.OPTIONS if option.group == options.QUIBS]
 UPKEEP_PRICES = [option.key for option in options.OPTIONS if option.group == options.UPKEEP and option.kind == options.EVR]
-
-
-def held_coins(user):
-    """What someone can open a game with: (name, amount), EVR first. No owner tokens or one-of-a-kind items."""
-    addresses = user_addresses(user)
-    if not addresses:
-        return []
-    held = {
-        entry['assetName']: to_amount(entry['balance'])
-        for entry in call('getaddressbalance', {'addresses': addresses}, True)
-        if entry['balance'] > 0 and not any(mark in entry['assetName'] for mark in '!#~$')
-    }
-    return sorted(held.items(), key=lambda item: (item[0] != EVR, item[0]))
 
 
 class HeldCoins(forms.Select):

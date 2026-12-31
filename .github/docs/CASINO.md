@@ -116,6 +116,24 @@ price of that day. Guests don't get the daily wheel, since addresses cost nothin
 If a payment doesn't show up, the page of the casino on the player's own site has **Tell the casino again**. It never counts twice.
 Nothing can force the owner of another site to pay out, and the pages say so. Code: `Lucky/letters.py`, `guests.py` and `elsewhere.py`.
 
+### Quibloom and Hold'em
+
+These have a **Play** button in the arcade of the other copies too. It works the same way, with one difference: Quibloom moves real
+coins and assets at each step, so a guest needs a wallet there. They get a **guest wallet**, whose keys the site of the game holds.
+
+1. The player's own site signs a pass for that site and puts a secret in it, the **ticket**. The other site signs them in as a guest and
+   makes the guest wallet. A guest has no password, so they confirm each payment there with a button instead.
+2. To fill it, the player types an amount there and is sent home. The request carries a code that only a site with the ticket can make.
+   The player's own site shows what goes where, asks for the password, and pays. At least 10 EVR at a time, like every payment out of a wallet.
+3. Coins and quibs in the guest wallet can be used in the games, or sent home. **Send home** has one destination: the address that the
+   guest came with. EVR that is sent in full leaves nothing behind.
+
+**Your guest wallets** in the player's own arcade leads back to each one, also after the game there has closed. Whoever runs the other
+site could take what lies in a guest wallet, so both sites tell the player to keep only there what they play with.
+
+Both copies need this version. A game of an older copy is listed without a Play button (`SharedGame.takes_guests`).
+Code: `Lucky/game_elsewhere.py` for the player's site, `Lucky/guest_wallet.py` for the site of the game.
+
 ## Fairness and proofs
 
 Before a player bets, the site shows the fingerprint of a secret. The player adds a word. Secret, word and the number of the round
