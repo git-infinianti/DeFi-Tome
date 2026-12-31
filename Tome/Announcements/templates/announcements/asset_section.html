@@ -1,6 +1,6 @@
 <div class="card" id="announcements">
     <h2 class="card-title">Updates from the creator</h2>
-    <p class="muted">Only the person who controls {{ announcing_asset|market_symbol }} can post here. DeFi Tome does not check what they say, so be careful with links and never share your recovery phrase.</p>
+    <p class="muted">Only the person who controls {{ announcing_asset|market_symbol }}, or has one of its news channels, can post here. DeFi Tome does not check what they say, so be careful with links and never share your recovery phrase.</p>
     {% if announcements %}
         {% include "announcements/list.html" %}
     {% else %}

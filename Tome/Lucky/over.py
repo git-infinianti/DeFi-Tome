@@ -321,7 +321,7 @@ def _frame(request, site, links, frame):
             },
         }})
     base = f'{links.door}/arcade/lucky/{frame["house"]}'
-    urls = {name: f'{base}/api/{name}/' for name in ('state', 'start', 'move', 'reveal', 'floor', 'adult', 'quib', 'daily', 'tables')}
+    urls = {name: f'{base}/api/{name}/' for name in ('state', 'start', 'move', 'reveal', 'floor', 'quib', 'daily', 'tables')}
     from .app import _place
     return render(request, 'lucky/frame.html', {
         'house': {'title': 'The casino'}, 'site': {'urls': {**urls, 'spin': f'{base}/daily/spin/'}, 'at': _place(request)},

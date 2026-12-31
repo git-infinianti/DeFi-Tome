@@ -32,6 +32,7 @@ from Wallet.addresses import store_wallet_address
 from Wallet.asset_display import short_name
 from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type, sync_tracked_assets
+from Wallet.holder_rules import HolderRefused, check_receiver, is_members_only
 from Wallet.models import TrackedAsset
 from Wallet.asset_units import amount_quantum_for_units, get_asset_units, normalize_amount_for_asset
 from Wallet.rpc import (
@@ -332,7 +333,15 @@ def _get_verified_available_token_balance(user, token_symbol):
     )
 
 
+def _check_can_receive(user, trading_pair, side):
+    """Refuse an order for a members-only coin that could never reach this person. Raises HolderRefused, a ValueError."""
+    wanted = trading_pair.base_token if side == 'buy' else trading_pair.quote_token
+    if is_members_only(wanted):
+        check_receiver(wanted, _get_user_primary_address(user))
+
+
 def _create_reserved_limit_order(user, trading_pair, side, price, quantity):
+    _check_can_receive(user, trading_pair, side)
     asset_symbol = trading_pair.quote_token if side == 'buy' else trading_pair.base_token
     required_amount = price * quantity if side == 'buy' else quantity
     with transaction.atomic():
@@ -2019,7 +2028,8 @@ def _execute_fill(trading_pair, *, side, taker, maker_order, quantity, taker_ord
             price=settlement.price,
             **company_fee,
         )
-    except InsufficientSpendableBalance as exc:
+    except (InsufficientSpendableBalance, HolderRefused) as exc:
+        # The taker was checked before. Someone whose coin is frozen must not block the orders behind theirs.
         logger.info(
             'Deferred fill for pair=%s maker_order=%s: %s',
             trading_pair.pk, maker_order.pk, exc,
@@ -2091,6 +2101,7 @@ def _match_order(order):
 
 def _execute_market_order(user, trading_pair, side, quantity, stop_loss_order=None):
     """Execute immediately against the book for a market or triggered stop-loss order."""
+    _check_can_receive(user, trading_pair, side)
     opposite_orders = [
         order for order in _opposite_orders(trading_pair, side, user)
         if order.matchable_quantity > 0

@@ -99,7 +99,7 @@ func _start() -> void:
 	go(Casino.site.place())
 
 
-## Shows a screen. A game first asks for what it needs: someone who is signed in and has said that they are an adult.
+## Shows a screen. A game first asks for someone who is signed in.
 func go(where: String) -> void:
 	if screen is TableScreen and screen.is_busy():
 		if screen.busy == "showing":
@@ -150,16 +150,6 @@ func _may_play(where: String) -> bool:
 		var game := Casino.game(where)
 		if not game.is_empty():
 			ask.add_button("See how it's played", "Button", func() -> void: show_sheet(RulesSheet.of(game)))
-		show_sheet(ask)
-		return false
-	if not Casino.floor.is_adult:
-		var ask := UiSheet.new("Are you 18 or older?", "Games with bets are only for adults. We ask this once and remember it for your account.")
-		ask.add_button("Yes, I'm 18 or older", "Primary", func() -> void:
-			if await Casino.confirm_adult():
-				go(where)
-			else:
-				_tell("That didn't work", "The site can't be reached right now. Try again in a moment."))
-		ask.add_button("No, go back", "Quiet")
 		show_sheet(ask)
 		return false
 	return true

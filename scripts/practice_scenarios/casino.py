@@ -36,10 +36,8 @@ class Casinos:
         self.random = random.Random(7)
 
     def person(self, name, evr=0, staff=False):
-        from Casino.limits import confirm_adult
         account = self.world.make_user(name, staff=staff)
         self.accounts[account.address] = account
-        confirm_adult(account.user)
         if evr:
             self.world.send_evr(self.world.operator, account, Decimal(evr))
             self.world.mine()
@@ -861,8 +859,6 @@ def run(world):
     world.set_up_practice()
     with using_network_mode(MODE):
         all_ = Casinos(world)
-        from Casino.limits import confirm_adult
-        confirm_adult(world.operator.user)
         chief = all_.person('chief', staff=True)
         pip, kim, max_ = (all_.person(name, evr) for name, evr in (('pipa', 200), ('kimo', 300), ('maxi', 20)))
         night, orchard, dew, open_fees = open_casinos(all_)

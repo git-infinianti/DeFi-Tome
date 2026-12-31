@@ -22,7 +22,7 @@ from Quibloom.models import Garden
 from Quibloom.rules import RARITIES
 from User.password_check import password_required
 
-from . import bank, daily, play
+from . import bank, daily, deposits, play
 from .api import json_object
 from .floor import _bar, _seat
 from .models import DailyWheel, House, QuibClaim
@@ -121,7 +121,7 @@ def standing(house, user, back):
     day, spun = daily.today(), daily.spin_today(house, user)
     return {
         'house': house, 'wheel': wheel, 'today': result(spun) if spun else None, 'next': daily.start_of(day + 1),
-        'closed': '' if spun else daily.why_closed(house, wheel, day, user), 'obstacle': None if spun else daily.why_not_you(user, back),
+        'closed': '' if spun else daily.why_closed(house, wheel, day, user), 'obstacle': None if spun else daily.why_not_you(house, user, back),
     }
 
 
@@ -149,7 +149,7 @@ def daily_page(request, house_id):
         'can_spin': not (stands['today'] or stands['closed'] or stands['obstacle']), 'book': book, 'can_manage': can_manage,
         'past': [{**result(one), 'day': daily.start_of(one.day), 'is_right': daily.is_right(one), 'rows': _spin_rows(one)} for one in past],
         'can_reveal': bool(book and any(one.book_id == book.pk for one in past)), 'spins_left': _spins_left(stands['wheel']),
-        'new_days': daily.NEW_FOR.days, 'claims': [_claim(one) for one in daily.open_claims(request.user).filter(house=house)], **_quib_terms(stands['wheel'], request.user),
+        'new_days': daily.NEW_FOR.days, 'needed_evr': deposits.NEEDED, 'claims': [_claim(one) for one in daily.open_claims(request.user).filter(house=house)], **_quib_terms(stands['wheel'], request.user),
     })
 
 
@@ -289,9 +289,8 @@ def manage_daily(request, house_id):
         'has_room': len(wheel.places) < daily.MOST_PLACES, 'most_places': daily.MOST_PLACES, 'most_weight': daily.MOST_WEIGHT,
         'chips_a_day': plain(coins(wheel.chips_a_day_sats)), 'spins_today': daily.spins_on(wheel, daily.today()).count(),
         'given_today': coins(wheel.chips_a_day_sats - daily.chips_left(house, wheel, daily.today())), 'costs': daily.costs(house, wheel),
-        'new_days': daily.NEW_FOR.days, **_quib_terms(wheel), 'levels': [(f'{QUIB_CHOICE}{level}', daily.quib_name(level)) for level in range(len(RARITIES))],
+        'new_days': daily.NEW_FOR.days, 'needed_evr': deposits.NEEDED, **_quib_terms(wheel), 'levels': [(f'{QUIB_CHOICE}{level}', daily.quib_name(level)) for level in range(len(RARITIES))],
         'gardens': Garden.objects.here().filter(status=Garden.STATUS_OPEN), 'own_garden': house.garden, 'quibs_today': wheel.quibs_a_day - daily.quibs_left(wheel, daily.today()),
-        'sends_email': daily.sends_email(),
         'open_actions': ChainAction.objects.here().filter(user=request.user, status__in=ChainAction.OPEN_STATUSES),
     })
 

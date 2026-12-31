@@ -57,14 +57,6 @@ func go(where: String) -> void:
 		site.go(url)
 
 
-## The first adult question. True once the site remembers the answer.
-func confirm_adult() -> bool:
-	var got: Dictionary = await site.ask("adult", "", {"yes": true})
-	if got.get("ok") == true:
-		floor.is_adult = true
-	return floor.get("is_adult") == true
-
-
 func random_word() -> String:
 	return "%s-%s-%d" % [FIRST.pick_random(), SECOND.pick_random(), randi_range(1000, 9999)]
 

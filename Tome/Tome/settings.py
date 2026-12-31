@@ -98,6 +98,7 @@ INSTALLED_APPS = [
     'Lucky',
     'Frontier',
     'Exchange',
+    'Clubs',
     'Settings',
     'User',
     'Wallet',

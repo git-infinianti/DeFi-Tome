@@ -5,8 +5,7 @@ import os
 from django.conf import settings
 from django.urls import reverse
 
-from Casino.limits import confirm_adult, is_adult, take_break
-from Casino.models import PlayerSettings
+from Casino.limits import take_break
 from Poker import engine, services
 from Poker.models import PokerTable
 
@@ -62,17 +61,6 @@ class FloorTests(Asking, HoldemTestCase):
         told = self.ask('floor')
         self.assertEqual((told['is_on_break'], told['holdem']['can_open']), (True, False))
 
-    def test_the_question_about_age(self):
-        self.ask('adult', {}, status=401)
-        self.client.force_login(self.anna)
-        PlayerSettings.objects.filter(user=self.anna).delete()
-        self.anna = type(self.anna).objects.get(pk=self.anna.pk)
-        self.assertFalse(self.ask('floor')['is_adult'])
-        self.assertTrue(self.ask('adult', {})['ok'])
-        self.assertTrue(is_adult(type(self.anna).objects.get(pk=self.anna.pk)))
-        self.assertTrue(self.ask('floor')['is_adult'])
-        self.ask('adult', status=405)
-
     def test_a_paused_casino(self):
         House.objects.update(status=House.STATUS_PAUSED)
         self.assertTrue(self.ask('floor')['is_paused'])
@@ -120,13 +108,6 @@ class TableTests(Asking, HoldemTestCase):
         self.client.force_login(self.anna)
         free = PokerTable.objects.create(name='Free', host=self.anna, network_mode='testnet', seat_count=2)
         self.assertEqual(self.client.get(reverse('lucky_app_table', args=[self.house.pk, free.pk])).status_code, 404)
-
-    def test_the_question_about_age_comes_first(self):
-        table = self.table(host=self.ben, seats=2)
-        PlayerSettings.objects.filter(user=self.anna).delete()
-        self.client.force_login(self.anna)
-        self.assertTrue(self.ask('table', {'do': 'join'}, table.pk)['problem'])
-        self.assertEqual(table.seats.count(), 1)
 
 
 class WheelTests(Asking, DailyCase):
@@ -214,7 +195,6 @@ class SampleTests(Asking, DailyCase):
         views = [self.ask('table', None, table)['table']]
         for user in (self.ben, self.staff):
             self.give(self.house, 100, user)
-            confirm_adult(user)
             services.join_table(user, table)
         views.append(self.ask('table', None, table)['table'])
         for _step in range(60):

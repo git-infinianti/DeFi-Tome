@@ -19,7 +19,6 @@ from .leaderboard import casino_board, dealer_board, holdem_board, week_start
 from .limits import (
     SpendingLimitReached,
     check_spend,
-    confirm_adult,
     release_spend,
     limits_for,
     parse_cap,
@@ -47,7 +46,6 @@ class CasinoTestCase(TestCase):
                 wallet=wallet, address=address, network_mode='testnet', name='Vault',
             ),
         )
-        confirm_adult(self.user)
         self.client.force_login(self.user)
 
     def hand(self, player=None, won=False, wager='1', status='settled', ago=timedelta(0), prize='10', asset='CHIP'):
@@ -175,7 +173,6 @@ class SpendingLimitTests(CasinoTestCase):
 class SimultaneousBetTests(TransactionTestCase):
     def test_only_one_of_two_simultaneous_bets_fits(self):
         user = get_user_model().objects.create_user('alice')
-        confirm_adult(user)
         set_daily_cap(user, Decimal('10'))
         start, results = threading.Barrier(2), []
 

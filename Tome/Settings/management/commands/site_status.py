@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from API.models import MessageChannelPolicy
-from Lucky.daily import sends_email
+from Settings.mail import sends_email
 from Settings.networks import site_network
 from Tome.rpc_client import RPC, using_network_mode
 

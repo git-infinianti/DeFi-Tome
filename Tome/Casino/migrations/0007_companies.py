@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("Casino", "0005_alter_sharedgame_kind"),
+        ("Casino", "0006_no_age_question"),
     ]
 
     operations = [

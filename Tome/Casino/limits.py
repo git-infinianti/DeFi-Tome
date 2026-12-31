@@ -119,24 +119,17 @@ def check_break(user):
         raise SpendingLimitReached(f'You are taking a break from betting until {format_time(until)}. Free games are still open.')
 
 
-def is_adult(user):
-    """Whether the player confirmed once that they are 18 or older."""
-    return PlayerSettings.objects.filter(user=user, adult_since__isnull=False).exists()
+# Nobody is asked for their age any more. These two stay until Quib Frontier no longer imports them.
+def is_adult(_user):
+    return True
 
 
-def confirm_adult(user):
-    if not is_adult(user):
-        PlayerSettings.objects.update_or_create(user=user, defaults={'adult_since': timezone.now()})
-
-
-def check_adult(user):
-    if not is_adult(user):
-        raise SpendingLimitReached('Confirm first that you are 18 or older. Games with bets are only for adults.')
+def confirm_adult(_user):
+    pass
 
 
 def check_player(user):
     """Raise SpendingLimitReached for someone who may not bet at all right now, whatever the amount."""
-    check_adult(user)
     check_break(user)
 
 
@@ -148,7 +141,6 @@ def check_spend(user, amount_evr):
     amount = Decimal(str(amount_evr))
     if amount <= 0:
         return None
-    check_adult(user)
     with transaction.atomic():
         player = _locked_settings(user)
         now = timezone.now()

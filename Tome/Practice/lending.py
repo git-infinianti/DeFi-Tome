@@ -614,8 +614,9 @@ def repay(user, loan, amount=None, *, everything=False):
         # Interest grows until the other copy works it out.
         later = loan.principal + interest_due(loan, coin_units(market.coin), now + elsewhere.INTEREST_AHEAD)
         gives, gets = {market.coin: later if is_full else amount}, {}
-        if is_full:
-            gives[loan.ticket_asset], gets[loan.collateral_coin] = Decimal(1), loan.collateral_amount
+        # Part of a loan shows the ticket, which has to come back.
+        gives[loan.ticket_asset] = Decimal(1)
+        gets |= {loan.collateral_coin: loan.collateral_amount} if is_full else {loan.ticket_asset: Decimal(1)}
         return elsewhere.ask(
             user, loan.elsewhere, 'repay', {} if is_full else {'amount': amount}, summary=summary, gives=gives, gets=gets,
         )

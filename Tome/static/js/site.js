@@ -18,8 +18,8 @@
         const parts = full.replace(/!$/, '').split('/');
         const last = parts.pop().replace(/^[$#]/, '');
         const [, above, sign, tag] = last.match(/^([^#~]+)([#~])(.+)$/) || [];
-        const kind = full.toUpperCase() === 'EVR' ? '' : isControl ? 'Control' : full.startsWith('$') ? 'Restricted'
-            : full.startsWith('#') ? (parts.length ? 'Sub tag' : 'Tag')
+        const kind = full.toUpperCase() === 'EVR' ? '' : isControl ? 'Control' : full.startsWith('$') ? 'Members-only'
+            : full.startsWith('#') ? (parts.length ? 'Sub badge' : 'Badge')
                 : full.includes('~') ? 'Channel' : sign ? 'Unique' : parts.length ? 'Sub' : 'Main';
         const name = !sign ? last : /\p{L}/u.test(tag) ? tag : `${above} #${tag}`;
         const under = [...parts, ...(sign ? [above] : [])].map(part => part.replace(/^[$#]/, '')).join(' › ');

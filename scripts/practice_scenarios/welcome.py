@@ -23,7 +23,10 @@ def join(world, name):
 
 
 def run(world):
+    from django.core.cache import cache
     from django.core.management import call_command
+    from Lucky import deposits
+    from Lucky.models import House
     from Practice.models import ChainAction
     from Settings.networks import set_site_network
     from Tome.rpc_client import using_network_mode
@@ -86,6 +89,19 @@ def run(world):
         world.send_evr(stranger, SimpleNamespace(address=early[0]), Decimal('0.4'))
         world.mine()
         check(recovery_words.look(early0)[0] is False, '1 EVR from outside did not open the recovery words')
+
+        # The daily wheel of the casino counts the same payments, and wants 100 EVR.
+        casino = House(network_mode=MODE)
+        check('received 1 ' in deposits.why_not(casino, early0), f'after 1 EVR: {deposits.why_not(casino, early0)}')
+        world.send_evr(world.operator, SimpleNamespace(address=early[0]), Decimal('200'))
+        world.send_evr(world.operator, stranger, Decimal('100'))
+        world.mine()
+        world.send_evr(stranger, SimpleNamespace(address=early[0]), Decimal('99'))
+        cache.clear()
+        check('received 1 ' in deposits.why_not(casino, early0), 'EVR from someone here, or not in a block yet, counted for the wheel')
+        world.mine()
+        cache.clear()
+        check(deposits.why_not(casino, early0) == '', '100 EVR from outside were not enough for the wheel')
 
         left, before = node.evr(address), node.evr(world.operator.address)
         world.post(world.operator, 'welcome_pool', {'step': 'take_back'}, expect='on its way')

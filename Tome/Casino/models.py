@@ -17,8 +17,6 @@ class PlayerSettings(models.Model):
     raise_at = models.DateTimeField(null=True, blank=True)
     break_until = models.DateTimeField(null=True, blank=True)
     hide_from_leaderboard = models.BooleanField(default=False)
-    # When they confirmed that they are 18 or older. Asked once, before the first bet.
-    adult_since = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

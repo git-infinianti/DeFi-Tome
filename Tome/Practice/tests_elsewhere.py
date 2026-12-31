@@ -241,7 +241,30 @@ class CheckTests(SharedTestCase):
         self.spent.append(moves(MINE, 'GOLD', 5))
         self.made.append(moves(THEIRS, 'GOLD', 5))
         self.assertIn('GOLD', self.refused())
+        # Showing a control token or a badge is enough to make more coins or badges, so coming back is not enough.
         self.made[-1] = moves(MINE, 'GOLD', 5)
+        self.assertIn('nothing to do with this', self.refused())
+
+    def test_something_that_is_shown_has_to_come_back(self):
+        self.request.gives['PRACTICE#LOAN-1'] = self.request.gets['PRACTICE#LOAN-1'] = '1'
+        self.spent.append(moves(MINE, 'PRACTICE#LOAN-1', 1))
+        self.made.append(moves(THEIRS, 'PRACTICE#LOAN-1', 1))
+        self.assertIn('#LOAN-1', self.refused())
+        self.made[-1] = moves(MINE, 'PRACTICE#LOAN-1', 1)
+        self.check()
+
+    def test_only_changes_the_badge_that_was_agreed_to(self):
+        def mark(address, badge='#CLUB', kind='adding qualifier'):
+            data = {'asset_name': badge, 'qualifier_type': kind, 'address': address}
+            return {'value': 0, 'scriptPubKey': {'type': 'nullassetdata', 'addresses': [address], 'asset_data': data}}
+        self.request.details = {'tag': {'badge': '#CLUB', 'addresses': [MINE], 'remove': False}}
+        self.assertIn('badge', self.refused())
+        for wrong in (
+            [mark(THEIRS)], [mark(MINE, '#OTHER')], [mark(MINE, kind='removing qualifier')], [mark(MINE), mark(THEIRS)],
+        ):
+            self.made[4:] = wrong
+            self.assertIn('badge', self.refused())
+        self.made[4:] = [mark(MINE)]
         self.check()
 
     def test_burns_money_as_a_fee(self):

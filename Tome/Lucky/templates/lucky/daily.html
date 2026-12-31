@@ -56,10 +56,12 @@
             <section class="lucky-card">
                 <h2>Who can spin</h2>
                 <ul class="daily-rules">
-                    <li>Everyone who is 18 or older, once a day. A new day starts at 00:00 UTC<span data-your-time="{{ next|date:'c' }}"></span>.</li>
-                    <li>Your account has to be {{ new_days }} days old, with a confirmed email address. That keeps one person from spinning with many accounts.</li>
+                    <li>Everyone with an account here, once a day. A new day starts at 00:00 UTC<span data-your-time="{{ next|date:'c' }}"></span>.</li>
+                    <li>Your wallet has to have received at least {{ needed_evr }} {% evr %} from outside this site, all together. You don't have to keep it there. Free {% evr %} for new accounts and payments from other people here don't count.</li>
+                    <li>You need to have made at least one quib. One is enough for all days.</li>
+                    <li>Your account has to be {{ new_days }} day{{ new_days|pluralize }} old. These three keep one person from spinning with many accounts.</li>
                     <li>All players together have {{ wheel.spins_a_day|amount }} spins a day. {{ spins_left|amount }} {% if spins_left == 1 %}is{% else %}are{% endif %} left today.</li>
-                    <li>You don't have to buy or bet anything to spin.</li>
+                    <li>The spin itself is free, and you never have to bet for it. Making a quib costs EVR.</li>
                 </ul>
             </section>
         </div>

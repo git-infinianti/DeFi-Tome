@@ -1,0 +1,64 @@
+{% extends "clubs/base.html" %}
+{% load l10n market_tags site_tags %}
+{% block title %}{{ club.title }}{% endblock %}
+{% block heading %}{{ club.title }}{% endblock %}
+{% block lead %}<span class="badge-name">{{ club.badge }}</span>{% include "practice/_place.html" with item=club.elsewhere %}{% endblock %}
+{% block actions %}{% if is_owner %}<a class="btn" href="{% url 'club_manage' club.pk %}">Manage</a>{% endif %}{% endblock %}
+{% block club %}
+{% if club.about %}<div class="panel club-about">{{ club.about }}</div>{% endif %}
+{% if not node_problem %}
+<div class="practice-grid">
+    <section class="panel">
+        {% if not is_ready %}
+        <h2>Almost open</h2><p>The badge is being made. People can join after the next block, in about a minute.</p>
+        {% elif is_in %}
+        <h2>You are a member</h2>
+        <p>{% for name in mine %}<span class="badge-name">{{ name }}</span>{% endfor %}</p>
+        <details><summary>Leave this club</summary>
+            <form method="post">{% csrf_token %}
+                <p>You give up the badge and pay a small network fee. Coins that need it stay in your wallet, but you can't receive more of them.</p>
+                <button type="submit" class="btn btn-secondary" name="do" value="leave">Leave the club</button>
+            </form>
+        </details>
+        {% elif club.joining == 'closed' %}
+        <h2>By invitation</h2><p>The owner decides who gets this badge.</p>
+        {% elif not user.is_authenticated %}
+        <h2>Join</h2><p><a class="btn" href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in to join</a></p>
+        {% elif not has_wallet %}
+        <h2>Join</h2><p>The badge goes to your wallet, so make one first.</p><a class="btn" href="{% url 'portfolio' %}">Make a wallet</a>
+        {% elif club.joining == 'open' %}
+        <h2>Join</h2>
+        <dl>
+            <div><dt>Price</dt><dd>{% if club.price %}{{ club.price|amount }} EVR{% else %}Free{% endif %}</dd></div>
+            <div><dt>What Evrmore charges for a badge</dt><dd>{{ badge_part|amount }} EVR</dd></div>
+            <div><dt>You pay</dt><dd><strong>{{ join_cost|amount }} EVR</strong> plus a small network fee</dd></div>
+        </dl>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="price" value="{{ club.price|unlocalize }}">
+            <button type="submit" class="btn" name="do" value="join">Join for {{ join_cost|amount }} EVR</button>
+        </form>
+        <p class="muted">The payment and the badge happen in one step, or not at all. Anyone can see which addresses have the badge.</p>
+        {% elif asked %}
+        <h2>You asked to join</h2><p>The badge arrives in your wallet when the owner says yes.</p>
+        {% else %}
+        <h2>Ask to join</h2>
+        <form method="post">{% csrf_token %}
+            <div class="form-group">
+                <label for="note">A few words about you (optional)</label>
+                <input type="text" id="note" name="note" maxlength="200">
+                <small class="help-text">The owner sees this and your wallet address, not your username.</small>
+            </div>
+            <button type="submit" class="btn" name="do" value="ask">Ask the owner</button>
+        </form>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <h2>What the badge opens</h2>
+        {% if coins %}<ul>{% for coin in coins %}<li><a href="{% url 'member_coin' coin %}">{{ coin|asset_label }}</a></li>{% endfor %}</ul>
+        {% else %}<p class="muted">No coin asks for this badge yet.</p>{% endif %}
+        {% if levels %}<h3>Badges for some members</h3><p>{% for name in levels %}<a class="badge-name" href="{% url 'explorer_asset_detail' name %}">{{ name }}</a>{% endfor %}</p>{% endif %}
+    </section>
+</div>
+<section class="panel"><h2>Members <span class="muted">{{ member_count }}</span></h2>{% include "clubs/_members.html" %}</section>
+{% endif %}
+{% endblock %}

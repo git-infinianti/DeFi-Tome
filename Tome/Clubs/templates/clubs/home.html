@@ -1,0 +1,64 @@
+{% extends "clubs/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Clubs{% endblock %}
+{% block lead %}A club gives its members a badge that anyone can check. The badge can't be sold or copied, and it opens coins that are only for members.{% endblock %}
+{% block actions %}<a class="btn" href="{% url 'club_new' %}">Start a club</a> <a class="btn btn-secondary" href="{% url 'member_coins' %}">Members-only coins</a>{% endblock %}
+{% block club %}
+{% if not node_problem %}
+{% if own_clubs %}
+<h2>Clubs you run</h2>
+<div class="practice-grid">
+    {% for item in own_clubs %}
+    <section class="panel club-card">
+        <h3>{{ item.club.title }}</h3>
+        <p><span class="badge-name">{{ item.club.badge }}</span></p>
+        <p>{% if item.waiting %}<strong>{{ item.waiting }} {{ item.waiting|pluralize:"person wants,people want" }} to join.</strong>{% else %}{{ item.club.get_joining_display }}.{% endif %}</p>
+        <a class="btn" href="{% url 'club_manage' item.club.pk %}">Manage</a>
+    </section>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if user.is_authenticated %}
+<section class="panel">
+    <h2>Your badges</h2>
+    {% if my_badges %}
+    <p>{% for item in my_badges %}{% if item.club %}<a class="badge-name" href="{% url 'club' item.club.ref %}">{{ item.name }}</a>{% else %}<a class="badge-name" href="{% url 'explorer_asset_detail' item.name %}">{{ item.name }}</a>{% endif %}{% endfor %}</p>
+    {% else %}<p class="muted">None yet. Join a club below to get one.</p>{% endif %}
+</section>
+{% endif %}
+
+<h2>Clubs to join</h2>
+{% if clubs %}
+<div class="practice-grid">
+    {% for club in clubs %}
+    <section class="panel club-card">
+        <h3>{{ club.title }}</h3>
+        <p><span class="badge-name">{{ club.badge }}</span></p>
+        {% include "practice/_place.html" with item=club.elsewhere %}
+        {% if club.about %}<p>{{ club.about|truncatechars:140 }}</p>{% endif %}
+        <p class="muted">{% if club.joining == 'ask' %}Ask, and the owner decides{% elif club.price %}{{ club.price|amount }} EVR to join{% else %}Free to join{% endif %}</p>
+        <a class="btn" href="{% url 'club' club.ref %}">Look inside</a>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<div class="panel empty-state"><p>There is nothing to join right now.</p><a class="btn" href="{% url 'club_new' %}">Start the first club</a></div>
+{% endif %}
+
+<section class="panel">
+    <h2>Check someone's badges</h2>
+    <p class="muted">Before you trust someone who says they belong to a club, look at their address.</p>
+    <form method="get">
+        <div class="form-group">
+            <label for="address">Their Evrmore address</label>
+            <input type="text" id="address" name="address" value="{{ typed }}" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <button type="submit" class="btn">Check</button>
+    </form>
+    {% if address_problem %}<p role="alert">{{ address_problem }}</p>
+    {% elif looked_up is not None and typed %}<p role="status">{% for name in looked_up %}<span class="badge-name">{{ name }}</span>{% empty %}This address has no badges.{% endfor %}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}{% endblock %}

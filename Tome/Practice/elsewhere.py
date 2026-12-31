@@ -84,7 +84,7 @@ MAX_OWN = 1500
 MAX_FROM_ONE_SITE, MAX_SITES = 2000, 200
 SHOWN = 40  # of each kind on a page
 CHECK_SECONDS = 10
-VAULTS = (SharedItem.POOL, SharedItem.MARKET, SharedItem.DESK)
+VAULTS = (SharedItem.POOL, SharedItem.MARKET, SharedItem.DESK, SharedItem.CLUB)
 
 MAX_ADDRESSES = 40
 MAX_WAITING = 200  # transactions that wait for a signature here
@@ -168,17 +168,25 @@ def _own_items():
             'at': _seconds(max(report.created_at for report in reports)),
             'end': _seconds(max(report.expires_at for report in reports)),
         })
+    from Clubs.sharing import own_clubs
+    for club in own_clubs()[:MAX_OWN]:
+        items.append({
+            **_vault_of(SharedItem.CLUB, club), 'badge': club.badge, 'title': club.title, 'about': club.about,
+            'joining': club.joining, 'price': _plain(club.price),
+        })
     return items
 
 
 def _newest_change():
     """Changes whenever something in _own_items() does, except for a price that ran out."""
+    from Clubs.sharing import own_clubs
     here = ChainAction.objects.here()
     return repr((
         here.aggregate(Max('updated_at'), Max('id')), here.filter(status__in=ChainAction.OPEN_STATUSES).count(),
         list(SavingsDesk.objects.here().values_list('id', 'rates', 'is_open')),
         list(LendingMarket.objects.here().values_list('id', 'is_open')),
         list(PriceSource.objects.here().values_list('id', 'is_active')),
+        [(club.pk, club.updated_at) for club in own_clubs()],
     ))
 
 
@@ -301,6 +309,16 @@ def _is_proof(value):
     return isinstance(value, str) and 0 < len(value) <= 120
 
 
+def _is_badge(value):
+    return isinstance(value, str) and re.fullmatch(r'#[A-Z0-9._]{3,30}', value) is not None
+
+
+def _is_text(least, most):
+    return lambda value: isinstance(value, str) and least <= len(value) <= most and all(
+        char.isprintable() or char in '\r\n' for char in value
+    )
+
+
 VAULT = {'key': _is_key, 'vault': _is_address, 'proof': _is_proof}
 FORMS = {
     SharedItem.POOL: {**VAULT, 'coin_a': _is_coin, 'coin_b': _is_coin, 'fee': _is_percent, 'share': _is_asset},
@@ -319,6 +337,10 @@ FORMS = {
     SharedItem.PRICE: {
         'key': _is_coin, 'price': _above_zero, 'low': _above_zero, 'high': _above_zero, 'sources': _is_count,
         'txid': lambda value: nostr.is_hex(value, 64), 'at': _is_time, 'end': _is_time,
+    },
+    SharedItem.CLUB: {
+        **VAULT, 'badge': _is_badge, 'title': _is_text(1, 60), 'about': _is_text(0, 500),
+        'joining': lambda value: value in ('open', 'ask', 'closed'), 'price': _is_number,
     },
 }
 
@@ -370,6 +392,10 @@ def _is_true(item, site, network):
     for name in names if answer else ():
         found = shared_swaps._ask('getassetdata', name)
         answer = answer and isinstance(found, dict) and found.get('name') == name
+    if answer and item['kind'] == SharedItem.CLUB:
+        # Nobody can show someone else's badge as their club.
+        held = shared_swaps._ask('listassetbalancesbyaddress', item['vault'])
+        answer = isinstance(held, dict) and Decimal(str(held.get(item['badge'], 0))) >= 1
     cache.set(known, answer, 6 * 3600 if answer else 120)
     return answer
 
@@ -650,13 +676,20 @@ def _check(raw, request, party):
             continue
         if address not in mine:
             raise _NotAgreed('It takes something that is not an ordinary coin.')
+        if coin != EVR and coin not in request.gives:
+            # Even if it came back: a control token or a badge that is only shown lets them make more coins,
+            # or badges, in this person's name.
+            raise _NotAgreed(f'It uses your {coin}, which has nothing to do with this.')
         change[coin] = change.get(coin, 0) - amount
         if coin != EVR:
             change[EVR] = change.get(EVR, 0) - Decimal(str(output.get('value') or 0))
-    tickets, total_out, tolls = 0, Decimal(0), Decimal(0)
+    tickets, total_out, tolls, marks = 0, Decimal(0), Decimal(0), []
     for output in made.get('vout') or []:
         total_out += Decimal(str(output.get('value') or 0))
         script = output.get('scriptPubKey') or {}
+        if script.get('type') == 'nullassetdata':
+            marks.append(script.get('asset_data') or {})
+            continue
         # A new item counts for whoever it goes to.
         address, coin, amount = shared_swaps._coin_of(output, is_spent=True)
         if coin not in (None, EVR) and not coin.endswith('!'):
@@ -670,6 +703,13 @@ def _check(raw, request, party):
         change[coin] = change.get(coin, 0) + amount
     if request.ticket and tickets != 1:
         raise _NotAgreed('It does not bring the new item.')
+    if tag := request.details.get('tag'):
+        what = 'removing qualifier' if tag['remove'] else 'adding qualifier'
+        found = {
+            mark.get('address') for mark in marks if (mark.get('asset_name'), mark.get('qualifier_type')) == (tag['badge'], what)
+        }
+        if len(marks) != len(tag['addresses']) or found != set(tag['addresses']):
+            raise _NotAgreed('It does not change your badge the way you agreed to.')
     # What the network costs: the price of a new item, tolls, and a fee for the size.
     from Wallet.rpc import _estimate_signed_tx_size_bytes, _resolve_fee_satoshis
     spends, outputs = made['vin'], made['vout']
