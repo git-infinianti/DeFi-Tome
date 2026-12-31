@@ -13,9 +13,9 @@ from User.password_check import password_required
 from Wallet.asset_names import normalize_asset_name
 
 from . import prices
-from .chain import PracticeError
+from .chain import EVR, PracticeError
 from .models import PriceReport, PriceSource
-from .page import announce, attempt, practice_page, practice_view
+from .page import announce, attempt, coin_choices, practice_page, practice_view
 
 CHART_WIDTH, CHART_HEIGHT, CHART_MARGIN = 640, 200, 10
 
@@ -66,7 +66,7 @@ def submit_price(request):
             return redirect('price_feeds')
     return practice_page(request, 'practice/report_price.html', lambda: {
         'source': prices.active_source(request.user),
-        'coins': prices.suggested_coins(),
+        'coins': coin_choices(request.user, skip={EVR}, chosen=coin),
         'coin': coin,
         'price': price,
         'unusual': unusual,

@@ -4,10 +4,14 @@ from functools import wraps
 from django.contrib import messages
 from django.shortcuts import render
 
+from Tome.rpc_client import get_current_network_mode
+from Wallet.models import TrackedAsset
+
 from .actions import refresh_actions
-from .chain import NodeUnavailable, PracticeError, explain
+from .chain import EVR, NodeUnavailable, PracticeError, explain, held_coins
 from .issuer import get_issuer
 from .models import ChainAction
+from .prices import suggested_coins
 
 
 def practice_view(view):
@@ -42,6 +46,31 @@ def practice_page(request, template, load):
     except NodeUnavailable as exc:
         context['node_problem'] = str(exc)
     return render(request, template, context)
+
+
+def coin_choices(user, *, skip=(), chosen=''):
+    """What a menu of coins offers: the ones in someone's wallet, then the others this site knows.
+
+    skip: names to leave out. chosen: a name that has to be in the menu, even if it is not known.
+    """
+    held = dict(held_coins(user))
+    known = TrackedAsset.objects.filter(
+        network_mode=get_current_network_mode(), holdings__quantity__gt=0,
+        asset_type__in=(TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB),
+    ).values_list('symbol', flat=True)
+    others = {EVR, *known, *suggested_coins()} - held.keys()
+    issuer = get_issuer()
+
+    def is_offered(coin):
+        # Pool shares and lending receipts are made here, and stand for coins that are in the menu.
+        is_receipt = issuer and coin.startswith((f'{issuer.root_name}/POOL_', f'{issuer.root_name}/LEND_'))
+        return coin not in skip and not is_receipt
+
+    mine = [(coin, amount) for coin, amount in held.items() if is_offered(coin)]
+    others = sorted(filter(is_offered, others), key=lambda coin: (coin != EVR, coin))
+    if chosen and chosen not in held and chosen not in others:
+        others.append(chosen)
+    return {'mine': mine, 'others': others}
 
 
 def attempt(request, function, *args, **kwargs):

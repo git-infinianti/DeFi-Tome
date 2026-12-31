@@ -1,5 +1,4 @@
 {% extends "practice/base.html" %}
-{% load market_tags %}
 {% block title %}Report a price{% endblock %}
 {% block heading %}Report a price{% endblock %}
 {% block lead %}Say what one coin is worth in EVR. People borrow against this number, so report only what you have checked.{% endblock %}
@@ -18,8 +17,7 @@
         <div class="form-row">
             <div class="form-group">
                 <label for="coin">Coin</label>
-                <input type="text" name="coin" id="coin" list="coins" value="{{ coin }}" maxlength="32" autocomplete="off" required>
-                <datalist id="coins">{% for name in coins %}<option value="{{ name }}">{{ name|asset_tooltip }}</option>{% endfor %}</datalist>
+                {% include "practice/_coin_menu.html" %}
             </div>
             <div class="form-group">
                 <label for="price">Price of one coin, in EVR</label>
