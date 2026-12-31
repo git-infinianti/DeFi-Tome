@@ -16,6 +16,10 @@ from pathlib import Path
 from decouple import AutoConfig
 from django.core.exceptions import ImproperlyConfigured
 
+from .certificates import ensure_authorities
+
+ensure_authorities()
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
@@ -230,17 +234,27 @@ EVRMORE_AUTH_CHALLENGE_EXPIRY_MINUTES = config(
 )
 
 # Email settings
-# Using console backend for development - emails will be printed to console
-# For production, change EMAIL_BACKEND to 'django.core.mail.backends.smtp.EmailBackend'
-# and configure the settings below via environment variables
-EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend')  # For development, prints emails to console
+# Emails are sent once there is an account to send them with, and only printed to the console until then.
+# Values left empty count as not set, because Docker passes every setting on.
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
 EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=False, cast=bool)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
-DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@defitome.com')
+if EMAIL_HOST.endswith('gmail.com') and len(''.join(EMAIL_HOST_PASSWORD.split())) == 16:
+    EMAIL_HOST_PASSWORD = ''.join(EMAIL_HOST_PASSWORD.split())  # Google shows app passwords in four groups.
+# Signing up waits for the mail server, so one that never answers must not hold the page.
+EMAIL_TIMEOUT = 15
+EMAIL_BACKEND = config('EMAIL_BACKEND', default='') or (
+    'django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    else 'django.core.mail.backends.console.EmailBackend'
+)
+if EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
+    EMAIL_BACKEND = 'Settings.mail.EmailBackend'  # The same, but it keeps the reason when a sign-in is refused.
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='') or (
+    EMAIL_HOST_USER if '@' in EMAIL_HOST_USER else 'no-reply@defitome.com'
+)
 
 # Which network the site is on is not a setting here: an admin chooses it on the Settings page.
 # Operator gates applied to every transaction-submitting RPC call.

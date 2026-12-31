@@ -31,6 +31,11 @@ LEADERBOARD_CHANNEL_ID=
 # An email address or link for questions, shown to everyone on the terms and privacy pages.
 SITE_CONTACT=
 
+# Verification emails: a Gmail or Google Workspace address and its app password, without spaces.
+# Steps: .github/docs/TEST_SITE.md
+EMAIL_HOST_USER=
+EMAIL_HOST_PASSWORD=
+
 # Sign-in with Google and Discord. Steps: .github/docs/SOCIAL_SIGN_IN.md
 GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=

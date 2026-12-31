@@ -18,6 +18,7 @@ from .evrmore_auth import (
     verify_evrmore_signature,
 )
 from django.utils import timezone
+from Settings.mail import what_to_check
 from Settings.views import send_verification_email
 from .next_url import requested_next_url
 from DeFi import shared_swaps
@@ -97,7 +98,7 @@ def register(request):
                 # Log error but don't prevent registration
                 import logging
                 logger = logging.getLogger(__name__)
-                logger.error(f'Failed to send verification email to {user.email}: {str(e)}')
+                logger.error('Failed to send verification email to %s: %s %s', user.email, e, what_to_check(e))
                 messages.warning(request, 'Account created but failed to send verification email. You can resend it from settings.')
             
             # Log the user in

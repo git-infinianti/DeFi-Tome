@@ -15,6 +15,7 @@ from User.social_auth import PROVIDERS
 from DeFi.message_channels import get_active_atomic_swap_policy
 from Lightning import relays
 
+from .mail import what_to_check
 from .models import UserProfile
 from .networks import left_open, node_problem, set_site_network, waiting_on
 from API.models import APIKey
@@ -110,9 +111,7 @@ def resend_verification_email(request):
             send_verification_email(request, request.user)
             messages.success(request, 'Verification email has been resent. Please check your inbox.')
         except Exception as e:
-            import logging
-            logger = logging.getLogger(__name__)
-            logger.error(f'Failed to send verification email to {request.user.email}: {str(e)}')
+            logger.error('Failed to send verification email to %s: %s %s', request.user.email, e, what_to_check(e))
             messages.error(request, f'Failed to send verification email. Please try again later.')
     
     return redirect('settings')
