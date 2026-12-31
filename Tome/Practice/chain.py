@@ -254,6 +254,19 @@ def user_addresses(user):
     ).values_list('address', flat=True))
 
 
+def held_coins(user):
+    """The coins in someone's wallet now: (name, amount), EVR first. No owner tokens or one-of-a-kind items."""
+    addresses = user_addresses(user)
+    if not addresses:
+        return []
+    held = {
+        entry['assetName']: to_amount(entry['balance'])
+        for entry in call('getaddressbalance', {'addresses': addresses}, True)
+        if entry['balance'] > 0 and not any(mark in entry['assetName'] for mark in '!#~$')
+    }
+    return sorted(held.items(), key=lambda item: (item[0] != EVR, item[0]))
+
+
 def vault_party(record):
     if record.network_mode != get_current_network_mode():
         # Real and test coins never meet in one transaction.
