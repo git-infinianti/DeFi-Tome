@@ -138,7 +138,8 @@ def keep_a_quib_there(world, other, relay):
     from DeFi import shared_swaps
     from Lucky.models import Guest
     from Quibloom import coin, game, options
-    from Quibloom.models import Quib
+    from Practice.chain import to_sats
+    from Quibloom.models import Keeper, ProofEntry, Quib
 
     node = world.node
     garden = coin.create_garden(
@@ -183,6 +184,12 @@ def keep_a_quib_there(world, other, relay):
     game.act(garden, user, 'hatch', {'utc_offset': 0})
     state = browser.get(reverse('quibloom_state', args=[garden.pk])).json()
     check(state['ok'] and state['state']['pet']['stage'] == 1, f'the game says {state}')
+    # Upkeep costs the coin of the game too, which a guest has only from playing.
+    keeper = game.keeper_for(garden, user)
+    ProofEntry.objects.create(keeper=keeper, kind='round', amount_sats=to_sats(10), data={})
+    Keeper.objects.filter(pk=keeper.pk).update(earned_sats=to_sats(10))
+    coin.collect(garden, user)
+    world.confirm('quibloom_collect')
     browser.post(reverse('quibloom_upkeep', args=[garden.pk]), {'from': 'wallet', 'period': 'day', 'count': '1'})
     world.confirm('quibloom_upkeep')
 
