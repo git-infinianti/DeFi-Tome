@@ -6,7 +6,7 @@ is above its target goes to the bank, and the bank helps a pool that runs low, u
 On a machine that pays another coin, the chips that were bet are traded for that coin in the pool of the two coins on
 this site (Practice.pools), at its price. The admin who opened the machine pays the network fee. Someone could bend the
 price of a small pool to make the casino pay too much, so trades are small, few a day, and wait while the price is far
-from what it was in the days before. Without such a pool, the machine trades with players itself (counter.py). No coins are ever made to fill a pool.
+from what it was in the days before. Without such a pool, the machine trades with players itself (counter.py). No coins are ever made to refill a pool.
 """
 import logging
 from datetime import timedelta

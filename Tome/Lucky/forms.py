@@ -18,6 +18,8 @@ from .proof import coins, plain
 SHARED, NEW, EXISTING = 'shared', 'new', 'existing'
 FUND, WALLET = 'fund', 'wallet'
 CHIPS, OTHER = 'chips', 'coin'
+# Enough for a win of the biggest prize at the highest bet, with the options that a casino starts with.
+MACHINE_SUPPLY = 1_000_000
 GROUP_TEXTS = {
     options.CHIPS: 'What players pay for chips. 20% goes to the admins of this site in equal parts, 80% into a jackpot that players can win.',
     options.BETS: 'The limits for the small games and cards, which play against the bank.',
@@ -39,9 +41,28 @@ def _point_to_help(form):
             field.widget.attrs['aria-describedby'] = f'id_{name}_help'
 
 
-def coins_to_pay_with(user):
-    """What can be the coin of a casino or the prizes of a machine. Never EVR, nor owner tokens and one-of-a-kind items."""
-    return [(name, amount) for name, amount in held_coins(user) if name != EVR]
+def _units_field():
+    return forms.TypedChoiceField(
+        label='Decimal places', coerce=int, initial=0, required=False, empty_value=0,
+        choices=[(0, '0, whole coins only')] + [(count, f'{count}, such as {Decimal(1).scaleb(-count):f}') for count in range(1, 9)],
+    )
+
+
+def _read_supply(form, data):
+    """Put the number of new coins in data, or what is wrong with it on the page."""
+    try:
+        data['new_supply'] = _whole(data.get('new_supply'), 'This', 1, MAX_SUPPLY)
+        return True
+    except PracticeError as exc:
+        form.add_error('new_supply', str(exc))
+        return False
+
+
+def _cannot_pay(evr):
+    """Why somebody with so much EVR can't make a coin, or ''."""
+    if evr >= NEW_COIN_COST:
+        return ''
+    return f'A new coin costs {NEW_COIN_COST} {evr_name()}, and you have {shown_amount(evr)} in your wallet.'
 
 
 # ---------- A casino ----------
@@ -92,10 +113,7 @@ class CasinoForm(forms.Form):
                      widget=forms.TextInput(attrs={'autocapitalize': 'characters', 'autocomplete': 'off'}))
     new_supply = _text('How many to make', bank.SUPPLY, help_text='All of them go in the bank. No more can ever be made.',
                        widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}))
-    new_units = forms.TypedChoiceField(
-        label='Decimal places', coerce=int, initial=0, required=False, empty_value=0,
-        choices=[(0, '0, whole chips only')] + [(count, f'{count}, such as {Decimal(1).scaleb(-count):f}') for count in range(1, 9)],
-    )
+    new_units = _units_field()
     coin = forms.CharField(label='Coin', required=False)
     deposit = _amount_field('How much to put in the bank', 'It moves from your wallet to the casino, and pays what players win. '
                                                            'You can take out what is left while the casino is paused.')
@@ -192,13 +210,9 @@ class CasinoForm(forms.Form):
 
     def _clean_new(self, data):
         self.source = House.FROM_NEW
-        if self.held.get(EVR, 0) < NEW_COIN_COST:
-            self.add_error('coin_choice', f'A new coin costs {NEW_COIN_COST} {evr_name()}, and you have '
-                                          f'{shown_amount(self.held.get(EVR, 0))} in your wallet.')
-        try:
-            data['new_supply'] = _whole(data.get('new_supply'), 'This', 1, MAX_SUPPLY)
-        except PracticeError as exc:
-            self.add_error('new_supply', str(exc))
+        if problem := _cannot_pay(self.held.get(EVR, 0)):
+            self.add_error('coin_choice', problem)
+        _read_supply(self, data)
         try:
             self.coin, units, self.fund = _read_new_coin(
                 bank.require_issuer(), data.get('new_name'), data.get('new_supply') or 1, data.get('new_units') or 0,
@@ -319,12 +333,17 @@ class PrizeCoins(HeldCoins):
 
 
 class MachineForm(forms.Form):
-    """held: coins_to_pay_with(user). rates: as for PrizeCoins."""
+    """held: what held_coins() found, without the chips. rates: as for PrizeCoins."""
 
     game = forms.ChoiceField(widget=forms.RadioSelect, error_messages={'required': 'Choose a machine.', 'invalid_choice': 'Choose a machine.'})
     title = _text('Name', help_text='What players read on the machine. At most 40 characters.')
-    pays = forms.ChoiceField(choices=((CHIPS, 'Chips'), (OTHER, 'Another coin')), initial=CHIPS, widget=forms.RadioSelect)
+    pays = forms.ChoiceField(choices=((CHIPS, 'Chips'), (NEW, 'A new coin'), (OTHER, 'Another coin')), initial=CHIPS, widget=forms.RadioSelect)
     coin = forms.CharField(label='Coin', required=False)
+    new_name = _text('Name of the coin', help_text='2 to 13 letters or numbers. It can\'t be changed later.',
+                     widget=forms.TextInput(attrs={'autocapitalize': 'characters', 'autocomplete': 'off'}))
+    new_supply = _text('How many to make', MACHINE_SUPPLY, help_text='All of them go in the pool of this machine. No more can ever be made.',
+                       widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}))
+    new_units = _units_field()
     amount = _amount_field('How much goes in the pool', 'All prizes of this machine come out of it.')
     rate = _amount_field('What a win of 1 chip pays')
     follows_price = forms.BooleanField(
@@ -336,6 +355,8 @@ class MachineForm(forms.Form):
 
     def __init__(self, *args, house, held, rates, **kwargs):
         super().__init__(*args, **kwargs)
+        self.evr = dict(held).get(EVR, Decimal(0))
+        held = [one for one in held if one[0] != EVR]
         self.house, self.held, self.rates = house, dict(held), rates
         self.fields['game'].choices = [(game.slug, game.name) for game in machines.SLOT_GAMES]
         self.fields['game'].initial = machines.SLOT_GAMES[0].slug
@@ -343,15 +364,48 @@ class MachineForm(forms.Form):
         self.fields['title'].widget.attrs['maxlength'] = 40
         self.fields['coin'].widget = PrizeCoins(held, rates)
         self.fields['min_bet'].initial, self.fields['max_bet'].initial = house.options['min_bet'], house.options['max_bet']
+        typed = self.initial
+        self.details = AssetDetailsForm(self.data if self.is_bound else None, initial={
+            **self.default_details(typed.get('title') or machines.SLOT_GAMES[0].name, typed.get('new_name')),
+            **{key: typed[f'details-{key}'] for key in AssetDetailsForm.base_fields if f'details-{key}' in typed},
+        })
         _point_to_help(self)
+
+    def default_details(self, title, name):
+        """What people read about a new coin when the admin changes nothing. name: of the coin, as typed."""
+        name = _title_of(name)
+        return {**machines.default_details(str(title or '').strip(), self.house.title, name), 'name': name}
+
+    def is_valid(self):
+        return super().is_valid() and not self.details_errors()
+
+    def details_errors(self):
+        """Only the details of a new coin matter."""
+        return self.details.errors if self.is_bound and self['pays'].value() == NEW else {}
+
+    def coin_details(self):
+        """The details for the network. Untouched ones follow the names of the machine and the coin, also without JavaScript."""
+        data, now = self.cleaned_data, self.default_details(self.cleaned_data['title'], self.cleaned_data['new_name'])
+        before = self.default_details(machines.SLOT_GAMES[0].name, '')
+        found = {key: now[key] if value == before.get(key) else value for key, value in self.details.metadata().items()}
+        # The page suggests no name, so an empty one was not taken out on purpose.
+        return {'name': now['name'], **found} if data['new_name'] else found
 
     def clean(self):
         data = super().clean()
-        is_chips = data.get('pays') != OTHER
-        self.coin = self.house.coin if is_chips else data.get('coin') or ''
-        if not is_chips and self.coin not in self.held:
-            self.add_error('coin', 'Choose a coin from your wallet.')
-            return data
+        self.is_new, is_chips = data.get('pays') == NEW, data.get('pays') not in (OTHER, NEW)
+        if self.is_new:
+            made = self._clean_new(data)
+            if made is None:
+                return data
+            self.coin, units, amount = made
+            data['rate'] = data.get('rate') or '1'
+        else:
+            self.coin = self.house.coin if is_chips else data.get('coin') or ''
+            if not is_chips and self.coin not in self.held:
+                self.add_error('coin', 'Choose a coin from your wallet.')
+                return data
+            units = self.house.units if is_chips else coin_units(self.coin)
         self.name = self.house.coin_name if is_chips else coin_title(self.coin)
         self.follows = not is_chips and bool(data.get('follows_price')) and self.coin in self.rates
         if not is_chips and not data.get('rate') and self.coin in self.rates:
@@ -360,7 +414,8 @@ class MachineForm(forms.Form):
             self.add_error('title', 'Give the machine a name.')
         elif len(data['title']) > 40:
             self.add_error('title', 'Use at most 40 characters.')
-        amount = self._amount(data, 'amount', self.coin)
+        if not self.is_new:
+            amount = self._amount(data, 'amount', self.coin)
         self._amount(data, 'min_bet', self.house.coin)
         self._amount(data, 'max_bet', self.house.coin)
         if {'min_bet', 'max_bet'} & set(self.errors):
@@ -374,18 +429,31 @@ class MachineForm(forms.Form):
             return data
         self.machine = Machine(
             house=self.house, title=data.get('title', ''), game=data.get('game') or machines.SLOT_GAMES[0].slug, coin=self.coin, coin_name=self.name,
-            units=self.house.units if is_chips else coin_units(self.coin), pool_sats=to_sats(amount), target_sats=to_sats(amount), terms=terms,
+            units=units, pool_sats=to_sats(amount), target_sats=to_sats(amount), terms=terms,
             follows_price=self.follows,
         )
-        free = coins(max(self.house.bank_sats - play.at_risk(self.house), 0)) if is_chips else self.held[self.coin]
-        if amount > free:
-            self.add_error('amount', f'{"The bank" if is_chips else "Your wallet"} has {shown_amount(free)} {self.name} for this.')
-            return data
+        if not self.is_new:
+            free = coins(max(self.house.bank_sats - play.at_risk(self.house), 0)) if is_chips else self.held[self.coin]
+            if amount > free:
+                self.add_error('amount', f'{"The bank" if is_chips else "Your wallet"} has {shown_amount(free)} {self.name} for this.')
+                return data
         try:
             machines._check_enough(self.machine)
         except PracticeError as exc:
-            self.add_error('amount', str(exc))
+            self.add_error('new_supply' if self.is_new else 'amount', str(exc))
         return data
+
+    def _clean_new(self, data):
+        """The full name, decimal places and supply of the new coin, or None when something is wrong."""
+        if problem := _cannot_pay(self.evr):
+            self.add_error('pays', problem)
+        if not _read_supply(self, data):
+            return None
+        try:
+            return machines.read_new_coin(bank.require_issuer(), data.get('new_name'), data['new_supply'], data.get('new_units') or 0)
+        except PracticeError as exc:
+            self.add_error('new_name', str(exc))
+            return None
 
     def _amount(self, data, name, coin):
         try:
@@ -400,11 +468,16 @@ class MachineForm(forms.Form):
         return [(game, game.slug == chosen) for game in machines.SLOT_GAMES]
 
     def carried(self):
-        return [(name, self.data[name]) for name in self.fields if self.data.get(name)]
+        names = [*self.fields, *(f'details-{key}' for key in AssetDetailsForm.base_fields)]
+        return [(name, self.data[name]) for name in names if self.data.get(name)]
 
     def create(self, user):
         data = self.cleaned_data
+        if self.is_new:
+            pool = {'new_coin': {'name': data['new_name'], 'supply': data['new_supply'], 'units': data['new_units'], 'details': self.coin_details()}}
+        else:
+            pool = {'coin': self.coin, 'amount': coins(self.machine.pool_sats)}
         return machines.open_machine(
-            user, self.house, title=data['title'], game=data['game'], coin=self.coin, amount=self.machine and coins(self.machine.pool_sats),
+            user, self.house, title=data['title'], game=data['game'], **pool,
             min_bet=data['min_bet'], max_bet=data['max_bet'], rate=self.machine.terms['rate'], follows_price=self.follows,
         )

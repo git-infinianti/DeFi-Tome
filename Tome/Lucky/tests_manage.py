@@ -294,6 +294,59 @@ class MachinePageTests(ManageMixin, MachineCase):
         machine = Machine.objects.get()
         self.assertEqual((machine.terms['rate'], machine.follows_price), ('0.4885', True))
 
+    def new(self, **values):
+        return {'pays': 'new', 'coin': '', 'amount': '', 'rate': '', 'new_name': 'lantern_coin', 'new_supply': '50000', 'new_units': '2', **values}
+
+    def test_opening_one_with_a_new_coin(self):
+        # As the page sends them when nobody touched the details, and without JavaScript.
+        form = self.page('lucky_new_machine', self.house.pk).context['form']
+        details = {f'details-{name}': form.details[name].value() or '' for name in form.details.fields}
+        quote = self.check(**self.new(**details))
+        self.assertContains(quote, '100 test EVR, plus a small network fee')
+        self.assertContains(quote, 'all there will ever be')
+        self.assertContains(quote, 'The prizes of Orchard, a slot machine in the casino Night Garden.')
+        self.assertFalse(Machine.objects.exists())
+        self.assertFalse(self.published.keys() - {'chips'})
+        evr = self.ledger['staff', EVR]
+        response = self.client.post(reverse('lucky_new_machine', args=[self.house.pk]), {**dict(quote.context['form'].carried()), 'step': 'confirm'})
+        machine, coin = Machine.objects.get(), 'PRACTICE/LANTERN_COIN'
+        self.assertRedirects(response, reverse('lucky_manage_machine', args=[machine.pk]))
+        self.assertEqual((machine.coin, machine.coin_name, machine.units, machine.pool_sats, machine.target_sats, machine.owner, machine.terms['rate']),
+                         (coin, 'Lantern coin', 2, to_sats(50000), to_sats(50000), self.staff, '1'))
+        self.assertEqual(evr - self.ledger['staff', EVR], to_sats('100.01'))
+        self.assertEqual(self.ledger[self.house.pot.address, coin], to_sats(50000))
+        published = next(document for key, document in self.published.items() if key != 'chips')
+        self.assertEqual((published['name'], published['practice']['agreement'], published['practice']['supply'], published['practice']['more_can_be_made']),
+                         ('Lantern coin', 'slot machine prizes', '50000', False))
+        self.confirm()
+        self.assertContains(self.page('lucky_manage_machine', machine.pk), 'Lantern coin')
+        self.check_books(self.house)
+
+    def test_a_new_coin_that_never_happened(self):
+        self.check(**self.new(step='confirm'))
+        machine = Machine.objects.get()
+        fail_action(machine.open_action, 'no')
+        machine.refresh_from_db()
+        self.assertEqual((machine.status, machine.pool_sats), ('failed', 0))
+
+    def test_what_is_refused_of_a_new_coin(self):
+        self.units['PRACTICE/PLUM'] = 0
+        for values, reason in (
+            ({'new_name': ''}, '2 to 13 letters'), ({'new_name': 'PLUM'}, 'already exists. Choose another name, or pick'), ({'new_supply': '100'}, 'at least 300'),
+            ({'new_supply': '1.5'}, 'whole number'), ({'details-website_url': 'example'}, 'marked below'), ({'rate': 'x'}, 'as a number'),
+        ):
+            response = self.check(**self.new(**values))
+            self.assertContains(response, reason.replace('"', '&quot;'), msg_prefix=str(values))
+            self.assertNotIn('quote', response.context)
+        self.ledger['staff', EVR] = to_sats(99)
+        self.assertContains(self.check(**self.new()), 'A new coin costs 100 test EVR, and you have 99')
+        # The other choices don't ask for that.
+        self.assertIn('quote', self.check().context)
+        with patch('Lucky.manage.storage_is_ready', lambda: False):
+            self.ledger['staff', EVR] = to_sats(500)
+            self.assertContains(self.check(**self.new(step='confirm')), 'Nothing was sent.')
+        self.assertFalse(Machine.objects.exists())
+
     def test_opening_one_that_pays_chips(self):
         self.assertContains(self.check(pays='chips', amount='3000'), 'from the bank. No network fee.')
         self.check(pays='chips', amount='3000', step='confirm')
