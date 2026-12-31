@@ -245,6 +245,14 @@ class CheckTests(SharedTestCase):
         self.made[-1] = moves(MINE, 'GOLD', 5)
         self.assertIn('nothing to do with this', self.refused())
 
+    def test_something_that_is_shown_has_to_come_back(self):
+        self.request.gives['PRACTICE#LOAN-1'] = self.request.gets['PRACTICE#LOAN-1'] = '1'
+        self.spent.append(moves(MINE, 'PRACTICE#LOAN-1', 1))
+        self.made.append(moves(THEIRS, 'PRACTICE#LOAN-1', 1))
+        self.assertIn('#LOAN-1', self.refused())
+        self.made[-1] = moves(MINE, 'PRACTICE#LOAN-1', 1)
+        self.check()
+
     def test_only_changes_the_badge_that_was_agreed_to(self):
         def mark(address, badge='#CLUB', kind='adding qualifier'):
             data = {'asset_name': badge, 'qualifier_type': kind, 'address': address}
