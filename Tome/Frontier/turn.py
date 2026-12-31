@@ -28,7 +28,8 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
-from . import clock
+from . import clock, deeds
+from .draws import NONE
 from .models import COIN, UNITS, Account, Event, Land, Line, Settler
 
 SATS = 100_000_000
@@ -67,24 +68,33 @@ def lock(land):
 
 def _now(land):
     """Never before the last thing that happened: a command's clock can be a minute behind the one of the site, and statements need the order."""
-    last = Event.objects.filter(land=land).order_by('-id').values_list('at', flat=True).first()
-    return max(clock.now(land), last or 0)
+    return max(clock.now(land), _last(land))
+
+
+def _last(land):
+    return Event.objects.filter(land=land).order_by('-id').values_list('at', flat=True).first() or 0
 
 
 @contextmanager
-def take_turn(land, settler=None, now=None):
-    """settler: whose turn it is, or None for what time does. now: only for tests and for ticks that catch up."""
+def take_turn(land, settler=None, now=None, *, draws=NONE, deed=None, is_replay=False):
+    """settler: whose turn it is, or None for what time does. now: only for turns that belong together, replays and tests.
+
+    draws: what draws.look() found before. deed: (what, data) for the record, see deeds.py. Every turn that changes something has one.
+    """
     with transaction.atomic():
         land = lock(land)
-        turn = Turn(land, settler and Settler.objects.select_related('user').get(pk=settler.pk), _now(land) if now is None else now)
-        yield turn
-        turn.finish()
+        at = _now(land) if now is None else now if is_replay else max(now, _last(land))
+        turn = Turn(land, settler and Settler.objects.select_related('user').get(pk=settler.pk), at, draws, is_replay)
+        with deeds.recording(turn, deed), clock.standing(at):
+            yield turn
+            turn.finish()
 
 
 class Turn:
-    def __init__(self, land, settler, now):
-        self.land, self.settler, self.now = land, settler, now
+    def __init__(self, land, settler, now, draws=NONE, is_replay=False):
+        self.land, self.settler, self.now, self.draws, self.is_replay = land, settler, now, draws, is_replay
         self._lines = []
+        self.happened = []  # everything that was noted, for the record
         self.earned, self.repaid = {}, {}  # Settler id -> satoshis
 
     @property
@@ -135,6 +145,7 @@ class Turn:
             Line(land=self.land, event=event, source=source, target=target, unit=unit, sats=sats)
             for source, target, unit, sats in self._lines
         )
+        self.happened.append([kind, event.settler_id, data, self._lines])
         self._lines = []
         return event
 

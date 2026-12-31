@@ -2,12 +2,14 @@ import json
 import random
 from fractions import Fraction
 from hashlib import sha256
+from unittest.mock import patch
 
 from Casino.limits import confirm_adult, take_break
 from Frontier import play, voyages
+from Frontier.draws import AHEAD, NONE
 from Frontier.models import COIN, CRYSTAL, GOODS, Event, Land, Resident, Voyage, VoyageCrew
 from Frontier.options import OptionError, read
-from Frontier.testing import SATS, SUPPLY, TownCase
+from Frontier.testing import BLOCK, SATS, SUPPLY, TownCase, block_hash
 from Frontier.turn import TownError, take_turn
 
 HOUR = 3600
@@ -99,6 +101,10 @@ class SailingTests(VoyageCase):
         ship = self.ship(ann, coins='25', residents=[ann.quibs[0].pk])
         other = self.ship(bob, 'misty', coins='80')
         self.wait(9 * 24 * HOUR)
+        ship.refresh_from_db()
+        # It sailed when nobody looked. What it finds is drawn from a block after somebody did.
+        self.assertEqual((ship.status, ship.secret), (Voyage.SAILING, ''))
+        self.wait(HOUR)
         ship.refresh_from_db()
         other.refresh_from_db()
         self.assertEqual((ship.sailed_at - ship.opened_at, ship.due - ship.sailed_at), (24 * HOUR, 6 * HOUR))
@@ -273,25 +279,46 @@ class DrawTests(VoyageCase):
         def told():
             return json.dumps([self.see(), self.see(ann), self.see(bob), list(Event.objects.values_list('data', flat=True))])
 
-        self.assertNotIn(ship.secret, told())
-        self.assertIn(ship.commitment, told())
-        self.join(bob, ship, 1)
-        self.do(bob, 'voyage_leave', voyage=ship.pk)
-        ship = self.ship(ann)
         self.join(ann, ship, 50, ann.quibs[0])
-        self.assertNotIn(ship.secret, told())
+        ship.refresh_from_db()
+        # A block that nobody has mined yet.
+        self.assertEqual((ship.secret, ship.draw_height), ('', self.time // BLOCK + AHEAD))
+        self.assertIn(f'"block": {ship.draw_height}', told())
+        self.assertNotIn(block_hash(ship.draw_height), told())
         self.wait(6 * HOUR)
         over = self.see()['voyages']['log'][0]
-        self.assertEqual(sha256(over['secret'].encode()).hexdigest(), ship.commitment)
+        self.assertEqual(over['secret'], block_hash(ship.draw_height))
         self.assertEqual(sha256(over['list'].encode()).hexdigest(), over['word'])
         self.assertIn(f'player {ann.pk}: 50 coins, 100 crew power', over['list'])
         self.assertEqual(voyages.outcome(over['secret'], over['word'], round(over['danger'] * 100)), over['size'])
 
-    def test_a_called_off_ship_does_not_show_its_secret(self):
+    def test_a_called_off_ship_has_no_draw(self):
         ann = self.sailor()
         ship = self.ship(ann, coins=1)
         self.wait(25 * HOUR)
-        self.assertNotIn(ship.secret, json.dumps(self.see(ann)))
+        ship.refresh_from_db()
+        self.assertEqual((ship.status, ship.secret, ship.draw_height), (Voyage.OFF, '', None))
+
+    def test_without_the_network_nothing_is_drawn(self):
+        ann = self.sailor()
+        ship = self.ship(ann)
+        with patch('Frontier.draws.look', lambda land: NONE):
+            with self.assertRaisesMessage(TownError, 'can\'t be reached'):
+                self.join(ann, ship, 50, ann.quibs[0])
+            self.do(ann, 'voyage_join', voyage=ship.pk, coins=49, residents=[ann.quibs[0].pk])
+            self.wait(25 * HOUR)
+            ship.refresh_from_db()
+            self.assertEqual(ship.status, Voyage.GATHERING)
+        self.wait(1)
+        ship.refresh_from_db()
+        self.assertEqual(ship.status, Voyage.SAILING)
+        with patch('Frontier.draws.look', lambda land: NONE):
+            self.wait(9 * HOUR)
+            ship.refresh_from_db()
+            self.assertEqual(ship.status, Voyage.SAILING)
+        self.wait(1)
+        ship.refresh_from_db()
+        self.assertIn(ship.status, (Voyage.BACK, Voyage.LOST))
 
     def test_two_ships_never_share_a_treasure(self):
         self.fill_wrecks(10)
@@ -414,6 +441,7 @@ class RandomCrewsTests(VoyageCase):
         self.assertGreater(len(seen), 10)
         self.assertEqual({Voyage.BACK, Voyage.LOST} - set(Voyage.objects.values_list('status', flat=True)), set())
         self.wait(10 * 24 * HOUR)
+        self.wait(3 * HOUR)
         self.assertFalse(Resident.objects.exclude(job='').exists())
         self.assertEqual(sum(self.has(owner) for owner in ('wrecks', 'dues:harbour', 'chest', *sailors)), sum(all_coins) + 15_000 * SATS)
         self.assertLessEqual(sum(self.has(one) for one in sailors), 3000 * 5 * SATS)

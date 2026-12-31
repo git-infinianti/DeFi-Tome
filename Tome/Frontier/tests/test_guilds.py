@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from django.db import IntegrityError, transaction
 
-from Frontier import guilds, play
+from Frontier import guilds, market, play
 from Frontier.clock import DAY, HOUR, WEEK
 from Frontier.models import COIN, Banner, Council, Event, Front, Guild, GuildMember, GuildRequest, Line, Resident, War
 from Frontier.testing import SATS, TownCase
@@ -14,11 +14,11 @@ ROUND = 3 * DAY
 
 class GuildCase(TownCase):
     def setUp(self):
-        super().setUp()
         # Only guilds here, so that the coins of the other parts don't move in between.
         patcher = patch('Frontier.play.PARTS', ('guilds',))
         patcher.start()
         self.addCleanup(patcher.stop)
+        super().setUp()
 
     def do(self, settler, what, /, **data):
         """A guild has a name too."""
@@ -377,6 +377,8 @@ class CouncilTests(GuildCase):
         self.assertEqual(self.has('chest'), chest)
 
     def test_the_stalls_get_it(self):
+        with take_turn(self.land) as turn:
+            market.begin(turn)
         ann = self.player()
         self.guard(ann)
         self.do(ann, 'vote', good='berry')

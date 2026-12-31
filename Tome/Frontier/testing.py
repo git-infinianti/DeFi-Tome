@@ -1,8 +1,10 @@
 """What the tests of every part start from: an open town without a network behind it, and players with grown quibs."""
+from hashlib import sha256
 from itertools import count
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import connection, transaction
 from django.test import TestCase
 
 from Practice.models import ChainAction
@@ -11,27 +13,88 @@ from Quibloom.care import baby_of
 from Quibloom.models import Garden, Keeper, Quib
 from Wallet.models import UserWallet, WalletAddress
 
-from . import clock, options, play, residents, turn as turns
-from .models import COIN, GOODS, Land, Line, Resident, Settler, Ware
+from . import clock, deeds, draws, options, play, residents, turn as turns
+from .models import COIN, GOODS, Deed, Land, Line, Resident, Settler, Ware
 
 SATS = turns.SATS
 START = 2_000_000_000
 SUPPLY = {COIN: 1_000_000, **dict.fromkeys(GOODS, 10_000_000)}
 _numbers = count(1)
+BLOCK = 60
+
+
+def block_hash(height):
+    return sha256(f'block {height}'.encode()).hexdigest()
+
+
+class Touched:
+    """Notices what a test changes behind the back of the game. Then its record can't come out."""
+
+    def __init__(self):
+        self.sql, self.is_done = '', False
+
+    def __call__(self, execute, sql, params, many, context):
+        found = deeds._WRITES.match(sql)
+        if found and found[1] not in {*deeds.NOT_THE_TOWN, 'land', 'ware'} and turns.clock._standing.get() is None and not self.is_done:
+            self.sql = self.sql or sql
+        return execute(sql, params, many, context)
+
+
+@deeds.deed('test_give')
+def _give(turn, data):
+    for unit, sats in sorted(data.items()):
+        turn.arrive(turn.me, unit, sats)
+    turn.note('arrived')
+
+
+@deeds.deed('test_quib')
+def _quib(turn, data):
+    deeds.add_quib(data['quib'])
+    return Resident.objects.create(
+        land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.HERE, power=data['power'], talent=data['talent'])
+
+
+def check_record(case, land):
+    """Do everything that was written down again, in an empty town, and compare everything."""
+    texts = list(Deed.objects.filter(land=land).order_by('number').values_list('body', 'digest'))
+    after = deeds.snapshot(land)
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            for model in deeds.apps.get_app_config('Frontier').get_models():
+                cursor.execute(f'DELETE FROM "{model._meta.db_table}"')
+        town = deeds.Replay(texts[0][0])
+        for number, (body, _digest) in enumerate(texts[1:], 2):
+            town.do(body, number, texts[number - 2][1])
+        found = deeds.snapshot(town.land)
+        transaction.set_rollback(True)
+    for table, rows in after.items():
+        case.assertEqual(found[table], rows, table)
 
 
 class TownCase(TestCase):
     """self.land is open, and time only passes with self.wait()."""
 
     CHOSEN = {}  # options that differ from the defaults
+    is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
 
     def setUp(self):
         self.time = START
-        for target, value in (('Frontier.clock.now', lambda land: self.time), ('Quibloom.uptime.ensure', lambda: None)):
+        self.touched = Touched()
+        for target, value in (
+            ('Frontier.clock.now', lambda land: self.time), ('Quibloom.uptime.ensure', lambda: None), ('Frontier.draws.look', self.draws),
+        ):
             patcher = patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        wrapper = connection.execute_wrapper(self.touched)
+        wrapper.__enter__()
+        self.addCleanup(wrapper.__exit__, None, None, None)
         self.land = self.open_land()
+
+    def draws(self, land):
+        """A block a minute."""
+        tip = self.time // BLOCK
+        return draws.Draws(tip, {height: block_hash(height) for height in draws.waiting(land) if height + draws.DEPTH <= tip})
 
     def open_land(self, **chosen):
         number = next(_numbers)
@@ -44,11 +107,9 @@ class TownCase(TestCase):
         )
         for unit, name in ((COIN, 'Spark'), *((good, good.capitalize()) for good in GOODS)):
             Ware.objects.create(land=land, unit=unit, asset=f'ROOT/{name.upper()}{number}', name=name, amount_sats=SUPPLY[unit] * SATS)
-        with turns.take_turn(land) as turn:
-            turn.arrive('chest', COIN, SUPPLY[COIN] * SATS)
-            for good in GOODS:
-                turn.arrive('wild', good, SUPPLY[good] * SATS)
-            turn.note('opened')
+        data = {'wares': {unit: amount * SATS for unit, amount in SUPPLY.items()}}
+        with turns.take_turn(land, deed=('opened', data)) as turn:
+            deeds.opened(turn, data)
         play.begin(land)
         return Land.objects.get(pk=land.pk)
 
@@ -56,16 +117,15 @@ class TownCase(TestCase):
         """A Settler with what is in purse, such as coin=100. Without the free helper unless asked."""
         name = name or f'player{next(_numbers)}'
         user = get_user_model().objects.create_user(name, f'{name}@example.com', 'x')
-        settler = play.settler_of(land or self.land, user) if helper else Settler.objects.create(land=land or self.land, user=user)
+        settler = play.settler_of(land or self.land, user, helper)
         if purse:
             self.give(settler, **purse)
         return settler
 
     def give(self, settler, **purse):
-        with turns.take_turn(settler.land, settler) as turn:
-            for unit, amount in purse.items():
-                turn.arrive(settler.owner, unit, int(amount * SATS))
-            turn.note('arrived')
+        data = {unit: int(amount * SATS) for unit, amount in purse.items()}
+        with turns.take_turn(settler.land, settler, deed=('test_give', data)) as turn:
+            _give(turn, data)
 
     def quib(self, settler, rarity=0, form='solquib', power=10_000):
         """A grown quib that lives in the town, without a network behind it."""
@@ -86,15 +146,14 @@ class TownCase(TestCase):
             word='word', rarity=rarity, traits=traits, looks_key=draw.looks_key(traits), asset=f'ROOT#QUIB-{number:08X}',
             vault=settler.land.pot, pet={'stage': 2, 'form': form},
         )
-        return Resident.objects.create(
-            land=settler.land, settler=settler, quib=quib, status=Resident.HERE, power=power, talent=residents.talent_of(quib),
-        )
+        data = {'quib': deeds.quib_facts(quib), 'power': power, 'talent': residents.talent_of(quib)}
+        with turns.take_turn(settler.land, settler, deed=('test_quib', data)) as turn:
+            return _quib(turn, data)
 
     def wait(self, seconds, land=None):
         """Let time pass, and what is due happen."""
         self.time += int(seconds)
-        with turns.take_turn(land or self.land) as turn:
-            play.tick(turn)
+        play.pass_time(land or self.land)
 
     def do(self, settler, what, /, **data):
         """What the browser would send. Returns the state after it, with result."""
@@ -116,6 +175,10 @@ class TownCase(TestCase):
             for source, target, unit, sats in Line.objects.filter(land=land, unit__in=SUPPLY).values_list('source', 'target', 'unit', 'sats'):
                 expected[unit] += sats * (not source) - sats * (not target)
             self.assertEqual(turns.totals(land), expected)
+            if self.touched.sql or not self.is_real or Deed.objects.filter(land=land, body__contains='"what":"unnamed"').exists():
+                continue
+            self.touched.is_done = True
+            check_record(self, land)
 
 
 assert clock  # patched above

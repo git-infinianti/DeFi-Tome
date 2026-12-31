@@ -5,9 +5,7 @@ from django.core.management.base import BaseCommand
 
 from Frontier import open as opening, play, wharf
 from Frontier.models import Land
-from Frontier.turn import take_turn
 from Practice.actions import refresh_actions
-from Quibloom import uptime
 from Settings.networks import site_network
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, using_network_mode
 
@@ -47,7 +45,5 @@ class Command(BaseCommand):
         wharf.settle(land)
 
     def tick(self, land):
-        uptime.ensure()
-        with take_turn(land) as turn:
-            play.tick(turn)
+        play.pass_time(land)
         return 1

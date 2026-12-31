@@ -17,7 +17,7 @@ from Listings.dec_views import _can_manage_dec_admin
 from Practice.chain import PracticeError, to_amount
 from Practice.models import ChainAction
 from Practice.page import announce, attempt, practice_view
-from Quibloom import art, uptime
+from Quibloom import art
 from Quibloom.models import Quib
 from Quibloom.network import evr_name
 from User.password_check import password_required
@@ -28,7 +28,7 @@ from .api import _land
 from .forms import described
 from .models import COIN, UNITS, Account, Land, Resident, Settler, Shipment
 from .residents import is_grown, name_of
-from .turn import plain, take_turn
+from .turn import plain
 
 LAST_SHOWN = 8
 SHOWN_STATEMENT = 200_000
@@ -105,9 +105,7 @@ def _catch_up(land, user=None):
     """Count what arrived, and let quibs come home whose work is done. Without a node too."""
     wharf.settle(land, user)
     if land.status == Land.STATUS_OPEN:
-        uptime.ensure()
-        with take_turn(land) as turn:
-            play.tick(turn)
+        play.pass_time(land)
 
 
 def _purse(land, settler):

@@ -22,6 +22,8 @@ class Shipment(models.Model):
     statement_cid = models.CharField(max_length=100, blank=True)
     # Where the settler's next statement started before this one, to go back to when it never happened.
     before = models.JSONField(default=dict, blank=True)
+    # Only out of a guarded town: what the sites that guard it are asked to sign.
+    raw = models.TextField(blank=True)
     # When it was counted in the town. Empty for what goes out: that is taken off before it is sent.
     settled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

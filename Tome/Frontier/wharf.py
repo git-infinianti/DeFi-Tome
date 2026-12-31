@@ -10,7 +10,7 @@ from decimal import ROUND_UP, Decimal
 from django.db.models import Q
 from django.utils import timezone
 
-from Lucky.guests import require_here
+from Lucky.guests import guest_of, require_here
 from Media.asset_metadata import store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Practice.actions import perform, undo_for
@@ -22,7 +22,7 @@ from Practice.models import ChainAction
 from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 
-from . import build as building, play, residents
+from . import build as building, deeds, play, residents
 from .models import COIN, UNITS, Account, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
 from .open import require_open, require_ready
@@ -55,6 +55,16 @@ def _to_address(user):
     """Where what leaves the town goes. From a guest wallet it can only go on to the guest's own address."""
     require_here(user)
     return user_party(user).change
+
+
+def home_of(user):
+    """The address that what a player takes out of a guarded town goes to: their own, also that of a guest from another copy. '' without a wallet."""
+    if guest := guest_of(user):
+        return guest.address
+    try:
+        return user_party(user).change
+    except PracticeError:
+        return ''
 
 
 def _pot(land):
@@ -114,16 +124,19 @@ def settle(land=None, user=None):
 
 
 def _settle(shipment):
-    with take_turn(shipment.land, shipment.settler) as turn:
+    data = {'shipment': shipment.pk, 'unit': shipment.unit, 'sats': shipment.sats, 'txid': shipment.action.txid}
+    with take_turn(shipment.land, shipment.settler, deed=('come_in', data)) as turn:
         # Someone else may have settled it before the lock.
-        if not Shipment.objects.filter(pk=shipment.pk, settled_at=None).update(settled_at=timezone.now()):
-            return
-        if shipment.kind == Shipment.IN:
-            turn.arrive(turn.me, shipment.unit, shipment.sats)
-            turn.note('shipment_in', shipment=shipment.pk)
-        else:
-            turn.arrive('chest' if shipment.unit == COIN else 'wild', shipment.unit, shipment.sats)
-            turn.note('supplied', shipment=shipment.pk)
+        if Shipment.objects.filter(pk=shipment.pk, settled_at=None).update(settled_at=timezone.now()):
+            _come_in(turn, data)
+
+
+@deeds.deed('come_in')
+def _come_in(turn, data):
+    """A payment to the pot is in a block. Without a settler it is a gift of the admins to the town."""
+    unit = data['unit']
+    turn.arrive(turn.me if turn.settler else 'chest' if unit == COIN else 'wild', unit, data['sats'])
+    turn.note('shipment_in' if turn.settler else 'supplied', shipment=data['shipment'])
 
 
 # ---------- To a wallet ----------
@@ -165,14 +178,14 @@ def _take(land, settler, user, ware, typed):
     build.move(_pot(land), to_address, ware.asset, to_amount(sats), message=cid)
 
     def record(action):
-        with take_turn(land, settler) as turn:
+        data = {'unit': ware.unit, 'sats': sats, 'to': to_address, 'statement': cid}
+        with take_turn(land, settler, deed=('go_out', data)) as turn:
             _amount_out(turn, ware, typed, sats)
             now, now_last = _statement(turn, ware, sats, to_address)
             if (now, now_last) != (document, last_line):
                 raise PracticeError('Something happened in town in the meantime. Try again.')
             before = {'carried': turn.settler.carried, 'line': turn.settler.carried_line}
-            turn.depart(turn.me, ware.unit, sats)
-            event = turn.note('shipment_out')
+            event = _go_out(turn, data)
             Settler.objects.filter(pk=settler.pk).update(carried=_balances(turn), carried_line=event.lines.last().pk)
             Shipment.objects.create(
                 land=land, settler=settler, kind=Shipment.OUT, unit=ware.unit, sats=sats, action=action, statement=document, statement_cid=cid,
@@ -180,6 +193,12 @@ def _take(land, settler, user, ware, typed):
             )
     action = perform(user, 'frontier_take', f'Moved {plain(sats)} {ware.asset} from {land.title} to the wallet', build, record=record)
     return Shipment.objects.select_related('action').get(action=action)
+
+
+@deeds.deed('go_out')
+def _go_out(turn, data):
+    turn.depart(turn.me, data['unit'], data['sats'])
+    return turn.note('shipment_out')
 
 
 def _amount_out(turn, ware, typed, fits):
@@ -204,10 +223,16 @@ def _amount_out(turn, ware, typed, fits):
 def _undo_take(action):
     """What was sent is back in the town, and the next statement tells again of all that this one did."""
     shipment = Shipment.objects.select_related('land', 'settler').get(action=action)
-    with take_turn(shipment.land, shipment.settler) as turn:
-        turn.arrive(turn.me, shipment.unit, shipment.sats)
-        turn.note('shipment_back')
+    data = {'unit': shipment.unit, 'sats': shipment.sats}
+    with take_turn(shipment.land, shipment.settler, deed=('come_back', data)) as turn:
+        _come_back(turn, data)
         Settler.objects.filter(pk=shipment.settler_id).update(carried=shipment.before['carried'], carried_line=shipment.before['line'])
+
+
+@deeds.deed('come_back')
+def _come_back(turn, data):
+    turn.arrive(turn.me, data['unit'], data['sats'])
+    turn.note('shipment_back')
 
 
 # ---------- Statements ----------
@@ -355,17 +380,41 @@ def settle_quib(land, user, asset):
     build.move(payer, quib.vault.address, EVR, QUIB_RESERVE)
 
     def record(action):
-        with take_turn(land, settler) as turn:
+        data = {'quib': deeds.quib_facts(quib), 'power': power, 'talent': talent}
+        with take_turn(land, settler, deed=('quib_coming', data)) as turn:
             # Again under the lock: it could have gone into a game or another town, or the last bed been taken.
             now = Quib.objects.get(pk=quib.pk)
             if now.status != Quib.STATUS_OUT or _why_not_in(now):
                 raise PracticeError('This quib was already brought somewhere else.')
-            _check_room(turn.settler)
-            resident = Resident.objects.create(land=land, settler=settler, quib=quib, status=Resident.ARRIVING, power=power, talent=talent)
+            resident = _quib_coming(turn, data)
             Passage.objects.create(resident=resident, settler=settler, kind=Passage.IN, action=action)
     _check_room(settler)
     action = perform(user, 'frontier_settle', f'Moved {quib.asset} into {land.title}', build, record=record)
     return Passage.objects.select_related('action', 'resident').get(action=action)
+
+
+@deeds.deed('quib_coming')
+def _quib_coming(turn, data):
+    _check_room(turn.settler)
+    deeds.add_quib(data['quib'])
+    return Resident.objects.create(
+        land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.ARRIVING, power=data['power'], talent=data['talent'])
+
+
+@deeds.deed('quib_moves')
+def _quib_moves(turn, data):
+    """From one status to the next, on its way in or out. Whether it really moved is on the network."""
+    steps = {(Resident.ARRIVING, Resident.HERE): 'quib_arrived', (Resident.LEAVING, Resident.GONE): 'quib_left',
+             (Resident.ARRIVING, Resident.GONE): '', (Resident.HERE, Resident.LEAVING): '', (Resident.LEAVING, Resident.HERE): ''}
+    note = steps[data['was'], data['is']]
+    if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']) and note:
+        turn.note(note, resident=data['resident'])
+
+
+def _move_quib(resident, was, now, settler=None):
+    data = {'resident': resident.pk, 'was': was, 'is': now}
+    with take_turn(resident.land, settler, deed=('quib_moves', data)) as turn:
+        _quib_moves(turn, data)
 
 
 def _check_room(settler):
@@ -376,7 +425,8 @@ def _check_room(settler):
 @undo_for('frontier_settle')
 def _undo_settle(action):
     """It never came."""
-    Resident.objects.filter(passages__action=action, status=Resident.ARRIVING).update(status=Resident.GONE)
+    for resident in Resident.objects.filter(passages__action=action).select_related('land'):
+        _move_quib(resident, Resident.ARRIVING, Resident.GONE)
 
 
 def why_not_out(resident):
@@ -412,12 +462,13 @@ def leave_town(land, user, resident):
     quib, to_address = found.quib, _to_address(user)
 
     def record(action):
-        with take_turn(land, settler) as turn:
+        data = {'resident': found.pk, 'was': Resident.HERE, 'is': Resident.LEAVING}
+        with take_turn(land, settler, deed=('quib_moves', data)) as turn:
             now = turn.settler.residents.filter(pk=found.pk).first()
             problem = 'That quib is not yours any more.' if now is None else why_not_out(now)
             if problem:
                 raise PracticeError(problem)
-            Resident.objects.filter(pk=now.pk).update(status=Resident.LEAVING)
+            _quib_moves(turn, data)
             Passage.objects.create(resident=now, settler=settler, kind=Passage.OUT, action=action)
 
     def send(build, vault):
@@ -439,19 +490,17 @@ def leave_town(land, user, resident):
 @undo_for('frontier_leave')
 def _undo_leave(action):
     """It is still in town."""
-    Resident.objects.filter(passages__action=action, status=Resident.LEAVING).update(status=Resident.HERE)
+    for resident in Resident.objects.filter(passages__action=action).select_related('land'):
+        _move_quib(resident, Resident.LEAVING, Resident.HERE)
 
 
 def _settle_passage(passage):
     resident = passage.resident
-    with take_turn(resident.land, passage.settler) as turn:
-        if not Passage.objects.filter(pk=passage.pk, settled_at=None).update(settled_at=timezone.now()):
-            return
-        is_in = passage.kind == Passage.IN
-        Resident.objects.filter(pk=resident.pk, status=Resident.ARRIVING if is_in else Resident.LEAVING).update(
-            status=Resident.HERE if is_in else Resident.GONE,
-        )
-        turn.note('quib_arrived' if is_in else 'quib_left', resident=resident.pk)
+    is_in = passage.kind == Passage.IN
+    data = {'resident': resident.pk, 'was': Resident.ARRIVING if is_in else Resident.LEAVING, 'is': Resident.HERE if is_in else Resident.GONE}
+    with take_turn(resident.land, passage.settler, deed=('quib_moves', data)) as turn:
+        if Passage.objects.filter(pk=passage.pk, settled_at=None).update(settled_at=timezone.now()):
+            _quib_moves(turn, data)
 
 
 # ---------- What the pages say ----------

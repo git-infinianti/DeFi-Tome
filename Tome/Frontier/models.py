@@ -61,6 +61,8 @@ class Land(models.Model):
     # See clock.py.
     paused_at = models.DateTimeField(null=True, blank=True)
     paused_seconds = models.PositiveBigIntegerField(default=0)
+    # When other sites guard the town, how the pot is locked: the script that names their keys, in hex. Then its address is made from that.
+    pot_script = models.TextField(blank=True)
 
     objects = NetworkQuerySet.as_manager()
 
@@ -136,6 +138,10 @@ class Settler(models.Model):
 
     land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='settlers')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='frontier_settlers')
+    # Where what they take out of a guarded town goes. Another address counts at once with a signature of this one, else after a wait.
+    home = models.CharField(max_length=64, blank=True)
+    next_home = models.CharField(max_length=64, blank=True)
+    next_home_at = models.BigIntegerField(null=True, blank=True)
     # Building -> level. See build.py.
     buildings = models.JSONField(default=dict)
     # Which steps of the introduction are done, and what else only the screen remembers.
@@ -238,6 +244,7 @@ class Line(models.Model):
 
 
 # ---------- The tables of each part ----------
+from .models_deeds import *  # noqa: E402,F401,F403
 from .models_guilds import *  # noqa: E402,F401,F403
 from .models_lodge import *  # noqa: E402,F401,F403
 from .models_market import *  # noqa: E402,F401,F403

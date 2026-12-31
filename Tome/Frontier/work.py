@@ -9,9 +9,8 @@ small quibs, or many accounts, get no more than a few strong ones. The free help
 The power of everybody is the larger of what is out now and its average over a day. Otherwise somebody with many quibs could let
 all of them come home, and get far more than their share by sending them out again one by one.
 
-The weather and the storms of a day follow from a secret (Weather). Its SHA-256 is shown before, and the secret after the day.
+The weather and the storms of a day follow from the hash of a block (Weather, draws.py) that nobody has mined yet when the day before begins.
 """
-import secrets
 from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
@@ -92,17 +91,33 @@ def storms(secret, day, most):
 
 
 def _next_storm(land, after):
-    found = Weather.objects.filter(land=land, day__gte=after // DAY)
+    found = Weather.objects.filter(land=land, day__gte=after // DAY).exclude(secret='')
     return min((at for one in found for at in storms(one.secret, one.day, land.rules['storms_per_day']) if at > after), default=None)
 
 
 def _new_day(turn, sky):
+    if turn.draws.tip is None:
+        return False  # no node, no new day: the weather stays calm until it answers
     today = turn.now // DAY
     for day in (today, today + 1):
-        secret = secrets.token_hex(32)
-        Weather.objects.get_or_create(land=turn.land, day=day, defaults={'secret': secret, 'commitment': sha256(secret.encode()).hexdigest()})
+        Weather.objects.get_or_create(land=turn.land, day=day, defaults={'draw_height': turn.draws.next})
     sky.day = today
     sky.next_storm = _next_storm(turn.land, turn.now)
+    return True
+
+
+def _draw(turn, sky):
+    """The blocks that decide a day were mined."""
+    drawn = False
+    for one in Weather.objects.filter(land=turn.land, secret='') if turn.draws.blocks else ():
+        if one.draw_height in turn.draws.blocks:
+            one.secret, drawn = turn.draws.blocks[one.draw_height], True
+            one.save(update_fields=['secret'])
+    if drawn:
+        # A storm that could not be known yet when somebody was here last still hits who is outside since then.
+        sky.next_storm = _next_storm(turn.land, max(sky.last_storm or 0, sky.seen))
+    return drawn
+
 
 
 def storm_now(turn):
@@ -136,7 +151,7 @@ def tick(turn):
     if sky is None:
         begin(turn)
         return
-    is_new = False
+    is_new = _draw(turn, sky)
     # No trip is longer than the time that Weather is made for in advance, so no storm that hits anybody is missed.
     while sky.next_storm is not None and sky.next_storm <= turn.now:
         at = sky.next_storm
@@ -145,8 +160,7 @@ def tick(turn):
         sky.last_storm, sky.next_storm, is_new = at, _next_storm(turn.land, at), True
     is_new = _come_home(turn.land, sky, turn.now) or is_new
     if sky.day < turn.now // DAY:
-        _new_day(turn, sky)
-        is_new = True
+        is_new = _new_day(turn, sky) or is_new
     if is_new:
         sky.save()
 
@@ -219,7 +233,7 @@ class Outlook:
         self.wild = {good: turn.balance('wild', good) for good in GOODS}
         today = Weather.objects.filter(land=turn.land, day=turn.now // DAY).first()
         half = turn.now % DAY // HALF_DAY
-        self.weather = {good: condition(today.secret, half, good) if today else CALM for good in GOODS}
+        self.weather = {good: condition(today.secret, half, good) if today and today.secret else CALM for good in GOODS}
         self.storm = storm_now(turn)
         self.cart = Fraction(100 + build.haul_percent(turn.settler), 100)
         self.left_by_storm = 1 - damage(turn.land, turn.settler) if self.storm else 1
@@ -385,7 +399,7 @@ def state(turn):
     """
     weather    good -> {kind, percent, left, next}. next is what comes after `left` seconds, most likely
     storm      null, or {is_on, starts_in, left, damage}. damage: the percent of a haul that this player would lose
-    fairness   {day, commitment, last: {day, secret, commitment} or null}
+    fairness   {day, block, last: {day, secret, block} or null}
     gathering  good -> how many average quibs are out for it
     lunch      {gain}: percent
     idle       id of a quib that can go -> {trips: {good: {hours: {haul, worth, with_lunch, lunch_worth, lunch}}}, salvage}
@@ -405,8 +419,8 @@ def _sky(turn):
     percents = {CALM: 100, BLOOM: turn.rules['bloom_percent'], SHORTAGE: turn.rules['shortage_percent']}
     weather = {}
     for good in GOODS:
-        kind = condition(known[day].secret, now[1] // HALF_DAY, good) if day in known else CALM
-        likely = forecast(known[then[0]].secret, then[1] // HALF_DAY, good) if then[0] in known else CALM
+        kind = condition(known[day].secret, now[1] // HALF_DAY, good) if day in known and known[day].secret else CALM
+        likely = forecast(known[then[0]].secret, then[1] // HALF_DAY, good) if then[0] in known and known[then[0]].secret else CALM
         weather[good] = {'kind': kind, 'percent': percents[kind], 'left': left, 'next': likely, 'next_percent': percents[likely]}
     sky, storm = Sky.objects.filter(land=turn.land).first(), None
     on = storm_now(turn)
@@ -418,8 +432,8 @@ def _sky(turn):
         }
     last = known.get(day - 1)
     return {'weather': weather, 'storm': storm, 'fairness': {
-        'day': day, 'commitment': known[day].commitment if day in known else '',
-        'last': last and {'day': last.day, 'secret': last.secret, 'commitment': last.commitment},
+        'day': day, 'block': known[day].draw_height if day in known else None,
+        'last': last and {'day': last.day, 'secret': last.secret, 'block': last.draw_height},
     }}
 
 
