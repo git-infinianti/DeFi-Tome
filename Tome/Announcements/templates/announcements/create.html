@@ -7,7 +7,7 @@
         <div class="page-head">
             <div>
                 <h1>Post an update</h1>
-                <p class="lead">Tell the people who own your coin or item what is new. They can be sure it comes from you, because only the person who controls the item can post.</p>
+                <p class="lead">Tell the people who own your coin or item what is new. They can be sure it comes from you, because only the person who controls the item, or someone they gave a news channel, can post.</p>
             </div>
             <div class="page-actions"><a class="btn btn-secondary" href="{% url 'announcements' %}">Updates</a></div>
         </div>
@@ -36,6 +36,7 @@
                 <div class="form-actions"><button type="submit" class="btn">Publish update</button></div>
             </form>
         </div>
+        <p class="muted">Someone else can post for you, too. <a href="{% url 'asset_creation_wizard' %}?kind=messaging_channel">Make a news channel</a> for 100 EVR and send it to them. They can post with it, but they can't make more of your coin or item.</p>
         {% else %}
         <div class="card">
             <div class="empty-state">

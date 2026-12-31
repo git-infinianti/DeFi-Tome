@@ -45,6 +45,7 @@
                 <div class="detail-row"><span class="detail-label">Offer ends</span><span class="detail-value">{% if shared.expires_at %}{{ shared.expires_at|date:"M d, Y H:i" }}{% else %}When the seller takes it down{% endif %}</span></div>
                 {% if can_take %}<div class="detail-row"><span class="detail-label">Network fee, paid by you</span><span class="detail-value">Usually under 0.02 EVR</span></div>{% endif %}
             </div>
+            {% asset_terms shared.item shared.want %}
 
             {% if not is_open %}
             <p class="alert alert-warning">This offer has ended, or the site it is on has gone offline.</p>

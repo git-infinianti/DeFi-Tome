@@ -295,11 +295,13 @@ def run_forever(stop=None):
         try:
             if _hold(holder):
                 from DeFi import calls
+                from Announcements import reader
                 from Frontier import guards
                 from Practice import elsewhere
                 _try(calls.listen)
                 _try(guards.work_soon)
                 run_once()
+                _try(reader.start)
                 if relays.is_configured() and elsewhere.is_busy():
                     pause = BUSY_PAUSE_SECONDS
             else:

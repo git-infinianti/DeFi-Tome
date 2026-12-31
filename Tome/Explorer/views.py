@@ -16,11 +16,13 @@ from Announcements.models import AnnouncementFollow
 from Announcements.services import (
     LIST_LIMIT,
     announcing_asset,
-    controlled_assets,
+    voices,
     refresh_status,
     visible_announcements,
 )
 from API.channel_console_service import extract_asset_ipfs_hash
+from Clubs.models import Club
+from Clubs.sharing import clubs_elsewhere
 from Companion.models import DiscordLink
 from Lightning.holdings import asset_page_context
 from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
@@ -32,6 +34,7 @@ from Tome.rpc_client import (
     get_current_network_mode,
     using_network_mode,
 )
+from Wallet.holder_rules import describe_rule
 from Wallet.models import WalletAddress
 
 from . import chain, directory, reading
@@ -338,7 +341,7 @@ def _announcement_context(request, asset_name):
     return {
         'announcing_asset': source,
         'announcements': visible_announcements(network_mode, [source])[:LIST_LIMIT],
-        'can_announce': source in controlled_assets(request.user, network_mode),
+        'can_announce': any(announcing_asset(voice) == source for voice in voices(request.user, network_mode)),
         'is_following': signed_in and AnnouncementFollow.objects.filter(
             user=request.user, network_mode=network_mode, asset_name=source,
         ).exists(),
@@ -417,13 +420,19 @@ def _asset_facts(request, asset_name, main_name, is_control, asset):
     facts['parent'] = parent if parent != main_name else (main_name[1:] if main_name.startswith('$') else '')
     if main_name.startswith('$') and not is_control:
         facts['verifier'] = asset.get('verifier_string') or chain.quietly(chain.ask, 'getverifierstring', main_name)
+        who = describe_rule(facts['verifier'])
+        facts['who_can_hold'], facts['is_shown_here'] = who[:1].upper() + who[1:], not request.explorer['is_elsewhere']
         facts['is_frozen'] = chain.quietly(chain.ask, 'checkglobalrestriction', main_name) is True
     if main_name.startswith('#'):
         tagged = _names(chain.quietly(chain.ask, 'listaddressesfortag', main_name))
+        if not request.explorer['is_elsewhere']:
+            facts['club'] = next((club for club in [*Club.objects.here(), *clubs_elsewhere()] if club.badge == main_name.partition('/')[0]), None)
         facts.update({'is_tag': True, 'tagged': tagged[:50], 'tagged_count': len(tagged)})
     if not is_control and not main_name.startswith('#') and kind_of(main_name)['slug'] in ('main', 'sub'):
         controllers = chain.quietly(chain.holders, f'{main_name}!', default=(0, []))[1]
         facts['controller'] = controllers[0][0] if controllers else ''
+    if not is_control:
+        facts['creator_fee'] = chain.to_sats(asset.get('toll_amount') or 0)
     return facts
 
 

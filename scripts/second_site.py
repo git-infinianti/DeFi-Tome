@@ -224,8 +224,8 @@ def main():
             data.pop('csrfmiddlewaretoken')
         return said(client.post(url, data))
 
-    def practice_page(name):
-        response = client.get(reverse(name))
+    def practice_page(name, *args):
+        response = client.get(reverse(name, args=args))
         assert response.status_code == 200, response.status_code
         return response.content.decode()
 

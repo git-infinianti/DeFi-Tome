@@ -20,6 +20,7 @@ from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET
 from User.models import EvrmoreAuthenticationAddress
 
 from .addresses import key_matches_address
+from .holder_rules import HolderRefused
 from .models import (
     RetiredWallet,
     RetiredWalletAddress,
@@ -40,6 +41,7 @@ from .rpc import (
     _mempool_spent_outpoints,
     _resolve_fee_satoshis,
     _satoshis_to_evr,
+    _toll_outputs,
     create_raw_transaction,
     sign_raw_transaction,
     submit_signed_transaction,
@@ -313,12 +315,17 @@ def _build_signed_move(contents, asset_names, coins, destination, destination_wi
         for name in asset_names
         for output in _asset_outputs(destination, name, contents.assets[name])
     ]
+    tolls, toll = _toll_outputs(*(
+        (name, _satoshis_to_evr(sum(int(utxo['satoshis']) for utxo in utxos_)), utxos_[0]['address'], destination)
+        for name in asset_names for utxos_ in [contents.assets[name]]
+    ))
+    outputs += tolls
     # The new wallet can pay the fee when the old one holds items but no coins.
     helpers = None
     fee = _resolve_fee_satoshis(None, max(len(utxos), 1), len(outputs) + 1)
     while True:
         total = sum(int(utxo['satoshis']) for utxo in utxos if _is_evr_utxo(utxo))
-        change = total - fee
+        change = total - fee - toll
         if change < 0 or (not outputs and change < DUST_THRESHOLD_SATS):
             if not outputs:
                 raise NothingToMove('What is left is worth less than the network fee.')
@@ -384,17 +391,17 @@ def move_old_wallets(user, network_mode, destination, destination_wif):
     if not asset_names and not coins:
         raise NothingToMove('What is left is worth less than the network fee.')
     refused = []
-    signed = _build_signed_move(contents, asset_names, coins, destination, destination_wif)
     try:
+        signed = _build_signed_move(contents, asset_names, coins, destination, destination_wif)
         test_mempool_accept_signed_transaction(signed)
-    except TransactionRejected:
+    except (TransactionRejected, HolderRefused):
         # One restricted or tolled asset would otherwise hold everything else back.
         for name in asset_names:
             try:
                 test_mempool_accept_signed_transaction(
                     _build_signed_move(contents, [name], coins, destination, destination_wif)
                 )
-            except TransactionRejected:
+            except (TransactionRejected, HolderRefused):
                 refused.append(name)
         if not refused:
             raise

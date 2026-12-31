@@ -17,8 +17,8 @@ from Wallet.asset_tracking import classify_asset_type
 from Wallet.models import TrackedAsset, TrackedAssetHolding, UserWallet, WalletAddress
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
-from . import services
-from .models import Announcement, AnnouncementFollow
+from . import reader, services
+from .models import Announcement, AnnouncementFollow, ReadPosition
 
 CID = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
 TXID = 'ab' * 32
@@ -181,6 +181,94 @@ class PublishTests(AnnouncementTestCase):
         page = self.client.get('/explorer/asset/GOLD/')
         self.assertContains(page, 'Out on Friday.')
         self.assertContains(page, 'On the blockchain')
+
+
+class ChannelTests(AnnouncementTestCase):
+    def test_someone_with_a_channel_posts_for_the_creator(self):
+        wallet = UserWallet.objects.create(user=self.holder, name='w', entropy='e', passphrase='')
+        WalletAddress.objects.create(wallet=wallet, network_mode='testnet', account=0, index=0, address='helper', wif='helper-key')
+        self.hold(self.holder, 'GOLD~NEWS')
+        self.rpc.listassetbalancesbyaddress.side_effect = lambda address: {'GOLD~NEWS': 1} if address == 'helper' else {}
+        self.assertContains(self.post(self.holder, asset='GOLD~NEWS'), 'is published')
+        self.assertEqual(self.transfer.call_args.kwargs['asset_name'], 'GOLD~NEWS')
+        self.assertEqual(json.loads(self.upload.call_args.args[0])['channel'], 'GOLD~NEWS')
+        made = Announcement.objects.get()
+        self.assertEqual((made.asset_name, made.channel), ('GOLD', 'GOLD~NEWS'))
+        # The channel doesn't let them speak as the owner.
+        self.assertNotContains(self.post(self.holder, asset='GOLD'), 'is published')
+
+
+class ReaderTests(AnnouncementTestCase):
+    """What other copies published, read from the network."""
+
+    def setUp(self):
+        super().setUp()
+        self.file = {'schema': services.PAYLOAD_SCHEMA, 'version': 1, 'network': 'testnet', 'asset': 'GOLD', 'title': 'From afar', 'message': 'Hi'}
+        self.message = CID
+        self.moves = [(50, TXID, -1), (50, TXID, 1)]
+        self.node = patch.object(reader, 'RPC').start()
+        self.node.getblockcount.return_value = 100
+        self.node.listassets.return_value = ['GOLD~NEWS']
+        self.node.listaddressesbyasset.side_effect = lambda token: {'far': 1} if token == 'GOLD~NEWS' else {}
+        self.node.getaddressdeltas.side_effect = lambda asked: [
+            {'height': height, 'txid': txid, 'satoshis': sats} for height, txid, sats in self.moves if asked['start'] <= height <= asked['end']
+        ]
+        self.node.getrawtransaction.side_effect = lambda txid, _verbose: {'blocktime': self.at, 'vout': [
+            {'scriptPubKey': {'type': 'pubkeyhash', 'addresses': ['far']}},
+            {'scriptPubKey': {'addresses': ['far'], 'asset': {'name': 'GOLD~NEWS', 'amount': 1, 'message': self.message}}},
+        ]}
+        self.at = int(timezone.now().timestamp()) - 3600
+        self.fetch = patch.object(reader, 'fetch_metadata_json', side_effect=lambda _cid: self.file).start()
+
+    def read(self):
+        cache.clear()
+        reader.read_all()
+        return list(Announcement.objects.values_list('title', flat=True))
+
+    def test_news_from_elsewhere_shows_here_once(self):
+        self.assertEqual(self.read(), ['From afar'])
+        self.assertEqual(self.read(), ['From afar'])
+        made = Announcement.objects.get()
+        self.assertEqual((made.channel, made.is_from_elsewhere, made.author), ('GOLD~NEWS', True, None))
+        self.assertEqual(int(made.created_at.timestamp()), self.at)
+        self.client.force_login(self.holder)
+        self.assertContains(self.client.get(reverse('announcements')), 'From afar')
+        self.assertEqual(ReadPosition.objects.get(token='GOLD~NEWS').height, 100)
+
+    def test_own_news_is_not_read_again(self):
+        self.announce(title='Ours')
+        self.assertEqual(self.read(), ['Ours'])
+
+    def test_only_assets_of_people_here_are_read(self):
+        TrackedAssetHolding.objects.all().delete()
+        self.assertEqual(self.read(), [])
+        self.node.getblockcount.assert_not_called()
+
+    def test_a_channel_that_was_given_away_is_not_a_message(self):
+        self.moves = [(50, TXID, 1)]
+        self.assertEqual(self.read(), [])
+
+    def test_other_files_are_left_alone(self):
+        good = self.file
+        for wrong in (
+            {'asset': 'SILVER'}, {'network': 'mainnet'}, {'schema': 'x'}, {'title': ''}, {'title': 7}, {'message': 'x' * 2001}, {'message': None},
+        ):
+            ReadPosition.objects.all().delete()
+            self.file = {**good, **wrong}
+            self.assertEqual(self.read(), [], wrong)
+
+    def test_unsafe_links_are_dropped(self):
+        self.file['link'] = 'javascript:alert(1)'
+        self.read()
+        self.assertEqual(Announcement.objects.get().link, '')
+
+    def test_a_file_that_is_missing_is_tried_again_for_a_day(self):
+        self.fetch.side_effect = ValueError
+        self.assertEqual(self.read(), [])
+        self.assertEqual(ReadPosition.objects.get(token='GOLD~NEWS').height, 49)
+        self.at -= 2 * 24 * 3600
+        self.assertEqual(self.read(), [])
+        self.assertEqual(ReadPosition.objects.get(token='GOLD~NEWS').height, 100)
 
 
 class ReadingTests(AnnouncementTestCase):

@@ -86,6 +86,13 @@ collection of disconnected protocol demos. The near-term priorities are:
 - Everyone can sell. The site's Lightning node receives the bitcoin and pays it out to the seller's wallet. Sellers can connect their own node instead.
 - Test bitcoin on Testnet, real bitcoin on Mainnet. See [how it works](.github/docs/LIGHTNING.md).
 
+### Clubs, Members-Only Coins, News and Creator Earnings
+
+- Clubs whose badges can't be sold or copied, joined in one transaction, also from other copies of DeFi Tome.
+- Coins that only people with certain badges can hold. Their creators can freeze, pause and change the rule.
+- News channels that creators can hand to someone who posts for them.
+- Creators can earn EVR each time their coin or item is sent (needs Evrmore 2.0). See [how it works](.github/docs/CLUBS_AND_BADGES.md).
+
 ### Explorer, Media, API, and Interface
 
 - Explorer that says in plain words what each transaction did, with pages for blocks, addresses, waiting payments and the network.
