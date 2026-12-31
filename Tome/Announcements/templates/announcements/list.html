@@ -3,6 +3,7 @@
     <h3>{{ item.title }}</h3>
     <p class="muted">
         {% if show_asset %}<a href="{% url 'explorer_asset_detail' asset_name=item.asset_name %}">{{ item.asset_name|asset_label }}</a> &middot; {% endif %}{{ item.created_at|date:"M j, Y, H:i" }} UTC &middot;
+        {% if item.channel %}{{ item.channel|market_symbol }} &middot; {% endif %}{% if item.is_from_elsewhere %}Posted on another DeFi Tome site &middot; {% endif %}
         {% if item.status == 'confirmed' %}<a href="{% url 'transaction_detail' txid=item.txid %}">On the blockchain</a>{% else %}Waiting to be added to the blockchain{% endif %}
     </p>
     <div class="announcement-body">{{ item.body|linebreaks }}</div>

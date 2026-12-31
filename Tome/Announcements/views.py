@@ -17,12 +17,12 @@ from .services import (
     AnnouncementError,
     announcing_asset,
     assets_of_interest,
-    controlled_assets,
     follow,
     followed_assets,
     publish,
     refresh_status,
     unfollow,
+    voices,
     visible_announcements,
 )
 
@@ -36,9 +36,15 @@ def feed(request):
     return render(request, 'announcements/feed.html', {
         'announcements': visible_announcements(network_mode, names)[:LIST_LIMIT],
         'followed': followed_assets(request.user, network_mode),
-        'can_post': bool(controlled_assets(request.user, network_mode)),
+        'can_post': bool(voices(request.user, network_mode)),
         'discord_linked': DiscordLink.objects.filter(user=request.user).exists(),
     })
+
+
+def _first_voice(name, choices):
+    """What to speak with about an asset: its owner token, or else a channel of it."""
+    asset = announcing_asset(name)
+    return next((choice for choice in choices if choice == name or announcing_asset(choice) == asset), asset)
 
 
 def _summarize_post(request):
@@ -49,7 +55,7 @@ def _summarize_post(request):
 @password_required('publish this announcement', recent_ok=True, summarize=_summarize_post)
 def create(request):
     network_mode = get_current_network_mode()
-    assets = controlled_assets(request.user, network_mode)
+    assets = voices(request.user, network_mode)
     if request.method == 'POST':
         form = AnnouncementForm(request.POST, assets=assets)
         if form.is_valid():
@@ -61,7 +67,7 @@ def create(request):
                 )
             except AlreadySubmitted:
                 messages.info(request, 'That announcement was already submitted, so it was not sent twice.')
-                return redirect('explorer_asset_detail', asset_name=data['asset'])
+                return redirect('explorer_asset_detail', asset_name=announcing_asset(data['asset']))
             except AnnouncementError as exc:
                 form.add_error(None, str(exc))
                 # Nothing was published, so trying again must count as a new post.
@@ -76,11 +82,11 @@ def create(request):
                     )
                 else:
                     messages.success(request, 'Your announcement is published.')
-                return redirect('explorer_asset_detail', asset_name=data['asset'])
+                return redirect('explorer_asset_detail', asset_name=announcing_asset(data['asset']))
     else:
         form = AnnouncementForm(
             assets=assets,
-            initial={'asset': announcing_asset(request.GET.get('asset', ''))},
+            initial={'asset': _first_voice(request.GET.get('asset', ''), assets)},
         )
     return render(request, 'announcements/create.html', {'form': form, 'assets': assets})
 

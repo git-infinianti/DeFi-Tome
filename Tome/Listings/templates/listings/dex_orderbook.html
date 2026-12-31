@@ -407,6 +407,7 @@
                         <span id="limit-available-value">{{ quote_available_balance }}</span>
                     </div>
 
+                    {% if selected_pair %}{% asset_terms selected_pair.base_token selected_pair.quote_token %}{% endif %}
                     <p class="muted">Placing an order is recorded publicly. You pay the network fee for that, usually about 0.01 EVR. When an order is filled, the buyer pays the fee for the trade{% if is_sharing %}, or whoever fills it from another site{% endif %}.{% if is_sharing %} Open orders are also shown on other DeFi Tome sites, with your wallet address but not your username.{% endif %}</p>
                     <button type="submit" class="order-btn buy" id="limit-btn">Buy</button>
                 </form>
@@ -436,6 +437,7 @@
                         <span id="market-available-value">{{ market_buy_capacity }}</span>
                     </div>
 
+                    {% if selected_pair %}{% asset_terms selected_pair.base_token selected_pair.quote_token %}{% endif %}
                     {% if is_here %}<p class="muted">The buyer pays the network fee for each trade, usually about 0.01 EVR.</p>
                     {% else %}<p class="muted">This takes you to the best offer, where you check the trade before you agree. You trade with one order at a time and pay the network fee, usually under 0.02 EVR.</p>{% endif %}
                     <button type="submit" class="order-btn buy" id="market-btn">{% if is_here %}Trade now{% else %}See the best offer{% endif %}</button>

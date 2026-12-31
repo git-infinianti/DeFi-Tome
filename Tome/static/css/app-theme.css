@@ -1127,6 +1127,12 @@ tbody tr:hover {
     white-space: nowrap;
 }
 
+.asset-terms {
+    padding: 0.7rem 0.9rem;
+    border-left: 3px solid var(--app-line-strong);
+    color: var(--app-text-secondary);
+}
+
 .asset-under {
     color: var(--app-muted);
     font-size: 0.8rem;

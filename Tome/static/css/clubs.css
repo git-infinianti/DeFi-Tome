@@ -1,0 +1,27 @@
+/* Clubs and members-only coins. The rest comes from practice.css and app-theme.css. */
+.clubs .badge-name { display: inline-block; margin: 0 0.35rem 0.35rem 0; padding: 0.2rem 0.65rem; border: 1px solid var(--app-line); border-radius: 999px; font-size: 0.9rem; overflow-wrap: anywhere; }
+.clubs .club-card { display: flex; flex-direction: column; align-items: flex-start; }
+.clubs .club-card .btn { margin-top: auto; }
+.clubs .club-about { white-space: pre-line; overflow-wrap: anywhere; }
+.clubs .hash-value { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.clubs td.hash-value { white-space: normal; min-width: 11rem; }
+.clubs td form { display: inline; margin: 0; }
+.clubs .panel form + form, .clubs .panel p + form { margin-top: 1rem; }
+.clubs fieldset { margin: 0 0 1rem; padding: 0; border: 0; }
+.clubs fieldset legend { margin-bottom: 0.5rem; font-weight: 600; }
+.clubs .badge-choices label { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0 1rem 0.5rem 0; }
+.clubs textarea { width: 100%; }
+.clubs .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.clubs .join-request + .join-request { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--app-line); }
+.clubs .table-wrap { position: relative; }
+.clubs .btn + .muted, .clubs button + p.muted { margin-top: 0.75rem; }
+.clubs input[type="radio"], .clubs input[type="checkbox"] { vertical-align: middle; margin-top: 0; }
+@media (max-width: 40rem) {
+    /* One card for each person, so that the buttons don't end up beside the screen. */
+    .clubs table, .clubs tbody, .clubs tr, .clubs td { display: block; width: auto; min-width: 0; }
+    .clubs thead { display: none; }
+    .clubs tr { padding: 0.9rem 0; border-bottom: 1px solid var(--app-line); }
+    .clubs td { padding: 0.2rem 0; border: 0; white-space: normal; }
+    .clubs td .btn { margin: 0 0.35rem 0.35rem 0; }
+    .clubs td:empty { display: none; }
+}

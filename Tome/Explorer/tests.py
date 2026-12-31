@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from Clubs.models import Club
 from Explorer import chain, directory, reading
 from Settings.networks import set_site_network
 from Tome.rpc_client import BroadcastBlockedError, get_active_network_mode
@@ -62,7 +63,8 @@ class FakeNode:
         self.assets = {
             'GOLD': {'name': 'GOLD', 'amount': 1000, 'units': 2, 'reissuable': 1, 'has_ipfs': 0},
             'GOLD#ONE': {'name': 'GOLD#ONE', 'amount': 1, 'units': 0, 'reissuable': 0, 'has_ipfs': 0},
-            'SILVER': {'name': 'SILVER', 'amount': 5, 'units': 0, 'reissuable': 0, 'has_ipfs': 0},
+            '#FANS': {'name': '#FANS', 'amount': 3, 'units': 0, 'reissuable': 0, 'has_ipfs': 0},
+            'SILVER': {'toll_amount': 0.5, 'toll_address': 'x', 'name': 'SILVER', 'amount': 5, 'units': 0, 'reissuable': 0, 'has_ipfs': 0},
         }
 
     def __call__(self, method, *args):
@@ -124,6 +126,9 @@ class FakeNode:
 
     def listtagsforaddress(self, _address):
         return ['#KYC']
+
+    def listaddressesfortag(self, _badge):
+        return [ANNA]
 
     def listaddressrestrictions(self, _address):
         return []
@@ -238,8 +243,8 @@ class ReadingTests(ExplorerTestCase):
             raw = {'n': 0, 'value': 0, 'scriptPubKey': {'type': 'nullassetdata', **script}}
             return reading.read(tx(PAYMENT, [coin(REWARD, 0, ANNA, 20)], [raw, evr(1, ANNA, 19)], 8))['title']
         data = {'asset_name': '#KYC', 'qualifier_type': 'adding qualifier', 'address': BEN}
-        self.assertEqual(told({'asset_data': data}), 'Gave an address the tag #KYC')
-        self.assertEqual(told({'asset_data': {**data, 'qualifier_type': 'removing qualifier'}}), 'Took the tag #KYC away from an address')
+        self.assertEqual(told({'asset_data': data}), 'Gave an address the badge #KYC')
+        self.assertEqual(told({'asset_data': {**data, 'qualifier_type': 'removing qualifier'}}), 'Took the badge #KYC away from an address')
         data = {'asset_name': '$GOLD', 'restricted_type': 'freezing address', 'address': BEN}
         self.assertEqual(told({'asset_data': data}), 'Froze $GOLD at one address')
         self.assertEqual(told({'asset_data': {**data, 'restricted_type': 'unfreezing address'}}), 'Unfroze $GOLD at one address')
@@ -321,7 +326,7 @@ class PageTests(ExplorerTestCase):
 
     def test_asset_explorer(self):
         page = self.page('explorer_assets')
-        self.assertContains(page, 'All 3 coins and items')
+        self.assertContains(page, 'All 4 coins and items')
         self.assertEqual([row['name'] for row in self.page('explorer_assets', q='gold', sort='name').context['rows']], ['GOLD', 'GOLD#ONE'])
         self.assertEqual([row['name'] for row in self.page('explorer_assets', kind='unique').context['rows']], ['GOLD#ONE'])
         self.assertContains(self.page('explorer_assets', q='zinc'), 'No asset matches')
@@ -335,6 +340,20 @@ class PageTests(ExplorerTestCase):
         self.assertEqual(page.context['born_txid'], ISSUE)
         self.assertEqual([row['txid'] for row in page.context['moves']], [TRADE, ISSUE])
         self.assertContains(page, 'GOLD#ONE')
+
+    def test_asset_page_tells_what_the_creator_earns(self):
+        self.assertContains(self.page('explorer_asset_detail', 'SILVER'), 'Its creator earns')
+        self.assertNotContains(self.page('explorer_asset_detail', 'GOLD'), 'Its creator earns')
+
+    def test_badge_page_leads_to_its_club(self):
+        page = self.page('explorer_asset_detail', '#FANS')
+        self.assertContains(page, 'Who has this badge')
+        self.assertNotContains(page, 'See the club')
+        owner = User.objects.create_user('owner')
+        wallet = UserWallet.objects.create(user=owner, name='w', entropy='e', passphrase='')
+        vault = WalletAddress.objects.create(wallet=wallet, network_mode='testnet', account=0, index=0, address=BEN)
+        Club.objects.create(network_mode='testnet', badge='#FANS', owner=owner, vault=vault, title='Fans')
+        self.assertContains(self.page('explorer_asset_detail', '#FANS'), 'See the club Fans')
 
     def test_control_tokens_have_a_page(self):
         page = self.page('explorer_asset_detail', 'GOLD!')
