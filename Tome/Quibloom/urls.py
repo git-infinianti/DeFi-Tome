@@ -14,6 +14,7 @@ urlpatterns = [
     path('<int:garden_id>/frame/', views.frame, name='quibloom_frame'),
     path('<int:garden_id>/wallet/', views.wallet, name='quibloom_wallet'),
     path('<int:garden_id>/collect/', views.collect, name='quibloom_collect'),
+    path('<int:garden_id>/interest/', views.collect_interest, name='quibloom_interest'),
     path('<int:garden_id>/buy/', views.buy, name='quibloom_buy'),
     path('<int:garden_id>/new/', views.new_quib, name='quibloom_new'),
     path('<int:garden_id>/reroll/', views.reroll, name='quibloom_reroll'),

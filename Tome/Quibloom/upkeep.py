@@ -1,6 +1,6 @@
 """What it costs to keep a quib: a price for each day, week, month or year that it lives in the game.
 
-Players pay it themselves in EVR, from their wallet (see quibs.py). Where the coin of the game is what
+Players pay it themselves in EVR and the coin of the game together, from their wallet (see quibs.py). Where the coin of the game is what
 upkeep is paid in, they can also use what they earned and did not collect yet: in a game with EVR, and in
 games from before upkeep was in EVR. Nothing is ever taken by itself. This is only the bookkeeping, without the network:
 Quib.upkeep_log has a line for all that decides until when a quib is paid, and paid_until is
@@ -8,7 +8,8 @@ their sum, so that a proof can show it.
 
     [time, 'hatched', seconds]                             the days that come with a new quib
     [time, 'arrived', 0]                                   it came from another game, where nothing is paid here yet
-    [time, 'paid', seconds, period, count, amount, txid]   txid is '' for a payment from earned coins
+    [time, 'paid', seconds, period, count, amount, txid]   txid is '' for a payment from earned coins. What was paid in
+                                                           the coin on top of EVR comes last, if anything was
     [time, 'still', seconds, why]                          time stood still: 'pause', 'outage' or 'out'
     [time, 'held', seconds]                                more time, because the fund owes the player or nobody could pay
 
@@ -41,6 +42,11 @@ def price(values, period):
     return values[f'upkeep_{period}']
 
 
+def coin_price(values, period):
+    """What it costs in the coin of the game on top of the EVR."""
+    return values[f'upkeep_coin_{period}'] if is_in_evr(values) else 0
+
+
 def is_in_evr(values):
     return values[options.UPKEEP_IN] == 'EVR'
 
@@ -51,8 +57,8 @@ def coin_of(garden):
 
 
 def goes_to_fund(garden):
-    """Otherwise it goes to an address of its own, for dividends."""
-    return coin_of(garden) == garden.coin
+    """Otherwise it goes to an address of its own, for the interest of the quibs."""
+    return garden.upkeep_vault_id is None
 
 
 def coin_name(garden):
@@ -65,9 +71,10 @@ def can_use_earned(garden):
 
 
 def offered(values):
-    """The periods that can be paid for: [{"period", "days", "price", "per_day"}], shortest first."""
+    """The periods that can be paid for: [{"period", "days", "price", "coin_price", "per_day"}], shortest first."""
     return [
-        {'period': period, 'days': days, 'price': price(values, period), 'per_day': price(values, period) / days}
+        {'period': period, 'days': days, 'price': price(values, period), 'coin_price': coin_price(values, period),
+         'per_day': price(values, period) / days}
         for period, days in PERIODS.items() if price(values, period) > 0
     ]
 
@@ -108,7 +115,7 @@ def move(quib, garden, stopped_at, now):
 def on_arrival(quib, garden):
     """What has to be paid to bring a quib that is out into a game: an offer as in offered(), or None.
 
-    Nothing where it played before, because what was paid there waited, and nothing for an egg.
+    Only in EVR, because nobody has the coin of a game before playing it. Nothing where it played before, because what was paid there waited, and nothing for an egg.
     """
     is_new = quib.garden_id != garden.pk and str(garden.pk) not in quib.upkeep_kept
     return offered(garden.rules)[0] if is_new and quib.pet['stage'] != EGG and applies(garden.rules) else None
@@ -178,7 +185,7 @@ def status(quib, pet, now):
 # Paying
 
 def quote(keeper, quib, period, count):
-    """(amount, seconds) of a payment. Raises GameError when it cannot be made."""
+    """(amount, amount in the coin on top of it, seconds) of a payment. Raises GameError when it cannot be made."""
     values = keeper.garden.rules
     if keeper.garden.status != keeper.garden.STATUS_OPEN:
         raise game.GameError('This game is paused. Time stands still for your quib, so nothing has to be paid now.')
@@ -191,7 +198,7 @@ def quote(keeper, quib, period, count):
     seconds = PERIODS[period] * DAY * count
     if quib.paid_until + seconds > keeper.pet['last_time'] + MOST_AHEAD:
         raise game.GameError('You can pay at most 2 years ahead. Choose a shorter time.')
-    return price(values, period) * count, seconds
+    return price(values, period) * count, coin_price(values, period) * count, seconds
 
 
 def pay_from_earned(garden, user, period, count):
@@ -203,7 +210,7 @@ def pay_from_earned(garden, user, period, count):
         keeper = game.locked_keeper(garden, user)
         now = game.bring_up_to_date(keeper)
         quib = game.current_quib(keeper)
-        amount, seconds = quote(keeper, quib, period, count)
+        amount, _on_top, seconds = quote(keeper, quib, period, count)
         proof.seal_care(keeper)
         cost = proof.sats(amount)
         if keeper.earned_sats < cost:

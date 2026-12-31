@@ -42,12 +42,17 @@ class Garden(models.Model):
     rules_hash = models.CharField(max_length=64)
     metadata_cid = models.CharField(max_length=100, blank=True)
     pot = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
-    # Where upkeep in EVR goes, for dividends. Empty for a game whose upkeep is in its own coin, which goes to the pot.
+    # Where upkeep in EVR goes: the interest fund of the quibs, see interest.py. Empty for a game from before that, whose
+    # upkeep goes to the pot.
     upkeep_vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     # How much of its rewards the fund can pay, in hundredths of a percent, and when that was worked out. See fund.py.
     pace = models.PositiveSmallIntegerField(default=10_000)
     fund_seen_at = models.DateTimeField(null=True, blank=True)
-    next_dividend_at = models.DateTimeField(null=True, blank=True)
+    # What the two funds can still promise as interest, in satoshis, from the last look at them.
+    interest_evr_left = models.PositiveBigIntegerField(default=0)
+    interest_coin_left = models.PositiveBigIntegerField(default=0)
+    # A game from before there was interest still pays one last dividend. See dividends.py.
+    pays_dividends = models.BooleanField(default=False)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_SETTING_UP, db_index=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     # What made the coin, or put the first rewards in the fund.
@@ -94,6 +99,14 @@ class Keeper(models.Model):
     care_from = models.JSONField(default=dict)
     care_log = models.JSONField(default=list)
     care_sats = models.PositiveBigIntegerField(default=0)
+
+    # Interest that was earned and not collected, in satoshis, with the part of one that is left over, and how much
+    # of the good care since care_from is counted in it. See interest.py.
+    interest_evr = models.PositiveBigIntegerField(default=0)
+    interest_coin = models.PositiveBigIntegerField(default=0)
+    interest_evr_rest = models.FloatField(default=0)
+    interest_coin_rest = models.FloatField(default=0)
+    interest_points = models.FloatField(default=0)
 
     # The round being played.
     round_seed = models.CharField(max_length=64, blank=True)
@@ -189,6 +202,8 @@ class Quib(models.Model):
     upkeep_log = models.JSONField(default=list)
     # What is still paid in other games: game id -> {"log", "since"}. It waits there until the quib comes back.
     upkeep_kept = models.JSONField(default=dict)
+    # Seconds of good care so far, wherever it played. The more, the higher its interest.
+    cared_for = models.FloatField(default=0)
     # Its record from when it was last taken out, which the transfer to the wallet carries.
     saved_cid = models.CharField(max_length=100, blank=True)
     saved = models.JSONField(default=dict)
@@ -223,6 +238,8 @@ class Upkeep(models.Model):
     period = models.CharField(max_length=5)
     count = models.PositiveSmallIntegerField(default=1)
     amount = models.DecimalField(max_digits=20, decimal_places=8)
+    # What was paid in the game's coin on top of that.
+    coin_amount = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     # The payment from a wallet, or else the entry that takes it from what was earned.
     action = models.OneToOneField(
         'Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
@@ -347,8 +364,21 @@ class Order(models.Model):
         return f'Order {self.pk} of keeper {self.keeper_id}'
 
 
+class InterestPayout(models.Model):
+    """Interest that a player collected."""
+
+    keeper = models.ForeignKey(Keeper, on_delete=models.PROTECT, related_name='interest_payouts')
+    evr = models.DecimalField(max_digits=20, decimal_places=8)
+    coin = models.DecimalField(max_digits=20, decimal_places=8)
+    action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-id',)
+
+
 class Dividend(models.Model):
-    """EVR from upkeep, divided at one moment among the holders of the game's coin."""
+    """EVR from upkeep, divided at one moment among the holders of the game's coin. Games no longer pay these."""
 
     garden = models.ForeignKey(Garden, on_delete=models.PROTECT, related_name='dividends')
     total = models.DecimalField(max_digits=20, decimal_places=8)

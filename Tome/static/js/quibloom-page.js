@@ -8,6 +8,7 @@
     const waiting = document.getElementById('quib-waiting');
     const card = document.getElementById('quib-card');
     const upkeep = document.getElementById('quib-upkeep');
+    const interest = document.getElementById('quib-interest');
     const coin = root.dataset.coin;
     const evr = root.dataset.evr;
     const wasSettingUp = root.dataset.status === 'setting_up';
@@ -84,7 +85,7 @@
         part.querySelectorAll('[name=csrfmiddlewaretoken]').forEach((field) => field.setAttribute('value', ''));
         return part.innerHTML.trim();
     }
-    const shown = new Map([card, upkeep].map((part) => [part, drawn(part.innerHTML)]));
+    const shown = new Map([card, upkeep, interest].map((part) => [part, drawn(part.innerHTML)]));
 
     // Only when something is new, so that nothing closes or moves under someone's finger.
     function showPart(part, html) {
@@ -100,30 +101,35 @@
         const form = upkeep.querySelector('form');
         if (!form) return;
         const { until, owed, coin: money, isEvr: inEvr } = upkeep.querySelector('.quib-upkeep').dataset;
-        const { days, price } = form.querySelector('[name=period]:checked').dataset;
+        const { days, price, coinPrice } = form.querySelector('[name=period]:checked').dataset;
         const input = form.elements.count;
         const count = Number(input.value);
         const isRight = Number.isInteger(count) && count >= 1 && count <= Number(input.max);
         const total = read(price) * BigInt(isRight ? count : 0);
+        // On top of EVR, some of the game's coin.
+        const onTop = read(coinPrice) * BigInt(isRight ? count : 0);
+        const all = show(total, money) + (onTop ? ` and ${show(onTop)}` : '');
         const date = new Date((Number(until) + days * count * 86400) * 1000)
             .toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
         const isLate = days * count < Number(owed);
         const sum = form.querySelector('[data-upkeep-sum]');
         sum.classList.toggle('is-short', isRight && isLate);
         if (!isRight) sum.textContent = `Choose a number from 1 to ${input.max}.`;
-        else if (isLate) sum.textContent = `${show(total, money)} for ${days * count} of the ${owed} days you need. Your quib would still leave unless you pay more.`;
-        else sum.textContent = `${show(total, money)}, and your quib is paid until ${date}.`;
+        else if (isLate) sum.textContent = `${all} for ${days * count} of the ${owed} days you need. Your quib would still leave unless you pay more.`;
+        else sum.textContent = `${all}, and your quib is paid until ${date}.`;
 
         // In EVR the network fee comes out of the same money.
         const inWallet = inEvr === undefined ? held : fees && fees.wallet_evr;
         const costs = inEvr !== undefined && fees ? total + fees.upkeep : total;
         const isShort = inWallet !== null && inWallet < costs;
+        const lacksCoin = onTop > 0n && held !== null && held < onTop;
         const fromEarned = fromEarnedButton();
         const hasEarned = earned >= total;
-        form.querySelector('[value=wallet]').disabled = !isRight || inWallet === null || isShort || !canPay('upkeep');
+        form.querySelector('[value=wallet]').disabled = !isRight || inWallet === null || isShort || (onTop > 0n && held === null) || lacksCoin || !canPay('upkeep');
         if (fromEarned) fromEarned.disabled = !isRight || !hasEarned;
         form.querySelector('[data-upkeep-note]').textContent = (!fromEarned ? '' : `You have earned ${show(earned)}${hasEarned ? '. Paying from it has no network fee.' : ', which is not enough for this.'} `)
-            + (inWallet === null ? '' : `In your wallet: ${show(inWallet, money)}${isShort ? ', which is not enough from there' : ''}.`);
+            + (inWallet === null ? '' : `In your wallet: ${show(inWallet, money)}${isShort ? ', which is not enough from there' : ''}.`)
+            + (!onTop || held === null ? '' : ` And ${show(held)}${lacksCoin ? `, which is not enough. ${earned >= least ? 'Collect what you earned first' : 'Earn some more first'}` : ''}.`);
         showFee('upkeep');
     }
 
@@ -149,6 +155,7 @@
             fees = answer.fees && Object.fromEntries(Object.entries(answer.fees).map(([what, amount]) => [what, read(amount)]));
             showPart(card, answer.card);
             showPart(upkeep, answer.upkeep);
+            showPart(interest, answer.interest);
             status.textContent = '';
             if (waiting && !waiting.hidden && !answer.waiting) {
                 waiting.hidden = true;

@@ -1028,7 +1028,7 @@ def coin_supply(world, meadow, river):
 
 
 def upkeep_scene(world):
-    """Paying EVR to keep a quib, its stats in a wallet, not paying, and the dividends from what was paid."""
+    """Paying EVR and the coin to keep a quib, its stats in a wallet, not paying, and the last dividend from what was paid."""
     from Practice.models import ChainAction
     from Quibloom import coin, game, quibs, upkeep
     from Quibloom.models import Keeper
@@ -1037,6 +1037,7 @@ def upkeep_scene(world):
     garden = coin.create_garden(
         operator.user, title='Boarding house', coin_choice='existing', coin='APPLES', deposit='40', options=values(
             per_catch='0.25', care_per_hour='0', grown_bonus='0', min_collect='1', upkeep_day='0.2', upkeep_week='1.05',
+            upkeep_coin_day='0.5', upkeep_coin_week='2.5',
             upkeep_first_days='1', upkeep_grace_days='1',
         ),
     )
@@ -1068,7 +1069,9 @@ def upkeep_scene(world):
         payment = quibs.pay_upkeep(garden, ann.user, 'week', 1)
     paid = world.confirm('quibloom_upkeep')
     check(payment.settled_at and paid_for() - before == 7, f'the quib is paid for {paid_for()} days')
-    check((play.held(ann.address), play.held(play.pot), node.evr(play.pot)) == (held, fund, 0), 'upkeep moved the coin')
+    price = Decimal('2.5')
+    check((play.held(ann.address), play.held(play.pot), node.evr(play.pot)) == (held - price, fund + price, 0),
+          'the coin did not go to the fund')
     check((evr - node.evr(ann.address) - paid.fee_evr, node.evr(vault)) == (Decimal('1.05'), Decimal('1.05')), 'the price is wrong')
     check_estimates(shown, upkeep=paid.fee_evr)
 
@@ -1147,16 +1150,17 @@ def upkeep_scene(world):
 def dividends_scene(world, play):
     """The upkeep goes to whoever holds the coin, to the last satoshi. Returns the network fee."""
     from Practice.models import ChainAction
-    from Quibloom import dividends
+    from Quibloom import dividends, interest
     from Quibloom.models import Garden
     from Wallet.models import WalletAddress
     node, garden = world.node, play.garden
     vault = garden.upkeep_vault.address
+    # As the update finds a game that was open already.
+    Garden.objects.filter(pk=garden.pk).update(pays_dividends=True)
     # Someone without a wallet on this site, at an address of a script.
     outside = SimpleNamespace(address=node.rpc('decodescript', '51')['p2sh'])
     world.send_asset(world.operator, outside, garden.coin, 10000)
     world.mine()
-    check(dividends.pay_due(garden) == 0, 'a dividend came too early')
 
     held = node.rpc('listaddressesbyasset', garden.coin)
     site = garden.upkeep_vault.wallet
@@ -1164,10 +1168,8 @@ def dividends_scene(world, play):
     check({play.pot} <= ours and play.burn in held, f'the scene has no coins of nobody: {held}')
     people = {address: Decimal(str(amount)) for address, amount in held.items() if address not in ours | {play.burn}}
     before = {address: node.evr(address) for address in [*held, vault]}
-    due = dividends.next_at(garden) + timedelta(minutes=1)
-    with patch('Quibloom.dividends.timezone.now', lambda: due):
-        check(dividends.pay_due(garden) == 1, 'the dividend was not sent')
-        check(dividends.pay_due(garden) == 0, 'the dividend was sent twice')
+    check(dividends.pay_due(garden) == 1, 'the dividend was not sent')
+    check(dividends.pay_due(garden) == 0, 'the dividend was sent twice')
     paid = world.confirm('quibloom_dividend')
     got = {address: node.evr(address) - before[address] for address in before}
     check(before[vault] == sum(amount for address, amount in got.items() if address != vault) + paid.fee_evr + node.evr(vault),
@@ -1188,8 +1190,71 @@ def dividends_scene(world, play):
     check(abs(owed - sum(waiting.values())) < Decimal('0.0000001') and node.evr(vault) >= owed, f'{owed} is owed')
     total = divided.total
     check(before[vault] - total < Decimal('0.05'), f'only {total} of {before[vault]} was paid')
-    check(Garden.objects.get(pk=garden.pk).next_dividend_at > due, 'the date did not move on')
+    interest.look_at_funds(garden)
+    free = Decimal(garden.interest_evr_left) / 10 ** 8
+    check(not garden.pays_dividends and free == node.evr(vault) - owed, f'{free} is free for interest')
     check(ChainAction.objects.filter(kind='quibloom_dividend').count() == 1, 'there is more than one')
+    return paid.fee_evr
+
+
+def interest_scene(world):
+    """A quib is a savings deposit: its interest comes out of both funds in one transaction, and never more than there is."""
+    from Quibloom import coin, interest, quibs
+    from Quibloom.models import Garden, Keeper
+    from Wallet.rpc import TransactionRejected
+    node, operator, gil = world.node, world.operator, world.make_user('gil')
+    world.send_evr(operator, gil, Decimal(60))
+    world.send_asset(operator, gil, 'APPLES', 20)
+    world.mine()
+    garden = coin.create_garden(
+        operator.user, title='Savings bank', coin_choice='existing', coin='APPLES', deposit='30', options=values(
+            per_catch='0.01', care_per_hour='0', grown_bonus='0', catches_per_day='10', upkeep_year='20', upkeep_coin_year='15',
+            interest_evr_0='100', interest_coin_0='50',
+        ),
+    )
+    world.confirm('quibloom_open')
+    play = Play(world, coin.refresh_garden(garden))
+    garden, vault = play.garden, garden.upkeep_vault.address
+    quib = play.adopt(gil)
+    play.act(gil, 'hatch', utc_offset=0)
+    with at_clock():
+        quibs.pay_upkeep(garden, gil.user, 'year', 1)
+    world.confirm('quibloom_upkeep')
+    check((node.evr(vault), play.held(play.pot)) == (20, 45), 'upkeep went elsewhere')
+    check(interest.deposits(quib, garden) == {'evr': 25 * 10 ** 8, 'coin': 15 * 10 ** 8}, 'the deposit is wrong')
+
+    def care(hours):
+        for _hour in range(hours):
+            pet = {**play.keeper(gil).pet, 'food': 100, 'rest': 100, 'joy': 100, 'clean': 100, 'care_left': 4 * 3600.0}
+            Keeper.objects.filter(pk=play.keeper(gil).pk).update(pet=pet, care_from=pet, care_log=[], interest_points=0)
+            Play.clock += timedelta(hours=1)
+            play.state(gil)
+    care(20)
+    keeper = play.keeper(gil)
+    evr, apples = Decimal(keeper.interest_evr) / 10 ** 8, Decimal(keeper.interest_coin) / 10 ** 8
+    day = Decimal(20) / 24 / 365
+    check(Decimal('0.93') < evr / (25 * day) <= 1 and Decimal('0.93') < apples / (15 * day / 2) <= 1, f'it earned {evr} and {apples}')
+
+    before = [node.evr(gil.address), play.held(gil.address), node.evr(vault), play.held(play.pot)]
+    apples = apples.quantize(Decimal(1).scaleb(-garden.units), 'ROUND_DOWN')
+    with at_clock(), patch('Practice.actions.submit_signed_transaction', side_effect=TransactionRejected('no')):
+        refused('did not accept', coin.collect_interest, garden, gil.user)
+    check(play.keeper(gil).interest_evr == keeper.interest_evr, 'a refusal took interest away')
+    shown = coin.fee_estimates(garden, gil.user)
+    with at_clock():
+        payout = coin.collect_interest(garden, gil.user)
+    paid = world.confirm('quibloom_interest')
+    check((payout.evr, payout.coin) == (evr, apples) and apples > 0, f'{payout.evr} and {payout.coin} were paid')
+    after = [node.evr(gil.address), play.held(gil.address), node.evr(vault), play.held(play.pot)]
+    check([now - then for now, then in zip(after, before)] == [evr - paid.fee_evr, apples, -evr, -apples], 'EVR or coins appeared or disappeared')
+    check_estimates(shown, interest=paid.fee_evr)
+
+    # With almost nothing left to promise, it stops there.
+    Garden.objects.filter(pk=garden.pk).update(interest_evr_left=1000)
+    care(3)
+    check(play.keeper(gil).interest_evr == 1000, 'more was promised than there is')
+    interest.look_at_funds(garden)
+    check(garden.interest_evr_left == node.evr(vault) * 10 ** 8 - 1000, 'the network was not read right')
     return paid.fee_evr
 
 
@@ -1244,6 +1309,7 @@ def run(world):
     with at_clock():
         move_fees = moving(world)
         reroll_fee = rerolling(world)
+        interest_fee = interest_scene(world)
     more_fee = coin_supply(world, meadow, river)
     outage(meadow)
     check([world.node.evr(play.pot) for play in (meadow, orchard)] == [BAIT, BAIT], 'a game paid a fee')
@@ -1254,6 +1320,6 @@ def run(world):
         f'quibs: make {quib_fees[0]} (said {quib_fees[1]}), take out {quib_fees[2]}, '
         f'bring in {quib_fees[3]}, burn {leaving_fee}; '
         f'upkeep {upkeep_fees[0]}, take out with stats {upkeep_fees[1]}, burn when unpaid {upkeep_fees[2]}, dividend {upkeep_fees[3]}; '
-        f'to another game {move_fees[0]}, swap {move_fees[1]}, burn for a new one {reroll_fee}; '
+        f'to another game {move_fees[0]}, swap {move_fees[1]}, burn for a new one {reroll_fee}, collect interest {interest_fee}; '
         f'making more of a coin {more_fee}'
     )

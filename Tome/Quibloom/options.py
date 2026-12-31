@@ -37,8 +37,8 @@ class Option:
         return self.kind in (COIN, EVR) or self.places > 0
 
 
-REWARDS, POWER, DAMPING, SHOP, PET, QUIBS, UPKEEP = (
-    'Rewards', 'Earning power', 'Damping', 'Shop', 'Pet', 'Quibs', 'Upkeep',
+REWARDS, POWER, DAMPING, SHOP, PET, QUIBS, UPKEEP, INTEREST = (
+    'Rewards', 'Earning power', 'Damping', 'Shop', 'Pet', 'Quibs', 'Upkeep', 'Interest',
 )
 # Level -> the least and the most that its quibs earn, in percent of the rewards.
 POWERS = {
@@ -87,12 +87,20 @@ OPTIONS = (
           ('day', 'To keep a quib for a day', '0.1', '0 means that this is not offered.'),
           ('week', 'For a week', '0.6', ''), ('month', 'For 30 days', '2.2', ''), ('year', 'For 365 days', '24', ''),
       )),
-    Option('dividend_every', UPKEEP, 'Pay dividends', CHOICE, 'month', choices=(
-        ('day', 'Daily'), ('week', 'Weekly'), ('month', 'Monthly (every 30 days)'), ('year', 'Annually (every 365 days)'),
-    ), help='To everyone who holds the coin of the game, by how much they hold. A game with EVR as its coin has none.'),
+    *(Option(f'upkeep_coin_{period}', UPKEEP, f'On top of that, {label}', COIN, Decimal(price), missing=Decimal(0), help=text)
+      for period, label, price, text in (
+          ('day', 'for a day', '10', 'In the coin of the game, paid together with the EVR. 0 means EVR only.'),
+          ('week', 'for a week', '60', ''), ('month', 'for 30 days', '220', ''), ('year', 'for 365 days', '2400', ''),
+      )),
     Option('upkeep_first_days', UPKEEP, 'Days included with a new quib', WHOLE, 3, 0, 30, help='Counted from when it hatches.'),
     Option('upkeep_grace_days', UPKEEP, 'Days to pay late', WHOLE, 3, 1, 30,
            help='A quib that is still not paid for after these leaves for good, and its asset is destroyed.'),
+    *(Option(f'interest_{kind}_{days}', INTEREST, f'{name}, {when}', PERCENT, Decimal(rate), 0, 100, places=2)
+      for kind, name in (('evr', 'EVR a year'), ('coin', 'Coin of the game a year'))
+      for days, when, rate in (
+          (0, 'from the start', '4.5'), (90, 'after 90 days of good care', '5.2'),
+          (180, 'after 180 days', '6'), (365, 'after 365 days', '7.5'),
+      )),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 
@@ -153,6 +161,11 @@ def _read_one(option, value, units):
             else f'{option.label}: {"EVR" if option.kind == EVR else "this coin"} has at most {units} decimal places.'
         )
     return number
+
+
+def for_evr(values):
+    """The options of a game whose coin is EVR: there is one price for upkeep then, and one kind of interest."""
+    return {key: Decimal(0) if key.startswith(('upkeep_coin_', 'interest_coin_')) else value for key, value in values.items()}
 
 
 def to_json(values):

@@ -172,19 +172,21 @@ one free helping when its player has nothing for the need that is empty.
 
 | Time | Default price |
 |---|---|
-| 1 day | 0.1 EVR |
-| 1 week | 0.6 EVR |
-| 30 days | 2.2 EVR |
-| 365 days | 24 EVR |
+| 1 day | 0.1 EVR and 10 of the coin |
+| 1 week | 0.6 EVR and 60 of the coin |
+| 30 days | 2.2 EVR and 220 of the coin |
+| 365 days | 24 EVR and 2400 of the coin |
 
-These are options of a game. A price of 0 means that this time is not offered, and one of them has to
-be above 0. Games opened before there was upkeep have none.
+These are options of a game. An EVR price of 0 means that this time is not offered, and one of them has to
+be above 0. A coin price of 0 means EVR only. Games opened before there was upkeep have none.
 
-- **Always EVR:** whatever the coin of the game is. It goes to an EVR address of the game that is only
-  for this, apart from the reward fund, and pays [dividends](#dividends).
-- **Older games:** the rules of a game never change once it is open. A game opened when upkeep was in its
-  own coin keeps that, and its upkeep goes to the reward fund. Open a new game to have upkeep in EVR.
-
+- **Both together:** one transaction pays the EVR and the coin. The EVR goes to the interest fund, an address of
+  the game that is only for [interest](#interest), and the coin goes to the reward fund. Where the coin of the
+  game is EVR, there is only the EVR price.
+- **Moving in:** a quib that comes from another game pays only EVR for its first time there, because nobody has the
+  coin of a game before playing it.
+- **Older games:** the prices of a game never change once it is open. A game opened when upkeep was only in EVR, or
+  only in its own coin, keeps that. Open a new game to have both.
 - **Paying:** players choose a time, 1 to 12 of it at once, up to 2 years ahead. They pay from their
   wallet. Where the coin of the game is EVR, or in an older game, they can also use what they earned and
   did not collect. Nothing is ever taken by itself.
@@ -196,22 +198,39 @@ be above 0. Games opened before there was upkeep have none.
   its way, or while the network can't be asked or
   nothing may be sent on it. If the site notices that when a quib is due, the quib gets one more day each time.
 
-### Dividends
+### Interest
 
-The EVR from upkeep goes to everyone who holds the coin of the game, each by how much they hold. Whoever
-opens the game chooses how often: daily, weekly, monthly (every 30 days, the default) or annually.
+A quib works like a savings deposit. While it is looked after well, its player earns interest on what was paid
+into it in this game: the 5 EVR for making it, and its upkeep in EVR and in the coin (`interest.py`).
 
-- **Who:** what counts is the coins at an address when the dividend is divided. A person with a wallet on
-  this site counts once, with all their addresses. Coins in reward funds, pools and other addresses of the
-  site get nothing, and neither do destroyed coins. Earned coins count once they are collected.
-- **Fee:** the network fee comes out of the dividend. Neither the site nor an admin pays it.
-- **Too small:** a share below 0.001 EVR stays owed, and is sent once the same address is owed enough. With
-  less than 0.01 EVR to divide, everything waits for the next date.
-- **When exactly:** at the first visit to the game after the date, or when `refresh_quibloom` runs.
-  Nothing on the site runs by the clock without that. After a long break there is one dividend, not several.
-- **How:** raw transactions from the upkeep address, each to at most 500 holders. The page of the coin links them.
-- **A game with EVR as its coin** has no dividends, because the network can't list who holds EVR. Its
-  upkeep goes to the reward fund.
+| Good care so far | EVR a year | Coin a year |
+|---|---|---|
+| from the start | 4.5% | 4.5% |
+| after 90 days | 5.2% | 5.2% |
+| after 180 days | 6% | 6% |
+| after 365 days | 7.5% | 7.5% |
+
+These are options of a game, from 0 to 100, and the defaults are those of the savings desks.
+
+- **Good care** is the same as for rewards: nothing counts while two needs are empty, the average is below 40, upkeep
+  is overdue, or nobody looked after the quib for some hours. A quib that isn't quite well counts for less, for
+  example half at an average of 50. The days of good care stay with a quib when it moves. A new one starts at 0.
+- **Where it comes from:** interest in EVR comes from the interest fund, which upkeep fills. Interest in the coin
+  comes from the reward fund, but only from what rewards can't use up in the next days (`fund_days`).
+- **Never more than there is:** the game reads what is free from the network and reserves interest out of that. When
+  nothing is free, no interest is earned, and it is not made up for later. A new game has an empty interest fund,
+  so interest in EVR begins with the first upkeep that somebody pays.
+- **Collecting:** both come in one transaction, and the player pays the network fee. Interest in EVR alone can be
+  collected once it is more than the fee. What was earned stays with the player, whatever happens to the quib.
+- **Not in the proof of game:** the site counts interest from the same care that it plays again for a proof, but a
+  proof only holds the rewards.
+- **Older games** whose upkeep is in EVR earn interest in EVR too, at the default rates. Games from before that, and
+  games with EVR as their coin that were opened before there was interest, have none.
+
+Upkeep in EVR used to pay dividends to the holders of the coin. What a game collected until the update still goes to
+them, once, at the first visit or run of `refresh_quibloom` after it (`dividends.py`). A share below 0.001 EVR is too
+small to send and stays reserved. With less than 0.01 EVR to divide, it pays interest instead. The details that were
+published with an older coin still mention dividends until more of that coin is made.
 
 ## When a coin runs out
 
@@ -300,7 +319,7 @@ They are handled as in the practice area. Items go in the bag once the network h
 If it is refused later, they are taken out again as far as they are still there. Refused rewards
 can be collected again. `python Tome/manage.py refresh_quibloom` settles everything without
 waiting for a visit. What was sent is settled, delivered and burned for both networks. Pets age, quibs leave and
-dividends are paid only on the network that the site is on.
+last dividends are paid only on the network that the site is on.
 
 ## Checking it
 

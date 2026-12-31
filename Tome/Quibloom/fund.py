@@ -44,8 +44,8 @@ def pace_for(garden, held):
 
 
 def owed(garden):
-    """What all players earned and did not collect yet, in satoshis."""
-    return Keeper.objects.filter(garden=garden).aggregate(sum=Sum(F('earned_sats') + F('care_sats')))['sum'] or 0
+    """What all players earned and did not collect yet, with their interest in the coin, in satoshis."""
+    return Keeper.objects.filter(garden=garden).aggregate(sum=Sum(F('earned_sats') + F('care_sats') + F('interest_coin')))['sum'] or 0
 
 
 def most_in_a_day(garden):

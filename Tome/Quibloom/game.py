@@ -21,7 +21,7 @@ from functools import lru_cache
 from django.db import transaction
 from django.utils import timezone
 
-from . import art, fund, proof, rewards, rules, upkeep, uptime
+from . import art, fund, interest, proof, rewards, rules, upkeep, uptime
 from .care import DAY, EGG, EVOLVED, GONE, HOUR, Pet, as_number
 from .models import Garden, Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MIN_SIDE, RoundError, replay
@@ -167,6 +167,7 @@ def stop_quib(keeper, at=None, even_leaving=False):
     pet.new_egg(turn.now)
     keeper.pet = pet.to_dict()
     keeper.care_from, keeper.care_log, keeper.care_sats = {}, [], 0
+    keeper.interest_points = 0
     keeper.next_baby = keeper.round_seed = ''
     keeper.save()
     return taken
@@ -218,6 +219,7 @@ def _without_pet(keeper):
 def _settle_in(keeper, quib, pet):
     keeper.pet = pet.to_dict()
     keeper.care_from, keeper.care_log, keeper.care_sats = {}, [], 0
+    keeper.interest_points = 0
     keeper.round_seed = ''
     keeper.next_baby = quib.traits['kind']
     keeper.save()
@@ -368,6 +370,8 @@ class _Turn:
         if not self.is_open:
             return
         self._value_care()
+        if self.keeper.care_from:
+            interest.accrue(self.keeper, current_quib(self.keeper), self.pet.care_points)
         self.keeper.pet = self.pet.to_dict()
         self.keeper.save()
         if self.pet.grew_well or not self.pet.is_alive() or len(self.keeper.care_log) >= LONG_LOG:

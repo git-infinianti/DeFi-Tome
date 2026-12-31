@@ -586,7 +586,7 @@ class FeeTests(CoinTestCase):
 
     def test_fees_are_shown_before_paying(self):
         shown = coin.fee_estimates(self.garden, self.anna)
-        self.assertEqual(set(shown), {'collect', 'buy', 'upkeep', 'take_out', 'bring_in', 'swap', 'wallet_evr'})
+        self.assertEqual(set(shown), {'collect', 'buy', 'upkeep', 'interest', 'take_out', 'bring_in', 'swap', 'wallet_evr'})
         self.assertEqual((shown.pop('wallet_evr'), self.payers), (1, []))
         self.assertTrue(all(0 < fee < FEE * 5 / 4 for fee in shown.values()))
 

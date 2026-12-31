@@ -32,13 +32,13 @@
                 <div><dt>Paid to players</dt><dd>{{ stats.paid_out|amount }} {{ coin }}</dd></div>
                 {% if garden.rules.burn_percent %}<div><dt>Destroyed</dt><dd>{{ stats.burned|amount }} {{ coin }}</dd></div>{% endif %}
                 <div><dt>Upkeep from wallets</dt><dd>{{ stats.upkeep|amount }} {{ upkeep_coin }}</dd></div>
-                {% if dividends %}<div><dt>Kept for dividends</dt><dd>{{ stats.upkeep_held|amount }} {% evr %}</dd></div>{% endif %}
+                {% if interest_rates %}<div><dt>In the interest fund</dt><dd>{{ stats.upkeep_held|amount }} {% evr %}</dd></div>{% endif %}
                 <div><dt>Players</dt><dd>{{ stats.players|amount }}</dd></div>
                 {% endif %}
                 <div><dt>One player earns at most</dt><dd>{{ most_per_day.0|amount }} {{ coin }} a day with an average quib{% if most_per_day.0 != most_per_day.1 %}, {{ most_per_day.1|amount }} with the best{% endif %}</dd></div>
                 {% if garden.rules.fund_days %}<div><dt>Rewards pay now</dt><dd>{{ pace }}{% if pace != '100%' %}, because the fund is low{% endif %}</dd></div>{% endif %}
                 <div><dt>Address of the fund</dt><dd class="hash-value">{{ garden.pot.address }}</dd></div>
-                {% if dividends %}<div><dt>Address for upkeep</dt><dd class="hash-value">{{ garden.upkeep_vault.address }}</dd></div>{% endif %}
+                {% if interest_rates %}<div><dt>Address of the interest fund</dt><dd class="hash-value">{{ garden.upkeep_vault.address }}</dd></div>{% endif %}
             </dl>
         </section>
 
@@ -58,12 +58,11 @@
 
         {% if dividends %}
         <section class="panel">
-            <h2>Dividends</h2>
-            <p class="muted">Upkeep goes to everyone who holds {{ coin }}, by how much they hold. It is sent by itself when someone visits the game after the date.</p>
+            <h2>{% if dividends.is_coming %}One last dividend{% else %}Dividends that were paid{% endif %}</h2>
+            <p class="muted">What players paid as upkeep before quibs earned interest goes to everyone who holds {{ coin }}{% if dividends.is_coming %}. It is sent by itself when someone visits the game{% endif %}. From then on, upkeep pays interest.</p>
             <dl class="quib-facts">
-                <div><dt>Next dividend</dt><dd>{{ dividends.next|date:"F j, Y" }}</dd></div>
-                <div><dt>Paid so far</dt><dd>{{ dividends.paid|amount }} {% evr %}</dd></div>
-                {% if dividends.waiting %}<div><dt>Too small to send yet</dt><dd>{{ dividends.waiting|amount }} {% evr %}</dd></div>{% endif %}
+                <div><dt>Paid in all</dt><dd>{{ dividends.paid|amount }} {% evr %}</dd></div>
+                {% if dividends.waiting %}<div><dt>Shares too small to send, kept for their holders</dt><dd>{{ dividends.waiting|amount }} {% evr %}</dd></div>{% endif %}
             </dl>
             {% include "quibloom/_dividends.html" %}
         </section>
