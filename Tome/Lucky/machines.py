@@ -1,7 +1,7 @@
 """Slot machines. Admins open, fill, pause and close them, and players only play.
 
-Each has a pool of its own, in the one coin that it pays: the chips of the casino, or any other coin that was made on
-Evrmore. A win never comes from the bank or from another machine. When its pool can't pay the biggest win of its
+Each has a pool of its own, in the one coin that it pays: the chips of the casino, any other coin that was made on
+Evrmore, or a new one that is made for the machine. A win never comes from the bank or from another machine. When its pool can't pay the biggest win of its
 smallest bet any more, it closes by itself (play._apply_machine) until it is refilled, which goes by itself too (refill.py).
 What is left when an admin closes it goes back to where it came from: the bank for chips, the admin's wallet for others.
 """
@@ -13,7 +13,8 @@ from django.utils import timezone
 from Practice.actions import perform, undo_for
 from Practice.chain import EVR, AtomicTransaction, PracticeError, coin_units, normalize_coin, parse_amount, to_sats
 from Practice.models import ChainAction
-from Quibloom.coin import coin_title
+from Practice.issuer import require_issuer, treasury_party
+from Quibloom.coin import _read_new_coin, coin_title
 
 from . import bank, play
 from .games import BY_SLUG, GAMES
@@ -45,10 +46,12 @@ def open_first(house):
 
 
 @on_its_network
-def open_machine(user, house, *, title, game, coin='', amount, min_bet=None, max_bet=None, rate='1', follows_price=False):
+def open_machine(user, house, *, title, game, coin='', amount=None, min_bet=None, max_bet=None, rate='1', follows_price=False, new_coin=None):
     """Open a machine and fill its pool: with chips from the bank, with another coin from the admin's wallet. Returns the Machine.
 
     follows_price: whether the rate then goes by what the bets bring in when they are traded.
+    new_coin: {'name', 'supply', 'units', 'details'} makes a coin for this machine, all of it for the pool, instead of coin and amount.
+    details: its metadata, as fields of the specification. default_details() is used without them.
     """
     bank._require_ready(house)
     title = ' '.join(str(title or '').split())
@@ -56,10 +59,14 @@ def open_machine(user, house, *, title, game, coin='', amount, min_bet=None, max
         raise PracticeError('Give the machine a name of at most 40 characters.')
     if BY_SLUG.get(game) not in SLOT_GAMES:
         raise PracticeError('Choose one of the slot machines.')
-    coin = normalize_coin(coin or house.coin)
-    if coin == EVR:
-        raise PracticeError('Machines pay coins that were made on Evrmore, not EVR.')
-    units, amount = house.units if coin == house.coin else coin_units(coin), parse_amount(amount, coin, 'The pool')
+    if new_coin:
+        issuer = require_issuer()
+        coin, units, amount = read_new_coin(issuer, new_coin['name'], new_coin['supply'], new_coin.get('units') or 0)
+    else:
+        coin = normalize_coin(coin or house.coin)
+        if coin == EVR:
+            raise PracticeError('Machines pay coins that were made on Evrmore, not EVR.')
+        units, amount = house.units if coin == house.coin else coin_units(coin), parse_amount(amount, coin, 'The pool')
     machine = Machine(
         house=house, title=title, game=game, coin=coin, units=units,
         coin_name=house.coin_name if coin == house.coin else coin_title(coin), pool_sats=to_sats(amount), target_sats=to_sats(amount),
@@ -78,8 +85,46 @@ def open_machine(user, house, *, title, game, coin='', amount, min_bet=None, max
     def record(action):
         machine.pk, machine.open_action = None, action
         machine.save()
-    perform(user, 'lucky_machine', f'Opened the slot machine {title} with {plain(amount)} {coin}', _moving(user, house, coin, amount), record=record)
+    if new_coin:
+        summary, build = f'Opened the slot machine {title} with the new coin {coin}', AtomicTransaction(bank._payer(user))
+        details = new_coin.get('details')
+        cid = bank._publish(coin, default_details(title, house.title, coin) if details is None else details, _economy(machine))
+        build.issue_asset('sub', coin, house.pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer))
+    else:
+        summary, build = f'Opened the slot machine {title} with {plain(amount)} {coin}', _moving(user, house, coin, amount)
+    perform(user, 'lucky_machine', summary, build, record=record)
     return machine
+
+
+def read_new_coin(issuer, name, supply, units):
+    """Returns the full name, the decimal places and the supply of a coin that does not exist yet."""
+    try:
+        return _read_new_coin(issuer, name, supply, units)
+    except PracticeError as exc:
+        raise PracticeError(str(exc).replace('open the game with that coin', 'pick "Another coin" if you have some of it')) from exc
+
+
+def default_details(title, casino, coin):
+    """The metadata of a new coin, for an admin to change."""
+    return {
+        'name': coin_title(coin), 'type': 'Tokens',
+        'description': f'The prizes of {title}, a slot machine in the casino {casino}. Players win it there. The casino promises no value.',
+    }
+
+
+def _economy(machine):
+    """The rules of a new coin, for its metadata."""
+    house = machine.house
+    return {
+        'agreement': 'slot machine prizes', 'casino': house.title, 'machine': machine.title, 'game': machine.game,
+        'supply': plain(coins(machine.pool_sats)), 'more_can_be_made': False, 'bank': house.pot.address,
+        'start': 'The whole supply starts in the pool of this slot machine. Nobody received any beforehand.',
+        'prizes': f'Bets are made in {house.coin}. The admins can change the bets and what a win pays, for new spins only.',
+        'terms_at_the_start': machine.terms,
+        'refilling': 'The bets on the machine buy the coin back, from a swap pool or from players. Up to half of the pool can be offered to '
+                     'players for chips.',
+        'closing': 'The admins can close the machine. What is left in its pool then goes to the wallet of the admin who opened it.',
+    }
 
 
 @undo_for('lucky_machine')

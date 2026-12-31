@@ -68,7 +68,7 @@
             {% if has_chip_pools %}<li>Machines that pay {{ coin }} keep the bets, so their pools grow over time. What is above {{ full }}% of the start goes to the bank. Below {{ low }}% the bank helps, with at most {{ most_a_day }} times the start a day and one {{ part_of_bank }}th of the bank at once.</li>{% endif %}
             {% for row in pools %}{% if not row.machine.pays_chips %}<li><strong>{{ row.machine.title }}</strong> pays {{ row.machine.coin_name }}. While its pool isn't full, the chips bet on it are {% if row.swaps %}<a href="{% url 'swap' %}?pool={{ row.swaps.pk }}">swapped</a> for more {{ row.machine.coin_name }}, a little at a time, at most {{ trades_a_day }} times a day, and only at a fair price{% else %}used to buy {{ row.machine.coin_name }} from players at the <a href="{% url 'lucky_cashier' house.pk %}#counter">counter</a>{% endif %}.{% if row.waiting %} {{ row.waiting|amount }} {{ coin }} are set aside for that now.{% endif %}{% if row.for_sale %} {{ row.for_sale|amount }} {{ row.machine.coin_name }} of its pool are for sale at the counter.{% endif %}</li>{% endif %}{% endfor %}
         </ul>
-        <p class="lucky-note">No coins are ever made to fill a pool.</p>
+        <p class="lucky-note">No coins are ever made to refill a pool.</p>
     </section>
     {% endif %}
 

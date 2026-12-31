@@ -1,0 +1,12 @@
+{# The metadata of a new coin before it is made. Needs quote.details, which can be empty, and coin: its name. #}
+{% if quote.details %}
+<section class="lucky-card">
+    <h2>What people read about {{ coin }}</h2>
+    <p class="lucky-note">Stored publicly with the coin when you confirm, together with its rules.</p>
+    <dl class="quib-facts">
+        {% if quote.details.icon_data_uri %}<div><dt>Icon</dt><dd><img src="{{ quote.details.icon_data_uri }}" width="32" height="32" alt="The icon"></dd></div>{% endif %}
+        {% for row in quote.details.rows %}{% if row.key != 'description_mime' %}<div><dt>{{ row.label }}</dt><dd>{{ row.value|linebreaksbr }}</dd></div>{% endif %}
+        {% empty %}<div><dt>Nothing</dt><dd>You left every field empty.</dd></div>{% endfor %}
+    </dl>
+</section>
+{% endif %}

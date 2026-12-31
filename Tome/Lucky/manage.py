@@ -28,7 +28,7 @@ from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
 from . import bank, floor, machines, play, refill
-from .forms import NEW, CasinoForm, MachineForm, coins_to_pay_with, described, shared_gardens
+from .forms import NEW, CasinoForm, MachineForm, described, shared_gardens
 from .games import BY_SLUG, GAMES
 from .models import House, Machine, Round, Transfer
 from .proof import coins, plain
@@ -358,8 +358,8 @@ def new_machine(request, house_id):
         return redirect('lucky_manage_house', house.pk)
     held, rates, problem = [], {}, ''
     try:
-        held = [one for one in coins_to_pay_with(request.user) if one[0] != house.coin]
-        rates = _rates(house, held)
+        held = [one for one in held_coins(request.user) if one[0] != house.coin]
+        rates = _rates(house, [one for one in held if one[0] != EVR])
     except PracticeError as exc:
         problem = str(exc)
     form = MachineForm(request.POST if request.method == 'POST' and not problem else None, house=house, held=held, rates=rates,
@@ -367,6 +367,7 @@ def new_machine(request, house_id):
     context = {
         'house': house, 'form': form, 'problem': problem, 'coin': house.coin_name, 'open_actions': _open_actions(request.user),
         'free': coins(max(house.bank_sats - play.at_risk(house), 0)), 'sprites': floor.SCREENS,
+        'issuer': get_issuer(), 'is_stored': storage_is_ready(), 'followed': form.default_details('{title}', '')['description'],
         'games': [{'game': game, 'chosen': chosen, 'sprites': floor.SCREENS[game.slug], 'pays': game.exposure + 1} for game, chosen in form.games()],
     }
     if request.POST.get('step') in ('check', 'confirm') and not problem:
@@ -374,7 +375,10 @@ def new_machine(request, house_id):
             is_valid = form.is_valid()
         except PracticeError as exc:
             is_valid, context['problem'] = False, str(exc)
-        if is_valid and _is_confirmed(request):
+        if is_valid and form.is_new and not context['is_stored']:
+            # The page says so, next to the details of the coin.
+            messages.error(request, 'A new coin needs file storage (IPFS), which is off right now. Nothing was sent.')
+        elif is_valid and _is_confirmed(request):
             machine = attempt(request, form.create, request.user)
             if machine:
                 if machine.open_action:
@@ -397,8 +401,10 @@ def _machine_quote(form, machine):
     return {
         **_covers(machine), 'machine': machine, 'game': BY_SLUG[machine.game], 'sprites': floor.SCREENS[machine.game], 'pool': coins(machine.pool_sats),
         'rate': machine.terms['rate'], 'is_traded': machine.coin in form.rates, 'follows': machine.follows_price,
-        'cost': f'{shown_amount(coins(machine.pool_sats))} {machine.coin_name} ' + (
+        'cost': f'100 {evr_name()}, plus a small network fee' if form.is_new else f'{shown_amount(coins(machine.pool_sats))} {machine.coin_name} ' + (
             'from the bank. No network fee.' if machine.pays_chips else 'from your wallet, plus a small network fee in EVR'),
+        'is_new': form.is_new, 'details': read_asset_metadata(form.coin_details()) if form.is_new else None,
+        'button': f'Open the machine for 100 {evr_name()}' if form.is_new else 'Open the machine',
     }
 
 

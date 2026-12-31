@@ -1,7 +1,8 @@
 {% extends "site/base.html" %}
 {% load static site_tags quibloom_tags %}
 {% block title %}Open a slot machine{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+{% block head %}<link rel="stylesheet" href="{% static 'css/create-asset.css' %}">
+<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
 <link rel="stylesheet" href="{% static 'css/lucky.css' %}">
 <link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
 {% block content %}
@@ -14,7 +15,9 @@
     <section class="lucky-card is-gold">
         <div class="lucky-machine-name"><span class="lucky-reels" aria-hidden="true">{% for sprite in quote.sprites %}<img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{{ sprite }}.png" alt="" width="32" height="32">{% endfor %}</span><div><h2>{{ quote.machine.title }}</h2>{% if quote.game.name != quote.machine.title %}<p>{{ quote.game.name }}</p>{% endif %}</div></div>
         <dl class="quib-facts">
-            <div><dt>You put in</dt><dd>{{ quote.cost }}</dd></div>
+            <div><dt>{% if quote.is_new %}You pay{% else %}You put in{% endif %}</dt><dd>{{ quote.cost }}</dd></div>
+            {% if quote.is_new %}<div><dt>The new coin</dt><dd>{{ quote.machine.coin|shorten }}{% full_names_in quote.machine.coin %}</dd></div>
+            <div><dt>It starts with</dt><dd>{{ quote.pool|amount }} {{ quote.machine.coin_name }}, all there will ever be</dd></div>{% endif %}
             <div><dt>Bets</dt><dd>{{ quote.machine.terms.min_bet|amount }} to {{ quote.machine.terms.max_bet|amount }} {{ coin }}</dd></div>
             {% if not quote.machine.pays_chips %}<div><dt>A win of 1 {{ coin }} pays</dt><dd>{{ quote.rate|amount }} {{ quote.machine.coin_name }}</dd></div>{% endif %}
             <div><dt>Biggest win of the smallest bet</dt><dd>{{ quote.needed|amount }} {{ quote.machine.coin_name }}</dd></div>
@@ -27,12 +30,13 @@
         {% else %}<p>Nobody trades {{ quote.machine.coin_name }} for {{ coin }} on this site yet. So up to half of the pool is offered to players for {{ coin }}, at a little more than what a chip is worth to this machine, and the machine buys {{ quote.machine.coin_name }} back with the chips that were bet. That costs no network fees. If someone opens a swap pool for the two coins, bets are traded there instead, and <strong>you pay the network fees of these trades</strong> from your wallet.</p>{% endif %}
         <p class="lucky-note">If the pool can't pay the biggest win any more, the machine closes by itself and opens again once it's refilled. You can close it for good at any time{% if quote.machine.pays_chips %}, and what is left goes back to the bank{% else %}. What is left then goes back to your wallet, and you pay the network fee{% endif %}.</p>
     </section>
+    {% include "lucky/_coin_quote.html" with coin=quote.machine.coin_name %}
     <form method="post" action="{% url 'lucky_new_machine' house.pk %}">
         {% csrf_token %}
         {% for name, value in form.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">
         {% endfor %}
         <div class="lucky-actions">
-            <button type="submit" name="step" value="confirm">Open the machine</button>
+            <button type="submit" name="step" value="confirm">{{ quote.button }}</button>
             <button type="submit" name="step" value="edit" class="btn-secondary">Change something</button>
         </div>
     </form>
@@ -43,9 +47,9 @@
         <p class="lead">It pays prizes out of a pool of its own, and never takes from the bank or another machine to pay a win.</p>
     </div></div>
     {% if problem %}<div class="lucky-note is-warning" role="alert"><strong>The network can't be reached</strong><p>{{ problem }}</p></div>
-    {% elif form.is_bound and form.errors %}<div class="lucky-note is-problem" role="alert">Something needs another look. It's marked below, and nothing moved.</div>{% endif %}
+    {% elif form.is_bound and form.errors or form.details_errors %}<div class="lucky-note is-problem" role="alert">Something needs another look. It's marked below, and nothing moved.</div>{% endif %}
     {% include "lucky/_manage_waiting.html" %}
-    <form method="post" action="{% url 'lucky_new_machine' house.pk %}" id="lucky-machine" data-chips="{{ coin }}" data-units="{{ house.units }}" novalidate>
+    <form method="post" action="{% url 'lucky_new_machine' house.pk %}" id="lucky-machine" data-chips="{{ coin }}" data-units="{{ house.units }}" data-upload-url="{% url 'media_upload_image' %}" data-description="{{ followed }}" novalidate>
         {% csrf_token %}
         <section class="lucky-card is-gold">
             <h2>Which machine?</h2>
@@ -59,13 +63,28 @@
         <section class="lucky-card">
             <h2>What does it pay?</h2>
             <p class="lucky-note">Bets are always in {{ coin }}.</p>
+            {% if form.pays.errors %}<p class="quib-error">{{ form.pays.errors.0 }}</p>{% endif %}
             <div class="picks" role="radiogroup" aria-label="What does it pay?">
-                <label class="pick"><input type="radio" name="pays" value="chips" id="pays_chips"{% if form.pays.value != 'coin' %} checked{% endif %}><span class="pick-text"><strong>{{ coin }}, from the bank</strong>The bank has {{ free|amount }} for this. No network fees.</span></label>
+                <label class="pick"><input type="radio" name="pays" value="chips" id="pays_chips"{% if form.pays.value != 'coin' and form.pays.value != 'new' %} checked{% endif %}><span class="pick-text"><strong>{{ coin }}, from the bank</strong>The bank has {{ free|amount }} for this. No network fees.</span></label>
+                <label class="pick"><input type="radio" name="pays" value="new" id="coin_new"{% if form.pays.value == 'new' %} checked{% endif %}><span class="pick-text"><strong>A new coin</strong>Made for this machine. Costs 100 {% evr %}. You get back what is left when you close the machine.</span></label>
                 <label class="pick"><input type="radio" name="pays" value="coin" id="pays_coin"{% if form.pays.value == 'coin' %} checked{% endif %}><span class="pick-text"><strong>Another coin, from your wallet</strong>Any coin made on Evrmore, but not EVR. You get back what is left when you close the machine.</span></label>
             </div>
             <div class="lucky-if-coin">
                 {% if form.held %}
                 {% include "quibloom/_field.html" with field=form.coin unit="" %}
+                {% elif not problem %}
+                <p class="quib-error">Your wallet has no other coins on this network yet. <a href="{% url 'recieve_funds' %}">Receive some first</a>, or make a new coin.</p>
+                {% endif %}
+            </div>
+            <div class="lucky-if-new">
+                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                <div class="quib-grid">
+                    {% include "quibloom/_field.html" with field=form.new_name unit="" %}
+                    {% include "quibloom/_field.html" with field=form.new_supply unit="" %}
+                    {% include "quibloom/_field.html" with field=form.new_units unit="" %}
+                </div>
+            </div>
+            <div class="lucky-if-other">
                 <div class="lucky-rate">
                     <div class="quib-field{% if form.rate.errors %} has-error{% endif %}">
                         <label for="id_rate">What a win of 1 {{ coin }} pays</label>
@@ -73,17 +92,18 @@
                         {% if form.rate.errors %}<p class="quib-error" id="id_rate_error">{{ form.rate.errors.0 }}</p>{% endif %}
                         <small id="lucky-price" role="status">Where this site trades the coin for {{ coin }}, leave it empty to use today's price.</small>
                     </div>
-                    <div class="quib-field quib-check" id="lucky-follow"><label>{{ form.follows_price }} {{ form.follows_price.label }}</label><small id="id_follows_price_help">{{ form.follows_price.help_text }}</small></div>
+                    <div class="quib-field quib-check lucky-if-coin" id="lucky-follow"><label>{{ form.follows_price }} {{ form.follows_price.label }}</label><small id="id_follows_price_help">{{ form.follows_price.help_text }}</small></div>
                 </div>
-                {% elif not problem %}
-                <p class="quib-error">Your wallet has no other coins on this network yet. <a href="{% url 'recieve_funds' %}">Receive some first</a>, or let the machine pay {{ coin }}.</p>
-                {% endif %}
             </div>
+        </section>
+
+        <section class="lucky-card lucky-if-new" id="coin-details">
+            {% include "lucky/_coin_details.html" %}
         </section>
 
         <section class="lucky-card">
             <h2>Pool and bets</h2>
-            <div class="quib-field{% if form.amount.errors %} has-error{% endif %}">
+            <div class="quib-field lucky-if-filled{% if form.amount.errors %} has-error{% endif %}">
                 <label for="id_amount">{{ form.amount.label }}</label>
                 <div class="quib-with-unit">{{ form.amount|widget_error }}<span data-prize-name>{{ coin }}</span></div>
                 {% if form.amount.errors %}<p class="quib-error" id="id_amount_error">{{ form.amount.errors.0 }}</p>{% endif %}
@@ -101,6 +121,7 @@
         </div>
     </form>
     <script src="{% static 'js/lucky-create.js' %}"></script>
+    <script src="{% static 'js/asset-picture.js' %}"></script>
 {% endif %}
 </div>
 {% endblock %}

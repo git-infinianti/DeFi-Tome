@@ -37,6 +37,20 @@
         place.classList.toggle('is-short', isShort);
     }
 
+    // The details of a new coin follow what suggested() gives until someone types there. Returns a function that brings them up to date.
+    function followDetails(form, suggested) {
+        const fields = { name: form.elements['details-name'], description: form.elements['details-description'] };
+        const lines = (text) => text.replaceAll('\r\n', '\n');
+        const followers = Object.keys(fields).filter((key) => fields[key].value === lines(suggested()[key]));
+        form.addEventListener('input', (event) => {
+            const typed = followers.findIndex((key) => fields[key] === event.target);
+            if (typed >= 0) followers.splice(typed, 1);
+        });
+        // asset-picture.js is storing a picture.
+        form.addEventListener('picture', (event) => { form.querySelector('[value="check"]').disabled = event.detail.busy; });
+        return () => followers.forEach((key) => { fields[key].value = suggested()[key]; });
+    }
+
     // ---------- A new casino ----------
 
     const casino = document.getElementById('lucky-create');
@@ -55,18 +69,14 @@
             return titled(field('new_name').value.trim()) || 'chips';
         }
 
-        // The details of a new coin follow its name and that of the casino, until someone types there.
-        const details = { name: field('details-name'), description: field('details-description') };
-        const suggested = () => ({
+        const follow = followDetails(casino, () => ({
             name: titled(field('new_name').value.trim()),
             description: casino.dataset.description.replace('{title}', () => field('title').value.trim() || 'Lucky Tome'),
-        });
-        const lines = (text) => text.replaceAll('\r\n', '\n');
-        const followers = Object.keys(details).filter((key) => details[key].value === lines(suggested()[key]));
+        }));
 
         function update() {
             const coin = coinName();
-            followers.forEach((key) => { details[key].value = suggested()[key]; });
+            follow();
             casino.querySelectorAll('[data-coin-name]').forEach((unit) => { unit.textContent = coin; });
             const one = game();
             if (one) {
@@ -76,16 +86,12 @@
         }
 
         casino.addEventListener('input', (event) => {
-            const typed = Object.keys(details).find((key) => details[key] === event.target);
-            if (followers.includes(typed)) followers.splice(followers.indexOf(typed), 1);
             if (event.target.name === 'start') startIsOurs = false;
             if (startIsOurs && ['garden', 'start_from'].includes(event.target.name)) {
                 field('start').value = field('start_from').value === 'fund' ? game().dataset.start : '';
             }
             update();
         });
-        // asset-picture.js is storing a picture.
-        casino.addEventListener('picture', (event) => { casino.querySelector('[value="check"]').disabled = event.detail.busy; });
         update();
         showWrong(casino);
     }
@@ -98,18 +104,32 @@
         const kind = () => machine.querySelector('[name="game"]:checked');
         const coin = () => field('coin')?.selectedOptions?.[0];
         const names = [...machine.querySelectorAll('[name="game"]')].map((one) => one.dataset.name);
+        const follow = followDetails(machine, () => ({
+            name: titled(field('new_name').value.trim()),
+            description: machine.dataset.description.replace('{title}', () => field('title').value.trim()),
+        }));
+        // What a win pays when nobody typed it: 1 of a new coin.
+        let rateIsOurs = false;
         const rates = () => [...(field('coin')?.options || [])].map((one) => one.dataset.rate).filter(Boolean);
 
         function update(event) {
             // The name and the rate follow the choice until someone types their own.
             if (event?.target.name === 'game' && (names.includes(field('title').value) || !field('title').value)) field('title').value = kind().dataset.name;
-            const paysChips = field('pays').value !== 'coin', chosen = coin(), today = chosen?.dataset.rate;
-            const prize = paysChips ? machine.dataset.chips : chosen?.dataset.name || 'coins';
+            follow();
+            const pays = field('pays').value, paysChips = pays === 'chips', isNew = pays === 'new';
+            const chosen = isNew ? null : coin(), today = chosen?.dataset.rate;
+            const other = (isNew ? titled(field('new_name').value.trim()) : chosen?.dataset.name) || 'coins', prize = paysChips ? machine.dataset.chips : other;
             const changed = !event || ['coin', 'pays'].includes(event.target.name), rate = field('rate');
-            if (rate && changed && (!rate.value || rates().includes(rate.value))) rate.value = today || '';
-            machine.querySelectorAll('[data-prize-name]').forEach((unit) => { unit.textContent = unit.closest('.lucky-if-coin') ? chosen?.dataset.name || 'coins' : prize; });
-            if (chosen) {
-                const text = today
+            if (event?.target === rate) rateIsOurs = false;
+            if (changed && !paysChips && (!rate.value || rateIsOurs || rates().includes(rate.value))) {
+                rate.value = isNew ? '1' : today || '';
+                rateIsOurs = isNew;
+            }
+            machine.querySelectorAll('[data-prize-name]').forEach((unit) => { unit.textContent = unit.closest('.lucky-if-other') ? other : prize; });
+            if (chosen || isNew) {
+                const text = isNew
+                    ? 'You decide what the coin is worth in chips. Up to half of the pool is also offered to players at that price.'
+                    : today
                     ? `At today's price in the swap pool, bets can pay for ${shown(number(today))} ${chosen.dataset.name}. With more, the machine loses in the long run.`
                     : `Nobody trades ${chosen.dataset.name} for ${machine.dataset.chips} on this site yet, so you decide. Up to half of the pool is then also offered to players at that price.`;
                 const place = document.getElementById('lucky-price');
@@ -118,7 +138,7 @@
             }
             tellPool(machine.querySelector('[data-live]'), {
                 most: number(kind()?.dataset.most), paysChips, rate: number(field('rate')?.value), least: number(field('min_bet').value),
-                highest: number(field('max_bet').value), pool: number(field('amount').value), chips: machine.dataset.chips, prize,
+                highest: number(field('max_bet').value), pool: number(field(isNew ? 'new_supply' : 'amount').value), chips: machine.dataset.chips, prize,
                 units: number(machine.dataset.units),
             });
         }

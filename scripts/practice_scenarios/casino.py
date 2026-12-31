@@ -81,8 +81,9 @@ class Casinos:
             check(one['should'] + extra == one['pot'] == on_node, f'{house}: {one}, and the node has {on_node}')
         till = self.node.evr(house.till.address) if house.till else 0
         check(money['till_should'] == money['till'] == till, f'the jackpot of {house} is {till}, not {money["till_should"]}')
-        # Everything that the pot has belongs to somebody, but for the token with which more things of the coin could be made.
-        known = {one['coin'] for one in money['coins']} | {f'{house.coin}!'}
+        # Everything that the pot has belongs to somebody, but for the tokens with which more things of a coin could be made.
+        made = house.machines.filter(open_action__summary__contains='with the new coin').values_list('coin', flat=True)
+        known = {one['coin'] for one in money['coins']} | {f'{coin}!' for coin in (house.coin, *made)}
         there = {coin for coin, amount in (self.node.rpc('listassetbalancesbyaddress', house.pot.address) or {}).items() if amount}
         check(there <= known, f'{house} has {there - known}, which nobody counts')
         for seat in house.seats.all():
@@ -656,6 +657,35 @@ def counter_scene(all_, night, kim):
     return won
 
 
+def new_coin_scene(all_, night, kim):
+    """A coin that is made for a machine, won there, and sent to the admin when the machine closes."""
+    from Lucky import machines
+    from Lucky.proof import coins
+    world, node, operator = all_.world, all_.node, all_.world.operator
+    what = {'title': 'Glow worms', 'game': 'lucky-lanterns', 'min_bet': '1', 'max_bet': '10', 'rate': '1.5',
+            'new_coin': {'name': 'glow', 'supply': '50000', 'units': 2}}
+    all_.rejected(machines.open_machine, operator.user, night, **what)
+    evr = node.evr(operator.address)
+    machine = machines.open_machine(operator.user, night, **what)
+    all_.block()
+    machine.refresh_from_db()
+    check((machine.status, machine.coin_name, coins(machine.pool_sats)) == ('open', 'Glow', 50000), f'the machine is {machine.status}')
+    check(evr - node.evr(operator.address) == SETUP_COST + machine.open_action.fee_evr, 'the coin cost something else')
+    data = node.rpc('getassetdata', machine.coin)
+    check((data['amount'], data['units'], data['reissuable']) == (50000, 2, 0), f'the coin is wrong: {data}')
+    terms = world.ipfs.json(data['ipfs_hash'])['practice']
+    check((terms['machine'], terms['bank'], terms['supply']) == ('Glow worms', night.pot.address, '50000'), f'the terms are {terms}')
+    check(node.asset(night.pot.address, machine.coin) == 50000, 'the coins are not in the pot')
+    refused('already exists', machines.open_machine, operator.user, night, **what)
+    won = coins(win(all_, night, kim, machine, 3, least=2).paid_sats)
+    transfer = all_.cash_out(night, kim, coin=machine.coin)
+    check(transfer.amount == won, f'{transfer.amount} of {won} was moved')
+    machines.close(machine)
+    raising(machines.return_all())
+    all_.block()
+    check(node.asset(operator.address, machine.coin) == 50000 - won, 'the rest did not go to the admin')
+
+
 # ---------- The jackpot ----------
 
 def jackpot(all_, night, kim, purchases=120):
@@ -845,6 +875,7 @@ def run(world):
         won, apples_fee = other_coin(all_, night, kim, chief)
         trades = refilling(all_, night, kim)
         counter_scene(all_, night, kim)
+        new_coin_scene(all_, night, kim)
         whole, pieces, jackpot_fees = jackpot(all_, night, kim)
         bank_scene(all_, orchard, pip)
         trophy_fee = trophy_scene(all_, night, pip)

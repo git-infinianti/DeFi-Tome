@@ -77,12 +77,15 @@
 .lucky-create:has(#coin_shared) .lucky-if-shared,
 .lucky-create .lucky-if-new,
 .lucky-create .lucky-if-existing,
-.lucky-create .lucky-if-coin { margin-top: 1.25rem; }
+.lucky-create .lucky-if-other,
+.lucky-create .lucky-if-coin:not(.quib-check) { margin-top: 1.25rem; }
 .lucky-create section.lucky-card:is(.lucky-if-new, .lucky-if-shared) { margin-top: 0; }
 .lucky-create:not(:has(#coin_shared:checked)) .lucky-if-shared,
 .lucky-create:not(:has(#coin_new:checked)) .lucky-if-new,
 .lucky-create:not(:has(#coin_existing:checked)) .lucky-if-existing,
-.lucky-create:not(:has(#pays_coin:checked)) .lucky-if-coin { display: none; }
+.lucky-create:not(:has(#pays_coin:checked)) .lucky-if-coin,
+.lucky-create:not(:has(#pays_coin:checked, #coin_new:checked)) .lucky-if-other,
+.lucky-create:has(#pays_coin):has(#coin_new:checked) .lucky-if-filled { display: none; }
 .lucky-if-coin > .quib-field, .lucky-if-existing > .quib-field + .quib-field { margin-top: 1.25rem; }
 .lucky-rate { display: grid; gap: 1.25rem; margin-top: 1.25rem; }
 .lucky-live { margin: 1rem 0 1.25rem; padding: 0.75rem 1rem; border-left: 4px solid var(--lucky-tide); background: var(--lucky-raised); }

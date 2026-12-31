@@ -47,7 +47,11 @@ market or in swaps.
 
 A casino opens with one machine of each kind, filled from the bank. Admins can open more, pause them, close them and change their
 settings, which counts for new spins only and stays visible on the odds page. Each machine has its own pool. A machine can pay
-chips or any other coin that was made on Evrmore, never EVR or bitcoin.
+chips, any other coin that was made on Evrmore, or a new coin that is made for it, never EVR or bitcoin.
+
+**A new coin** costs 100 EVR and needs IPFS, like the one of a casino. All of it goes in the pool of the machine, and no more can ever
+be made. The admin decides how much a win of one chip pays, because the coin has no price yet. As with any other coin, players can buy up
+to half of it at the counter, and what is left when the machine closes goes to the wallet of the admin who opened it.
 
 - **Refilling a machine that pays chips:** it keeps the bets. Above 150% of its target the rest goes to the bank. Below 50% the bank
   helps, up to a limit a day.
