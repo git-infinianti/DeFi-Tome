@@ -76,3 +76,9 @@ class GuardingPages(PageCase):
         self.post('frontier_guard_again', kept.pk)
         kept.refresh_from_db()
         self.assertEqual(kept.problem, '')
+
+    def test_a_town_that_is_older_than_its_record(self):
+        self.land.deeds.all().delete()
+        page = self.client.get(f'/arcade/frontier/{self.land.pk}/record/')
+        self.assertContains(page, 'older than its record')
+        self.assertNotContains(page, 'Download the record')

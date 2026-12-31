@@ -2,7 +2,7 @@
 import json
 
 from django.contrib import messages
-from django.http import Http404, StreamingHttpResponse
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
@@ -135,11 +135,9 @@ def record(request, land_id):
     land = _town(land_id)
     found = _public(land)
     last = found.last()
-    if last is None:
-        raise Http404('This town has no record yet.')
     newest = [{'deed': one, 'what': _what(json.loads(one.body))} for one in found.order_by('-number')[:SHOWN_DEEDS]]
     return render(request, 'frontier/record.html', {
-        'land': land, 'last': last, 'newest': newest, 'held_back': deeds.last_of(land).number - last.number, 'guards': guards_of(land)})
+        'land': land, 'last': last, 'newest': newest, 'held_back': deeds.last_of(land).number - last.number if last else 0, 'guards': guards_of(land)})
 
 
 def _what(body):
