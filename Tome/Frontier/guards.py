@@ -20,6 +20,8 @@ import logging
 import os
 import subprocess
 import sys
+import threading
+import time
 import uuid
 import zlib
 from collections import Counter
@@ -31,7 +33,7 @@ from pathlib import Path
 from base58 import b58decode_check
 from coincurve import PrivateKey, PublicKey
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, close_old_connections, connection, transaction
 from django.utils import timezone
 
 from DeFi import calls, shared_swaps
@@ -117,7 +119,7 @@ def deeds_after(land, number, most_bytes, until=None):
     """(packed deeds after a number, how many they are), as many as fit."""
     found = Deed.objects.filter(land=land, number__gt=number).order_by('number')
     if until is not None:
-        found = found.filter(created_at__lt=until)
+        found = found.filter(number__lt=until)
     count = 2000
     while True:
         texts = list(found.values_list('body', flat=True)[:count])
@@ -159,7 +161,7 @@ def _take_offer(site, body):
 
 
 def _tell_deeds(site, body):
-    """New deeds, for a guard at once and for anybody else after a while: what scouts report is secret until their round is over."""
+    """New deeds, all of them for a guard, and for anybody else those that hold no secret any more."""
     land, number, guard = _own_town(body), body.get('after'), None
     if type(number) is not int or number < 0:
         raise calls.Refused('Say after which deed.')
@@ -175,7 +177,9 @@ def _tell_deeds(site, body):
 
 
 def public_until(land):
-    return timezone.now() - timedelta(hours=int(land.rules['scout_hours']), minutes=5)
+    """The first deed that is not for everybody yet, or None. What scouts report is secret until their round is over."""
+    recent = timezone.now() - 2 * timedelta(hours=int(land.rules['scout_hours']))
+    return Deed.objects.filter(land=land, created_at__gt=recent, body__contains='"do":"scout"').order_by('number').values_list('number', flat=True).first()
 
 
 @calls.answers(SERVICE)
@@ -331,25 +335,31 @@ def start(user, kind, summary, built, record):
     return action
 
 
-def finish(shipment):
+def finish(shipment, patience=None):
     """Collect the signatures of a payment and send it. Returns whether it was sent. Safe to call again at any time, and from several places."""
     land, action = shipment.land, shipment.action
     if action.signed_tx or action.status not in ChainAction.OPEN_STATUSES:
         return True
     lock, address = lock_of(land), land.pot.address
     with using_network_mode(land.network_mode):
+        if any(call('gettxout', *place, True) is None for place in places(shipment.raw)):
+            # Not sent by anybody: only this site has the signature of the player, and it never left. So it can be made once more.
+            fail_action(action, 'What was to pay the network fee was spent elsewhere in the meantime.')
+            shipment.refresh_from_db()
+            return again(shipment)
         keys = [*user_party(action.user).keys.values(), land.pot.wif]
         signed, is_complete = sign_part(shipment.raw, keys, address, lock)
         halves = [signed]
         for guard in land.guards.filter(status=Guard.ACTIVE).order_by('-seen_at'):
             if is_complete:
                 break
-            half = _ask_for_signature(land, guard, shipment)
+            half = _ask_for_signature(land, guard, shipment, patience)
             if half:
                 halves.append(half)
                 signed = call('combinerawtransaction', halves)
                 signed, is_complete = sign_part(signed, keys, address, lock)
         if not is_complete:
+            logger.info('%s waits for signatures: it has those of %s guards.', shipment, len(halves) - 1)
             return False
         if ChainAction.objects.filter(pk=action.pk, signed_tx='').update(signed_tx=signed, txid=signed_transaction_id(signed)):
             action.refresh_from_db()
@@ -370,11 +380,11 @@ def _send(action):
     ChainAction.objects.filter(pk=action.pk, status=ChainAction.STATUS_SENDING).update(status=ChainAction.STATUS_SENT)
 
 
-def _ask_for_signature(land, guard, shipment):
+def _ask_for_signature(land, guard, shipment, patience):
     packed, _count = deeds_after(land, guard.number, QUESTION_BYTES)
     asked = {'do': 'sign', 'network': land.network_mode, 'town': land.pk, 'shipment': shipment.pk, 'after': guard.number, 'deeds': packed}
     try:
-        found = calls.ask(guard.site, SERVICE, asked, timeout=PATIENCE)
+        found = calls.ask(guard.site, SERVICE, asked, timeout=patience or PATIENCE)
         number, half, problem = int(found['number']), found.get('hex'), str(found.get('problem') or '')[:300]
     except calls.CallError as exc:
         logger.info('The guard %s of %s did not sign: %s', guard.site[:8], land, exc)
@@ -382,6 +392,8 @@ def _ask_for_signature(land, guard, shipment):
     except (KeyError, TypeError, ValueError):
         return ''
     Guard.objects.filter(pk=guard.pk).update(number=number, problem=problem, seen_at=timezone.now())
+    if not half:
+        logger.info('The guard %s of %s did not sign. It is at deed %s and says: %s', guard.site[:8], land, number, problem or 'nothing')
     # What it sends has to be this very payment with another signature. Anything else would only spoil the others.
     return half if isinstance(half, str) and _same_payment(half, shipment.raw) else ''
 
@@ -515,9 +527,9 @@ def _one_at_a_time(keeping):
         raise PracticeError('This town is being checked right now. Try again in a moment.') from exc
 
 
-def replay(keeping, rows):
+def replay(keeping, rows, where=None):
     """Run the deeds in the database of that town, in a process that knows no other."""
-    database = str(folder() / f'{keeping.pk}.sqlite3')
+    database = str((where or folder()) / f'{keeping.pk}.sqlite3')
     if keeping.number == 0 and Path(database).exists() and not rows[0][2]:
         # It broke off before the first deed was counted here. All of it comes again.
         for leftover in ('', '-journal', '-wal', '-shm'):
@@ -711,6 +723,30 @@ def work(rounds=20):
             problems += 1
             logger.exception('The payment %s could not be finished.', shipment)
     return problems
+
+
+_working = threading.Lock()
+_worked = [0.0]
+EVERY = 60  # seconds
+
+
+def work_soon(at_once=False):
+    """work() beside everything else, once a minute at most. For the worker of the site, which must not wait for slow answers."""
+    now = time.monotonic()
+    if not at_once and _worked[0] and now - _worked[0] < EVERY or not _working.acquire(blocking=False):
+        return
+    _worked[0] = now
+
+    def run():
+        try:
+            close_old_connections()
+            work()
+        except Exception:
+            logger.exception('The guarded towns could not be looked at.')
+        finally:
+            _working.release()
+            connection.close()
+    threading.Thread(target=run, name='frontier-guards', daemon=True).start()
 
 
 def waiting_for_signatures(land=None):

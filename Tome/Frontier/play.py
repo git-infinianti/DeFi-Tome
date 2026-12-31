@@ -21,7 +21,7 @@ from . import clock, deeds, draws, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'lodge', 'watch', 'voyages', 'guilds')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'board')
 
 
 def parts():

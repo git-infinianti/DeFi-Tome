@@ -30,5 +30,26 @@
         <div class="town-actions"><a class="btn btn-primary" href="{% url 'frontier_create' %}">Open a town</a></div>
     </section>
     {% endif %}
+
+    {% if own_code %}
+    <section class="town-card is-sea" id="guarding">
+        <h2>Guard towns of other sites</h2>
+        <p>A town is safer when no single site can move its coins. When this site guards a town, it checks everything that happens there and signs payments only when all of it is right. It costs nothing, but this site has to be running, or players there may have to wait for their coins.</p>
+        {% if kept %}<ul class="town-list">{% for one in kept %}
+            <li><div><strong>{{ one.keeping.title }}</strong><small>Site {{ one.code }}{% if one.url %}, {{ one.url }}{% endif %}</small>
+            {% if one.keeping.problem %}<span class="is-failed">Something is wrong there, so this site signs nothing for it: {{ one.keeping.problem }}</span>
+            {% elif one.keeping.script %}<small>This site guards it. {{ one.keeping.number|amount }} entries of its record checked, {{ one.keeping.signed|amount }} payment{{ one.keeping.signed|pluralize }} signed.</small>
+            {% elif one.keeping.number %}<small>Offered. {{ one.keeping.number|amount }} entries of its record checked, and all are right. Its admins can choose this site now.</small>
+            {% else %}<small>Offered. The first check is still to come.</small>{% endif %}</div>
+            {% if one.keeping.heard_at %}<span>Last heard {{ one.keeping.heard_at|date:"M j, H:i" }} UTC</span>{% endif %}</li>
+        {% endfor %}</ul>{% endif %}
+        {% if could_keep %}<ul class="town-list">{% for one in could_keep %}
+            <li><div><strong>{{ one.game.title }}</strong><small>Site {{ one.code }}{% if one.game.url %}, {{ one.game.url }}{% endif %}</small></div>
+            <form method="post" action="{% url 'frontier_guard' %}">{% csrf_token %}<input type="hidden" name="game" value="{{ one.game.pk }}"><button type="submit" aria-label="Offer to guard {{ one.game.title }}">Offer to guard</button></form></li>
+        {% endfor %}</ul>
+        {% elif not kept %}<p class="town-note">No towns of other sites are known right now.</p>{% endif %}
+        <p class="town-note">The code of this site is <strong>{{ own_code }}</strong>. Tell it to the admins of the other site, so that they know which offer is yours.</p>
+    </section>
+    {% endif %}
 </div>
 {% endblock %}

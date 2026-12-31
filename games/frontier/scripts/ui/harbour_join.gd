@@ -42,7 +42,7 @@ func draw() -> void:
 	var where: Dictionary = Town.state.voyages.lost_to
 	body.add_child(UiTheme.label("Where lost coins go: %d%% to the wrecks, where later ships find them, %d%% to the town chest and %d%% to the harbour. All ships together bring home less than was sent." % [
 		int(where.wrecks), int(where.chest), int(where.harbour)], 12, UiTheme.MUTED))
-	var proof := UiTheme.label("The result follows from a secret that is already fixed. Its fingerprint: %s. When the ship is home, the secret is shown and you can check it." % ship.commitment, 11, UiTheme.MUTED)
+	var proof := UiTheme.label("The result follows from an Evrmore block that is found only after the ship sailed, so nobody can know it before. When the ship is home you can check it.", 11, UiTheme.MUTED)
 	proof.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(proof)
 	var is_none := _coins == 0 and _quibs.is_empty()

@@ -2,6 +2,7 @@
 import json
 from decimal import Decimal, InvalidOperation
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.db.models import Sum
@@ -40,6 +41,7 @@ KIND_NAMES = {
     'trade': 'Traded at a stall', 'swap': 'Traded at a stall', 'stock': 'Stocked a stall', 'unstock': 'Took goods from a stall', 'collect_stall': 'Bonus of a stall',
     'save': 'Saved in the Granary', 'take_savings': 'Took out savings', 'borrow': 'Borrowed', 'repay': 'Paid back a loan',
     'add_security': 'Gave more security', 'take_security': 'Took security back', 'pay_off': 'Paid a part of a loan', 'buy_quib': 'Bought or sold a quib',
+    'fix_savings': 'Fixed savings', 'cash_certificate': 'A certificate was paid out', 'give': 'Given to or by another player', 'board_buy': 'Bought or sold on the notice board',
     'collect_wages': 'Wages of guards', 'scout': 'Put behind a price report', 'scouted': 'Price reports', 'scout_back': 'Price reports',
     'voyage_open': 'Put into a ship', 'voyage_join': 'Put into a ship', 'voyage_leave': 'Left a ship', 'voyage_home': 'A ship came home',
     'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
@@ -53,6 +55,7 @@ PLACES = (
     ('trip', 'On the way home', 'What quibs are bringing home right now.'),
     ('stall', 'In the market stalls', 'What people trade with. It belongs to those who stocked the stalls, and a part of it to the town.'),
     ('granary', 'In the Granary', 'Savings that nobody has borrowed at the moment.'),
+    ('term', 'In fixed savings', 'Saved for a fixed time, with all the interest that was promised for it.'),
     ('wages', 'Wages', 'Earned by guards and not collected yet.'),
     ('bonus', 'Bonuses for the stalls', 'Paid out over the next days to those who stock them.'),
     ('pledge', 'Security for loans', 'Goods of borrowers. They come back when the loan is paid.'),
@@ -126,7 +129,8 @@ def _wares(land, settler, fees):
 def _payment(shipment, land):
     return {
         'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.wares[shipment.unit].name,
-        'failed': shipment.action.status == ChainAction.STATUS_FAILED, 'is_out': shipment.kind == Shipment.OUT,
+        'failed': shipment.action.status == ChainAction.STATUS_FAILED and not shipment.raw, 'is_signed': bool(shipment.action.signed_tx),
+        'is_out': shipment.kind == Shipment.OUT,
     }
 
 
@@ -201,7 +205,12 @@ def _leaving(request):
 
 def _go(request, land, function, *args, say):
     done = attempt(request, function, land, request.user, *args)
-    if done:
+    if done and done.action.status == ChainAction.STATUS_SENDING and not done.action.signed_tx:
+        messages.info(request, (
+            f'{say(done)} The sites that guard the town have to sign it first, and not enough of them have answered yet. '
+            'This goes on by itself. What you moved is already taken off in town, and nobody else can get it.'
+        ))
+    elif done:
         announce(request, done.action, say(done))
     return redirect('frontier_wharf', land.pk)
 
@@ -265,8 +274,9 @@ def _where_it_is(land):
 def how(request, land_id):
     """How a town works, and what somebody can lose in it. Open to everybody."""
     land = _land(land_id)
+    from .guarding import guards_of
     return render(request, 'frontier/how.html', {
-        'land': land, 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules),
+        'land': land, 'guards': guards_of(land), 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules),
         'made': [(ware, to_amount(ware.amount_sats)) for ware in land.wares.values()], 'players': land.settlers.count(),
         'quibs': land.residents.filter(status=Resident.HERE, quib__isnull=False).count(),
         'given': [

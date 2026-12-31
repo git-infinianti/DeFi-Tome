@@ -64,6 +64,8 @@
         </section>
     </div>
 
+    {% if is_ready %}{% include "frontier/_guards.html" %}{% endif %}
+
     {% if is_ready %}
     <section class="town-card">
         <h2>Give something to the town</h2>

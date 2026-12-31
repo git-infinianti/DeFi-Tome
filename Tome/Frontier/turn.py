@@ -15,6 +15,7 @@ Owners:
     stall:GOOD   what lies in a stall           granary     coins that were saved and are not lent out
     bonus:GOOD   coins that the owners of a stall get over the next days
     pledge:ID    goods given as security for a Loan
+    term:ID      a Certificate, with all of its interest
     bond:ID      coins behind a price Report    voyage:ID   what was put into a Voyage
     guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
     dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour
@@ -58,6 +59,13 @@ def read_sats(value, what='The amount'):
     if amount * SATS != int(amount * SATS):
         raise TownError(f'{what} can have at most 8 decimal places.')
     return int(amount * SATS)
+
+
+def read_number(value, problem):
+    """A whole number above 0 that came as JSON, where a browser may have made 3 into 3.0. Raises TownError(problem)."""
+    if type(value) not in (int, float) or not 0 < value < 2 ** 53 or value != int(value):
+        raise TownError(problem)
+    return int(value)
 
 
 def lock(land):

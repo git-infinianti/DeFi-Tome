@@ -29,7 +29,7 @@ func check_joining() -> void:
 	await frames()
 	need("Night Murkquib" in texts(main.sheet) and not "Town helper\n" in texts(main.sheet), "only own quibs that rest")
 	need(not await press("Choose what", main.sheet), "nothing chosen yet")
-	need("acaf3debcb9c" in texts(main.sheet), "the fingerprint is shown before paying")
+	need("found only after the ship sailed" in texts(main.sheet), "what decides is told before paying")
 	await press("Take along", main.sheet)
 	need(site.asked[-1].body.do == "voyage_quote" and site.asked[-1].body.residents == [4], "the site is asked for the numbers")
 	await press("Choose", main.sheet)
@@ -105,6 +105,14 @@ func check_the_proof() -> void:
 	main.screen._look(changed)
 	await frames()
 	need("Does not fit" in texts(main.sheet), "a wrong secret is noticed")
+	var drawn: Dictionary = Town.state.voyages.log[0].duplicate()
+	drawn.merge({"commitment": "", "block": 1234567}, true)
+	main.screen._look(drawn)
+	await frames()
+	need(texts(main.sheet).count("Fits") == 2 and "Hash of block 1234567" in texts(main.sheet), "a draw from a block can be checked")
+	main.screen._look(Town.state.voyages.sailing[0])
+	await frames()
+	need("Block 1234567 did not exist yet" in texts(main.sheet), "what decides about a ship that is out")
 
 
 func check_the_reveal() -> void:

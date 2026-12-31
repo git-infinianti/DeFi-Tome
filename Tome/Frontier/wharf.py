@@ -264,7 +264,8 @@ def _take(land, settler, user, ware, typed):
         # First it is written down for all to see, and only then the others are asked to sign.
         action = guards.start(user, 'frontier_take', summary, build.build(), record)
         shipment = Shipment.objects.select_related('land__pot', 'action__user').get(action=action)
-        guards.finish(shipment)
+        # Somebody waits for this page. Whoever does not answer soon is asked again later, by work().
+        guards.finish(shipment, patience=8)
         return Shipment.objects.select_related('action').get(pk=shipment.pk)
     action = perform(user, 'frontier_take', summary, build, record=record)
     return Shipment.objects.select_related('action').get(action=action)
@@ -417,6 +418,11 @@ def room_left(settler):
     return building.room(settler) - building.used(settler)
 
 
+# Other parts of the site where a quib can work while it is in a wallet add a function here in AppConfig.ready(): it gets the Quib and
+# returns why that can't move into a town now, or ''. Asked only here, never when deeds are done again.
+KEPT_BY_OTHERS = []
+
+
 def _why_not_in(quib):
     """Why a quib in a wallet can't move into a town, or ''. Without asking the network."""
     if not residents.is_grown(quib):
@@ -426,7 +432,7 @@ def _why_not_in(quib):
     # Taken out of a game a moment ago. That could still come to nothing, and it would be back in the game.
     if QuibMove.objects.filter(quib=quib, action__status__in=ChainAction.OPEN_STATUSES).exists():
         return 'This quib is still on its way to your wallet. Try again in about a minute.'
-    return ''
+    return next((why for ask in KEPT_BY_OTHERS if (why := ask(quib))), '')
 
 
 @on_its_network

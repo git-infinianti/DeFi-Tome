@@ -240,6 +240,18 @@ def take_savings(turn, data):
     return {'taken': plain(sats)}
 
 
+def hand_on(turn, source, target, some):
+    """Savings go from one player to another. What was put in goes along, so nobody seems to have earned what they were given."""
+    has = turn.balance(source.owner, SHARE)
+    old, _is_new = Saver.objects.get_or_create(settler=source)
+    new, _is_new = Saver.objects.get_or_create(settler=target)
+    part = old.put_in * some // has
+    turn.move(source.owner, target.owner, SHARE, some)
+    for one, more in ((old, -part), (new, part)):
+        one.put_in += more
+        one.save()
+
+
 ACTIONS = {'save': save, 'take_savings': take_savings}
 
 

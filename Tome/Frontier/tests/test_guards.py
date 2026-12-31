@@ -1,0 +1,99 @@
+"""Towns that several sites guard, without a network. scripts/practice_scenarios/guards.py does it with real ones."""
+import json
+import tempfile
+from io import StringIO
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase
+from django.urls import reverse
+
+from Frontier import deeds, guards, play, wharf
+from Frontier.models import Deed
+from Frontier.testing import TownCase
+from Frontier.turn import SATS, take_turn, totals
+
+
+class LockTests(SimpleTestCase):
+    KEYS = ['02' + f'{number:02x}' * 32 for number in range(1, 10)]
+
+    def test_more_than_half_have_to_sign(self):
+        self.assertEqual([guards.needed_of(count) for count in (3, 4, 5, 9)], [2, 3, 3, 5])
+        needed, keys = guards.read_script(guards.script_for(self.KEYS[:4]))
+        self.assertEqual((needed, sorted(keys)), (3, self.KEYS[:4]))
+
+    def test_a_lock_that_opens_too_easily_is_not_read(self):
+        script = guards.script_for(self.KEYS[:3])
+        self.assertTrue(script.startswith('52'))
+        for wrong in ('51' + script[2:], script[:-2] + 'ac', script + '00', '', '00'):
+            with self.assertRaises((ValueError, IndexError)):
+                guards.read_script(wrong)
+
+    def test_packed_deeds_can_not_fill_the_memory(self):
+        texts = ['{"a":"ü"}', '{"b":2}']
+        self.assertEqual(guards.unpack(guards.pack(texts)), texts)
+        with self.assertRaises(ValueError):
+            guards.unpack(guards.pack(['x' * 1000]), most=500)
+
+
+class ReplayTests(TownCase):
+    """In a process and a database of its own, as a guard does it."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(patch('Frontier.guards.folder', lambda: Path(folder.name)))
+        self.keeping = SimpleNamespace(pk=1, number=0)
+
+    def with_coins(self):
+        ann = self.player('ann')
+        data = {'unit': 'coin', 'sats': 500 * SATS, 'txid': 'ab' * 32, 'shipment': 1}
+        with take_turn(self.land, ann, self.time, deed=('come_in', data)) as turn:
+            wharf._come_in(turn, data)
+        return ann
+
+    def rows(self):
+        texts = list(Deed.objects.filter(land=self.land).order_by('number').values_list('number', 'body', 'digest'))
+        return [[number, body, texts[place - 1][2] if place else ''] for place, (number, body, _digest) in enumerate(texts)]
+
+    def replay(self, rows):
+        found = guards.replay(self.keeping, rows)
+        self.keeping.number = found['number']
+        return found
+
+    def test_it_comes_out_the_same_in_parts(self):
+        ann = self.with_coins()
+        play.act(self.land, ann.user, 'trade', {'good': 'berry', 'side': 'buy', 'amount': '20', 'least': '0.01', 'key': 'a'})
+        rows = self.rows()
+        self.assertEqual(self.replay(rows[:3])['number'], 3)
+        found = self.replay(rows)
+        self.assertEqual((found['number'], found['problem']), (len(rows), ''))
+        self.assertEqual(found['held'], totals(self.land))
+
+    def test_anybody_can_check_the_file(self):
+        self.with_coins()
+        page = self.client.get(reverse('frontier_record', args=[self.land.pk]))
+        self.assertContains(page, 'Something came from a wallet')
+        body = b''.join(self.client.get(reverse('frontier_record_file', args=[self.land.pk])).streaming_content).decode()
+        with tempfile.TemporaryDirectory() as folder:
+            file, said = Path(folder) / 'record.jsonl', StringIO()
+            file.write_text(body, encoding='utf-8')
+            call_command('frontier_check', str(file), stdout=said)
+            self.assertIn(deeds.last_of(self.land).digest, said.getvalue())
+            file.write_text(body.replace('50000000000', '50000000001'), encoding='utf-8')
+            with self.assertRaisesMessage(CommandError, 'WRONG'):
+                call_command('frontier_check', str(file), stdout=said)
+
+    def test_a_deed_that_never_happened_is_found(self):
+        ann = self.with_coins()
+        play.act(self.land, ann.user, 'trade', {'good': 'berry', 'side': 'buy', 'amount': '20', 'least': '0.01', 'key': 'a'})
+        rows = self.rows()
+        body = json.loads(rows[-1][1])
+        body['data']['amount'] = '600'
+        rows[-1][1] = deeds.pack(body)
+        found = self.replay(rows)
+        self.assertEqual(found['number'], len(rows) - 1)
+        self.assertTrue(found['problem'])

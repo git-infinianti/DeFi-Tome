@@ -15,6 +15,7 @@ var _wait := 0.0
 var _parts: Array[Control] = []
 var _old: Array[Control] = []
 var _sheet: UiSheet
+var _fixed := LodgeFixed.new()
 
 
 func _init() -> void:
@@ -22,6 +23,7 @@ func _init() -> void:
 	title = "Lodge"
 	add_child(_list)
 	form.sheet_wanted.connect(_open_sheet)
+	_fixed.sheet_wanted.connect(_open_sheet)
 	form.borrowed.connect(func() -> void:
 		_is_form_open = false
 		_list.scroll_vertical = 0
@@ -73,6 +75,7 @@ func draw_state() -> void:
 	match tab:
 		"savings":
 			_show(LodgeSavings.new())
+			_fixed.draw(_list.body)
 		"offers":
 			_show(LodgeOffers.new())
 		_:

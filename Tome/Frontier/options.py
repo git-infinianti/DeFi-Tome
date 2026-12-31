@@ -7,7 +7,7 @@ from importlib import import_module
 
 from Quibloom.options import CHOICE, COIN, EVR, PERCENT, WHOLE, YES_NO, Option, OptionError, _read_one  # noqa: F401
 
-PARTS = ('work', 'build', 'market', 'granary', 'lodge', 'watch', 'voyages', 'guilds')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'board')
 
 
 def all_options():

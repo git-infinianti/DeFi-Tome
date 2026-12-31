@@ -19,6 +19,7 @@ from hashlib import sha256
 from importlib import import_module
 
 from django.apps import apps
+from django.contrib.auth import get_user_model
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection
 
@@ -197,6 +198,13 @@ def _act(turn, data):
     play.do_act(turn, data)
 
 
+def _nobody(number):
+    """Somebody in the database of a Replay. bulk_create, since a new account of a site gets a wallet and gifts there."""
+    people = get_user_model().objects
+    people.bulk_create([get_user_model()(pk=number, username=f'player{number}')], ignore_conflicts=True)
+    return people.get(pk=number)
+
+
 @deed('join')
 def join(turn, data, user=None):
     """Somebody comes to town for the first time. user: only here. A Replay knows people by their number alone."""
@@ -204,10 +212,9 @@ def join(turn, data, user=None):
     from .models import Settler
     settler = Settler(land=turn.land, home=str(data.get('home') or ''))
     if user is None:
-        from django.contrib.auth import get_user_model
         settler.user_id = 0
         settler.save()
-        settler.user, _is_new = get_user_model().objects.get_or_create(pk=settler.pk, defaults={'username': f'player{settler.pk}'})
+        settler.user = _nobody(settler.pk)
         settler.save(update_fields=['user'])
     else:
         settler.user = user
@@ -248,7 +255,6 @@ class Replay:
         self.land = Land.objects.get()
 
     def _load(self, text):
-        from django.contrib.auth import get_user_model
         from Wallet.models import WalletAddress
         from .models import Settler
         body = json.loads(text)
@@ -265,9 +271,8 @@ class Replay:
                 elif model is Settler:
                     one.user_id = one.pk
             model.objects.bulk_create(made)
-        people = get_user_model().objects
         for number in Settler.objects.values_list('pk', flat=True):
-            people.get_or_create(pk=number, defaults={'username': f'player{number}'})
+            _nobody(number)
         for facts in body['data']['quibs']:
             add_quib(facts)
 

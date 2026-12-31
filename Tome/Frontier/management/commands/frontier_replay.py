@@ -62,9 +62,12 @@ class Command(BaseCommand):
     def make_tables(self):
         """Without what other parts of the site need, and without rules between tables: there is nothing but the town here."""
         models = [model for label in APPS for model in apps.get_app_config(label).get_models(include_auto_created=True)]
+        # Used without entering it: it would look for rules between tables that are left out here.
+        editor = connection.schema_editor(atomic=False)
+        editor.deferred_sql = []
         with connection.cursor() as cursor:
             for model in models:
-                sql, params = connection.schema_editor(atomic=False).table_sql(model)
+                sql, params = editor.table_sql(model)
                 cursor.execute(sql, params or None)
             # Every town looks things up by these.
             for model in apps.get_app_config('Frontier').get_models():

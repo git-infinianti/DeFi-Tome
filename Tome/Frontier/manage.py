@@ -70,7 +70,8 @@ def manage(request):
     for land in lands:
         if land.status == Land.STATUS_SETTING_UP:
             refresh(land)
-    return render(request, 'frontier/manage.html', {'lands': [_numbers(land) for land in lands]})
+    from .guarding import kept_towns
+    return render(request, 'frontier/manage.html', {'lands': [_numbers(land) for land in lands], **kept_towns()})
 
 
 # ---------- Opening one ----------
@@ -165,8 +166,9 @@ def manage_land(request, land_id):
     except PracticeError:
         is_down = True
     shipments, passages = wharf.on_the_way(land)
+    from .guarding import guards_of
     return render(request, 'frontier/manage_land.html', {
-        **_numbers(land), 'is_ready': is_ready, 'money': money, 'is_down': is_down, 'left': left, 'price': price,
+        **_numbers(land), 'is_ready': is_ready, 'guards': guards_of(land) if is_ready else None, 'money': money, 'is_down': is_down, 'left': left, 'price': price,
         'wares': [(ware, to_amount(ware.amount_sats), ware.action) for ware in land.ware_set.select_related('action')],
         'can_give_up': not is_ready and not land.ware_set.exclude(action=None).exists(),
         'waiting': shipments.count() + passages.count(), 'groups': described(land.rules),
