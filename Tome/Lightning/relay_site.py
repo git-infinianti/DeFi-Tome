@@ -20,9 +20,10 @@ from django.views.decorators.csrf import csrf_exempt
 from . import nostr, relays
 
 KIND_DATA, KIND_DELETE = 30078, 5
-KINDS = (nostr.KIND_MESSAGE, nostr.KIND_OFFER, nostr.KIND_STATUS, KIND_DATA, KIND_DELETE)
+KIND_CALL = 24044  # a question or an answer (DeFi/calls.py), in Nostr's range for events that are only passed on
+KINDS = (KIND_CALL, nostr.KIND_MESSAGE, nostr.KIND_OFFER, nostr.KIND_STATUS, KIND_DATA, KIND_DELETE)
 TOPIC_START = 'defi-tome-'  # of KIND_DATA, which every kind of app uses
-KEEP_SECONDS = {nostr.KIND_MESSAGE: 10 * 60}
+KEEP_SECONDS = {nostr.KIND_MESSAGE: 10 * 60, KIND_CALL: 60}
 KEEP_OTHERS_SECONDS = 60 * 60
 AHEAD_SECONDS = 600
 
@@ -34,9 +35,10 @@ MAX_TAGS, MAX_VALUES = 20, 300
 MAX_ANSWERS = 500
 MAX_ANSWER_BYTES = 4 * 1024 * 1024
 MAX_STORED_BYTES = 48 * 1024 * 1024
-MAX_FROM_ONE_KEY = 600
-# From one address on the internet, in one minute. A copy asks about 8 times, and several can share an address.
-MAX_REQUESTS, MAX_NEW_EVENTS = 240, 1500
+MAX_FROM_ONE_KEY = 600  # and as many calls again
+# From one address on the internet, in one minute. A copy that answers
+# calls asks once or twice a second, and several can share an address.
+MAX_REQUESTS, MAX_NEW_EVENTS = 600, 1500
 
 
 class Store:
@@ -44,18 +46,19 @@ class Store:
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.events = OrderedDict()  # id -> (event, size, keep until)
+        self.events = OrderedDict()  # id -> (event, size, keep until, place)
         self.latest = {}  # (author, kind, d) -> id, for notes that replace the one before
         self.by_author = defaultdict(OrderedDict)
         self.size = 0
+        self.place = 0  # goes up with every note, also after a restart
 
     def _drop(self, event_id):
-        event, size, _until = self.events.pop(event_id)
+        event, size, _until, _place = self.events.pop(event_id)
         self.size -= size
-        mine = self.by_author[event['pubkey']]
+        mine = self.by_author[_owner(event)]
         mine.pop(event_id, None)
         if not mine:
-            del self.by_author[event['pubkey']]
+            del self.by_author[_owner(event)]
         name = _name(event)
         if self.latest.get(name) == event_id:
             del self.latest[name]
@@ -73,35 +76,40 @@ class Store:
                     return 'duplicate: a newer note is here'
                 self._drop(before['id'])
             # Whoever sends too much only pushes out their own notes, unless everything is full.
-            if len(self.by_author.get(event['pubkey'], ())) >= MAX_FROM_ONE_KEY:
-                self._drop(next(iter(self.by_author[event['pubkey']])))
+            if len(self.by_author.get(_owner(event), ())) >= MAX_FROM_ONE_KEY:
+                self._drop(next(iter(self.by_author[_owner(event)])))
             until = now + KEEP_SECONDS.get(event['kind'], KEEP_OTHERS_SECONDS)
-            self.events[event['id']] = (event, size, until)
-            self.by_author[event['pubkey']][event['id']] = True
+            self.place = max(self.place + 1, int(now * 1000))
+            self.events[event['id']] = (event, size, until, self.place)
+            self.by_author[_owner(event)][event['id']] = True
             self.size += size
             if name:
                 self.latest[name] = event['id']
-            for old in [key for key, (_event, _size, end) in self.events.items() if end <= now]:
+            for old in [key for key, (_event, _size, end, _place) in self.events.items() if end <= now]:
                 self._drop(old)
             while self.size > MAX_STORED_BYTES:
                 self._drop(next(iter(self.events)))
         return ''
 
     def find(self, filters, now):
-        """What matches one of the filters, newest first. Each filter's limit counts by itself."""
+        """What matches one of the filters, newest first, and the place of the newest note there is.
+
+        Each filter's limit counts by itself. "after" is our own addition: only what came in after that place.
+        """
         with self.lock:
-            events = [event for event, _size, until in self.events.values() if until > now]
-        events.sort(key=lambda event: (-event['created_at'], event['id']))
+            last = self.place
+            entries = [(event, place) for event, _size, until, place in self.events.values() if until > now]
+        entries.sort(key=lambda entry: (-entry[0]['created_at'], entry[0]['id']))
         found = {}
         for wanted in filters:
             left = min(wanted.get('limit', MAX_ANSWERS), MAX_ANSWERS)
-            for event in events:
+            for event, place in entries:
                 if left <= 0:
                     break
-                if relays._matches(event, wanted):
+                if place > wanted.get('after', 0) and relays._matches(event, wanted):
                     found[event['id']] = event
                     left -= 1
-        return sorted(found.values(), key=lambda event: (-event['created_at'], event['id']))[:MAX_ANSWERS]
+        return sorted(found.values(), key=lambda event: (-event['created_at'], event['id']))[:MAX_ANSWERS], last
 
 
 class Limit:
@@ -129,6 +137,11 @@ store, limit = Store(), Limit()
 
 def _first(event, name):
     return next((tag[1] for tag in event['tags'] if len(tag) > 1 and tag[0] == name), '')
+
+
+def _owner(event):
+    """Whose room an event takes up. Calls have their own, so that they never push out what a copy lists."""
+    return event['pubkey'], event['kind'] == KIND_CALL
 
 
 def _name(event):
@@ -159,7 +172,7 @@ def _is_filter(wanted):
     if not isinstance(wanted, dict):
         return False
     for name, values in wanted.items():
-        if name in ('since', 'until', 'limit'):
+        if name in ('since', 'until', 'limit', 'after'):
             if type(values) is not int:
                 return False
         elif name in ('ids', 'authors', 'kinds') or len(name) == 2 and name[0] == '#':
@@ -190,12 +203,14 @@ def answer(messages, who='', now=None):
     left = MAX_ANSWER_BYTES
     for message in messages:
         if message[0] == 'REQ':
-            for event in store.find(message[2:], now):
+            found, last = store.find(message[2:], now)
+            for event in found:
                 left -= len(event['content']) + 500
                 if left < 0:
+                    last = 0  # not everything was sent, so the next question starts at the same place
                     break
                 yield ['EVENT', message[1], event]
-            yield ['EOSE', message[1]]
+            yield ['EOSE', message[1], last]
 
 
 def _read(body):

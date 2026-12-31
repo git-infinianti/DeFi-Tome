@@ -140,11 +140,13 @@ def _matches(event, wanted):
 class _Visit:
     """One conversation with one relay. What it has found so far can be read at any time."""
 
-    def __init__(self, url, outgoing, filters, deadline):
+    def __init__(self, url, outgoing, filters, deadline, session=requests):
         self.url = url
         self.outgoing = outgoing
         self.filters = filters
         self.deadline = deadline
+        self.session = session  # for a relay that is asked again and again
+        self.after = None  # where to go on next time, if the relay said so
         self.events = {}
         self.accepted = set()
         self.seen = 0
@@ -182,7 +184,7 @@ class _Visit:
         if self.filters:
             messages.append(['REQ', SUBSCRIPTION, *self.filters])
         try:
-            with requests.post(
+            with self.session.post(
                 self.url, json=messages, timeout=max(self.deadline - time.monotonic(), 0.01), stream=True,
                 allow_redirects=False,
             ) as response:
@@ -228,6 +230,8 @@ class _Visit:
         elif kind in ('EOSE', 'CLOSED'):
             self.is_reading = False
             self.has_answered = kind == 'EOSE'
+            if len(message) > 2 and type(message[2]) is int:
+                self.after = message[2]
 
 
 def exchange(events_to_publish, filters, timeout=8):

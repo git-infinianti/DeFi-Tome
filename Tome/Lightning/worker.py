@@ -294,10 +294,15 @@ def run_forever(stop=None):
         pause = PAUSE_SECONDS
         try:
             if _hold(holder):
-                run_once()
+                from DeFi import calls
                 from Practice import elsewhere
+                _try(calls.listen)
+                run_once()
                 if relays.is_configured() and elsewhere.is_busy():
                     pause = BUSY_PAUSE_SECONDS
+            else:
+                from DeFi import calls
+                calls.stop_listening()
         except DatabaseError as exc:
             logger.warning('Lightning: the database is not ready: %s', exc)
         except Exception:
