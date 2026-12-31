@@ -148,6 +148,17 @@ def _holder_of(user, badge):
     )
 
 
+def follow_badge(club):
+    """Notice when the badge itself has moved within its owner's wallet, for example after getting a new one."""
+    try:
+        vault = _holder_of(club.owner, club.badge)
+    except PracticeError:
+        return
+    if vault.pk != club.vault_id:
+        club.vault = vault
+        club.save()
+
+
 def badge_name(typed, under=''):
     """The full name of a new badge, or a PracticeError that says what is wrong with it."""
     typed = str(typed or '').strip().upper().removeprefix(f'{under}/').lstrip('#')

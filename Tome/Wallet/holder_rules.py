@@ -17,7 +17,7 @@ ANYONE = 'true'
 MAX_RULE = 80  # without spaces and # marks
 
 
-class HolderRefused(Exception):
+class HolderRefused(ValueError):
     """The network would refuse this transfer of a members-only coin. The message is safe to show."""
 
 
@@ -89,12 +89,17 @@ def why_not(asset, sender, receiver):
     """Why the network would refuse to move a members-only coin between two addresses, or an empty string."""
     if RPC.checkglobalrestriction(asset) is True:
         return f'Its creator has paused {asset}, so nobody can send it right now.'
-    if RPC.checkaddressrestriction(sender, asset) is True:
+    if sender and RPC.checkaddressrestriction(sender, asset) is True:
         return f'The creator of {asset} has frozen it at the address that would send it.'
     rule = RPC.getverifierstring(asset)
     if rule_allows(rule, tags_of(receiver)) is False:
         return f'{asset} can only be held by {describe_rule(rule)}. The address {receiver} does not qualify.'
     return ''
+
+
+def check_receiver(asset, receiver):
+    """Raise HolderRefused when this address can't receive a coin, whoever sends it. For orders that wait for someone."""
+    check_transfer(asset, None, receiver)
 
 
 def check_transfer(asset, sender, receiver):

@@ -19,7 +19,8 @@ import hmac
 import logging
 import time
 import requests
-from .models import AssetCreationRequest, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
+from .holder_rules import tags_of
+from .models import AssetCreationRequest, RetiredWalletAddress, UserWallet, WalletAddress, WalletProfile, WalletPreferences, SafeTradeCredentials, TrackedAsset, TrackedAssetHolding
 from .wallet import Wallet
 from .addresses import store_wallet_address, stored_addresses
 from .asset_creation import ASSET_KINDS, create_asset_for_user, name_problem, possible_parents
@@ -2000,6 +2001,21 @@ def _move_old_wallets(request, network_mode):
         messages.success(request, f'Your things are on their way to your new wallet. Transaction ID: {txid}')
         if refused:
             messages.warning(request, f'The network did not allow moving {", ".join(refused)}.')
+        if badges := _badges_left_behind(request.user, network_mode):
+            messages.info(request, (
+                f'Badges can\'t be moved: {", ".join(badges)}. Ask the clubs for them again with your new address. '
+                'Members-only coins can follow after that.'
+            ))
+
+
+def _badges_left_behind(user, network_mode):
+    addresses = RetiredWalletAddress.objects.filter(
+        wallet__user=user, network_mode=network_mode,
+    ).values_list('address', flat=True)[:20]
+    try:
+        return sorted({name for address in addresses for name in tags_of(address)})
+    except Exception:
+        return []
 
 
 @login_required

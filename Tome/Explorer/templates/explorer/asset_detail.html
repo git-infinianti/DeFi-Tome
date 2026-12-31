@@ -40,7 +40,8 @@
         {% if parent %}<div><dt>Belongs to</dt><dd><a href="{% look 'explorer_asset_detail' parent %}">{{ parent|asset_label }}</a></dd></div>{% endif %}
         {% if controller %}<div><dt>Run by</dt><dd>{% address controller %}<small class="muted">Holds the control token <a href="{% look 'explorer_asset_detail' main_name|add:'!' %}">{{ main_name|add:'!'|asset_label }}</a></small></dd></div>{% endif %}
         {% if not is_control %}<div><dt>Decimal places</dt><dd>{{ asset.units }}<small class="muted">{% if asset.units %}One can be split into smaller parts.{% else %}Only whole ones can be sent.{% endif %}</small></dd></div>{% endif %}
-        {% if verifier %}<div><dt>Who can hold it</dt><dd class="ref">{{ verifier }}<small class="muted">{% if verifier == 'true' %}Anyone.{% else %}Only addresses with these tags.{% endif %}</small></dd></div>{% endif %}
+        {% if verifier %}<div><dt>Who can hold it</dt><dd>{{ who_can_hold }}{% if is_shown_here %}<small class="muted"><a href="{% url 'member_coin' main_name %}">Check whether you can</a></small>{% endif %}</dd></div>{% endif %}
+        {% if creator_fee %}<div><dt>Its creator earns</dt><dd>{% coins 'EVR' creator_fee %}<small class="muted">For each one that is sent, paid by whoever pays the network fee.</small></dd></div>{% endif %}
         {% if metadata_cid %}<div><dt>Details file (IPFS)</dt><dd class="ref">{{ metadata_cid }}</dd></div>{% endif %}
     </dl>
 </div>
@@ -60,7 +61,8 @@
 {% endif %}
 
 {% if is_tag %}
-<div class="card"><h2>Addresses with this tag</h2>
+<div class="card"><h2>Who has this badge</h2>
+    {% if club %}<p><a class="btn" href="{% url 'club' club.ref %}">See the club {{ club.title }}</a></p>{% endif %}
     {% if tagged %}<ul class="names">{% for each in tagged %}<li>{% address each %}</li>{% endfor %}</ul>{% if tagged_count > 50 %}<p class="muted">The first 50 of {{ tagged_count|intcomma }}.</p>{% endif %}
     {% else %}<p class="muted">No address has it.</p>{% endif %}
 </div>

@@ -76,8 +76,8 @@ ASSET_KINDS = {
             has_supply=False, has_units=False,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_MESSAGING, 'Message channel', 'Messaging channel', 'LEMONADE~NEWS',
-            'For sending messages to the people who hold it. Goes under an asset you own.',
+            AssetCreationRequest.KIND_MESSAGING, 'News channel', 'Messaging channel', 'LEMONADE~NEWS',
+            'Whoever has it can post updates about your asset, so you can let someone else do that. Goes under an asset you own.',
             'issue_msg_channel_asset', Decimal('100'), parent='any', before_name='~',
             has_supply=False, has_units=False,
         ),

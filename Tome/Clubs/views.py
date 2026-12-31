@@ -27,11 +27,10 @@ from .models import Club, JoinRequest
 KINDS = ('badge_new', 'badge_give', 'badge_take', 'club_join', 'club_leave', 'coin_change', 'coin_freeze')
 
 
-def _page(request, template, load):
+def _page(request, template, load, **context):
     """Render a page. When the node does not answer, it is shown without what load() returns, and says so."""
-    context = {}
     if request.user.is_authenticated:
-        context = {
+        context |= {
             'open_actions': ChainAction.objects.here().filter(
                 user=request.user, status__in=ChainAction.OPEN_STATUSES, kind__in=KINDS,
             ),
@@ -236,6 +235,7 @@ def manage(request, ref):
             for item in found.requests.filter(status=JoinRequest.WAITING)[:50]
         ]
         held = services.purse(request.user)
+        services.follow_badge(found)
         return {
             'waiting': waiting, 'levels': services.levels(found.badge), 'member_count': len(members),
             'members': [{'address': address, 'badges': names} for address, names in list(members.items())[:services.SHOWN_MEMBERS]],
@@ -325,7 +325,7 @@ def coin(request, coin):
             'choices': services.known_badges(request.user, *state['rule_badges']) if is_own else (),
             'clubs': [club for club in [*Club.objects.here(), *sharing.clubs_elsewhere()] if club.badge in state['rule_badges']],
         }
-    return _page(request, 'clubs/coin.html', lambda: {'coin': coin, **load()})
+    return _page(request, 'clubs/coin.html', load, coin=coin)
 
 
 def _coin_action(request, coin):

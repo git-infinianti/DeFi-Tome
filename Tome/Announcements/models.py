@@ -34,6 +34,10 @@ class Announcement(models.Model):
     network_mode = models.CharField(max_length=10, choices=TrackedAsset.NETWORK_MODE_CHOICES)
     # The asset without its owner mark: GOLD for messages sent with GOLD!.
     asset_name = models.CharField(max_length=64)
+    # The news channel it was sent with, such as GOLD~NEWS. Empty when it was the owner token.
+    channel = models.CharField(max_length=64, blank=True)
+    # Read from the blockchain: it was posted on another copy of this site.
+    is_from_elsewhere = models.BooleanField(default=False)
     title = models.CharField(max_length=TITLE_LENGTH)
     body = models.TextField()
     link = models.URLField(max_length=500, blank=True)
@@ -53,6 +57,22 @@ class Announcement(models.Model):
 
     def __str__(self):
         return f'Announcement(asset={self.asset_name}, status={self.status})'
+
+
+class ReadPosition(models.Model):
+    """How far the messages sent with an owner token or a news channel have been read."""
+
+    network_mode = models.CharField(max_length=10, choices=TrackedAsset.NETWORK_MODE_CHOICES)
+    token = models.CharField(max_length=64)
+    height = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('network_mode', 'token'), name='announcement_read_once'),
+        ]
+
+    def __str__(self):
+        return f'{self.token} up to {self.height}'
 
 
 class AnnouncementFollow(models.Model):

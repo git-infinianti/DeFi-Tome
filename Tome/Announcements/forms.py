@@ -5,11 +5,12 @@ from django import forms
 from Wallet.asset_display import short_name
 
 from .models import Announcement
+from .services import announcing_asset
 
 
 class AnnouncementForm(forms.Form):
     post_id = forms.UUIDField(widget=forms.HiddenInput, initial=uuid.uuid4)
-    asset = forms.ChoiceField(label='Which one is it about?', widget=forms.Select(attrs={'data-picks': True}))
+    asset = forms.ChoiceField(label='Who is speaking?', widget=forms.Select(attrs={'data-picks': True}))
     title = forms.CharField(label='Title', max_length=Announcement.TITLE_LENGTH)
     message = forms.CharField(
         label='Message',
@@ -29,7 +30,10 @@ class AnnouncementForm(forms.Form):
 
     def __init__(self, *args, assets, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['asset'].choices = [(name, short_name(name)) for name in assets]
+        self.fields['asset'].choices = [
+            (name, f'{short_name(announcing_asset(name))}, with the news channel {name.partition("~")[2]}' if '~' in name else short_name(name))
+            for name in assets
+        ]
 
     def clean_link(self):
         link = self.cleaned_data['link']

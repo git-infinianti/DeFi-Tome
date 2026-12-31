@@ -43,7 +43,7 @@
                     <select id="token_offered" name="token_offered" data-picks required>
                         <option value="">Choose an item from your wallet</option>
                         {% for asset in asset_options %}
-                            <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" {% if token_offered == asset.symbol %}selected{% endif %}>
+                            <option value="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-terms="{{ asset.symbol|terms }}" {% if token_offered == asset.symbol %}selected{% endif %}>
                                 {{ asset.symbol|market_symbol }}, {{ asset.balance_display }}
                             </option>
                         {% endfor %}
@@ -123,6 +123,8 @@
                 <p class="help-text">When you publish the offer, the item and 1 EVR move from your wallet to an address of this site that is used for this offer only. The EVR pays the network fees when the offer ends. What is left comes back to you once the item is swapped or the offer is over, and so does the item if nobody took it. Until then the site holds both, so you rely on whoever runs it.</p>
                 <p class="help-text">Offers are recorded publicly. You pay the network fees for that and for moving the item, usually about 0.02 EVR. Whoever accepts it pays the fees for the swap.{% if is_sharing %} An offer to anyone also shows on other sites that run DeFi Tome, with the address that holds the item but not your username. People there can take it too, at your price.{% endif %}</p>
 
+                <p class="asset-terms" id="item-terms" hidden></p>
+
                 <div class="form-actions">
                     <a href="{% url 'available_swap_offers' %}" class="btn btn-secondary">Cancel</a>
                     <button type="submit" class="btn btn-primary" {% if not asset_options %}disabled{% endif %}>Publish offer</button>
@@ -170,6 +172,13 @@
             const settlementSelect = document.getElementById('preferred_token');
             const settlementAmountInput = document.getElementById('price');
             const defaultStep = '0.00000001';
+            const itemTerms = document.getElementById('item-terms');
+            const showTerms = () => {
+                itemTerms.textContent = tokenSelect?.selectedOptions[0]?.dataset.terms || '';
+                itemTerms.hidden = !itemTerms.textContent;
+            };
+            tokenSelect?.addEventListener('change', showTerms);
+            showTerms();
 
             const setSettlementStep = (step) => {
                 settlementAmountInput.step = step;
