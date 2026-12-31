@@ -27,7 +27,9 @@ class Command(BaseCommand):
         with connection.cursor() as cursor:
             cursor.execute('PRAGMA foreign_keys = OFF')
             cursor.execute('PRAGMA synchronous = OFF')
-        done, facts, problem, town = self.number(), {}, '', None
+            # What the caller has to look up on the network for these deeds, also when that takes several tries.
+            cursor.execute('CREATE TABLE IF NOT EXISTS replay_facts (number INTEGER PRIMARY KEY, held TEXT)')
+        done, problem, town = self.number(), '', None
         for number, text, before in asked['deeds']:
             if number <= done or time.monotonic() > end:
                 continue
@@ -44,7 +46,7 @@ class Command(BaseCommand):
                         town = town or deeds.Replay()
                         body = town.do(text, number, before)
                     if body['what'] == 'guarded':
-                        facts[number] = totals(town.land)
+                        self.write_fact(number, totals(town.land))
                     with connection.cursor() as cursor:
                         cursor.execute(f'PRAGMA user_version = {number:d}')
             except deeds.Broken as exc:
@@ -52,7 +54,14 @@ class Command(BaseCommand):
                 break
             done = number
         held = totals(town.land) if town else {}
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT number, held FROM replay_facts')
+            facts = {number: json.loads(text) for number, text in cursor.fetchall()}
         self.stdout.write(json.dumps({'number': done, 'problem': problem, 'facts': facts, 'held': held}))
+
+    def write_fact(self, number, held):
+        with connection.cursor() as cursor:
+            cursor.execute('INSERT INTO replay_facts VALUES (%s, %s)', [number, json.dumps(held)])
 
     def number(self):
         with connection.cursor() as cursor:

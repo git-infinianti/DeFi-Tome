@@ -161,8 +161,9 @@ class Guarded:
     # ---------- What the site of the town could try ----------
 
     def cheat(self, ann, ben):
-        from Frontier import guards
-        from Frontier.models import Account, Deed, Settler, Shipment
+        from Frontier import guards, wharf
+        from Frontier.models import Deed, Settler, Shipment
+        from Frontier.turn import take_turn
         from Practice.chain import AtomicTransaction, sign_part, user_party
         land = self.reload()
         coin = land.wares['coin'].asset
@@ -187,13 +188,15 @@ class Guarded:
         check(not calls.ask(land.guards.first().site, guards.SERVICE, asked)['hex'], 'a payment that nobody wrote down was signed')
         count += 1
 
-        # Give a player coins in its own books, and let them take those out.
+        # Count a payment that really came in a second time, for somebody else, and let them take it out.
         self.towns.see(ben, land)
-        settler = Settler.objects.get(land=land, user=ben.user)
-        Account.objects.update_or_create(land=land, owner=settler.owner, unit='coin', defaults={'sats': 5000 * SATS})
-        Account.objects.filter(land=land, owner='chest', unit='coin').update(sats=Account.objects.get(land=land, owner='chest', unit='coin').sats - 5000 * SATS)
-        self.world.post(ben, 'frontier_take', {'unit': 'coin', 'amount': '5000'}, (land.pk,))
+        settler, real = Settler.objects.get(land=land, user=ben.user), Shipment.objects.get(land=land, kind='in', settler__user=ann.user)
+        data = {'unit': 'coin', 'sats': real.sats, 'txid': real.action.txid, 'shipment': real.pk}
+        with take_turn(land, settler, deed=('come_in', data)) as turn:
+            wharf._come_in(turn, data)
+        self.world.post(ben, 'frontier_take', {'unit': 'coin', 'amount': '1'}, (land.pk,))
         out = self.last_out(ben)
+        check(out, 'the forged payment was not even tried')
         guards.work()
         out.refresh_from_db()
         check(out.action.signed_tx == '' and self.node.asset(ben.address, coin) == 0, 'invented coins left the town')

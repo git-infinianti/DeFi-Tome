@@ -394,8 +394,12 @@ def _ask_for_signature(land, guard, shipment, patience):
     Guard.objects.filter(pk=guard.pk).update(number=number, problem=problem, seen_at=timezone.now())
     if not half:
         logger.info('The guard %s of %s did not sign. It is at deed %s and says: %s', guard.site[:8], land, number, problem or 'nothing')
+        return ''
     # What it sends has to be this very payment with another signature. Anything else would only spoil the others.
-    return half if isinstance(half, str) and _same_payment(half, shipment.raw) else ''
+    if isinstance(half, str) and _same_payment(half, shipment.raw):
+        return half
+    logger.info('The guard %s of %s signed something else. It is at deed %s.', guard.site[:8], land, number)
+    return ''
 
 
 def _bones(raw):
@@ -509,7 +513,8 @@ def learn(keeping, texts):
             except deeds.Broken as exc:
                 result['problem'] = f'Deed {number}: {exc}'
                 break
-            except NodeUnavailable:
+            except NodeUnavailable as exc:
+                logger.warning('%s could not look up deed %s: %s', keeping, number, exc)
                 return
         if result['problem']:
             keeping.problem = result['problem'][:300]

@@ -152,7 +152,7 @@ def recording(turn, deed):
     before = _sequences()
     with connection.execute_wrapper(turn.watch):
         yield
-    if not turn.watch.has_written:
+    if not turn.watch.has_written and not turn.happened:
         return
     what, data = deed or ('unnamed', {})
     # Asked now: this turn can have had another one inside.

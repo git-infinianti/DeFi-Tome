@@ -96,7 +96,7 @@ All numbers are defaults. An admin can change them when opening a town, and they
   most 10 average quibs, so many accounts gain nothing.
 - **Weather** changes twice a day: a bloom brings 150%, a shortage 40%. Up to two **storms** a day last 20 minutes and take 30% of what
   quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
-- The weather of a day is drawn before it starts. Its fingerprint is shown first, and the secret after the day.
+- The weather of a day follows from the hash of an Evrmore block that nobody had found yet when that day was planned, so no site can choose it or know it before. The page shows the block afterwards.
 - **Buildings** have 5 levels: the cabin (room for quibs), the cart (+8% haul a level) and shutters (15% less storm damage a level). The first
   level costs 200 timber, 50 crystals and 20 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
 
@@ -162,7 +162,9 @@ lost. If it fails, the coins are lost: 70% to the wrecks, 20% to the chest, 10% 
 **On average a crew gets back fewer coins than it puts in**, about 98, 93 and 87 of 100 when the wrecks are full, and less in a new town. The game
 shows chance and average before anybody joins. Sending coins needs the 18+ confirmation of the arcade.
 
-The result is drawn from a secret whose fingerprint is shown when the ship is opened, and the list of the crew when it sails.
+The result follows from the hash of an Evrmore block that is found 10 blocks after the ship sailed, together with the crew list
+when it sailed. Nobody can know it before, and anybody can check it afterwards. A block counts once 6 others follow it. Ships that
+sailed before this version still use the older secret with a fingerprint. Without a node nothing sails and no new day begins.
 
 See `voyages.py`.
 
@@ -177,6 +179,50 @@ their banners, 30% for the guild.
 Once a week the council votes which stall gets 0.5% of the chest as a bonus over the next week. A vote counts by the strength of one's guards.
 
 See `guilds.py`.
+
+## Fixed savings and the notice board
+
+- **Fixed savings** (`certificates.py`): 30, 90, 180 or 365 days at a fixed interest that is chosen when the town opens. The chest
+  puts all the interest beside the coins on the first day, and never promises more than a chosen part of itself. The certificate can
+  be given away and sold, and whoever has it at the end is paid. Before the end only the coins come back.
+- **The notice board** (`board.py`, in the market): players give each other coins, goods, savings, stall shares and certificates, or
+  sell them for coins at their own price. They know each other by their number in the town. What is offered stays with its owner. An
+  offer that the owner can't keep any more is not shown. What a seller gets pays their loans first.
+
+## The public record
+
+Every change in a town is one entry in its record (`deeds.py`), with all that it takes to do it again. Each entry has the SHA-256 of
+the one before. Every payment to a wallet carries a statement on IPFS that names the newest entry, so the record is fixed on Evrmore
+each time. `/arcade/frontier/<number>/record/` shows it and has the file. Anybody checks that file with
+
+    python Tome/manage.py frontier_check town-1-record.jsonl
+
+It does everything again in an empty database that is deleted afterwards. Reports of scouts are left out of the public file until
+their round is over. **Change the rules of a part only with an option or a new kind of deed.** Otherwise old records don't come out
+right any more, and the sites that guard a town stop signing.
+
+## Several sites guard a town
+
+A town of one site is as safe as that site. An admin can share control with 2 to 8 other copies (`guards.py`):
+
+1. The admins of another copy open **Arcade admin → Towns** and press **Offer to guard**. That site makes a key for this town alone,
+   gets the whole record, does it again and looks at every payment with its own node.
+2. The admins of the town open **Manage** and see who offered, with a short code of each site. They choose, enter their password, and
+   all coins and goods move to an address that all these sites hold together. This can't be taken back.
+3. From then on more than half of the sites, counting that of the town, have to sign what leaves. A guard signs only when every entry
+   so far came out the same, when the payment is exactly what the player had, and when it goes to the address that the player had when
+   they came. If the player has a new wallet, the old key agrees, or the guards wait for 7 days.
+
+A payment that waits for signatures goes on by itself. If its network fee can't be paid any more, it is made again and spends the same
+coins of the town, so that only one of the two can ever count. The questions go over the relays, so no guard needs a public address.
+
+What people still trust the site of the town with, also then:
+
+- that a player really asked for what the record says they did,
+- what a quib is and how strong it is, and the quibs themselves, which lie at addresses of that site alone,
+- to choose guards that belong to different people. More than half of them together could take everything.
+
+What is missing: a guard can't be exchanged, and if half of the sites or more are gone for good, nothing leaves the town any more.
 
 ## Other copies of DeFi Tome
 

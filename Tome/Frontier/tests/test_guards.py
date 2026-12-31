@@ -73,6 +73,17 @@ class ReplayTests(TownCase):
         self.assertEqual((found['number'], found['problem']), (len(rows), ''))
         self.assertEqual(found['held'], totals(self.land))
 
+    def test_what_was_held_is_told_again(self):
+        """The payment behind a move may need a block more until it can be looked up."""
+        self.with_coins()
+        data = {'pot': 'x', 'script': '', 'txid': ''}
+        with take_turn(self.land, now=self.time, deed=('guarded', data)) as turn:
+            guards.set_guarded(turn, data)
+        rows = self.rows()
+        held = {str(rows[-1][0]): totals(self.land)}
+        self.assertEqual(self.replay(rows)['facts'], held)
+        self.assertEqual(self.replay(rows)['facts'], held)
+
     def test_anybody_can_check_the_file(self):
         self.with_coins()
         page = self.client.get(reverse('frontier_record', args=[self.land.pk]))
