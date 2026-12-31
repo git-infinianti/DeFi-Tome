@@ -1,0 +1,6 @@
+{% extends "site/base.html" %}
+{% block title %}{{ land.title }}{% endblock %}
+{% block content %}
+<div class="container"><h1>{{ land.title }}</h1>
+<iframe src="{% url 'frontier_frame' land.pk %}" title="{{ land.title }}, the game" allow="autoplay" style="width:100%;height:80vh;border:0"></iframe></div>
+{% endblock %}

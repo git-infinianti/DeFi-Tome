@@ -1,0 +1,9 @@
+{"ok": true, "title": "Lantern Creek", "is_open": true,
+ "wares": {"coin": {"name": "Spark", "asset": "TOME/SPARK"}, "berry": {"name": "Berry", "asset": "TOME/BERRY"}, "timber": {"name": "Timber", "asset": "TOME/TIMBER"}, "crystal": {"name": "Crystal", "asset": "TOME/CRYSTAL"}},
+ "me": {"id": 1, "purse": {"coin": "1250.5", "berry": "14320", "timber": "830", "crystal": "96.25"}, "notes": {},
+  "residents": [
+   {"id": 1, "name": "Town helper", "form": "solquib", "is_helper": true, "rarity": null, "asset": null, "picture": "", "power": 25, "talent": "berry", "job": "", "job_name": "Resting", "hold": "", "left": null, "lasts": null, "doing": {}, "status": "here"},
+   {"id": 2, "name": "Moss Tidequib in a Wizard hat", "form": "tidequib", "is_helper": false, "rarity": "Rare", "asset": "TOME#QUIB-1A2B3C4D", "picture": "", "power": 172.4, "talent": "crystal", "job": "gather", "job_name": "Gathering", "hold": "", "left": 4000, "lasts": 14400, "doing": {"good": "crystal", "sats": "52.4"}, "status": "here"},
+   {"id": 3, "name": "Rose Peonquib", "form": "peonquib", "is_helper": false, "rarity": "Common", "asset": "TOME#QUIB-5E6F7A8B", "picture": "", "power": 61, "talent": "berry", "job": "guard", "job_name": "On guard", "hold": "pledged", "left": null, "lasts": null, "doing": {}, "status": "here"},
+   {"id": 4, "name": "Night Murkquib with a Scarf", "form": "murkquib", "is_helper": false, "rarity": "Uncommon", "asset": "TOME#QUIB-9C0D1E2F", "picture": "", "power": 98.1, "talent": "timber", "job": "", "job_name": "Resting", "hold": "", "left": null, "lasts": null, "doing": {}, "status": "here"}
+  ]}}
