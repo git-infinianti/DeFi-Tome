@@ -35,6 +35,7 @@ from Wallet.rpc import (
     signed_transaction_id,
     tag_script,
     toll_for,
+    tolls_work,
 )
 
 from .models import ChainAction, OutsidePerson
@@ -214,14 +215,6 @@ def outstanding(asset, vault_address):
     """
     supply = Decimal(str(coin_data(asset)['amount']))
     return supply - balance(vault_address, asset)
-
-
-def tolls_work():
-    """Whether creators can earn from transfers on this network. That needs Evrmore 2.0, once its rules are active."""
-    try:
-        return RPC.getblockchaininfo()['bip9_softforks']['toll']['status'] == 'active'
-    except Exception:
-        return False
 
 
 def confirmations(txid):

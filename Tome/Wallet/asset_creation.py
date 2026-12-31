@@ -14,12 +14,15 @@ from .asset_names import normalize_asset_name
 from .asset_tracking import classify_asset_type
 from .models import AssetCreationRequest, TrackedAsset
 from .rpc import (
+    MIN_TOLL,
     BroadcastUncertain,
     _resolve_burn_address,
+    _satoshis_to_evr,
     broadcast_signed_transaction,
     create_raw_asset_operation_transaction,
     sign_raw_transaction,
     test_mempool_accept_signed_transaction,
+    tolls_work,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,23 +82,26 @@ ASSET_KINDS = {
             has_supply=False, has_units=False,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_QUALIFIER, 'Label for addresses', 'Qualifier', '#MEMBER',
-            'A tag that can be put on addresses, for example to mark members.',
+            AssetCreationRequest.KIND_QUALIFIER, 'Club badge', 'Qualifier', '#MEMBER',
+            'You give it to members, customers or friends. They can\'t sell it or pass it on, and it opens members-only coins.',
             'issue_qualifier_asset', Decimal('1000'), before_name='#', has_units=False, max_quantity=10,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_SUB_QUALIFIER, 'Label under your label', 'Sub qualifier', '#MEMBER/#GOLD',
-            'A more precise tag. Goes under a label you own.',
+            AssetCreationRequest.KIND_SUB_QUALIFIER, 'Badge under your badge', 'Sub qualifier', '#MEMBER/#GOLD',
+            'For some of your members, such as gold members. Goes under a badge you own.',
             'issue_sub_qualifier_asset', Decimal('100'), parent='label', before_name='/#', has_units=False,
             max_quantity=10,
         ),
         AssetKind(
-            AssetCreationRequest.KIND_RESTRICTED, 'Coin with a holder rule', 'Restricted asset', '$LEMONADE',
-            'You decide who may hold it. It takes the name of a main asset you own.',
+            AssetCreationRequest.KIND_RESTRICTED, 'Members-only coin', 'Restricted asset', '$LEMONADE',
+            'Only people with the right badge can hold it, and you can freeze it. It takes the name of a main asset you own.',
             'issue_restricted_asset', Decimal('1500'), parent='main', before_name='$',
         ),
     )
 }
+
+# The kinds whose creator can earn from each transfer.
+TOLL_KINDS = (AssetCreationRequest.KIND_MAIN, AssetCreationRequest.KIND_SUB, AssetCreationRequest.KIND_UNIQUE)
 
 ASSET_NAME_PATTERN = re.compile(r'^[A-Z0-9._$/#~]+$')
 # Unlike every other name, a unique asset's tag may use lower case and symbols.
@@ -153,7 +159,7 @@ def control_token_name(asset_kind, asset_name):
 def possible_parents(balances):
     """List what someone can create under, given the balances of their address.
 
-    Holding a coin is not enough: only its control token, or for labels the label itself, allows it.
+    Holding a coin is not enough: only its control token, or for badges the badge itself, allows it.
     """
     parents = []
     for symbol, quantity in balances.items():
@@ -213,6 +219,20 @@ def _normalized_asset_name(asset_kind, value):
     if problem:
         raise ValueError(f'{name} is not a possible name. {problem}')
     return name
+
+
+def _with_toll(operation_payload, parameters):
+    """Let the creator earn EVR each time this asset is sent. Only Evrmore 2.0 can do that, and it is there for good."""
+    toll = parameters.get('toll')
+    if toll in (None, '', '0'):
+        return operation_payload
+    toll = _positive_decimal(toll, 'What you earn')
+    if toll != round(toll, 8) or not _satoshis_to_evr(MIN_TOLL) <= toll <= 1_000_000:
+        raise ValueError(f'What you earn can be from {_satoshis_to_evr(MIN_TOLL).normalize():f} to 1,000,000 EVR, with 8 decimal places.')
+    if not tolls_work():
+        raise ValueError('Earning from transfers needs Evrmore 2.0, which this network does not use yet.')
+    payload = operation_payload.get('issue') or operation_payload['_issue_new_asset']
+    return {'_issue_new_asset': {**payload, 'toll_amount': toll, 'toll_address': parameters['toll_address']}}
 
 
 def _issue_payload(asset_name, quantity, units, reissuable, ipfs_hash):
@@ -338,6 +358,8 @@ def build_asset_operation(asset_kind, asset_name, parameters):
             operation_payload['issue_restricted']['ipfs_hash'] = ipfs_hash
         authorization_asset_name = control_token_name(kind, name)
 
+    if kind in TOLL_KINDS:
+        operation_payload = _with_toll(operation_payload, parameters)
     return {
         'asset_name': name,
         'quantity': quantity,
@@ -391,8 +413,8 @@ def _explain_failure(exc, operation):
         return ValueError(f'The name {operation["asset_name"]} is already taken. Choose another one.')
     if 'verifier' in str(exc):
         return ValueError(
-            'The network did not accept the rule for who can hold it. Your own address needs the labels you name. '
-            'Write "true" to let anyone hold it.'
+            'The network did not accept the rule for who can hold it. Your own address needs the badge too, so give it '
+            'to yourself first under Clubs. Or choose "Anyone" now, and change it later.'
         )
     # The node's own explanation is inside the error it returned.
     explanation = re.search(r'''['"]message['"]: (['"])(.+)\1\}''', str(exc))
@@ -410,6 +432,10 @@ def create_asset_for_user(user, source_address, source_wif, asset_kind, asset_na
     network_mode = get_current_network_mode()
 
     parameters = dict(parameters or {})
+    if parameters.get('toll'):
+        parameters['toll_address'] = source_address
+    else:
+        parameters.pop('toll', None)
     request_record = AssetCreationRequest.objects.create(
         creator=user,
         network_mode=network_mode,

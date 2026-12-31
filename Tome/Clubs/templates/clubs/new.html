@@ -1,0 +1,32 @@
+{% extends "clubs/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Start a club{% endblock %}
+{% block heading %}Start a club{% endblock %}
+{% block lead %}For your customers, fans, team or friends. You make one badge, and give it to as many people as you like.{% endblock %}
+{% block club %}
+{% if not node_problem %}
+<form method="post" class="panel">
+    {% csrf_token %}
+    <h2>The badge</h2>
+    {% if badges %}
+    <div class="form-group">
+        <label for="badge">Which badge?</label>
+        <select id="badge" name="badge">
+            <option value="">Make a new one, for {{ badge_cost|amount }} EVR</option>
+            {% for name in badges %}<option value="{{ name }}"{% if typed.badge == name %} selected{% endif %}>{{ name }}, which you have already</option>{% endfor %}
+        </select>
+    </div>
+    {% endif %}
+    <div class="form-group">
+        <label for="name">Name of the new badge</label>
+        <input type="text" id="name" name="name" value="{{ typed.name }}" maxlength="31" placeholder="Such as LEMONCLUB" autocomplete="off" autocapitalize="characters" spellcheck="false"{% if not badges %} required{% endif %}>
+        <small class="help-text">3 to 30 letters and numbers. It is a name on the blockchain that nobody else can use, and it can't be changed.</small>
+    </div>
+    <h2>The page</h2>
+    {% include "clubs/_form.html" %}
+    <p class="warning-box">A new badge costs <strong>{{ badge_cost|amount }} EVR</strong> plus a small network fee. Evrmore destroys the {{ badge_cost|amount }} EVR, so you can't get it back. Your wallet has {{ evr|amount }} EVR.</p>
+    <p class="muted">When people join by themselves, they pay for their own badge: {{ tag_cost|amount }} EVR, a small network fee and your price, which goes to your wallet. Your wallet then hands out the badge without asking you each time. A badge you give yourself costs you {{ tag_cost|amount }} EVR and the fee.</p>
+    <button type="submit" class="btn">Open the club</button>
+</form>
+{% endif %}
+{% endblock %}

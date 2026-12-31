@@ -106,13 +106,13 @@
         byId('parent-search-box').hidden = choices.length < 7;
         const isLabel = kind().dataset.parent === 'label';
         byId('parent-title').textContent = isKind('restricted') ? 'Which of your assets gets the rule?'
-            : isLabel ? 'Which of your labels does it go under?' : 'Which of your assets does it go under?';
+            : isLabel ? 'Which of your badges does it go under?' : 'Which of your assets does it go under?';
         byId('parent-note').hidden = !choices.length;
         byId('no-parents').hidden = choices.length > 0;
         byId('no-parents-text').textContent = isLabel
-            ? "You don't own a label yet. Make one first, then come back to add more under it."
+            ? "You don't own a badge yet. Make one first, then come back to add more under it."
             : "You don't own a main asset yet. Make one first, then come back to add more under it.";
-        byId('make-parent').textContent = isLabel ? 'Make a label' : 'Make a main asset';
+        byId('make-parent').textContent = isLabel ? 'Make a badge' : 'Make a main asset';
     }
 
     function updateKind() {
@@ -124,6 +124,8 @@
         if (!parent() && usable.length === 1) usable[0].checked = true;
         form.querySelectorAll('[data-only="units"]').forEach(part => { part.hidden = !('units' in chosen.dataset); });
         form.querySelector('[data-only="rule"]').hidden = !isKind('restricted');
+        const toll = form.querySelector('[data-only="toll"]');
+        if (toll) toll.hidden = !['main', 'sub', 'unique'].includes(chosen.value);
         byId('amount-note').textContent = Number(chosen.dataset.max) <= 10
             ? `All of them go to your wallet. Evrmore allows up to ${chosen.dataset.max}.` : 'All of them go to your wallet.';
         nameInput.placeholder = chosen.dataset.example.split(chosen.dataset.before || '\0').pop();
@@ -205,6 +207,10 @@
         byId('review-details').textContent = mode === 'file' ? `The file ${cid.value.trim()}`
             : mode === 'none' ? "None. You can't add them on DeFi Tome later."
                 : [title, byId('id_details-image_url').value ? 'with a picture' : 'no picture', `${written.length} detail${written.length === 1 ? '' : 's'} filled in`].filter(Boolean).join(', ');
+        const toll = byId('toll');
+        if (toll && !toll.closest('.field').hidden && Number(toll.value) > 0) {
+            byId('review-details').textContent += `. You earn ${toll.value} EVR each time one is sent`;
+        }
         byId('review-cost').textContent = chosen.dataset.cost;
         byId('details_mode').value = mode;
     }

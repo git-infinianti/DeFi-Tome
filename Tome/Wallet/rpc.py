@@ -345,6 +345,14 @@ def toll_for(sent, toll_per_coin):
     return min(MAX_TOLL, max(MIN_TOLL, sent * toll_per_coin // 100_000_000))
 
 
+def tolls_work():
+    """Whether creators can earn from transfers on this network. That needs Evrmore 2.0, once its rules are active."""
+    try:
+        return RPC.getblockchaininfo()['bip9_softforks']['toll']['status'] == 'active'
+    except Exception:
+        return False
+
+
 def _toll_outputs(*transfers):
     """What these transfers owe the creators of the assets: outputs to add, and their total in satoshis.
 
@@ -925,6 +933,10 @@ def compose_asset_operation_outputs(coin_outputs, operation_address, operation_p
         change_address, payload = owner_token_change_output
         outputs.append({change_address: payload})
 
+    new_asset = operation_payload.get('_issue_new_asset') or {}
+    if new_asset.get('toll_amount') and not re.search('[#~]', new_asset['asset_name']):
+        # The node adds the control token by itself only for assets without a toll.
+        outputs.append({operation_address: {'_new_owner_token': new_asset['asset_name']}})
     outputs.append({operation_address: operation_payload})
     return outputs
 

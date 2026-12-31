@@ -40,7 +40,13 @@ from .replacement import (
     wallet_commitments,
     wallet_predates_key_protection,
 )
-from .rpc import BroadcastUncertain, RPC, create_and_send_evr_transaction, create_and_send_asset_transfer_transaction
+from .rpc import (
+    BroadcastUncertain,
+    RPC,
+    create_and_send_asset_transfer_transaction,
+    create_and_send_evr_transaction,
+    tolls_work,
+)
 from API.models import AtomicSwapTransferMessage, DexMarketEventMessage, MessageChannelPolicy
 from Lightning import bitcoin
 from Listings.models import DecPokerHand
@@ -674,6 +680,7 @@ def asset_creation_wizard(request):
                     'reissuable': request.POST.get('reissuable') == 'on',
                     'ipfs_hash': ipfs_hash,
                     'verifier_string': request.POST.get('verifier_string'),
+                    'toll': request.POST.get('toll'),
                 },
                 metadata=metadata,
                 broadcast=request.POST.get('execution_mode') == 'broadcast',
@@ -727,6 +734,7 @@ def asset_creation_wizard(request):
         'details_form': details_form,
         'form_values': form_values,
         'storage_ready': storage_is_ready(),
+        'tolls_work': tolls_work(),
     })
 
 

@@ -47,7 +47,7 @@
                     {% for item in asset_kinds %}{% if item.is_common %}{% include "portfolio/asset_kind_card.html" %}{% endif %}{% endfor %}
                 </div>
                 <details class="more-kinds">
-                    <summary>More kinds: channels, labels and coins with a holder rule</summary>
+                    <summary>More kinds: news channels, club badges and members-only coins</summary>
                     <div class="picks" role="radiogroup" aria-label="More kinds">
                         {% for item in asset_kinds %}{% if not item.is_common %}{% include "portfolio/asset_kind_card.html" %}{% endif %}{% endfor %}
                     </div>
@@ -113,16 +113,16 @@
                 <div data-only="rule">
                     <h3 id="rule-title">Who can hold it?</h3>
                     <div class="picks" role="radiogroup" aria-labelledby="rule-title">
-                        <label class="pick"><input type="radio" name="holder_rule" value="anyone"{% if form_values.holder_rule != 'labels' %} checked{% endif %}><span class="pick-text"><strong>Anyone</strong><small>You can still freeze addresses later with Evrmore's own tools.</small></span></label>
-                        <label class="pick"><input type="radio" name="holder_rule" value="labels"{% if form_values.holder_rule == 'labels' %} checked{% endif %}><span class="pick-text"><strong>Only addresses with certain labels</strong><small>Your own address needs them too, or the network refuses.</small></span></label>
+                        <label class="pick"><input type="radio" name="holder_rule" value="anyone"{% if form_values.holder_rule != 'labels' %} checked{% endif %}><span class="pick-text"><strong>Anyone</strong><small>You can still freeze it or change this later.</small></span></label>
+                        <label class="pick"><input type="radio" name="holder_rule" value="labels"{% if form_values.holder_rule == 'labels' %} checked{% endif %}><span class="pick-text"><strong>Only people with certain badges</strong><small>You need the badge yourself too. Give it to yourself first under <a href="{% url 'clubs' %}">Clubs</a>.</small></span></label>
                     </div>
                     <div id="rule-labels" hidden>
                         <div class="button-row" id="own-labels" style="margin: 1rem 0">
                             {% for parent in parents %}{% if parent.group == 'label' %}<button type="button" class="filter-btn" data-label="{{ parent.name }}">{{ parent.name|market_symbol }}</button>{% endif %}{% endfor %}
                         </div>
-                        <label for="verifier_string">Labels needed</label>
+                        <label for="verifier_string">Badges needed</label>
                         <input id="verifier_string" name="verifier_string" maxlength="512" value="{{ form_values.verifier_string|default:'true' }}" autocomplete="off" autocapitalize="characters" spellcheck="false">
-                        <small class="help-text">Tap your labels above to add them, or type any label, such as #MEMBER. &amp; means and, | means or, ! means not.</small>
+                        <small class="help-text">Tap your badges above to add them, or type any badge, such as #MEMBER. &amp; means and, | means or, ! means not.</small>
                     </div>
                 </div>
             </section>
@@ -137,6 +137,13 @@
                 </div>
                 {% endif %}
                 <div id="details-fields"{% if not storage_ready %} hidden{% endif %}>{% include "portfolio/asset_details_fields.html" %}</div>
+                {% if tolls_work %}
+                <div class="field" data-only="toll">
+                    <label for="toll">Earn each time one is sent, in EVR (optional)</label>
+                    <input id="toll" name="toll" type="number" inputmode="decimal" min="0" step="any" value="{{ form_values.toll }}">
+                    <small class="help-text">Whoever sends it pays this to your address, on top of the network fee. That includes sales and swaps, on every site. You can't change it later, and a high amount makes people avoid it.</small>
+                </div>
+                {% endif %}
                 <details class="more-details"{% if form_values.ipfs_hash %} open{% endif %}>
                     <summary>Use a details file that is already on IPFS</summary>
                     <div class="field" style="margin-top: 0.75rem">

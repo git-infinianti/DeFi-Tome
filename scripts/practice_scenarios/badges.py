@@ -1,4 +1,5 @@
 """Badges, members-only coins, freezing, news channels and creator earnings, read back from the node."""
+import time
 from decimal import Decimal
 
 from e2e_regtest import MODE, check
@@ -34,7 +35,9 @@ class Badges:
 
     def use_everything(self):
         self.transactions()
-        return 'badges, rules, freezing' + (', creator earnings' if self.world.has_tolls else '')
+        self.clubs()
+        self.across_copies()
+        return 'badges, rules, freezing, clubs, joining from another copy' + (', creator earnings' if self.world.has_tolls else '')
 
     def transactions(self):
         """What AtomicTransaction can do, one by one."""
@@ -92,6 +95,131 @@ class Badges:
 
         if self.world.has_tolls:
             self.earnings(owner, build)
+
+    def clubs(self):
+        """Clubs and members-only coins through their pages."""
+        from Clubs.models import Club, JoinRequest
+        world, node = self.world, self.node
+        owner, friend, stranger = self.owner, self.friend, self.stranger
+        world.post(owner, 'club_new', {
+            'name': 'readers', 'title': 'The readers', 'about': 'We read.', 'joining': 'open', 'price': '12.5',
+        }, expect='is being made')
+        world.confirm('badge_new')
+        club = Club.objects.get(badge='#READERS')
+
+        # Paid by the one who joins, all in one step.
+        before = [node.evr(account.address) for account in (owner, friend)]
+        world.post(friend, 'club', {'do': 'join', 'price': '12.5'}, [club.pk], expect='You are joining')
+        action = world.confirm('club_join')
+        paid = [node.evr(account.address) - old for account, old in zip((owner, friend), before, strict=True)]
+        check(node.rpc('checkaddresstag', friend.address, '#READERS') is True, 'the badge did not arrive')
+        check(paid[0] >= Decimal('12.5'), f'the owner got {paid[0]}')
+        check(paid[1] == -Decimal('12.6') - action.fee_evr, f'the new member paid {-paid[1]}, with a fee of {action.fee_evr}')
+        world.post(friend, 'club', {'do': 'join', 'price': '12.5'}, [club.pk], expect='in this club already')
+        check('You are a member' in world.page(friend, 'club', [club.pk]), 'the page does not say that they are in')
+
+        # A level, given by hand.
+        world.post(owner, 'club_manage', {'do': 'level', 'name': 'gold'}, [club.pk], expect='is being made')
+        world.confirm('badge_new')
+        world.post(owner, 'club_manage', {'do': 'give', 'badge': '#READERS/#GOLD', 'address': friend.address}, [club.pk], expect='on its way')
+        world.confirm('badge_give')
+        check('#READERS/#GOLD' in world.page(friend, 'club', [club.pk]), 'the level is not shown')
+
+        # Asking first.
+        terms = {'do': 'save', 'title': 'The readers', 'about': '', 'price': '0'}
+        world.post(owner, 'club_manage', {**terms, 'joining': 'ask'}, [club.pk], expect='Saved')
+        world.post(stranger, 'club', {'do': 'join', 'price': '0'}, [club.pk], expect='does not let people join')
+        world.post(stranger, 'club', {'do': 'ask', 'note': 'I like books'}, [club.pk], expect='You asked to join')
+        check('I like books' in world.page(owner, 'club_manage', [club.pk]), 'the owner does not see the request')
+        world.post(owner, 'club_manage', {'do': 'accept', 'request': JoinRequest.objects.get().pk}, [club.pk], expect='on its way')
+        world.confirm('badge_give')
+        world.post(stranger, 'club', {'do': 'leave'}, [club.pk], expect='You are leaving')
+        world.confirm('club_leave')
+        check(node.rpc('checkaddresstag', stranger.address, '#READERS') is False, 'the badge is still there')
+        response = world.client(stranger).post(f'/clubs/{club.pk}/manage/', {'do': 'give', 'badge': '#READERS', 'address': stranger.address})
+        check(response.status_code == 404, 'someone else could manage the club')
+
+        # A coin for the club, made with the form that everybody uses.
+        world.post(owner, 'club_manage', {'do': 'give', 'badge': '#READERS', 'address': owner.address}, [club.pk], expect='on its way')
+        world.mine()
+        world.post(owner, 'asset_creation_wizard', {
+            'asset_kind': 'restricted', 'parent_asset': 'TICKETS', 'quantity': '50', 'units': '0', 'reissuable': 'on',
+            'verifier_string': '#READERS', 'details_mode': 'none', 'execution_mode': 'broadcast',
+        }, expect='was sent to the blockchain')
+        world.mine()
+        coin = '$TICKETS'
+        page = world.page(owner, 'member_coin', [coin])
+        check('people with the badge #READERS' in page and 'Only you can change this' in page, 'the coin page is wrong')
+        check('Not yet.' in world.page(stranger, 'member_coin', [coin]), 'the page does not say what is missing')
+        self.trade_members_only(coin)
+        world.post(owner, 'member_coin', {'do': 'more', 'amount': '5'}, [coin], expect='Made 5 more')
+        world.mine()
+        check(Decimal(str(node.rpc('getassetdata', coin)['amount'])) == 55, 'no more was made')
+        world.post(owner, 'member_coin', {'do': 'freeze', 'address': friend.address}, [coin], expect='Froze')
+        world.mine()
+        check('Unfreeze' in world.page(owner, 'member_coin', [coin]), 'the page does not show who is frozen')
+        world.post(owner, 'member_coin', {'do': 'unfreeze', 'address': friend.address}, [coin], expect='Unfroze')
+        world.mine()
+        world.post(stranger, 'member_coin', {'do': 'pause'}, [coin], expect='Only whoever controls')
+        world.post(owner, 'member_coin', {'do': 'rule', 'who': 'anyone'}, [coin], expect='is now for anyone')
+        world.mine()
+        for name in ('clubs', 'member_coins', 'club_new'):
+            world.page(owner, name)
+        check('#READERS' in world.page(owner, 'clubs', query={'address': friend.address}), 'looking an address up shows nothing')
+        world.post(owner, 'club_manage', {**terms, 'joining': 'open', 'price': '3'}, [club.pk], expect='Saved')
+
+    def trade_members_only(self, coin):
+        """A coin with a rule can be sent and sold, but only to people who pass."""
+        self.world.send_asset(self.owner, self.friend, coin, Decimal('10'))
+        self.world.mine()
+        check(Decimal(self.node.asset(self.friend.address, coin)) == 10, 'the coin did not arrive')
+
+    def across_copies(self):
+        """Someone on another copy joins, leaves, and asks to join a club that is here."""
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from Clubs.models import Club, JoinRequest
+        from DeFi import calls
+        from django.conf import settings
+        from e2e_regtest import SecondSite
+        from practice_scenarios.others import Both, SiteRelay
+
+        world, node, club = self.world, self.node, Club.objects.get(badge='#READERS')
+        relay = SiteRelay()
+        with ExitStack() as after:
+            after.callback(relay.server.close)
+            after.enter_context(patch.object(settings, 'EVRLIGHT_RELAYS', [relay.url]))
+            after.enter_context(patch.object(settings, 'ALLOWED_HOSTS', ['*']))
+            other = SecondSite(node, relay, node.datadir / 'club-site')
+            after.callback(other.stop)
+            both = Both(world, other)
+            world.send_evr(world.operator, SimpleNamespace(address=other.address), Decimal('50'))
+            world.mine()
+            both.settle()
+            ref = both.ref('club', club.pk)
+            check('The readers' in other.ask('practice_page', 'clubs'), 'the other site does not show the club')
+            check('On another DeFi Tome site' in other.ask('practice_page', 'club', ref), 'the page does not say where it is')
+            evr, = both.there('club', {'do': 'join', 'price': '3'}, ref, coins=('EVR',))
+            check(node.rpc('checkaddresstag', other.address, '#READERS') is True, 'the badge did not arrive there')
+            check(Decimal('3.1') < -evr < Decimal('3.2'), f'joining from there cost {-evr}')
+            both.there('club', {'do': 'leave'}, ref)
+            check(node.rpc('checkaddresstag', other.address, '#READERS') is False, 'the badge is still there')
+
+            Club.objects.filter(pk=club.pk).update(joining=Club.ASK)
+            club.refresh_from_db()
+            club.save()
+            both.settle()
+            with calls.answering():
+                time.sleep(2)  # questions from before it listens are not answered
+                said = other.ask('practice_post', 'club', {'do': 'ask', 'note': 'Hello from afar'}, ref)
+            check(any('You asked to join' in text for text in said), f'asking from there said {said}')
+            asked = JoinRequest.objects.get(address=other.address)
+            check(asked.note == 'Hello from afar' and asked.site, 'the request is not complete')
+            world.post(self.owner, 'club_manage', {'do': 'accept', 'request': asked.pk}, [club.pk], expect='on its way')
+            world.mine()
+            check(node.rpc('checkaddresstag', other.address, '#READERS') is True, 'the accepted person has no badge')
 
     def earnings(self, owner, build):
         """A creator is paid each time a coin or an item moves, whichever way it moves."""
