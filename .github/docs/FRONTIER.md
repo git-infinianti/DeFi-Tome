@@ -87,27 +87,103 @@ it can have been sold at the lodge. If fees rose above that, the wallet pays ins
 
 ## Work and weather
 
-Numbers to be filled in. See `work.py` and `build.py`.
+All numbers are defaults. An admin can change them when opening a town, and they are fixed after that.
+
+- **A trip** lasts 1, 4 or 8 hours. What it brings is set aside from the wild when it starts. In a day, all quibs together find 1.2% of
+  the berries, 0.5% of the timber and 0.1% of the crystals that are left, so the wild never runs dry. That is shared by strength, and
+  never by fewer than 100 average quibs. Longer trips bring a little less per hour. Lunch costs berries and brings more.
+- **Everybody starts with a free helper**, a quarter as strong as an average quib. It can only gather. All helpers together count as at
+  most 10 average quibs, so many accounts gain nothing.
+- **Weather** changes twice a day: a bloom brings 150%, a shortage 40%. Up to two **storms** a day last 20 minutes and take 30% of what
+  quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
+- The weather of a day is drawn before it starts. Its fingerprint is shown first, and the secret after the day.
+- **Buildings** have 5 levels: the cabin (room for quibs), the cart (+8% haul a level) and shutters (15% less storm damage a level). The first
+  level costs 200 timber, 50 crystals and 20 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
+
+See `work.py` and `build.py`.
 
 ## Market
 
-Numbers to be filled in. See `market.py`.
+There is one stall for each good, with coins and goods in it. The price is the one divided by the other, so each trade moves it. The town
+stocks the stalls with 10% of the chest and never takes that out, so there is always somebody to trade with. First prices: berry 0.02,
+timber 0.05, crystal 0.25.
+
+A trade costs 1%. Four fifths of that stay in the stall for those who stock it, a tenth goes to the chest and a tenth to the guild that
+holds the region. Whoever stocks a stall can get back less than they would have by keeping their goods, and the game says so.
+
+See `market.py`.
 
 ## Savings and loans
 
-Numbers to be filled in. See `granary.py` and `lodge.py`.
+**Savings** are lent to others. Interest for borrowers is 2% a year while nothing is lent out, 12% at 80% and 60% when all is. The town
+keeps a tenth of it, savers get the rest. A loan that nothing covers any more is a loss for all savers.
+
+**Loans** need security: a quib, goods, or both. A player can borrow up to 50% of what it counts for.
+
+- **Debt is paid back first.** Wages, rewards, bonuses, treasure, fees of a region, and what a player gets for goods and quibs go to
+  their open loans, before they reach the purse (`turn.earn`, option `repay_first`, 100%). Coins that they brought or saved are not touched.
+- **A loan is in trouble** when the debt is above 75% of the security, or when it is older than 30 days (`loan_days`).
+- **Goods in trouble:** anybody can pay off up to half of the debt at a time and gets goods worth 105% of that.
+- **A quib in trouble is for sale at once.** Nobody has to confirm anything: one press buys it. The price starts at what the quib counts for
+  and falls to the debt within 24 hours. The loan is paid from it, the town keeps 5%, the former owner gets the rest. Until somebody buys it,
+  paying enough back stops the sale. The game tells a borrower when a loan comes close to trouble.
+- A quib that is at sea or scouting when it is sold finishes that. What it brings belongs to the one who sent it.
+
+**Prices for loans** can't be moved by one player in a hurry (`watch.safe_price`, `watch.held_price`). For borrowing counts the lowest of the last
+hour's average, what scouts said, and a price that rises by at most 10% a day. For an open loan counts the higher of the averages of the last hour and
+the last day. All security of one good together can be at most half of what lies in its stall.
+
+What a quib counts for (100, 200, 500, 1,500 and 5,000 coins by rarity) is set by the admin. **Set it below what such quibs really sell for.**
+Otherwise people borrow, never pay back, and the savers pay for it.
+
+See `granary.py` and `lodge.py`.
 
 ## Guards and scouts
 
-Numbers to be filled in. See `watch.py`.
+**Guards** protect everybody who is outside in a storm, by up to 60%, depending on how strong they are compared with those who gather. All guards
+together get 0.3% of the chest a day. Leaving takes 24 hours.
+
+**Scouts** report prices, in rounds of 4 hours. Each puts 5 coins behind the report. When at least three players report, those within 5% of the
+middle share 0.1% of the chest, a quarter of it at most for one player. Whoever is more than 15% off loses half of the 5 coins, but never
+with a report that is within 15% of the market. Reports stay secret until the round is over.
+
+See `watch.py`.
 
 ## Expeditions
 
-Numbers to be filled in. See `voyages.py`.
+| | Hours at sea | Coins needed | Average quibs needed | Fails |
+|---|---|---|---|---|
+| Near Isles | 6 | 50 | 1 | 8% |
+| Misty Deep | 24 | 200 | 3 | 25% |
+| Far Reef | 72 | 1,000 | 8 | 45% |
+
+A crew twice as strong halves the danger. A ship that comes home brings all coins back and a treasure of goods and of coins that earlier ships
+lost. If it fails, the coins are lost: 70% to the wrecks, 20% to the chest, 10% to the guild that holds the harbour. Quibs always come home.
+**On average a crew gets back fewer coins than it puts in**, about 98, 93 and 87 of 100 when the wrecks are full, and less in a new town. The game
+shows chance and average before anybody joins. Sending coins needs the 18+ confirmation of the arcade.
+
+The result is drawn from a secret whose fingerprint is shown when the ship is opened, and the list of the crew when it sails.
+
+See `voyages.py`.
 
 ## Guilds and regions
 
-Numbers to be filled in. See `guilds.py`.
+Founding a guild costs 100 coins. It has up to 20 members. The town has five regions, and each gets a tenth of the fees made there.
+
+A round lasts 3 days. Members put coins under a banner in a region. Coins count by how long they stand there, and guards add up to 20%. **All
+of them come back** a day after the round. The guild with the most holds the region in the next round and gets its fees: 70% for the members by
+their banners, 30% for the guild.
+
+Once a week the council votes which stall gets 0.5% of the chest as a bonus over the next week. A vote counts by the strength of one's guards.
+
+See `guilds.py`.
+
+## Other copies of DeFi Tome
+
+Open towns are listed in the arcades of other copies, and people there can play them as guests, like [the casino](CASINO.md). A guest wallet on
+the site of the town holds what they bring, and can only send it home. A **caravan** (`/arcade/frontier/<town>/caravan/`, `caravans.py`) takes coins
+or goods out of town and offers them in the market that all copies share. A town never takes the goods of another town: it has no price for them,
+and anybody can make an asset.
 
 ## Unfinished transactions
 
@@ -123,5 +199,9 @@ case what it did in the town is undone.
     cd Tome
     python manage.py test Frontier
 
-The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
+    python scripts/e2e_practice.py --evrmored /path/to/evrmored --only frontier
+    python scripts/build_frontier.py --godot /path/to/godot
+
+The first line runs the tests, the second one tries a town on a private network, and the third one builds the game after a change in
+`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
 tried on a real node on a private network.
