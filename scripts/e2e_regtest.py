@@ -1266,14 +1266,16 @@ def scenario_other_sites(world):
 
         # Neither site has a public address, and each sees the games of the other.
         from Casino import shared_games
-        from Poker.models import PokerTable
-        table = PokerTable.objects.create(name='Table here', host=world.seller.user, network_mode=MODE)
-        other.ask('open_table', 'Table there')
+        from Quibloom.models import Garden
+        from Quibloom.test_game import open_garden
+        garden = open_garden(coin=COIN)
+        Garden.objects.filter(pk=garden.pk).update(title='Garden here', network_mode=MODE)
+        other.ask('open_garden', 'Garden there', COIN)
         work()
-        check(other.ask('games') == ['Table here'], 'the other site does not show the game of this one')
+        check(other.ask('games') == ['Garden here'], 'the other site does not show the game of this one')
         work()
-        check([one.title for one in shared_games.open_elsewhere()] == ['Table there'], 'the game of the other site is missing')
-        table.delete()
+        check([one.title for one in shared_games.open_elsewhere()] == ['Garden there'], 'the game of the other site is missing')
+        garden.delete()
         work()
         check(other.ask('games') == [], 'a game that is over is still shown')
 

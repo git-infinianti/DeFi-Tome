@@ -28,6 +28,10 @@ swapped like any other one-of-a-kind item. The exact terms of each asset are in 
 metadata on IPFS, under `practice`, next to the fields of the
 [asset metadata specification](ASSET_METADATA_SPEC.md).
 
+What other copies of DeFi Tome have is on the same pages, marked "On another DeFi Tome site", and can be used
+from here, also before anything is set up on this site. See
+[SHARED_SWAPS.md](SHARED_SWAPS.md#pools-lending-and-savings-elsewhere).
+
 ## Setting it up
 
 This is done once for each network. You need a node of that network that this site can reach, IPFS

@@ -21,8 +21,8 @@ class Clock:
 def run(world):
     prices, clock = {'EVR': Decimal(1), 'APPLES': Decimal(2), 'TICKETS': Decimal(10)}, Clock()
     with (
-        patch('Practice.lending._price', side_effect=prices.__getitem__),
-        patch('Practice.lending._price_range', side_effect=lambda coin: (prices[coin], prices[coin])),
+        patch('Practice.lending._price', side_effect=lambda coin, market=None: prices[coin]),
+        patch('Practice.lending._price_range', side_effect=lambda coin, market=None: (prices[coin], prices[coin])),
         patch('Practice.lending.timezone', SimpleNamespace(now=clock.now)),
     ):
         market = _open(world, 'APPLES')

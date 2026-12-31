@@ -741,8 +741,8 @@ def relay_setting(relays):
     if relays == ['off']:
         return 'off'
     for relay in relays:
-        if not re.fullmatch(r'wss://[A-Za-z0-9.\-]+(:\d+)?(/[^\s,\'"]*)?', relay):
-            raise SetupError('A relay must look like wss://relay.example.com')
+        if not re.fullmatch(r'(wss|https)://[A-Za-z0-9.\-]+(:\d+)?(/[^\s,\'"]*)?', relay):
+            raise SetupError('A relay must look like wss://relay.example.com, or https://site.example.com/relay/')
     return ','.join(dict.fromkeys(relays))
 
 

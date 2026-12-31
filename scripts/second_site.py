@@ -36,6 +36,7 @@ def main():
     from DeFi.models import SharedSwap, SharedSwapTrade
     from Listings import shared_markets
     from Listings.models import SharedMarketTrade, TradingPair
+    from Listings.templatetags.market_tags import pair_label
     from Lucky import elsewhere
     from Tome.rpc_client import using_network_mode
     site = World(None)
@@ -85,7 +86,7 @@ def main():
             name, pair = f'{market.base_token}/{market.quote_token}', (market.base_token, market.quote_token)
             has_own = TradingPair.objects.filter(base_token=pair[0], quote_token=pair[1]).exists()
             url = reverse('dex_orderbook' if has_own else 'shared_market', args=[market.slug])
-            assert f'<a href="{url}">{name}</a>' in page, f'{name} is not on the markets page'
+            assert f'<a href="{url}">{pair_label(*pair)}</a>' in page, f'{name} is not on the markets page'
             orders = list(shared_markets.current_orders(MODE, *pair))
             shown = client.get(url).content.decode()
             for order in orders:
@@ -160,9 +161,10 @@ def main():
         assert client.post(url, {'bill': bill}).headers['Location'] == response.headers['Location'], 'it was paid twice'
         return response.headers['Location']
 
-    def open_table(name):
-        from Poker.models import PokerTable
-        PokerTable.objects.create(name=name, host=site.buyer.user, network_mode=MODE)
+    def open_garden(title, coin):
+        from Quibloom import test_game
+        from Quibloom.models import Garden
+        Garden.objects.filter(pk=test_game.open_garden(coin=coin).pk).update(title=title, network_mode=MODE)
 
     def games():
         from Casino import shared_games
@@ -239,7 +241,7 @@ def main():
         'practice_work': practice_work, 'practice_post': practice_post, 'practice_page': practice_page,
         'practice_items': practice_items, 'practice_request': practice_request, 'practice_admin': practice_admin,
         'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill,
-        'open_table': open_table, 'games': games,
+        'open_garden': open_garden, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,
         'chart': chart, 'go_to_best_offer': go_to_best_offer, 'name_price': name_price,
