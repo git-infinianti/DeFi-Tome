@@ -2,6 +2,7 @@
 
 Each copy lists its open games in one note on the relays (DeFi/shared_swaps.py), also a copy on somebody's own computer without
 a public address. The game runs on the copy that opened it, so people elsewhere can only play when they can reach that copy.
+They then play with the wallet that they have here: see Lucky/game_elsewhere.py, and Lucky/guest_wallet.py for the other side.
 Casinos with a public address have more to say and take guests: see Lucky/elsewhere.py.
 """
 import hashlib
@@ -28,6 +29,8 @@ from .models import SharedGame
 VERSION = 1
 TOPIC = 'defi-tome-game'
 NOTE_FIELDS = {'v', 'network', 'url', 'games'}
+# A tag and not a field, because older copies drop notes with fields that they don't know.
+TAKES_GUESTS = ['guests', '1']
 MAX_GAMES, MAX_NOTE, MAX_SITES, SHOWN = 30, 12_000, 200, 30
 
 
@@ -55,13 +58,15 @@ def own_events():
     told_key, shown_key = f'shared-games-told-{network}', f'shared-games-shown-{network}'
     content = {'v': VERSION, 'network': network, 'url': letters.own_url(), 'games': _own_games(network)}
     text, shown = json.dumps(content, separators=(',', ':')), cache.get(shown_key)
-    now_is = hashlib.sha256(text.encode()).hexdigest()
+    # Without an address nobody can come, and where nothing can be sent, nobody could play.
+    tags = [TAKES_GUESTS] if letters.own_url() and shared_swaps.can_send(network) else []
+    now_is = hashlib.sha256(f'{text} {tags}'.encode()).hexdigest()
     # Without games there is only something to say while the relays still have the last ones.
     if cache.get(told_key) == now_is or not (content['games'] or shown):
         return [], lambda accepted: None
     event = nostr.make_event(
         shared_swaps.site_key(), shared_swaps.KIND_SWAP, text,
-        [['d', f'defi-tome/games/{network}'], ['t', TOPIC], ['client', 'defi-tome']],
+        [['d', f'defi-tome/games/{network}'], ['t', TOPIC], ['client', 'defi-tome'], *tags],
         # Of two notes from the same second, a relay may keep the older one.
         created_at=max(time.time(), (shown or 0) + 2),
     )
@@ -147,6 +152,7 @@ def remember(events):
                 SharedGame(
                     site=site, network_mode=network, url=note['url'], seen_at=at,
                     kind=kind, number=number, title=title, coin=coin, coin_name=coin_name,
+                    takes_guests=bool(note['url']) and TAKES_GUESTS in event['tags'],
                 ) for kind, number, title, coin, coin_name in games
             ])
     SharedGame.objects.filter(seen_at__lt=timezone.now() - timedelta(days=1)).delete()

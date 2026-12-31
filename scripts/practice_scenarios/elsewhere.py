@@ -30,7 +30,8 @@ def run(world):
         after.enter_context(patch.object(settings, 'PUBLIC_SITE_URL', HOST, create=True))
         other = SecondSite(world.node, relay, world.node.datadir / 'player-site')
         after.callback(other.stop)
-        return play_there(world, other, relay)
+        casino = play_there(world, other, relay)
+        return f'{casino}. Quibloom: {keep_a_quib_there(world, other, relay)}'
 
 
 def play_there(world, other, relay):
@@ -126,3 +127,81 @@ def play_there(world, other, relay):
     check(world.operator.wif not in str(relay.events) and house.pot.wif not in str(relay.events), 'the relay saw a key')
     bank.set_paused(house, True)
     return f'fees in EVR: buy {fee}, move chips out {out_fee}, move EVR out {fee_out}; {all_.blocks} blocks'
+
+
+def keep_a_quib_there(world, other, relay):
+    """The same player gets a quib in a game of the first site, from the wallet on the other one, and takes it all home."""
+    from django.core.cache import cache
+    from django.test import Client
+    from django.urls import reverse
+
+    from DeFi import shared_swaps
+    from Lucky.models import Guest
+    from Quibloom import coin, game, options
+    from Quibloom.models import Quib
+
+    node = world.node
+    garden = coin.create_garden(
+        world.operator.user, title='Faraway Garden', coin_choice='new', new_name='FARSPARK',
+        options=options.to_json(options.defaults()),
+    )
+    world.confirm('quibloom_open')
+    coin.refresh_garden(garden)
+    cache.clear()
+    shared_swaps.exchange()
+    check('Faraway Garden' in other.ask('games'), 'the other site does not show the game')
+
+    browser, play = Client(), reverse('quibloom', args=[garden.pk])
+    pass_ = other.ask('game_pass', 'Faraway Garden')
+    check('Play here as a guest?' in browser.post(reverse('arcade_guest'), {'pass': pass_}).content.decode(), 'the pass was refused')
+    check(browser.post(reverse('arcade_guest_in'), {'pass': pass_}).headers['Location'] == play, 'the guest was not let in')
+    user = Guest.objects.get(address=other.address).user
+    here = user.user_wallet.addresses.get().address
+    check(here != other.address, 'the guest wallet has the address of the other wallet')
+    page = browser.get(play).content.decode()
+    check('You play here as a guest from' in page and 'Get a quib' in page, 'the game does not open')
+
+    def bring(name, amount):
+        there = browser.post(reverse('arcade_guest_ask'), {'coin': name, 'amount': amount}).headers['Location']
+        check('/arcade/elsewhere/fill/' in there, f'asking for {name} led to {there}')
+        back = other.ask('fill', parse_qs(urlsplit(there).query)['letter'][0])
+        check(back.startswith(f'{HOST}/arcade/guest/filled/'), f'the player came back to {back}')
+        browser.get(back.removeprefix(HOST))
+        world.mine()
+
+    def home(name):
+        browser.post(reverse('arcade_guest_home'), {'coin': name})
+        world.confirm('guest_home')
+
+    start = node.evr(other.address)
+    bring('EVR', '10')
+    check(node.evr(here) == 10, f'the guest wallet has {node.evr(here)} EVR')
+    browser.post(reverse('quibloom_new', args=[garden.pk]), {'agree': '1', 'word': 'far away'})
+    world.confirm('quibloom_adopt')
+    quib = Quib.objects.get(garden=garden)
+    check(quib.status == 'playing' and quib.keeper.user == user, f'the quib is {quib.status}')
+    game.act(garden, user, 'hatch', {'utc_offset': 0})
+    state = browser.get(reverse('quibloom_state', args=[garden.pk])).json()
+    check(state['ok'] and state['state']['pet']['stage'] == 1, f'the game says {state}')
+    browser.post(reverse('quibloom_upkeep', args=[garden.pk]), {'from': 'wallet', 'period': 'day', 'count': '1'})
+    world.confirm('quibloom_upkeep')
+
+    # Out of the game, home, back again, and home with everything.
+    def take_out():
+        browser.post(reverse('quibloom_take_out', args=[garden.pk]))
+        world.confirm('quibloom_take_out')
+        home(quib.asset)
+        check(node.asset(other.address, quib.asset) == 1, 'the quib did not come home')
+    take_out()
+    check(quib.asset in browser.get(reverse('arcade_guest_wallet')).content.decode(), 'the quib at home is not offered')
+    bring(quib.asset, '1')
+    browser.post(reverse('quibloom_bring_in', args=[garden.pk]), {'asset': quib.asset})
+    world.confirm('quibloom_bring_in')
+    quib.refresh_from_db()
+    check(quib.status == 'playing', f'the quib that came back is {quib.status}')
+    take_out()
+    home('EVR')
+    check(node.evr(here) == 0, f'{node.evr(here)} EVR stayed in the guest wallet')
+    check(user.user_wallet.addresses.get().wif not in str(relay.events), 'the relay saw a key')
+    coin.set_paused(garden, True)
+    return f'a quib and all it took cost {start - node.evr(other.address)} EVR'

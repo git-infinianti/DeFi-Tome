@@ -55,6 +55,8 @@ class SharedGame(models.Model):
     coin_name = models.CharField(max_length=32, blank=True)
     # Empty = that copy has no public address, so nobody can go there.
     url = models.CharField(max_length=200, blank=True)
+    # Whether that copy lets people in with the wallet they have here. Older ones don't.
+    takes_guests = models.BooleanField(default=False)
     seen_at = models.DateTimeField(db_index=True)
 
     class Meta:

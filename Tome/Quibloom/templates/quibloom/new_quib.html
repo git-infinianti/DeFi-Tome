@@ -11,6 +11,7 @@
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a><a class="btn" href="{% url 'quibloom' garden.pk %}">Back to {{ garden.title }}</a></div>
     </div>
+    {% include "quibloom/_guest.html" %}
     {% if problem %}<div class="warning-box" role="alert"><h3>You can't pay right now</h3><p>{{ problem }}</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}
 

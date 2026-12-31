@@ -18,6 +18,7 @@
         </div>
     </div>
 
+    {% include "quibloom/_guest.html" %}
     {% if garden.status == 'paused' %}
     <div class="warning-box"><h3>This game is paused</h3><p>Your pet waits for you, just as it is now. You can still collect what you earned.</p></div>
     {% elif garden.status == 'setting_up' %}
@@ -56,7 +57,7 @@
                     <small>You can collect from {{ min_collect|amount }} {{ coin }}. <span data-fee="collect"></span></small>
                 </form>
                 <p class="quib-note" id="quib-status" role="status"></p>
-                {% bitcoin_trade garden.coin %}
+                {% if not user.casino_guest %}{% bitcoin_trade garden.coin %}{% endif %}
                 {% if payouts %}
                 <h3>Your last payouts</h3>
                 <ul class="quib-payouts">{% for payout in payouts %}

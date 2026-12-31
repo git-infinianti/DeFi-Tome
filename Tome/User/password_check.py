@@ -23,6 +23,7 @@ from .models import PasswordCheckState
 logger = logging.getLogger(__name__)
 
 PASSWORD_FIELD = 'confirm_password'
+GUEST_FIELD = 'guest_agrees'
 SESSION_KEY = 'password_confirmed_at'
 RECENT_SECONDS = 15 * 60
 MAX_FAILED_ATTEMPTS = 5
@@ -87,11 +88,17 @@ def password_recently_confirmed(request):
     return isinstance(confirmed_at, int) and 0 <= time.time() - confirmed_at < RECENT_SECONDS
 
 
+def is_guest(user):
+    """Someone from another copy of this site. They have no password here: their own site signed them in, their wallet here
+    only holds what they brought to play with, and it can only go into the games or to their own address (Lucky/guest_wallet.py)."""
+    return bool(getattr(user, 'casino_guest', None)) and not user.has_usable_password()
+
+
 def _password_prompt(request, purpose, summary='', error='', go_back=False):
     fields = [
         (name, value)
         for name, values in request.POST.lists()
-        if name not in ('csrfmiddlewaretoken', PASSWORD_FIELD)
+        if name not in ('csrfmiddlewaretoken', PASSWORD_FIELD, GUEST_FIELD)
         for value in values
     ]
     response = render(
@@ -104,6 +111,7 @@ def _password_prompt(request, purpose, summary='', error='', go_back=False):
             'fields': fields,
             'go_back': go_back,
             'can_use_password': request.user.has_usable_password(),
+            'is_guest': is_guest(request.user),
         },
         status=_STATUS_CODES.get(error, 200),
     )
@@ -123,6 +131,8 @@ def password_required(purpose, *, recent_ok=False, on_get=False, when=None, summ
     on_get: the page itself is secret, so opening it shows the prompt.
     when: limits the check to some submissions, given the request.
     summarize: returns one line describing what is about to happen.
+
+    Guests from another copy of this site have no password. They are asked to agree instead, only where recent_ok is off.
     """
     def decorator(view):
         @sensitive_post_parameters(PASSWORD_FIELD)
@@ -132,6 +142,9 @@ def password_required(purpose, *, recent_ok=False, on_get=False, when=None, summ
             if request.method != 'POST':
                 return _password_prompt(request, purpose) if on_get else view(request, *args, **kwargs)
             if when is not None and not when(request):
+                return view(request, *args, **kwargs)
+
+            if not on_get and is_guest(request.user) and (recent_ok or request.POST.get(GUEST_FIELD)):
                 return view(request, *args, **kwargs)
 
             raw_password = request.POST.get(PASSWORD_FIELD, '')

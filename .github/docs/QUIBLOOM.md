@@ -103,7 +103,8 @@ out of one, bring it into another. Its look, level, luck and stats stay the same
 - **Swapping:** with a quib in the game and another in the wallet, a player can change them in one transaction. Both
   move, or neither does. What was set aside for the one that goes out comes back.
 - **Not possible** for quibs of another copy of DeFi-Tome: this site can't check their stats, and doesn't hold the
-  address that they would play at.
+  address that they would play at. Players of another copy can play here as [guests](CASINO.md#quibloom-and-holdem). They can take
+  their quib home to their own wallet, and bring it back to a game on this site later.
 
 Each game sets its own chances. A quib from a game where ultra rare ones are common earns the same elsewhere as any
 other ultra rare one, so keep that in mind before you open such a game.
