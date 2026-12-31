@@ -160,19 +160,6 @@ func _notice(table: TableScreen) -> String:
 func questions() -> void:
 	main.go("floor")
 	await frames()
-	site.told.floor.is_adult = false
-	await casino.fetch()
-	main.go("wheel")
-	await frames()
-	ok(main.screen is FloorScreen and is_instance_valid(main.sheet), "the age is asked first")
-	for button: Button in main.sheet.body.find_children("*", "Button", true, false):
-		if button.text.begins_with("Yes"):
-			button.pressed.emit()
-			break
-	await frames(8)
-	ok(main.screen is TableScreen, "then the game opens")
-	await settle()
-	site.told.floor.is_adult = true
 	site.told.floor.is_signed_in = false
 	main.go("floor")
 	await frames()

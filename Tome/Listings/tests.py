@@ -1339,12 +1339,12 @@ class MarketSettlementRoutingTests(TestCase):
 	def test_market_symbols_truncate_sub_asset_for_display_only(self):
 		self.assertEqual(market_symbol('ROOT/SUB'), 'SUB')
 		self.assertEqual(market_symbol('ROOT/PARENT/CHILD'), 'CHILD')
-		self.assertEqual(market_symbol('#ROOT/SUB'), 'SUB (sub tag)')
+		self.assertEqual(market_symbol('#ROOT/SUB'), 'SUB (sub badge)')
 		self.assertEqual(asset_type_label('ROOT/SUB'), 'Sub asset')
 		self.assertEqual(asset_tooltip('ROOT/SUB'), 'Sub asset: ROOT/SUB')
-		self.assertEqual(asset_tooltip('#ROOT/SUB'), 'Sub-qualifier asset: #ROOT/SUB')
-		self.assertEqual(market_symbol('$EQUITY'), 'EQUITY (restricted)')
-		self.assertEqual(asset_type_label('$EQUITY'), 'Restricted asset')
+		self.assertEqual(asset_tooltip('#ROOT/SUB'), 'Badge under a badge: #ROOT/SUB')
+		self.assertEqual(market_symbol('$EQUITY'), 'EQUITY (members-only)')
+		self.assertEqual(asset_type_label('$EQUITY'), 'Members-only coin')
 		self.assertEqual(asset_type_label('EVR'), 'Native coin')
 
 	@patch('Listings.views.create_and_send_atomic_asset_evr_swap_transaction')

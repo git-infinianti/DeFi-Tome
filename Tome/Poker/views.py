@@ -8,7 +8,6 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from Casino.age import adults_only
 from Lucky import holdem
 from Lucky.models import House
 from Lucky.proof import coins
@@ -58,7 +57,6 @@ def new_table(request):
 
 @login_required
 @require_POST
-@adults_only
 def new_house_table(request, house_id):
     """Open a table in a casino, with a buy-in in its chips. The form is on the floor of the casino."""
     house = get_object_or_404(House.objects.here().exclude(status=House.STATUS_FAILED), pk=house_id)
@@ -154,17 +152,12 @@ def _change(request, table_id, change, success=''):
 
 
 @login_required
-def join(request, table_id):
-    """Take a seat. Whoever puts something in is asked about their age first."""
-    return (_join if _this_table(request).is_free else adults_only(_join))(request, table_id)
-
-
 @password_required(
     'pay the entry', recent_ok=True,
     when=lambda request: _this_table(request).entry_evr,
     summarize=lambda request: f'Entry: {_this_table(request).entry_evr.normalize():f} EVR',
 )
-def _join(request, table_id):
+def join(request, table_id):
     if request.method != 'POST':
         return redirect('poker_table', table_id=table_id)
     return _change(

@@ -18,7 +18,6 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 
-from Casino.age import adults_only
 from Practice.actions import refresh_actions
 from Practice.page import practice_view
 from Quibloom.network import evr_name
@@ -181,8 +180,8 @@ def home(request, house_id):
 
 
 def _game_page(view):
-    """What the pages of all games have in common: for adults who are signed in, never kept, with a token to play."""
-    return login_required(require_GET(never_cache(ensure_csrf_cookie(adults_only(view)))))
+    """What the pages of all games have in common: for players who are signed in, never kept, with a token to play."""
+    return login_required(require_GET(never_cache(ensure_csrf_cookie(view))))
 
 
 @_game_page

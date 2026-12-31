@@ -4,6 +4,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeData, mark_safe
 
 from Wallet import asset_display
+from Wallet.asset_terms import terms_of
 from Wallet.asset_tracking import classify_asset_type
 from Wallet.models import TrackedAsset
 
@@ -15,9 +16,9 @@ ASSET_TYPE_LABELS = {
     TrackedAsset.ASSET_TYPE_SUB: 'Sub asset',
     TrackedAsset.ASSET_TYPE_UNIQUE: 'Unique asset',
     TrackedAsset.ASSET_TYPE_MESSAGING: 'Messaging channel',
-    TrackedAsset.ASSET_TYPE_QUALIFIER: 'Qualifier asset',
-    TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: 'Sub-qualifier asset',
-    TrackedAsset.ASSET_TYPE_RESTRICTED: 'Restricted asset',
+    TrackedAsset.ASSET_TYPE_QUALIFIER: 'Badge',
+    TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: 'Badge under a badge',
+    TrackedAsset.ASSET_TYPE_RESTRICTED: 'Members-only coin',
     TrackedAsset.ASSET_TYPE_ADMIN: 'Control token',
 }
 
@@ -75,6 +76,18 @@ def pair_label(base, quote):
         '<span class="asset-pair">{}/{}</span>{}',
         _name(base, asset_display.bare_name(base)), _name(quote, asset_display.bare_name(quote)), _mark(kinds),
     )
+
+
+@register.simple_tag
+def asset_terms(*symbols):
+    """What to know before trading or sending these: what a creator earns each time, and who can hold them."""
+    terms = filter(None, map(terms_of, dict.fromkeys(symbols)))
+    return format_html_join('', '<p class="asset-terms">{}</p>', ((each,) for each in terms))
+
+
+@register.filter
+def terms(symbol):
+    return terms_of(symbol)
 
 
 @register.filter

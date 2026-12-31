@@ -11,7 +11,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import SpendingLimitReached, confirm_adult, set_daily_cap
+from Casino.limits import SpendingLimitReached, set_daily_cap
 from Poker import engine, payments, services
 from Poker.models import PokerHandRecord, PokerSeat, PokerTable
 from Poker.services import PokerError
@@ -258,8 +258,6 @@ class PaidTableTests(TestCase):
 
     def setUp(self):
         self.users = make_users(2)
-        for user in self.users:
-            confirm_adult(user)
         self.chain = {}
         self.spent = {}
         self.sent = []

@@ -319,9 +319,9 @@ class PriceReport(models.Model):
 # ---------- Other copies of the site ----------
 
 class SharedItem(models.Model):
-    """A pool, lending market, loan, savings desk, certificate or price on another copy of DeFi Tome, as that copy describes it."""
+    """A pool, lending market, loan, savings desk, certificate, price or club on another copy of DeFi Tome, as that copy describes it."""
 
-    POOL, MARKET, LOAN, DESK, BOND, PRICE = KINDS = ('pool', 'market', 'loan', 'desk', 'bond', 'price')
+    POOL, MARKET, LOAN, DESK, BOND, PRICE, CLUB = KINDS = ('pool', 'market', 'loan', 'desk', 'bond', 'price', 'club')
 
     site = models.CharField(max_length=64)
     network_mode = network_field()

@@ -15,6 +15,7 @@ from Tome.rpc_client import (
     using_network_mode,
 )
 from Wallet.asset_names import normalize_asset_name
+from Wallet.holder_rules import check_transfer
 
 SATOSHIS_PER_EVR = Decimal('100000000')
 DEFAULT_FEE_EVR = Decimal('0.0001')  # 0.0001 EVR as a default fee fallback
@@ -27,6 +28,11 @@ DUST_THRESHOLD_SATS = 546
 MAX_SEQUENCE = 0xFFFFFFFF
 RBF_SEQUENCE = 0xFFFFFFFD
 LOCKTIME_SEQUENCE = 0xFFFFFFFE
+
+
+# What an asset with a toll can cost each time some of it moves, from src/amount.h in Evrmore 2.0.
+MIN_TOLL = 5_000
+MAX_TOLL = 1_000_000_000 * 100_000_000
 
 
 class InsufficientSpendableBalance(Exception):
@@ -202,7 +208,12 @@ def _decode_asset_hash(encoded_hash):
     raise ValueError('Asset metadata must be a 46-character IPFS CID or 64-character transaction id.')
 
 
+# Marks the longer form of an asset in Evrmore 2.0, which can carry a toll. From src/assets/assettypes.h.
+TOLL_VERSION = 0xABCDEF01
+
+
 def _new_asset_script(address, asset_data):
+    """A new asset. toll_amount and toll_address are for Evrmore 2.0 once tolls are active, and can't be changed later."""
     if not isinstance(asset_data, dict):
         raise ValueError('New asset data is required.')
 
@@ -219,11 +230,53 @@ def _new_asset_script(address, asset_data):
         + struct.pack('<q', asset_quantity)
         + bytes((units, reissuable, has_ipfs))
     )
+    toll = _to_satoshis(asset_data.get('toll_amount') or 0)
+    if toll:
+        serialized_asset = struct.pack('<I', TOLL_VERSION) + serialized_asset
     if has_ipfs:
-        serialized_asset += _decode_asset_hash(asset_data.get('ipfs_hash'))
+        file_hash = _decode_asset_hash(asset_data.get('ipfs_hash'))
+        # The longer form says how long the hash is, counted without the length byte inside it.
+        serialized_asset += (bytes((34 if file_hash[0] == 0x12 else 32,)) if toll else b'') + file_hash
+    if toll:
+        toll_address = str(asset_data['toll_address']).encode('ascii')
+        serialized_asset += (
+            b'\x00'  # no second, permanent file
+            + struct.pack('<q', toll)
+            + _compact_size(len(toll_address)) + toll_address
+            # The amount and the address stay as they are. Burned ones can be made again only where more can be made.
+            + bytes((0, 0, reissuable))
+        )
+        if re.search(r'[^#]#', asset_name):
+            serialized_asset += struct.pack('<I', 0)  # one-of-a-kind items have an end date, and 0 is never
 
     asset_message = b'evrq' + serialized_asset
     return _p2pkh_script_pub_key(address) + b'\xc0' + _push_script_data(asset_message) + b'\x75'
+
+
+def _new_owner_token_script(address, asset_name):
+    """The control token that comes with a new main or sub asset."""
+    name = f'{asset_name}!'.encode('ascii')
+    return _p2pkh_script_pub_key(address) + b'\xc0' + _push_script_data(b'evro' + _compact_size(len(name)) + name) + b'\x75'
+
+
+def tag_script(address, asset_name, is_on):
+    """Put a badge (#NAME) on an address or take it away, or freeze a members-only coin ($NAME) there or not."""
+    if b58decode_check(str(address))[0] not in (33, 111):
+        raise ValueError(f'{address} shares its control between several keys. Evrmore only puts badges on ordinary addresses.')
+    name = str(asset_name).encode('ascii')
+    return b'\xc0\x14' + _p2pkh_hash160(address) + _push_script_data(_compact_size(len(name)) + name + bytes((int(bool(is_on)),)))
+
+
+def freeze_all_script(asset_name, is_on):
+    """Freeze a members-only coin for everyone, or end that."""
+    name = str(asset_name).encode('ascii')
+    return b'\xc0\x50\x50' + _push_script_data(_compact_size(len(name)) + name + bytes((int(bool(is_on)),)))
+
+
+def holder_rule_script(rule):
+    """Who may hold a members-only coin. Evrmore stores the rule without spaces and # marks."""
+    text = re.sub(r'[\s#]', '', str(rule)).encode('ascii')
+    return b'\xc0\x50' + _push_script_data(_compact_size(len(text)) + text)
 
 
 def _reissue_asset_script(address, asset_data):
@@ -285,6 +338,42 @@ def _resolve_burn_address(key):
         return fallback
 
     raise Exception(f'No burn address available for key: {burn_key}')
+
+
+def toll_for(sent, toll_per_coin):
+    """The toll on Evrmore 2.0 for sending some of an asset, as CalculateToll works it out. All in the smallest units."""
+    return min(MAX_TOLL, max(MIN_TOLL, sent * toll_per_coin // 100_000_000))
+
+
+def tolls_work():
+    """Whether creators can earn from transfers on this network. That needs Evrmore 2.0, once its rules are active."""
+    try:
+        return RPC.getblockchaininfo()['bip9_softforks']['toll']['status'] == 'active'
+    except Exception:
+        return False
+
+
+def _toll_outputs(*transfers):
+    """What these transfers owe the creators of the assets: outputs to add, and their total in satoshis.
+
+    transfers: (asset, quantity, sender, receiver). Assets on Evrmore 1.1 never have a toll.
+    Also refuses to move a members-only coin to someone who can't hold it.
+    """
+    outputs, total = [], 0
+    for asset, quantity, sender, receiver in transfers:
+        check_transfer(asset, sender, receiver)
+        if sender == receiver or str(asset).endswith('!'):
+            continue
+        try:
+            data = RPC.getassetdata(asset)
+            toll = _to_satoshis(data.get('toll_amount') or 0) if isinstance(data, dict) else 0
+        except Exception:
+            continue  # without it the network refuses, and nothing is lost
+        if toll > 0 and data.get('toll_address'):
+            due = toll_for(_to_satoshis(quantity), toll)
+            outputs.append({data['toll_address']: _evr_output_value(_satoshis_to_evr(due))})
+            total += due
+    return outputs, total
 
 
 def _estimate_tx_size_bytes(input_count, output_count):
@@ -844,6 +933,10 @@ def compose_asset_operation_outputs(coin_outputs, operation_address, operation_p
         change_address, payload = owner_token_change_output
         outputs.append({change_address: payload})
 
+    new_asset = operation_payload.get('_issue_new_asset') or {}
+    if new_asset.get('toll_amount') and not re.search('[#~]', new_asset['asset_name']):
+        # The node adds the control token by itself only for assets without a toll.
+        outputs.append({operation_address: {'_new_owner_token': new_asset['asset_name']}})
     outputs.append({operation_address: operation_payload})
     return outputs
 
@@ -1346,6 +1439,7 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
     sequence = _sequence_for_input(locktime=locktime, replaceable=replaceable)
     include_sequence = sequence != MAX_SEQUENCE
 
+    tolls, toll_satoshis = _toll_outputs((asset_name, asset_quantity_decimal, from_address, to_address))
     unconfirmed_utxos = _own_unconfirmed_utxos(from_address) if chain_unconfirmed else []
 
     # Select the asset-bearing inputs first, then add EVR inputs for fees.
@@ -1420,7 +1514,7 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
     )
 
     for _ in range(4):
-        _select_evr_fee_inputs(fee_satoshis)
+        _select_evr_fee_inputs(fee_satoshis + toll_satoshis)
 
         if message:
             transfer_payload = {
@@ -1451,7 +1545,8 @@ def create_raw_asset_transfer_transaction(from_address, to_address, asset_name, 
             )
 
         total_input_satoshis = evr_total_satoshis
-        coin_change_satoshis = total_input_satoshis - fee_satoshis
+        coin_change_satoshis = total_input_satoshis - fee_satoshis - toll_satoshis
+        outputs += tolls
 
         if coin_change_satoshis >= DUST_THRESHOLD_SATS:
             outputs.append({coin_change_address: _evr_output_value(_satoshis_to_evr(coin_change_satoshis))})
@@ -1558,6 +1653,7 @@ def create_raw_atomic_asset_evr_swap_transaction(
     if asset_quantity_decimal <= 0 or payment_decimal <= 0:
         raise Exception('Asset quantity and EVR payment must be greater than zero.')
 
+    tolls, toll_satoshis = _toll_outputs((asset_name, asset_quantity_decimal, seller_address, buyer_address))
     seller_inputs, selected_asset_quantity, seller_input_satoshis = _select_asset_inputs(
         address=seller_address,
         asset_name=asset_name,
@@ -1586,6 +1682,7 @@ def create_raw_atomic_asset_evr_swap_transaction(
         asset_output_satoshis = DUST_THRESHOLD_SATS * asset_output_count
         buyer_required_satoshis = (
             payment_satoshis
+            + toll_satoshis
             + final_fee_satoshis
             + max(0, asset_output_satoshis - seller_input_satoshis)
         )
@@ -1623,6 +1720,7 @@ def create_raw_atomic_asset_evr_swap_transaction(
 
         seller_payout_satoshis = payment_satoshis + seller_native_change
         outputs.append({seller_address: _evr_output_value(_satoshis_to_evr(seller_payout_satoshis))})
+        outputs += tolls
 
         if buyer_native_change >= DUST_THRESHOLD_SATS:
             outputs.append({buyer_address: _evr_output_value(_satoshis_to_evr(buyer_native_change))})
@@ -1675,6 +1773,7 @@ def create_raw_atomic_evr_asset_swap_transaction(payer_address, seller_address, 
     asset_quantity, payment = Decimal(str(asset_quantity)), _to_satoshis(payment_evr)
     if asset_quantity <= 0 or payment < DUST_THRESHOLD_SATS:
         raise Exception('That amount is too small to trade.')
+    tolls, toll_satoshis = _toll_outputs((asset_name, asset_quantity, seller_address, payer_address))
     payer_inputs, payer_total = _select_evr_inputs(payer_address, payment, chain_unconfirmed=True)
     asset_inputs, asset_total, _ = _select_asset_inputs(seller_address, asset_name, asset_quantity)
     asset_change = asset_total - asset_quantity
@@ -1685,8 +1784,8 @@ def create_raw_atomic_evr_asset_swap_transaction(payer_address, seller_address, 
     fee = _resolve_fee_satoshis(None, len(payer_inputs) + len(asset_inputs) + 1, 5)
     for _ in range(4):
         top_up = payer_change - (payer_total - payment)
-        fee_inputs, fee_total = _select_evr_inputs(seller_address, fee + top_up, chain_unconfirmed=True)
-        change = fee_total - top_up - fee
+        fee_inputs, fee_total = _select_evr_inputs(seller_address, fee + top_up + toll_satoshis, chain_unconfirmed=True)
+        change = fee_total - top_up - fee - toll_satoshis
         # The price has an output of its own, so that anyone can see what was paid.
         outputs = [{payer_address: {'transfer': {str(asset_name): float(asset_quantity)}}}]
         if asset_change > 0:
@@ -1694,6 +1793,7 @@ def create_raw_atomic_evr_asset_swap_transaction(payer_address, seller_address, 
         if payer_change:
             outputs.append({payer_address: _evr_output_value(_satoshis_to_evr(payer_change))})
         outputs.append({seller_address: _evr_output_value(_satoshis_to_evr(payment))})
+        outputs += tolls
         if change >= DUST_THRESHOLD_SATS:
             outputs.append({seller_address: _evr_output_value(_satoshis_to_evr(change))})
         inputs = [*payer_inputs, *asset_inputs, *fee_inputs]
@@ -1795,6 +1895,10 @@ def create_raw_atomic_asset_asset_swap_transaction(
     if seller_asset_quantity_decimal <= 0 or buyer_asset_quantity_decimal <= 0:
         raise Exception('Asset quantities must be greater than zero.')
 
+    tolls, toll_satoshis = _toll_outputs(
+        (seller_asset_name, seller_asset_quantity_decimal, seller_address, buyer_address),
+        (buyer_asset_name, buyer_asset_quantity_decimal, buyer_address, seller_address),
+    )
     seller_inputs, seller_selected_quantity, seller_input_satoshis = _select_asset_inputs(
         address=seller_address,
         asset_name=seller_asset_name,
@@ -1836,6 +1940,7 @@ def create_raw_atomic_asset_asset_swap_transaction(
         buyer_required_native = (
             total_asset_output_satoshis
             + final_fee_satoshis
+            + toll_satoshis
             + seller_native_refund
             - seller_input_satoshis
             - buyer_asset_input_satoshis
@@ -1857,6 +1962,7 @@ def create_raw_atomic_asset_asset_swap_transaction(
             + buyer_fee_satoshis
             - total_asset_output_satoshis
             - final_fee_satoshis
+            - toll_satoshis
             - seller_native_refund
         )
         if buyer_native_change < 0:
@@ -1877,6 +1983,7 @@ def create_raw_atomic_asset_asset_swap_transaction(
         outputs = [
             {buyer_address: {'transfer': buyer_transfer}},
             {seller_address: {'transfer': seller_transfer}},
+            *tolls,
         ]
 
         if seller_native_refund >= DUST_THRESHOLD_SATS:
@@ -2791,14 +2898,22 @@ def create_raw_transaction(inputs, outputs, locktime=0, replaceable=False):
                 address_occurrences[address] = occurrence + 1
 
             rpc_address = address
+            is_script = isinstance(payload, dict) and '_script' in payload
             if occurrence:
                 rpc_address = _temporary_output_address(address, occurrence)
                 while rpc_address in rpc_outputs:
                     occurrence += 1
                     rpc_address = _temporary_output_address(address, occurrence)
-                script_replacements.append((rpc_address, address))
+                if not is_script:  # those name the address themselves, if they have one
+                    script_replacements.append((rpc_address, address))
 
-            if isinstance(payload, dict) and (
+            if is_script:
+                rpc_outputs[rpc_address] = _evr_output_value(0)
+                local_asset_script_replacements.append((rpc_address, payload['_script'], lambda _address, script: script))
+            elif isinstance(payload, dict) and '_new_owner_token' in payload:
+                rpc_outputs[rpc_address] = _evr_output_value(0)
+                local_asset_script_replacements.append((rpc_address, payload['_new_owner_token'], _new_owner_token_script))
+            elif isinstance(payload, dict) and (
                 {'issue_qualifier', '_issue_new_asset', '_reissue_asset'} & set(payload)
             ):
                 rpc_outputs[rpc_address] = _evr_output_value(0)

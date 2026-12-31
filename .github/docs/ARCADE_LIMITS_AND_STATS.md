@@ -17,8 +17,8 @@ message is written for the player. An amount of 0 always passes, so free games c
 - **What counts:** EVR paid for casino chips, not each bet with them, because chips are bet again
   and again. Also old dealer bets unless their settlement failed, and Hold'em entries in EVR in
   `PokerSeat.SPENT_STATUSES`. Refunded entries stop counting.
-- **Games with chips** call `check_player(user)`: it asks that the player confirmed being 18 or
-  older and is not on a break. A Hold'em buy-in in chips does this too. Older free tables never ask.
+- **Games with chips** call `check_player(user)`: it refuses while the player is on a break.
+  A Hold'em buy-in in chips does this too. Older free tables never ask.
 - **Simultaneous bets:** the check takes the database write lock and reserves the amount for
   60 seconds. A bet recorded later than that is not seen in between. If a bet is refused after
   the check, its amount counts until the reservation runs out.

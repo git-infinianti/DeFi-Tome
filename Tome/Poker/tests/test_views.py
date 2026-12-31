@@ -6,7 +6,6 @@ from django.core.management import CommandError, call_command
 from django.test import TestCase
 from django.urls import reverse
 
-from Casino.limits import confirm_adult
 from Poker import services
 from Poker.models import PokerTable
 from User.testing import confirm_password_recently
@@ -40,12 +39,8 @@ class PokerPageTests(FreeTableMixin, TestCase):
             self.assertContains(response, 'part of the casino now')
         self.assertFalse(PokerTable.objects.exists())
 
-    def test_an_older_paid_table_asks_for_the_age_and_then_the_password(self):
+    def test_an_older_paid_table_asks_for_the_password(self):
         table = PokerTable.objects.create(name='Paid', host=self.users[1], entry_evr=Decimal('5'))
-        page = reverse('poker_table', args=[table.pk])
-        response = self.client.post(reverse('poker_join', args=[table.pk]), HTTP_REFERER=f'http://testserver{page}')
-        self.assertTrue(response['Location'].startswith(reverse('arcade_age')))
-        self.assertEqual(self.client.post(response['Location'])['Location'], f'http://testserver{page}')
         response = self.client.post(reverse('poker_join', args=[table.pk]))
         self.assertTemplateUsed(response, 'site/confirm_password.html')
         self.assertContains(response, 'Entry: 5 EVR')

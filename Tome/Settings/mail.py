@@ -8,6 +8,15 @@ from django.core.mail.backends import smtp
 from django.core.mail.utils import DNS_NAME
 
 
+# Backends that print or keep emails instead of sending them.
+NOT_SENDING = ('console', 'dummy', 'filebased')
+
+
+def sends_email():
+    """Whether this site can really send emails."""
+    return not any(f'.{name}.' in settings.EMAIL_BACKEND for name in NOT_SENDING)
+
+
 class FirstRefusal:
     """Keeps why a mail server refused the sign-in.
 

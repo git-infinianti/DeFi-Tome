@@ -1,0 +1,30 @@
+{% extends "clubs/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Members-only coins{% endblock %}
+{% block heading %}Members-only coins{% endblock %}
+{% block lead %}Coins with a rule for who can hold them. The Evrmore network checks the rule each time one is sent, so it holds everywhere, not only on this site.{% endblock %}
+{% block actions %}{% if user.is_authenticated %}<a class="btn" href="{% url 'asset_creation_wizard' %}?kind=restricted">Make one</a>{% endif %}{% endblock %}
+{% block club %}
+{% if not node_problem %}
+{% if own %}
+<h2>Yours</h2>
+<div class="practice-grid">{% for item in own %}
+    <section class="panel club-card"><h3>{{ item.name|asset_label }}</h3><p>For {{ item.who }}.</p><a class="btn" href="{% url 'member_coin' item.name %}">Manage</a></section>
+{% endfor %}</div>
+{% endif %}
+<h2>{% if own %}Others{% else %}On the network{% endif %}</h2>
+{% if others %}
+<div class="practice-grid">{% for item in others %}
+    <section class="panel club-card"><h3>{{ item.name|asset_label }}</h3><p>For {{ item.who }}.</p>
+        {% if item.allowed %}<p><strong>You can hold this.</strong></p>{% elif item.allowed is False %}<p class="muted">You don't have the badge for this.</p>{% endif %}
+        <a class="btn btn-secondary" href="{% url 'member_coin' item.name %}">Look at it</a></section>
+{% endfor %}</div>
+{% else %}<div class="panel empty-state"><p>Nobody has made{% if own %} another{% endif %} one yet.</p></div>{% endif %}
+<details class="explain"><summary>What is it good for?</summary><div>
+    <p><strong>Loyalty points and perks</strong> that only your customers or members can use.</p>
+    <p><strong>Shares of a group or project</strong> that should stay among the people who take part.</p>
+    <p><strong>Tickets</strong> that can only go to people with the badge of your event.</p>
+    <p>The creator can also stop a coin at one address, or everywhere, for example after a theft. So check who made a coin before you buy it.</p>
+</div></details>
+{% endif %}
+{% endblock %}

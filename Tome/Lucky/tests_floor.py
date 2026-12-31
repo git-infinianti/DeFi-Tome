@@ -4,7 +4,6 @@ from decimal import Decimal
 from django.test import SimpleTestCase
 from django.urls import reverse
 
-from Casino.models import PlayerSettings
 from Practice.chain import to_sats
 
 from . import floor, play
@@ -69,16 +68,6 @@ class FloorTests(BankTestCase):
         self.assertContains(response, 'for a bet of 2 APPLES')
         Machine.objects.update(status='closed')
         self.assertRedirects(self.get('lucky_machine', self.house.pk, chips.pk, status=302), reverse('lucky', args=[self.house.pk]))
-
-    def test_the_question_about_age_comes_once(self):
-        PlayerSettings.objects.update(adult_since=None)
-        self.client.force_login(self.anna)
-        page = reverse('lucky_game', args=[self.house.pk, 'blackjack'])
-        question = self.client.get(page).headers['Location']
-        self.assertContains(self.client.get(question), '18 or older')
-        self.assertEqual(self.client.get(page).status_code, 302)
-        self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': page}), page)
-        self.assertRedirects(self.client.post(reverse('arcade_age'), {'next': 'https://evil.example'}), reverse('dec_poker_lobby'))
 
     def test_the_jackpot_is_shown_where_it_can_be_won(self):
         self.assertNotContains(self.get('lucky_pages', self.house.pk), 'Jackpot:')
