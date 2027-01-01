@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("Frontier", "0008_start_grown_and_rented_helper"),
+        ("Frontier", "0009_ware_reissuable"),
     ]
 
     operations = [
