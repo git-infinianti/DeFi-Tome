@@ -210,15 +210,15 @@ class DrawTests(TownCase):
 
 
 class EffectTests(RuneCase):
-    """With runes that nobody made."""
-    is_real = False
+    """With runes that nobody made. Each is put in place in a turn of the test, which the record keeps as the town that it left."""
 
     def rune(self, kind, level=0, settler=None, left=None, on=None, second='', maker=None, full=None):
         lasts = runes.LEVELS[level].lasts
         full = lasts if full is None else full
-        return Rune.objects.create(
-            land=self.land, settler=settler or self.ann, kind=kind, second=second, level=level, left=full if left is None else left, full=full,
-            maker=(maker or self.artisan).quib, made_at=self.time, on=on)
+        with take_turn(self.land):
+            return Rune.objects.create(
+                land=self.land, settler=settler or self.ann, kind=kind, second=second, level=level, left=full if left is None else left, full=full,
+                maker=(maker or self.artisan).quib, made_at=self.time, on=on)
 
     def test_each_good_brings_what_it_is_worth(self):
         with take_turn(self.land) as turn:
@@ -347,9 +347,12 @@ class EffectTests(RuneCase):
     # ---------- Repairs ----------
 
     def repaired(self, rune, artisan, result, **data):
-        with patch('Frontier.runes.mended', return_value=result):
-            lasts = self.do(self.ann, 'rune_repair', rune=rune.pk, resident=artisan.pk, **data)['result']['lasts']
-            self.wait(lasts)
+        """A repair that comes out as result. Made up until the end of the test, so that the record gets the same when it is done again."""
+        if not hasattr(self, 'mends'):
+            self.make_up('Frontier.runes.mended', lambda *_args, **_kwargs: self.mends)
+        self.mends = result
+        lasts = self.do(self.ann, 'rune_repair', rune=rune.pk, resident=artisan.pk, **data)['result']['lasts']
+        self.wait(lasts)
         rune.refresh_from_db()
         return rune
 

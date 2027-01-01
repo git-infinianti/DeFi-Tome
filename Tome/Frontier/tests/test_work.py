@@ -2,11 +2,11 @@ from decimal import Decimal
 from fractions import Fraction
 from unittest.mock import patch
 
-from Frontier import work
+from Frontier import deeds, work
 from Frontier.clock import DAY, HOUR, MINUTE
 from Frontier.draws import AHEAD, NONE
 from Frontier.models import GOODS, Crowd, Event, Land, Resident, Sky, Weather
-from Frontier.testing import BLOCK, SATS, TownCase, block_hash
+from Frontier.testing import BLOCK, SATS, TownCase, block_hash, made_up
 from Frontier.turn import TownError, plain, read_sats, take_turn
 
 
@@ -14,14 +14,13 @@ class WorkCase(TownCase):
     """Calm weather, no storm unless a test begins one with self.storm(), and no guards."""
 
     kind = work.CALM
-    is_real = False
 
     def setUp(self):
         for target, value in (
             ('Frontier.work.condition', lambda *_args: self.kind), ('Frontier.work.storms', lambda *_args: self.storms),
             ('Frontier.watch.shield', lambda _land: self.shield),
         ):
-            patcher = patch(target, value)
+            patcher = patch(target, made_up(value))
             patcher.start()
             self.addCleanup(patcher.stop)
         self.storms, self.shield = [], Fraction(0)
@@ -30,7 +29,8 @@ class WorkCase(TownCase):
     def storm(self, begins_in):
         """Set the next storm. Its warning may begin at once."""
         self.storms = [*self.storms, self.time + begins_in]
-        Sky.objects.filter(land=self.land).update(next_storm=self.time + begins_in)
+        with take_turn(self.land):  # kept in the record as the town that it left
+            Sky.objects.filter(land=self.land).update(next_storm=self.time + begins_in)
 
     def expect(self, good, hours, power=10_000, crowd=1_000_000, times=1, wild=None):
         wild = self.has('wild', good) if wild is None else wild
@@ -129,7 +129,9 @@ class GatherTests(WorkCase):
             self.do(ann, 'gather', **good)
         with self.assertRaises(TownError):
             self.do(bob, 'call_home', resident=quib.pk)
-        Land.objects.update(status=Land.STATUS_PAUSED)
+        paused = {'status': Land.STATUS_PAUSED}
+        with take_turn(self.land, deed=('status', paused)) as turn:
+            deeds.set_status(turn, paused)
         with self.assertRaises(TownError):
             self.do(ann.__class__.objects.get(pk=ann.pk), 'call_home', resident=quib.pk)
         self.assertIn(quib.pk, self.see(ann)['work']['out'])

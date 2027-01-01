@@ -18,7 +18,7 @@ from fractions import Fraction
 
 from .clock import DAY
 from .models import COIN, Granary, Saver
-from .options import PERCENT, Option, OptionError
+from .options import PERCENT, YES_NO, Option, OptionError
 from .turn import TownError, plain, read_sats
 
 SCALE = 10 ** 18
@@ -38,12 +38,51 @@ OPTIONS = (
            help='High, so that borrowers pay back and savers can get their coins.'),
     Option('lodge_cut', 'Savings', 'Part of the interest that the town keeps', PERCENT, 10, 0, 50,
            help='Half goes to the chest, half to the guild that holds Lodge Row. Savers get the rest.'),
+    # Like banks with a central bank's rate. Towns from before it keep the three rates above (missing = no).
+    Option('follows_reference', 'Savings', 'Interest follows the Quibery rate', YES_NO, True, missing=False, fixed=True,
+           help='The Quibery rate is set by the site\'s admins, like a central bank\'s rate, and every change is written into the '
+                'town\'s record. Interest is then the Quibery rate plus the three margins below, never below 0, and the three rates '
+                'above are not used. Fixed savings follow it too.'),
+    Option('margin_low', 'Savings', 'Added to the Quibery rate while nothing is lent out', PERCENT, Decimal(-2), Decimal(-50), 500,
+           places=2, help='Below 0 to pay less than the Quibery rate. With the rate at 4%, the defaults give 2%, 12% and 60%.'),
+    Option('margin_middle', 'Savings', 'Added to the Quibery rate when 80% is lent out', PERCENT, Decimal(8), Decimal(-50), 500,
+           places=2),
+    Option('margin_high', 'Savings', 'Added to the Quibery rate when everything is lent out', PERCENT, Decimal(56), Decimal(-50), 500,
+           places=2),
 )
 
 
 def check_options(chosen):
     if not chosen['rate_low'] <= chosen['rate_middle'] <= chosen['rate_high']:
         raise OptionError('Interest has to rise with how much is lent out.')
+    if not chosen['margin_low'] <= chosen['margin_middle'] <= chosen['margin_high']:
+        raise OptionError('The margins over the Quibery rate have to rise with how much is lent out.')
+
+
+def followed_rate(land):
+    """The Quibery rate as this town has it in its record (Decimal), or None when the town keeps its own rates."""
+    if not land.rules.get('follows_reference'):
+        return None
+    text = Granary.objects.filter(land=land).values_list('reference', flat=True).first()
+    return Decimal(text) if text else None
+
+
+def rates_of(rules, reference):
+    """The three yearly rates in percent, low, middle and high."""
+    if rules.get('follows_reference') and reference is not None:
+        return [max(Decimal(0), reference + rules[f'margin_{name}']) for name in ('low', 'middle', 'high')]
+    return [rules[f'rate_{name}'] for name in ('low', 'middle', 'high')]
+
+
+def read_reference(data):
+    """The Quibery rate as a deed carries it: text with at most 2 places, from 0 to 50."""
+    try:
+        number = Decimal(str(data.get('percent', '')))
+    except ArithmeticError:
+        raise TownError('The Quibery rate in this deed is not a number.') from None
+    if not number.is_finite() or not 0 <= number <= 50 or number != round(number, 2):
+        raise TownError('The Quibery rate in this deed is out of bounds.')
+    return number
 
 
 # ---------- The sums ----------
@@ -112,7 +151,7 @@ class Books:
         self.row = Granary.objects.filter(land=turn.land).first() or Granary(land=turn.land, at=turn.now)
         self.idle = turn.balance(OWNER)
         rules = turn.rules
-        self.rates = [Fraction(rules[f'rate_{name}']) for name in ('low', 'middle', 'high')]
+        self.rates = [Fraction(one) for one in rates_of(rules, Decimal(self.row.reference) if self.row.reference else None)]
         self.percent = rules['lodge_cut']
         self._grow()
 
@@ -255,7 +294,34 @@ def hand_on(turn, source, target, some):
 ACTIONS = {'save': save, 'take_savings': take_savings}
 
 
+def follow(turn, data):
+    """A new Quibery rate (Quibery/bank.py), as a deed in the town's record. Interest up to now grows at the old one."""
+    percent = read_reference(data)
+    if not turn.rules.get('follows_reference'):
+        raise TownError('This town keeps its own interest rates.')
+    books = Books(turn)
+    books.row.reference = f'{percent:f}'
+    books.save()
+    turn.note('quibery_rate', percent=f'{percent:f}', digest=str(data.get('digest', ''))[:64])
+
+
+RATE_OPTIONS = ('rate_low', 'rate_middle', 'rate_high', 'margin_low', 'margin_middle', 'margin_high', 'lodge_cut')
+
+
+def changes_interest(was, will):
+    return any(was[key] != will[key] for key in RATE_OPTIONS)
+
+
+def settle_interest(turn):
+    """Let the debts grow to now at the rates in force, before they change."""
+    if Granary.objects.filter(land=turn.land).exists():
+        Books(turn).save()
+
+
 def begin(turn):
+    start = getattr(turn, 'begin_data', {}).get('quibery_rate')
+    if start is not None and turn.rules.get('follows_reference'):
+        Granary.objects.update_or_create(land=turn.land, defaults={'reference': f'{read_reference({"percent": start}):f}', 'at': turn.now})
     books, sats = Books(turn), turn.balance(CHEST) * turn.rules['granary_seed'] // 100
     turn.move(CHEST, OWNER, COIN, sats)
     turn.arrive(CHEST, SHARE, sats)
@@ -278,6 +344,7 @@ def state(turn):
         'saved': plain(books.worth), 'idle': plain(books.idle), 'lent': plain(books.lent), 'lent_percent': percent_text(used),
         'rate': percent_text(a_year), 'saver_rate': percent_text(for_savers), 'cut_percent': books.percent,
         'rates': [percent_text(one / 100) for one in books.rates], 'full_percent': percent_text(FULL),
+        'quibery_rate': books.row.reference if turn.rules.get('follows_reference') else '',
         'by_town': plain(coins_for(turn.balance(CHEST, SHARE), books.shares, books.worth)),
         'lost': plain(books.row.lost),
         'mine': None if turn.settler is None else _mine(turn, books, for_savers),

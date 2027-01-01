@@ -5,6 +5,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.apps import apps
+from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
 from django.db.models import Sum
@@ -57,6 +58,35 @@ class FoundTests(ExchangeCase):
         self.site.user.save()
         self.ledger['holder', 'APPLES!'] = to_sats(1)
         self.assertEqual(self.found().founder, self.staff)
+
+
+class TownTests(ExchangeCase):
+    """The coin of a town of Quib Frontier can be listed, as the company of that town."""
+
+    def test_an_admin_lists_the_coin_of_a_town_and_the_company_names_the_town(self):
+        land = self.open_town()
+        coin = land.wares['coin'].asset
+        self.site.user.username = 'system'
+        self.site.user.save()
+        self.reissuable.add(coin)
+        # What the town wrote into its coin, read back from file storage.
+        self.published.update({f'meta{number}': document for number, document in enumerate(self.metadata, 1)})
+        self.refuses('Only the creator', companies.found, self.anna, coin, 'Harbour Works', '', Company.WORKSHOP, TERMS)
+        self.assertIn(coin, companies.coins_to_found(self.staff))
+        self.assertEqual(companies.towns_to_list([coin, APPLES]), {coin: 'Harbour Town'})
+        company = companies.found(self.staff, coin, 'Harbour Works', 'Builds the harbour', Company.WORKSHOP, TERMS)
+        self.confirm()
+        self.assertEqual((company.town, company.manager), (land, self.staff))
+        written = self.published[self.cids[coin]]['practice']['company']
+        self.assertEqual(written['town'], {**written['town'], 'name': 'Harbour Town', 'pot': land.pot.address, 'rules_hash': land.rules_hash})
+        # What lies in the town is nobody's share.
+        self.assertNotIn(land.pot.address, earnings.shareholders(company))
+        self.assertContains(self.client.get(reverse('exchange_company', args=[company.pk])), 'This is the company of the town')
+        # A good of the town is not its coin.
+        self.assertIsNone(companies.town_of(land.wares['berry'].asset))
+
+    def test_a_coin_that_is_no_towns_has_no_town(self):
+        self.assertIsNone(self.found().town)
 
 
 class FoundingTests(ExchangeCase):
@@ -291,10 +321,39 @@ class EarningsTests(ExchangeCase):
         before = self.held('ben', EVR)
         self.end_term(self.company)
         purchase = Purchase.objects.get()
-        self.assertEqual((purchase.settlement.seller, purchase.evr_sats, self.held('ben', EVR) - before), (self.ben, to_sats(1), 1))
-        self.assertEqual(self.held(self.company.vault.address, APPLES), 1)
+        # Ben had about 4% of the coins, so he may sell the company about 4% of what growth had, and no more.
+        share = earnings.fair_shares(self.company)
+        self.assertLess(share[self.ben.pk], earnings.LEAST_PURCHASE)
+        self.assertEqual((purchase.settlement.seller, self.held('ben', EVR) - before), (self.ben, Decimal(purchase.evr_sats) / 10 ** 8))
+        self.assertLess(purchase.evr_sats, to_sats('0.1'))
+        self.assertEqual(self.held(self.company.vault.address, APPLES), Decimal(purchase.evr_sats) / 10 ** 8)
         self.assertEqual(OrderExecution.objects.filter(trading_pair=self.pair).count(), 4)
         self.assertGreater(self.company.growth_sats, 0)
+        self.assertFalse(earnings.grow(self.company))
+
+    def test_a_made_up_price_pays_a_cheat_no_more_than_their_part(self):
+        """Known since PR 120: in the first week, accounts of one person traded three times more among themselves than everybody else, at 100 times the price, and sold to growth."""
+        self.trade_a_lot(200)
+        companies.vote(self.anna, self.company, '100', None)
+        cheats = [self.ben, *(User.objects.create_user(name) for name in ('cara', 'dan'))]
+        for one in cheats[1:]:
+            self.wallet_for(one)
+        for one in cheats:
+            self.ledger[one.username, APPLES], self.ledger[one.username, EVR] = to_sats(2), to_sats(900)
+        for round_ in range(9):
+            seller, buyer = cheats[round_ % 3], cheats[(round_ + 1) % 3]
+            self.offer(seller, 'sell', '100', '1')
+            trade.trade(buyer, self.company, 'buy', '1')
+        self.assertGreater(earnings.usual_price(self.company), 50)
+        self.offer(self.ben, 'sell', '104', '1')
+        self.look(self.company)
+        self.end_term(self.company)
+        paid = sum(one.evr_sats for one in Purchase.objects.all())
+        held = sum(int(sats) for sats in self.company.company_terms.exclude(ended_at=None).first().held.values())
+        theirs = sum(int(self.company.company_terms.exclude(ended_at=None).first().held.get(one.username, 0)) for one in cheats)
+        # All three together had about 0.6% of the coins, so that is all they could take of what growth had.
+        self.assertLessEqual(paid, (self.company.growth_sats + paid) * theirs // held + 3 * to_sats('0.03'))
+        self.assertLess(paid, to_sats('0.2'))
 
     def test_coins_that_did_not_vote_count_for_the_dividend_and_growth_keeps_what_it_did_not_spend(self):
         self.trade_a_lot(200)
@@ -453,6 +512,33 @@ class ControlTests(ExchangeCase):
         self.ledger['casino', APPLES] = to_sats(5000)
         self.take_over()
         self.assertEqual((self.company.manager, self.company.largest['has_most']), (self.staff, False))
+
+    def test_a_taken_over_company_cant_be_closed_to_start_again(self):
+        """Known since PR 120: the founder closed a company that somebody else ran, and started a new one for the same coin."""
+        self.take_over()
+        self.refuses('Somebody else runs this company', companies.close_down, self.staff, self.company)
+        # Giving it back does not hand the founder a way to close it while the majority still has the coins.
+        companies.step_down(self.anna, self.company)
+        self.company.refresh_from_db()
+        self.refuses('more than half of the coins', companies.close_down, self.staff, self.company)
+        self.assertEqual(Company.objects.get(pk=self.company.pk).status, Company.OPEN)
+
+    def test_a_new_company_for_a_coin_that_is_mostly_somebody_elses_is_theirs_to_run(self):
+        """Even if a company closed before somebody had half, starting again does not take it from them."""
+        companies.close_down(self.staff, self.company)
+        self.give(700)
+        self.end_term(self.company)
+        self.assertEqual(self.company.status, Company.CLOSED)
+        again = self.found(title='Apple Orchard Again')
+        self.assertEqual((again.founder, again.manager), (self.staff, self.anna))
+        self.assertTrue(Notice.objects.filter(user=self.anna, company=again, key='control-1').exists())
+        self.refuses('Somebody else runs this company', companies.close_down, self.staff, again)
+
+    def test_the_founder_closes_a_company_nobody_else_has(self):
+        self.give(300)
+        self.look(self.company)
+        companies.close_down(self.staff, self.company)
+        self.assertEqual(Company.objects.get(pk=self.company.pk).status, Company.CLOSING)
 
     def _reissuable(self):
         self.reissuable.add(APPLES)

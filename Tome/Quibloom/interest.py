@@ -38,6 +38,24 @@ def rates(values, kind):
     return [(days, values[f'interest_{kind}_{days}']) for days in STEPS]
 
 
+def values_for(garden):
+    """The options of a game, with its interest as it is now: the Quibery rate plus the margins when the game follows it.
+
+    A kind of interest that the game doesn't pay (all its own rates 0, like the coin's in a game of EVR) stays 0.
+    """
+    from Quibery import bank
+    values = garden.rules
+    reference = bank.for_quibloom(garden)
+    if reference is None:
+        return values
+    values = dict(values)
+    for kind in KINDS:
+        if any(values[f'interest_{kind}_{days}'] for days in STEPS):
+            for days in STEPS:
+                values[f'interest_{kind}_{days}'] = bank.plus(reference, values[f'interest_margin_{days}'])
+    return values
+
+
 def rate_now(values, kind, cared_for):
     return [rate for days, rate in rates(values, kind) if cared_for >= days * DAY][-1]
 
@@ -64,7 +82,7 @@ def accrue(keeper, quib, points):
     keeper.interest_points = points
     if fresh <= 0 or quib is None or not applies(keeper.garden):
         return
-    values, paid = keeper.garden.rules, deposits(quib, keeper.garden)
+    values, paid = values_for(keeper.garden), deposits(quib, keeper.garden)
     cared_for = Quib.objects.values_list('cared_for', flat=True).get(pk=quib.pk)
     for kind in KINDS:
         name, rest = f'interest_{kind}', f'interest_{kind}_rest'

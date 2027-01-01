@@ -2,7 +2,6 @@
 loans before it reaches the purse (turn.earn, option repay_first). Coins that they brought or saved are not touched."""
 from decimal import Decimal
 from fractions import Fraction
-from unittest.mock import patch
 
 from Frontier import granary
 from Frontier.certificates import interest_for
@@ -24,15 +23,12 @@ def secret_for(voyage, wanted):
 class LoansFirstCase(TownCase):
     """As in test_lodge.LodgeTests: made-up prices, and the books are checked after every test."""
     CHOSEN = {'loan_days': 0}  # a loan never gets late while the tests wait for certificates
-    is_real = False
 
     def setUp(self):
         super().setUp()
         self.prices = {BERRY: Fraction(2, 100), TIMBER: Fraction(5, 100), CRYSTAL: Fraction(25, 100)}
         for name in ('safe_price', 'held_price'):
-            patcher = patch(f'Frontier.watch.{name}', lambda land, good: self.prices[good])
-            patcher.start()
-            self.addCleanup(patcher.stop)
+            self.make_up(f'Frontier.watch.{name}', lambda land, good: self.prices[good])
         self.ann, self.bob = self.player(coin=1_000, berry=10_000), self.player(coin=10_000)
 
     def tearDown(self):

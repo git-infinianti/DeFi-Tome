@@ -125,6 +125,16 @@ OPTIONS = (
            help='It then becomes a keepsake that earns nothing, or is destroyed for a small reward. 0 means that quibs of this game never retire.'),
     Option('retire_reward', FAMILIES, 'Reward for destroying a retired quib', COIN, Decimal(200), missing=Decimal(0),
            help='Paid from the reward fund, and less while rewards are slowed to make the fund last.'),
+    # Like a bank's rates with a central bank's. Games from before it keep the rates above (missing = no).
+    Option('interest_follows_reference', INTEREST, 'Interest follows the Quibery rate', YES_NO, True, missing=False, fixed=True,
+           help='The Quibery rate is set by the site\'s admins, like a central bank\'s rate. Interest is then the Quibery rate plus the '
+                'margins below, never below 0, for each kind of interest that the rates above offer (a rate of 0 there still means none).'),
+    *(Option(f'interest_margin_{days}', INTEREST, f'Over the Quibery rate, {when}', PERCENT, Decimal(margin), Decimal(-50), 100, places=2,
+             help='With the Quibery rate at 4%, the defaults give the same rates as above.' if days == 0 else '')
+      for days, when, margin in (
+          (0, 'from the start', '0.5'), (90, 'after 90 days of good care', '1.2'),
+          (180, 'after 180 days', '2'), (365, 'after 365 days', '3.5'),
+      )),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 

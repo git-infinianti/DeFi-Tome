@@ -11,7 +11,7 @@ from unittest.mock import patch
 from e2e_regtest import MODE, check
 
 from .casino import Casinos, values as casino_values
-from .frontier import APPLES, SATS, Towns, existing, form_of, grow, values
+from .frontier import APPLES, SATS, Towns, existing, form_of, from_before, grow, values
 from .quibloom import Play
 
 
@@ -47,14 +47,15 @@ def open_both(both):
     from Frontier.models import Land
     from Lucky import bank
     world, admin = both.world, both.world.operator
-    fields = form_of(world, 'Lantern Port', **existing('coin', APPLES, '2000'))
+    fields = from_before(form_of(world, 'Lantern Port', **existing('coin', APPLES, '2000')))
     world.post(admin, 'frontier_create', {**fields, 'step': 'confirm'}, expect='is being set up')
     house = bank.create_house(admin.user, title='Night Garden', source='existing', coin=APPLES, deposit='3000', options=casino_values(
         min_bet='0.01', max_bet='10', risk_percent='5', machine_share='0'))
     both.block()
     land = Land.objects.get(title='Lantern Port')
     house.refresh_from_db()
-    check((land.status, house.status) == ('open', 'open'), f'the town is {land.status} and the casino {house.status}')
+    # A casino waits, paused, until it is joined to a town (Lucky/bank.refresh_house).
+    check((land.status, house.status) == ('open', 'paused'), f'the town is {land.status} and the casino {house.status}')
     return land, house
 
 
@@ -65,7 +66,8 @@ def joining(both, land, house):
     page = world.page(admin, 'lucky_manage_district', (house.pk,))
     check('Lantern Port' in page and 'Make it the night district' in page, 'the town is not offered')
     world.post(admin, 'lucky_district_join', {'land': land.pk, 'rent': '1'}, (house.pk,), expect='is now the night district of Lantern Port')
-    check(night.is_open(land) and district.of_house(house).land == land, 'the district did not open')
+    house.refresh_from_db()
+    check(night.is_open(land) and district.of_house(house).land == land and house.status == 'open', 'the district did not open')
 
 
 def straight_there_and_back(both, land, house, ann):

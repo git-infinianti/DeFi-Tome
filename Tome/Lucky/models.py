@@ -504,6 +504,8 @@ class District(models.Model):
     rent_percent = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('0.5'))
     # Rounds up to this id have paid their rent.
     rent_round = models.BigIntegerField(default=0)
+    # Rent that was due but that the bank could not spare yet. It stays owed, like arrears, and is paid first the next time.
+    rent_owed_sats = models.BigIntegerField(default=0)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

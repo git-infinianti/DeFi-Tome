@@ -167,7 +167,10 @@ def _send(garden):
         shares = _unpaid(garden).filter(address__in=ready)
         if (shares.aggregate(sum=Sum('amount_sats'))['sum'] or 0) != total:
             raise ChainError('These dividends were just sent.')
-        DividendShare.objects.filter(pk__in=list(shares.values_list('pk', flat=True))).update(action=action)
+        pks = list(shares.values_list('pk', flat=True))
+        # Only shares nobody has claimed since: two payouts running at once may never both take the same share.
+        if DividendShare.objects.filter(pk__in=pks, action=None).update(action=action) != len(pks):
+            raise ChainError('These dividends were just sent.')
     count = len(ready)
     action = perform(
         garden.created_by, 'quibloom_dividend',

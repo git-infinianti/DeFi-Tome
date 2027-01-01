@@ -42,6 +42,8 @@ class Company(models.Model):
     # The quib in charge. It counts for more.
     chief = models.ForeignKey('Quibloom.Quib', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     status = models.CharField(max_length=8, choices=STATUS_CHOICES, default=OPEN, db_index=True)
+    # A town of Quib Frontier whose coin this is: the company is listed for the town, and its metadata names the town and its rules.
+    town = models.ForeignKey('Frontier.Land', on_delete=models.PROTECT, null=True, blank=True, related_name='exchange_companies')
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = NetworkQuerySet.as_manager()

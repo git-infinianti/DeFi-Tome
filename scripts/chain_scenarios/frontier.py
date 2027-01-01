@@ -134,6 +134,14 @@ def form_of(world, title, **changes):
     return {**fields, 'title': title, **changes}
 
 
+def from_before(fields):
+    """A town as towns opened before players started with a grown quib (Frontier/hire.py), before daycares, taxes and burned fees:
+    everybody starts at once, with the free helper of those towns, only grown quibs come in, and fees go to the chest. The first towns
+    here are such towns, so that trades, loans and guards can be checked with round numbers and without raising a quib first.
+    grown_start() opens a town the way towns open now."""
+    return {**{name: value for name, value in fields.items() if name not in ('start_grown', 'taxes')}, 'daycare_places': '0', 'fee_burn_percent': '0'}
+
+
 def existing(unit, coin, deposit):
     return {f'{unit}-from': 'existing', f'{unit}-coin': coin, f'{unit}-deposit': str(deposit)}
 
@@ -156,12 +164,12 @@ def open_mixed(towns):
     """A coin and a good that exist, and two new ones. The second payment is refused, and the third gets no answer."""
     from Frontier.models import Land
     world, node, admin = towns.world, towns.node, towns.world.operator
-    fields = form_of(
+    fields = from_before(form_of(
         world, 'Apple Port', **existing('coin', APPLES, '5000.25'), **existing('crystal', TICKETS, 400), price_crystal='5',
         # Interest that brings a loan into trouble within weeks.
         rate_low='500', rate_middle='500', rate_high='500',
         **{f'quib_worth_{level}': '100' for level in ('common', 'uncommon', 'rare', 'epic', 'ultra')},
-    )
+    ))
     before = [towns.held(admin.address, coin) for coin in ('EVR', APPLES, TICKETS)]
     page = world.client(admin).post('/arcade/frontier/manage/new/', {**fields, 'step': 'check'}).content.decode()
     check('Open the town for about' in page and not Land.objects.exists(), 'the form was not checked')
@@ -203,7 +211,7 @@ def open_new(towns):
     from Frontier.models import Land
     world, admin = towns.world, towns.world.operator
     before = towns.node.evr(admin.address)
-    fields = form_of(world, 'New Haven')
+    fields = from_before(form_of(world, 'New Haven'))
     world.post(admin, 'frontier_create', {**fields, **{'coin-from': 'new', 'step': 'confirm'}}, expect='is being set up')
     towns.block()
     land = Land.objects.get(title='New Haven')
@@ -562,6 +570,7 @@ def life_of_a_quib(towns, land, haven, ann, ben):
 
     troubles_of_quibs(towns, land, ben, quib)
     artisan(towns, land, ann, ben, quib)
+    grown_start(towns, ben, quib)
     # It goes on in Quibloom as it was.
     from Quibloom import quibs
     quibs.bring_in(garden, ben.user, quib.asset)
@@ -570,6 +579,27 @@ def life_of_a_quib(towns, land, haven, ann, ben):
     check((pet['stage'], pet['form']) == (quib.pet['stage'], quib.pet['form']), 'it is another pet')
     refused('not a quib that can move', wharf.settle_quib, land, ben.user, quib.asset)
     return days, paid, in_fee, out_fee
+
+
+def grown_start(towns, account, quib):
+    """In a town that opens as towns do now, a player can do nothing until a grown quib of their own has arrived, and from then on they
+    have started, also once it leaves again."""
+    from Frontier.models import Land, Resident, Settler
+    world, node = towns.world, towns.node
+    world.post(world.operator, 'frontier_create', {**form_of(world, 'Grown Cove'), 'coin-from': 'new', 'step': 'confirm'}, expect='is being set up')
+    towns.block()
+    cove = Land.objects.get(title='Grown Cove')
+    check(cove.status == 'open' and cove.rules['start_grown'], 'the town does not start players with a grown quib')
+    said = towns.ask(account, cove, 'trade', ok=False, good='berry', side='buy', amount='1', least='0.01')
+    check('You start here with a quib of your own' in said, f'a player did something before a quib of theirs arrived: {said}')
+    world.post(account, 'frontier_settle', {'asset': quib.asset}, (cove.pk,), expect='is on its way into town')
+    towns.block()
+    check(Settler.objects.get(land=cove, user=account.user).started, 'the player did not start when the grown quib arrived')
+    resident = Resident.objects.get(land=cove, quib=quib)
+    world.post(account, 'frontier_leave', {'resident': resident.pk}, (cove.pk,), expect='is on its way to your wallet')
+    towns.block()
+    check(node.asset(account.address, quib.asset) == 1, 'the quib did not come back')
+    check(Settler.objects.get(land=cove, user=account.user).started, 'the player stopped having started when the quib left')
 
 
 def artisan(towns, land, ann, ben, quib):
@@ -805,7 +835,8 @@ def pays_for_itself(towns, shipment, pot):
     transaction = towns.node.rpc('getrawtransaction', action.txid, True)
     sources = [towns.node.rpc('getrawtransaction', one['txid'], True)['vout'][one['vout']] for one in transaction['vin']]
     came = sum(sign * one['value'] for sign, outputs in ((1, transaction['vout']), (-1, sources)) for one in outputs if one['scriptPubKey']['addresses'] == [pot])
-    should = 0 if shipment.unit != 'evr' else Decimal(shipment.sats) / SATS * (1 if shipment.kind == 'in' else -1)
+    # The rent of the town helper comes in like EVR that a player brings (hire.py).
+    should = 0 if shipment.unit != 'evr' else Decimal(shipment.sats) / SATS * (1 if shipment.kind in ('in', 'hire') else -1)
     check(came == should, f'{action} moved {came} EVR of the pot, not {should}')
 
 
