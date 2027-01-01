@@ -105,6 +105,7 @@ class MovingTests(DistrictCase):
         transfer = Transfer.objects.get(action=shipment.action)
         self.assertEqual((transfer.kind, transfer.evr), (Transfer.KIND_BRING, 0))
         self.assertEqual(self.seat(self.house).entries.get().kind, Entry.KIND_BRING)
+        self.assertEqual(self.seat(self.house).bought_sats, 0)
         self.assertEqual(self.payers, ['anna'])
         self.check_books(self.house)
         self.check_books_town()
