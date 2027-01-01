@@ -1136,7 +1136,7 @@ class WalletTransactionsViewTests(TestCase):
         response = self.client.get(reverse('portfolio'))
 
         self.assertContains(response, 'TOME0808')
-        self.assertContains(response, 'Pending confirmation')
+        self.assertContains(response, 'Checking the network')
         mock_server_ip.assert_not_called()
         mock_balances.assert_not_called()
         mock_transaction.assert_not_called()

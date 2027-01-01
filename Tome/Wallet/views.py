@@ -71,7 +71,8 @@ from API.unified_workflow_policy import (
 from hdwallet.entropies import BIP39Entropy
 from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
-from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode
+from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode, using_network_mode
+from Explorer import chain as explorer_chain
 from Welcome.gifts import pay_soon
 from Welcome.recovery_words import are_locked, opened_words_required
 from User.password_check import password_required
@@ -848,23 +849,68 @@ def _build_portfolio_asset_items(user, asset_balances, network_mode):
     return sorted(items, key=lambda item: (type_order.get(item['asset_type'], 99), item['symbol']))
 
 
-def _build_recent_issuance_items(user, network_mode):
-    items = []
-    requests = AssetCreationRequest.objects.filter(
+def _recent_issuances(user, network_mode):
+    return AssetCreationRequest.objects.filter(
         creator=user,
         network_mode=network_mode,
     ).exclude(broadcast_txid='')[:8]
 
-    for creation_request in requests:
-        items.append({
-            'asset_name': creation_request.asset_name,
-            'asset_kind': creation_request.get_asset_kind_display(),
-            'txid': creation_request.broadcast_txid,
-            'confirmations': None,
-            'is_confirmed': False,
-        })
 
-    return items
+def _build_recent_issuance_items(user, network_mode):
+    """The list itself. Where each one stands comes from issuance_states, so the page never waits on the node."""
+    return [
+        {
+            'asset_name': creation_request.asset_name,
+            'txid': creation_request.broadcast_txid,
+        }
+        for creation_request in _recent_issuances(user, network_mode)
+    ]
+
+
+# The explorer calls a transaction settled from this many confirmations on.
+ISSUANCE_SETTLED_AT = 6
+
+
+def _issuance_state(txid):
+    """Where one creation stands, as the site's own node tells it, in the same words as the explorer."""
+    try:
+        confirmations = explorer_chain.confirmations_of(explorer_chain.transaction(txid))
+    except explorer_chain.NotOnChain:
+        return {
+            'state': 'missing',
+            'text': 'Not on the network',
+            'hint': 'No block holds it and the node is not waiting to send it. It may never have gone out.',
+        }
+    except explorer_chain.ChainError as exc:
+        return {'state': 'unknown', 'text': "Can't check right now", 'hint': str(exc)}
+    if confirmations >= ISSUANCE_SETTLED_AT:
+        return {
+            'state': 'settled',
+            'text': f'Settled, {confirmations:,} confirmations',
+            'hint': 'Enough blocks are on top of it that it will not be undone.',
+        }
+    if confirmations:
+        return {
+            'state': 'confirming',
+            'text': f'{confirmations} confirmation{"" if confirmations == 1 else "s"}',
+            'hint': f'Settled at {ISSUANCE_SETTLED_AT}. Each new block adds one.',
+        }
+    return {
+        'state': 'waiting',
+        'text': 'Waiting for a block',
+        'hint': 'It went out and the next block should take it.',
+    }
+
+
+@login_required
+@never_cache
+def issuance_states(request):
+    """Where each recently created item stands: {txid: {state, text, hint}} for the portfolio page."""
+    network_mode = _active_network_mode()
+    txids = [creation_request.broadcast_txid for creation_request in _recent_issuances(request.user, network_mode)]
+    with using_network_mode(network_mode):
+        states = explorer_chain.together(_issuance_state, txids)
+    return JsonResponse(dict(zip(txids, states)))
 
 
 def _amount_quantum_for_units(units):
