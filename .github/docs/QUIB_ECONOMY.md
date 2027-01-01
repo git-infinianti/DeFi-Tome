@@ -6,7 +6,7 @@ games, and the long runs of Quibloom and the casino call their formulas from a s
 
     python scripts/quib_economy/months.py --players 50 --strong 4 --days 60        # ordinary play, about 5 minutes
     python scripts/quib_economy/months.py --set town_buys=0 --set gather_berry=1.2  # the same with other options
-    python scripts/quib_economy/attacks.py                                          # 30 tricks against a town, 12 minutes
+    python scripts/quib_economy/attacks.py                                          # 32 tricks against a town, 16 minutes
     python scripts/quib_economy/attacks.py pump --seed 2 --set pledge_percent=50
     python scripts/quib_economy/attacks.py land_hoard land_squat                  # many accounts that keep all plots, owners who never pay
     python scripts/quib_economy/crafts.py                                           # what runes cost and bring
@@ -30,6 +30,7 @@ Run `months.py` after any change to a default of a town. Prices should stay with
 | Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
 | A town short of berries, with 30% less of them a day, saw berries rise to 2.2 times their first price in 60 days | Towns are rich in one good and short of another by 25% (`rich_percent`, `poor_percent`) |
 | Taxes and a voted budget: with the first level of a public work at 500 coins, 60 days of taxes from 50 players would never build one | The first level costs 100 (`works_coin`). Taxes brought in about 20 coins a day at 0.5% and 5%, and prices stayed within 1% of a town without taxes. Votes weigh taxes paid, so more accounts weigh nothing more |
+| Storm insurance: storms can be read from the blocks up to 48 hours ahead, so cover that starts sooner insures known storms. A player with two accounts could rent a quib to the insured one only for the trips that a storm will hit. A rented quib's owner gives most of a haul, and the renter would gain from every storm | Cover starts 48 hours after buying (`waiting_hours`), every trip uses cover by its worth times its hours out of 8, a policy only covers the quibs that its player had when buying and kept since, a renter only insures their own part, and claims go by what a trip was worth when it left at the steady price. In `attacks.py`: an oracle that only sends trips into storms made 1.3 coins a day against 4.0 for going out as usual and paid the pool 1.1 more than it got (`insurance_oracle`); the two account shuttle made 2.9 against 4.0 and paid the pool 1.9 more (`insurance_shuttle`); doubling the spot price before a trip left made it count 1.7% more, for 391 coins of trading losses (`insurance_push`). In 60 days of `months.py` the pool paid back 62% of premiums, the rate fell from 15.4% to 10.8% as guards came, and prices ended within 3% of a town without insurance |
 
 Options are set when a town, game or wheel opens. Admins can change those of a town or a Quibloom game later, like a central
 bank, and each change is a line of the [money record](MONEY.md). `python scripts/quib_economy/quibloom_casino.py --only burns`

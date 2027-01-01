@@ -1,0 +1,28 @@
+{
+  "rate": "11.53",
+  "millionths": 115300,
+  "loss_ratio": "12.3",
+  "loaded": true,
+  "pool": "1880.4",
+  "cover": 75,
+  "load": 25,
+  "least": "1",
+  "waits": 172800,
+  "most_days": 7,
+  "look_back": 28,
+  "most_open": 5,
+  "why_not": "",
+  "prices": {"berry": "0.0331", "timber": "0.0612", "crystal": "0.2603"},
+  "mine": {
+    "policies": [
+      {"id": 7, "value": "40", "used": "27.5", "left": "12.5", "premium": "4.612", "paid": "3.1", "rate": "11.53", "starts_in": 0, "ends_in": 190000, "is_on": true, "quibs": [1, 2, 4]},
+      {"id": 9, "value": "60", "used": "0", "left": "60", "premium": "6.918", "paid": "0", "rate": "11.53", "starts_in": 100000, "ends_in": 704800, "is_on": false, "quibs": [1, 2, 4]}
+    ],
+    "left": "12.5",
+    "trips": {"2": {"part": 100, "needs": "2.08", "lost": "0.61", "claimed": "0.4575", "paid": "0.4575"}},
+    "claims": [
+      {"ago": 5400, "good": "crystal", "lost": "0.61", "claimed": "0.4575", "paid": "0.4575"},
+      {"ago": 90000, "good": "timber", "lost": "1.2", "claimed": "0.9", "paid": "0.45"}
+    ]
+  }
+}

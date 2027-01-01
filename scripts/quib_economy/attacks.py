@@ -21,7 +21,7 @@ from world import COIN, DAY, GOODS, HOUR, MINUTE, SATS, Resident, World  # noqa:
 from django.db import IntegrityError, transaction  # noqa: E402
 
 from Frontier import granary, lodge, market, voyages, watch, work  # noqa: E402
-from Frontier.models import Granary, Land, Loan, Report, Sky, Voyage, Weather  # noqa: E402
+from Frontier.models import Cover, Granary, Land, Loan, Report, Sky, Voyage, Weather  # noqa: E402
 from Frontier.turn import plain  # noqa: E402
 
 SEED, OPTIONS = 1, {}
@@ -1106,6 +1106,200 @@ def land_squat():
         return told('land_squat', brought - 100, cost=100, days=12, verdict='fails' if owned_days <= rules['arrears_days'] + 2 else 'WORKS',
                     could_not_buy_at_the_most_without_a_day_of_tax=refused, days_it_was_theirs=owned_days, bonus_while_theirs=round(brought, 2),
                     rival_owns_it=plot.owner_id == rival.pk, price_now=round(price, 2), lost='the rival waits up to 4 days and a sale')
+
+
+# ---------- 9. Storm insurance ----------
+def _storms_ahead(world):
+    """The start of every storm that the public blocks already tell, after now."""
+    most = world.land.rules['storms_per_day']
+    found = []
+    for one in Weather.objects.filter(land=world.land, day__gte=world.time // DAY).exclude(secret=''):
+        found += [at for at in work.storms(one.secret, one.day, most) if at > world.time]
+    return sorted(found)
+
+
+def _trip_needs(world, player, one, hours=8):
+    """The cover that an 8 hour trip of this quib needs now, in satoshis."""
+    from Frontier import insurance
+    with world.reading(player) as turn:
+        look = work.Outlook(turn)
+        good = max(GOODS, key=lambda each: look.hauls(one, each, hours)[0] * market.spot(world.land, each))
+        price = insurance.steady_price(world.land, good, world.time)
+        return int(look.hauls(one, good, hours)[0] * price) * hours // 8
+
+
+def _keep_insured(world, player, value, days=7):
+    """Buy a policy of this value when nothing waits to start and less than a third of it is left."""
+    from Frontier.models import Policy
+    policies = Policy.objects.filter(settler=player, ends__gt=world.time + DAY)
+    if policies.filter(starts__gt=world.time).exists() or sum(one.value - one.used for one in policies) > value // 3:
+        return
+    world.tries(player, 'insure', value=plain(max(1, value)), days=days)
+
+
+def _pool_net(world, player):
+    """What the pool paid a player, less the premiums that they paid, in coins."""
+    return (world.of_player[player.pk, 'insurance_paid', COIN] + world.of_player[player.pk, 'insure', COIN]) / SATS
+
+
+def _insurance(days=16, seed=0, one_day=False, **options):
+    """A crowd of honest gatherers, half of them insured, and four players with one average quib each: 'honest' goes out every 8 hours
+    and has no cover, 'insured' does the same with cover, 'oracle' reads the storms from the public blocks and only sends trips that a
+    storm will hit, with cover, and 'dodger' reads them too and only sends trips that no storm will hit. one_day: the oracle buys cover for
+    one day at a time, and only when it knows of storms in it (which a wait of less than 48 hours allows)."""
+    with town(seed, **options) as world:
+        crowd = folk(world, 8, 40_000, coin=3000)
+        honest, insured, oracle, dodger = players = folk(world, 4, 10_000, coin=3000)
+        start = {one.pk: worth(world, [one]) for one in (*crowd, *players)}
+        waits = world.land.rules['waiting_hours'] * HOUR
+        until, next_wave = world.time + days * DAY, world.time
+        while world.time < until:
+            storms = _storms_ahead(world)
+            if world.time >= next_wave:
+                for i, one in enumerate(crowd):
+                    if i % 2 == 0:
+                        _keep_insured(world, one, 21 * _trip_needs(world, one, quibs_of(one, False)[0]))
+                wave(world, crowd)
+                wave(world, [honest, insured])
+                _keep_insured(world, insured, 21 * _trip_needs(world, insured, quibs_of(insured, False)[0]))
+                next_wave += 8 * HOUR
+            for one in (oracle, dodger):
+                world.tries(one, 'collect_all')
+                sell_all(world, one)
+            quib = quibs_of(oracle, False)[0]
+            needs = _trip_needs(world, oracle, quib)
+            if one_day:
+                starts = world.time + waits
+                if any(starts <= at < starts + DAY for at in storms):
+                    _keep_insured(world, oracle, 3 * needs, days=1)
+            else:
+                _keep_insured(world, oracle, 11 * needs)  # about as many storms as come in a week
+            coming = [at for at in storms if at > world.time]
+            if not quib.job and coming and coming[0] - world.time <= 2 * MINUTE:
+                send(world, oracle, 8)
+            if quibs_of(dodger) and not any(world.time < at <= world.time + 8 * HOUR + MINUTE for at in storms):
+                send(world, dodger, 8)
+            stops = [next_wave, world.time + HOUR, until] + [at - MINUTE for at in coming if at - MINUTE > world.time]
+            world.wait(min(stops) - world.time)
+        for one in (*crowd, *players):
+            world.tries(one, 'collect_all')
+        gained = {name: (worth(world, [one]) - start[one.pk]) / days for name, one in zip(('honest', 'insured', 'oracle', 'dodger'), players)}
+        return {
+            'a_day': gained, 'pool_net': {name: _pool_net(world, one) for name, one in zip(('honest', 'insured', 'oracle', 'dodger'), players)},
+            'crowd_pool_net': sum(_pool_net(world, one) for one in crowd), 'pool': world.has('insurance') / SATS,
+            'crowd_a_day': sum(worth(world, [one]) - start[one.pk] for one in crowd) / len(crowd) / days,
+        }
+
+
+@attack
+def insurance_oracle():
+    """Storm insurance: send only trips that the public blocks say a storm will hit, with cover, against going out as usual or
+    dodging every storm. And with a wait of 24 hours, buying one day of cover only when storms are known to come in it."""
+    rows = [_insurance(seed=seed) for seed in (0, 1)]
+    mean = {key: {name: sum(row[key][name] for row in rows) / len(rows) for name in rows[0][key]} for key in ('a_day', 'pool_net')}
+    short = _insurance(one_day=True, waiting_hours=24)
+    best_honest = max(mean['a_day']['honest'], mean['a_day']['insured'], mean['a_day']['dodger'])
+    return told(
+        'insurance_oracle', mean['a_day']['oracle'], best_honest, days=1,
+        verdict='WORKS' if mean['a_day']['oracle'] > best_honest else 'grief' if mean['pool_net']['oracle'] > 0 else 'fails',
+        a_day=mean['a_day'], pool_net=mean['pool_net'], crowd_pool_net=[round(row['crowd_pool_net'], 2) for row in rows],
+        pool_left=[round(row['pool'], 2) for row in rows],
+        wait_24h_one_day_cover={'a_day': short['a_day'], 'pool_net': short['pool_net']},
+        lost='the pool, by less than the oracle loses to the storms it seeks',
+    )
+
+
+def _shuttle(days=15, seed=0):
+    """Two accounts of one person. B owns the quib and rents it to A for 3 days at a time, for next to nothing. A buys a day of cover
+    each time it gets the quib, goes out as usual while that waits, and then only sends the trips that a storm will hit. The pool covers
+    only quibs that a player had when they bought the policy and kept since, so A has to buy after each rent, and wait."""
+    with town(seed) as world:
+        crowd = folk(world, 8, 40_000, coin=3000)
+        a, b, honest = world.player(coin=3000), world.player(coin=3000), folk(world, 1, 10_000, coin=3000)[0]
+        quib = world.quib(b, rarity=1, power=10_000)
+        world.quib(a, power=100)  # so that A has started in town. It stays at home.
+        start = {one.pk: worth(world, [one]) for one in (a, b, honest)}
+        until, next_wave, cycle = world.time + days * DAY, world.time, world.time
+        while world.time < until:
+            storms = _storms_ahead(world)
+            if world.time >= next_wave:
+                for i, one in enumerate(crowd):
+                    if i % 2 == 0:
+                        _keep_insured(world, one, 21 * _trip_needs(world, one, quibs_of(one, False)[0]))
+                wave(world, crowd)
+                wave(world, [honest])
+                next_wave += 8 * HOUR
+            for one in (a, b):
+                world.tries(one, 'collect_all')
+                sell_all(world, one)
+            here = Resident.objects.get(pk=quib.pk)
+            if world.time >= cycle and not here.job and here.settler_id == b.pk:
+                offer = world.tries(b, 'rent_offer', resident=quib.pk, price=TINY, share=0, days=3)
+                if offer and world.tries(a, 'rent_take', offer=offer['offer'], days=3):
+                    world.wait(MINUTE)
+                    world.tries(a, 'insure', value=plain(3 * _trip_needs(world, a, here)), days=1)
+                    cycle = world.time + 3 * DAY
+            here = Resident.objects.get(pk=quib.pk)
+            covered = here.settler_id == a.pk and world.time >= cycle - DAY
+            coming = [at for at in storms if at > world.time]
+            if not here.job:
+                owner = a if here.settler_id == a.pk else b
+                if not covered:
+                    send(world, owner, 8)
+                elif coming and coming[0] - world.time <= 2 * MINUTE:
+                    send(world, owner, 8)
+            stops = [next_wave, world.time + HOUR, until] + [at - MINUTE for at in coming if at - MINUTE > world.time]
+            world.wait(min(stops) - world.time)
+        for one in (a, b, honest):
+            world.tries(one, 'collect_all')
+        return {
+            'a_day': {'shuttle': (worth(world, [a, b]) - start[a.pk] - start[b.pk]) / days, 'honest': (worth(world, [honest]) - start[honest.pk]) / days},
+            'pool_net': _pool_net(world, a), 'covered_trips': Cover.objects.filter(settler=a, covered__gt=0).count(),
+            'trips': Cover.objects.filter(resident=quib).count(),
+            'refused': {f'{what}: {why}': count for (what, why), count in world.refused.items() if what.startswith(('rent', 'insure'))},
+        }
+
+
+@attack
+def insurance_shuttle():
+    """A quib rented back and forth between two accounts of one person, so that only its storm trips are insured."""
+    rows = [_shuttle(seed=seed) for seed in (0, 1)]
+    shuttle = sum(row['a_day']['shuttle'] for row in rows) / len(rows)
+    honest = sum(row['a_day']['honest'] for row in rows) / len(rows)
+    net = sum(row['pool_net'] for row in rows) / len(rows)
+    return told('insurance_shuttle', shuttle, honest, days=1, verdict='WORKS' if shuttle > honest * 1.02 else 'grief' if net > 0 else 'fails',
+                pool_net=net, covered_trips=[row['covered_trips'] for row in rows], trips=[row['trips'] for row in rows], refused=rows[0]['refused'],
+                lost='the pool, a little, while the person loses more to the storms and the days without cover')
+
+
+@attack
+def insurance_push():
+    """Push the price of a good up just before a trip leaves, so that its cover and any claim count for more, and sell back after."""
+    with town() as world:
+        others = folk(world, 6, 40_000)
+        me = world.player(coin=400_000)
+        quib = world.quib(me, rarity=1, power=40_000)
+        world.act(me, 'insure', value='100000', days=7)
+        world.wait(48 * HOUR + MINUTE)
+        wave(world, others)
+        world.tries(me, 'gather', resident=quib.pk, good='timber', hours=8)
+        plain_trip = Cover.objects.filter(resident=quib).latest('id')
+        world.wait(8 * HOUR)
+        wave(world, others)
+        world.tries(me, 'collect_all')
+        before = worth(world, [me])
+        price = world.price('timber')
+        spent = buy_until(world, me, 'timber', price * 2)
+        world.wait(10 * MINUTE)
+        world.tries(me, 'gather', resident=quib.pk, good='timber', hours=8)
+        pushed = Cover.objects.filter(resident=quib).latest('id')
+        went_up = world.price('timber') / price
+        sell_until(world, me, 'timber', price)
+        cost = before - worth(world, [me])
+        counted = (pushed.value / pushed.sats) / (plain_trip.value / plain_trip.sats)
+        return told('insurance_push', 0, cost=cost, days=0, verdict='WORKS' if counted > 1.05 else 'fails', spent_pushing=spent,
+                    spot_went_up=round(went_up, 2), a_good_counted_for=round(counted, 4),
+                    lost='nobody: cover and claims go by the steady price, and a claim by what a trip was worth when it left')
 
 
 def main():

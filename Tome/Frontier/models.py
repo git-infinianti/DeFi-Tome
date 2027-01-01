@@ -272,6 +272,7 @@ from .models_budget import *  # noqa: E402,F401,F403
 from .models_deeds import *  # noqa: E402,F401,F403
 from .models_guilds import *  # noqa: E402,F401,F403
 from .models_land import *  # noqa: E402,F401,F403
+from .models_insurance import *  # noqa: E402,F401,F403
 from .models_runes import *  # noqa: E402,F401,F403
 from .models_lodge import *  # noqa: E402,F401,F403
 from .models_market import *  # noqa: E402,F401,F403

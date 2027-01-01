@@ -150,6 +150,8 @@ class TownCase(TestCase):
         'fee_burn_percent': 0,
         # No land, as in towns from before. test_land.py has it.
         'land': False,
+        # No storm insurance, as in towns from before. test_insurance.py has it.
+        'insurance': False,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
