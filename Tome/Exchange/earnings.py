@@ -444,10 +444,11 @@ def grow(company):
     free = sum(one.sats for one in _in_vault(company, EVR)) - owed(company, EVR)
     budget = min(company.growth_sats, free) - GROWTH_FEE
     step = Decimal(1).scaleb(-company.units)
-    # Nobody who decides about the company sells to it.
+    shares = fair_shares(company)
+    # Nobody who decides about the company sells to it, and nobody who had none of its coins.
     orders = _opposite_orders(pair, 'buy', None, limit_price=usual * GROWTH_ABOVE).exclude(user__in=(company.founder_id, company.manager_id))
-    for order in orders.select_related('user')[:10]:
-        quantity = min(order.matchable_quantity, to_amount(max(0, budget)) / order.price).quantize(step, ROUND_DOWN)
+    for order in orders.filter(user__in=[user for user, sats in shares.items() if sats > 0]).select_related('user')[:10]:
+        quantity = min(order.matchable_quantity, to_amount(max(0, min(budget, shares[order.user_id]))) / order.price).quantize(step, ROUND_DOWN)
         cost = to_sats(quantity * order.price)
         if quantity <= 0 or cost < LEAST_PURCHASE:
             continue
@@ -464,6 +465,33 @@ def grow(company):
             continue
         return True
     return False
+
+
+def fair_shares(company):
+    """user id -> satoshis of EVR that each person of this site may still get from growth in this term.
+
+    Like a buyback offered to all holders alike: everybody may sell the company as much as their part of the coins, on average over
+    the term that ended, of all that growth had when this term started. Somebody who made up the price with accounts of their own
+    can then only take out their own part of what growth had, which they would have got as a dividend anyway. What nobody sells stays for growth.
+    """
+    ended = company.company_terms.exclude(ended_at=None).first()
+    term = company.term
+    if ended is None or term is None:
+        return {}
+    found = people({address: int(sats) for address, sats in ended.held.items() if int(sats)})
+    total = sum(sats for _address, _user, sats in found)
+    if not total:
+        return {}
+    bought = Purchase.objects.filter(term=term)
+    pot = company.growth_sats + sum(one.evr_sats + GROWTH_FEE for one in bought)
+    spent = {}
+    for seller, sats in bought.values_list('settlement__seller', 'evr_sats'):
+        spent[seller] = spent.get(seller, 0) + sats
+    parts = {}
+    for _address, user, sats in found:
+        if user:
+            parts[user] = parts.get(user, 0) + sats
+    return {user: max(0, pot * sats // total - spent.get(user, 0)) for user, sats in parts.items()}
 
 
 def _buy(company, pair, order, quantity, cost, build):
