@@ -124,6 +124,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'Lucky.guests.GuestMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'API.middleware.ApiVersionMiddleware',
 ]
 
 if not DEBUG:
