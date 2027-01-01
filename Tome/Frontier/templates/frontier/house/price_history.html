@@ -1,9 +1,9 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load site_tags market_tags %}
 {% block title %}Price of {{ coin|market_symbol }}{% endblock %}
 {% block heading %}Price of {{ coin|asset_label }}{% endblock %}
 {% block lead %}Every price that was reported for this coin, and a way to check each one yourself.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if not node_problem %}
 {% if checked %}
 <section class="panel" id="check" aria-label="Check on the network">

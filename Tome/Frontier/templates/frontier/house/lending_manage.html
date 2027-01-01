@@ -1,9 +1,9 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}My lending{% endblock %}
 {% block heading %}My lending{% endblock %}
 {% block lead %}The coins you lent, and the loans you can pay back.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if not node_problem %}
 <h2>Coins you lent</h2>
 {% if deposits %}
@@ -11,7 +11,7 @@
     {% for state in deposits %}
     <section class="panel">
         <h3>{{ state.market.coin|asset_label }}</h3>
-        {% include "practice/_place.html" with item=state.market.elsewhere %}
+        {% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}
         <dl>
             <div><dt>Worth now, with interest</dt><dd>{{ state.user_value|amount }}</dd></div>
             <div><dt>Receipt coins</dt><dd>{{ state.user_receipts|amount }}</dd></div>
@@ -42,7 +42,7 @@
     {% for state in loans %}
     <section class="panel">
         <h3>{{ state.loan.principal|amount }} {{ state.loan.market.coin|asset_label }}</h3>
-        {% include "practice/_place.html" with item=state.loan.elsewhere %}
+        {% include "site/_elsewhere_place.html" with item=state.loan.elsewhere %}
         {% if state.is_unsafe %}
         <div class="warning-box"><h3>Unsafe</h3><p>Anyone can pay off this loan now and take locked coins as a reward. Pay some of it back to keep them.</p></div>
         {% endif %}

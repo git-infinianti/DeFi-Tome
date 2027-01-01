@@ -1,9 +1,9 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load site_tags %}
 {% block title %}Start lending a coin{% endblock %}
 {% block heading %}Start lending a coin{% endblock %}
 {% block lead %}Make a shared pot for one coin, with the rates and limits that everyone gets.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if is_ready and not node_problem %}
 <section class="panel">
     <form method="post">
@@ -11,7 +11,7 @@
         <input type="hidden" name="step" value="confirm">
         <div class="form-group">
             <label for="coin">Coin</label>
-            {% include "practice/_coin_menu.html" %}
+            {% include "frontier/house/_coin_menu.html" %}
             <small>Each coin has one pot, so coins that can already be lent are not in the list.</small>
         </div>
         <div class="form-row">

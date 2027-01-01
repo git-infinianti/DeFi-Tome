@@ -103,7 +103,7 @@ def _borrow(world, market, clock):
     world.post(buyer, 'borrow_funds', {**form, 'collateral_amount': '1999', 'step': 'preview'}, expect='at most 599.7 APPLES')
     world.post(buyer, 'borrow_funds', {**form, 'collateral_coin': 'APPLES', 'step': 'preview'}, expect='a different coin')
     # Two fifths lent out: 2% + half of 4%.
-    page = world.client(buyer).post('/defi/lending/borrow/', {**form, 'step': 'preview'}).content.decode()
+    page = world.client(buyer).post('/arcade/frontier/counting-house/lending/borrow/', {**form, 'step': 'preview'}).content.decode()
     check('name="max_rate" value="4.00"' in page, 'the rate is not on the page')
     world.post(buyer, 'borrow_funds', {**form, 'step': 'confirm', 'max_rate': '3.99'}, expect='more than you agreed to')
 
@@ -200,7 +200,7 @@ def _pay_off_unsafe(world, market, prices):
     # 100 tickets are now worth 700 EVR. 600 EVR of debt plus 10% buys 94 whole ones.
     prices['TICKETS'] = Decimal(7)
     check('0.88' in world.page(buyer, 'lending_home'), 'the unsafe loan is not listed')
-    page = world.client(buyer).post(f'/defi/lending/liquidate/{loan.pk}/', preview).content.decode()
+    page = world.client(buyer).post(f'/arcade/frontier/counting-house/lending/liquidate/{loan.pk}/', preview).content.decode()
     check('name="min_receive" value="94"' in page, 'the reward is not on the page')
     confirm = {'step': 'confirm', 'min_receive': '94'}
     world.post(buyer, 'liquidate_loan', {**confirm, 'min_receive': '95'}, args=args, expect='less than you agreed')
@@ -264,7 +264,7 @@ def _lend_evr(world, prices):
     world.confirm('borrow')
     loan = Loan.objects.get(market=market, status='active')
     prices[FIXED] = Decimal(1)
-    page = world.client(seller).post(f'/defi/lending/liquidate/{loan.pk}/', {'step': 'preview'}).content.decode()
+    page = world.client(seller).post(f'/arcade/frontier/counting-house/lending/liquidate/{loan.pk}/', {'step': 'preview'}).content.decode()
     check('Lost to the lenders' in page and '7.26363636' in page, 'the shortfall is not shown')
     evr, held = node.evr(seller.address), node.asset(seller.address, FIXED)
     world.post(seller, 'liquidate_loan', {'step': 'confirm', 'min_receive': '25.01'}, args=[loan.pk], expect='all that was locked up')

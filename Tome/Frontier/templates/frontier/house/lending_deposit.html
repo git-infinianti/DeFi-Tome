@@ -1,10 +1,10 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}Lend coins{% endblock %}
 {% block heading %}Lend coins and earn interest{% endblock %}
 {% block lead %}Your coins go into a shared pot, and you get receipt coins that grow in value as borrowers pay interest.{% endblock %}
-{% block practice %}
-{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+{% block house %}
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
 {% if markets %}
 <section class="panel">
     <h2>{% if quote %}Change the amount{% else %}How much do you want to lend?{% endif %}</h2>
@@ -36,7 +36,7 @@
             <tbody>
             {% for state, held in markets %}
                 <tr>
-                    <td>{{ state.market.coin|asset_label }}{% include "practice/_place.html" with item=state.market.elsewhere %}</td>
+                    <td>{{ state.market.coin|asset_label }}{% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}</td>
                     <td>{{ state.savings_rate|floatformat:2 }}%</td>
                     <td>{{ state.cash|amount }}</td>
                     <td>{{ state.use_percent|floatformat:1 }}%</td>

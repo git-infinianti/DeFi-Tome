@@ -72,7 +72,7 @@ def open_pool(request):
                 f'Your pool for {pool.coin_a} and {pool.coin_b} is being opened.',
             )
             return redirect(f'{reverse("liquidity")}?{urlencode({"pool": pool.pk})}')
-    return practice_page(request, 'practice/open_pool.html', lambda: {
+    return practice_page(request, 'frontier/house/open_pool.html', lambda: {
         'form': request.POST,
         'coins': coins_held(request.user),
         'default_fee': pools.DEFAULT_FEE, 'min_fee': pools.MIN_FEE, 'max_fee': pools.MAX_FEE,
@@ -134,7 +134,7 @@ def swap(request):
                 context['quote'] = attempt(request, _preview_swap, request, selected)
             context.update(_balances(request.user, selected))
         return context
-    return practice_page(request, 'practice/swap.html', load)
+    return practice_page(request, 'frontier/house/swap.html', load)
 
 
 # ---------- Putting coins in and taking them out ----------
@@ -246,7 +246,7 @@ def liquidity(request):
                 context['quote'] = attempt(request, _preview_liquidity, request, selected)
             context.update(_balances(request.user, selected))
         return context
-    return practice_page(request, 'practice/liquidity.html', load)
+    return practice_page(request, 'frontier/house/liquidity.html', load)
 
 
 # ---------- Fees ----------
@@ -288,4 +288,4 @@ def claim_fees(request):
         if request.method == 'POST':
             context['quote'] = attempt(request, _preview_claim, request, fees)
         return context
-    return practice_page(request, 'practice/claim_fees.html', load)
+    return practice_page(request, 'frontier/house/claim_fees.html', load)

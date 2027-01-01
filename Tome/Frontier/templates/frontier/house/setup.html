@@ -1,12 +1,12 @@
-{% extends "practice/base.html" %}
-{% block title %}Set up the practice area{% endblock %}
-{% block heading %}Set up the practice area{% endblock %}
+{% extends "frontier/house/base.html" %}
+{% block title %}Set up the Counting House{% endblock %}
+{% block heading %}Set up the Counting House{% endblock %}
 {% block lead %}Choose the name that pool shares, loan tickets and certificates are issued under.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if issuer %}
 <section class="panel">
     <h2>{{ issuer.root_name|asset_label }}</h2>
-    <p>Everything in the practice area is issued under <a href="{% url 'explorer_asset_detail' issuer.root_name %}">{{ issuer.root_name }}</a>.</p>
+    <p>Everything at the Counting House is issued under <a href="{% url 'explorer_asset_detail' issuer.root_name %}">{{ issuer.root_name }}</a>, and so are new coins of towns and games.</p>
     <p>The site's own wallet holds its owner token at <span class="hash-value">{{ issuer.treasury.address }}</span>.</p>
 </section>
 {% else %}

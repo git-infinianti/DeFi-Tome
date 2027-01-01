@@ -1,9 +1,9 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}Lending{% endblock %}
 {% block heading %}Lending{% endblock %}
 {% block lead %}Lend coins to earn interest, or borrow coins by locking up something worth more.{% endblock %}
-{% block practice %}
+{% block house %}
 <details class="explain">
     <summary>How does this work without a bank?</summary>
     <div>
@@ -13,7 +13,7 @@
         <p>Receipts and tickets are assets on the Evrmore network, and each one carries its terms. The rules on prices and rates are checked by this site before it signs a transaction.</p>
     </div>
 </details>
-{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
 <div class="practice-grid">
     <a href="{% url 'deposit_funds' %}" class="action-card"><h2>Lend</h2><p>Put coins in a pot and earn interest</p></a>
     <a href="{% url 'borrow_funds' %}" class="action-card"><h2>Borrow</h2><p>Lock up one coin and get another</p></a>
@@ -26,7 +26,7 @@
     {% for state, price in markets %}
     <section class="panel">
         <h3>{{ state.market.coin|asset_label }}</h3>
-        {% include "practice/_place.html" with item=state.market.elsewhere %}
+        {% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}
         {% if state.is_ready %}
         <dl>
             <div><dt>Savers earn about</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
@@ -61,7 +61,7 @@
         <form method="post" action="{% url 'liquidate_loan' state.loan.ref %}">
             {% csrf_token %}
             <input type="hidden" name="step" value="preview">
-            {% include "practice/_place.html" with item=state.loan.elsewhere %}
+            {% include "site/_elsewhere_place.html" with item=state.loan.elsewhere %}
             <dl>
                 <div><dt>To pay</dt><dd>{{ state.debt|amount }} {{ state.loan.market.coin|market_symbol }}</dd></div>
                 <div><dt>Locked up</dt><dd>{{ state.loan.collateral_amount|amount }} {{ state.loan.collateral_coin|market_symbol }}</dd></div>
