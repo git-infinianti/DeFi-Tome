@@ -21,6 +21,7 @@ urlpatterns = [
     path('<int:land_id>/game/', views.frame, name='frontier_frame'),
     path('<int:land_id>/guild/', badges.page, name='frontier_guild'),
     path('<int:land_id>/how/', views.how, name='frontier_how'),
+    path('<int:land_id>/economy/', views.economy, name='frontier_economy'),
     path('<int:land_id>/wharf/', views.wharf_page, name='frontier_wharf'),
     path('<int:land_id>/wharf/bring/', views.bring, name='frontier_bring'),
     path('<int:land_id>/wharf/take/', views.take, name='frontier_take'),
@@ -34,6 +35,7 @@ urlpatterns = [
     path('<int:land_id>/caravan/offer/', caravans.offer, name='frontier_caravan_offer'),
     path('<int:land_id>/api/state/', api.state, name='frontier_state'),
     path('<int:land_id>/api/act/', api.act, name='frontier_act'),
+    path('<int:land_id>/api/economy/', api.economy, name='frontier_economy_api'),
     path('statement/<int:shipment_id>/', views.statement, name='frontier_statement'),
     path('quib/<int:quib_id>.png', views.picture, name='frontier_picture'),
 ]

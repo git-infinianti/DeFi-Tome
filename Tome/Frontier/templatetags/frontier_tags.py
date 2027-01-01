@@ -46,6 +46,27 @@ def roughly(value):
     return amount(rounded if rounded or not value else value)
 
 
+@register.filter
+def figure(value):
+    """A number to read on the economy page: about 4 significant digits, whole above 1000. Nothing stays nothing."""
+    if value is None or value == '':
+        return '–'
+    number = Decimal(str(value))
+    if not number:
+        return '0'
+    places = min(8, max(0, 3 - number.adjusted())) if abs(number) < 1000 else 0
+    return amount(number.quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP))
+
+
+@register.filter
+def signed(value):
+    """A change in percent with its sign, such as +1.25% or -3%."""
+    if value is None:
+        return '–'
+    number = Decimal(str(value))
+    return f'{"+" if number > 0 else ""}{amount(number)}%'
+
+
 @register.inclusion_tag('frontier/_lobby.html')
 def frontier_lobby(towns, can_manage=False):
     """The open towns here and on other copies, for the arcade lobby."""

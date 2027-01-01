@@ -174,3 +174,14 @@ func check_specialty() -> void:
 	site.state.work = {"specialty": null}
 	await Town.fetch()
 	need("Rich in" not in texts(main.screen) and "Short of" not in texts(main.screen), "a town from before says nothing")
+
+
+func check_economy() -> void:
+	await _fresh()
+	need("Town economy" in texts(main.screen), "the town has a way to its economy page")
+	need(await press("Town economy", main.screen) and site.went == ["economy"], "it opens the economy page of the site")
+	for wanted: Vector2 in [Vector2(360, 500), Vector2(1400, 520)]:
+		main.size = wanted
+		await frames(3)
+		var button: Button = main.screen.economy_button
+		need(button.is_visible_in_tree() and Rect2(Vector2.ZERO, main.size).encloses(button.get_global_rect()), "it can be seen at %s" % wanted)

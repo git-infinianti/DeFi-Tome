@@ -12,6 +12,8 @@ var map: TownMap
 var step: NextStep
 ## What the wild here gives more and less of (specialty.py), under the map. Hidden where the town has neither.
 var rich_line: Label
+## Opens the economy page of the town on the site: prices over time, money, taxes, land and insurance in figures.
+var economy_button: Button
 var _band: StormBand
 var _band_of := ""
 var _intro: IntroSheet
@@ -29,8 +31,13 @@ func _init() -> void:
 	map.resized.connect(func() -> void:
 		_band_of = ""
 		_draw_band())
-	add_child(UiTheme.margin(rich_line, 12, 2))
-	rich_line.get_parent().visible = false
+	var under := UiTheme.row(8)
+	under.alignment = BoxContainer.ALIGNMENT_END
+	under.add_child(rich_line)
+	rich_line.visible = false
+	economy_button = UiTheme.button("Town economy", "Quiet", func() -> void: Town.site.go("economy"))
+	under.add_child(economy_button)
+	add_child(UiTheme.margin(under, 12, 2))
 	step = NextStep.new()
 	step.wanted.connect(do_it)
 	add_child(step)
@@ -45,7 +52,7 @@ func _exit_tree() -> void:
 func draw_state() -> void:
 	map.refresh()
 	rich_line.text = specialty_line()
-	rich_line.get_parent().visible = rich_line.text != ""
+	rich_line.visible = rich_line.text != ""
 	step.draw_state()
 	_draw_band()
 	if not Town.recall("intro_done", false) and not is_instance_valid(_intro):

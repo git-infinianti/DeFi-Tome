@@ -13,6 +13,7 @@
             <div class="page-actions">
                 <a class="btn btn-primary" href="{% url 'frontier' land.pk %}" aria-label="Go to town: {{ land.title }}">Go to town</a>
                 <a class="btn" href="{% url 'frontier_how' land.pk %}" aria-label="How {{ land.title }} works">How it works</a>
+                <a class="btn" href="{% url 'frontier_economy' land.pk %}" aria-label="Economy of {{ land.title }}">Economy</a>
                 {% if land.district.is_open %}<a class="btn" href="{% url 'lucky_district' land.district.house_id %}" aria-label="Night district of {{ land.title }}">Night district</a>{% endif %}
                 {% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}" aria-label="Manage {{ land.title }}">Manage</a>{% endif %}
             </div>

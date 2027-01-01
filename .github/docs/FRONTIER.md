@@ -446,6 +446,38 @@ It does everything again in an empty database that is deleted afterwards. Report
 their round is over. **Change the rules of a part only with an option or a new kind of deed.** Otherwise old records don't come out
 right any more, and the sites that guard a town stop signing.
 
+## Economy dashboard
+
+`/arcade/frontier/<town>/economy/` shows the economy of a town in figures, for anybody and without signing in, each with a line that
+says in plain words what it means (`economy.py`, `views.economy`). The same figures are JSON at `/arcade/frontier/<town>/api/economy/`
+for other copies of DeFi Tome and for tools (see [API.md](API.md)). The town page, the lobby, "How this town works" and the game
+(**Town economy** under the map, `Town.site.go("economy")`) link to it.
+
+- **Prices** of the three goods: now, the last day in half hours (the stall's chart), and the price at the end of every day as far back
+  as the town goes, with trades and coins traded per day; changes over a day, 7 and 30 days; and what the town is rich in or short of.
+- **Money**: all coins of the town, the chest (the central bank) and the coins with players, both over time; the treasury and each fund
+  of the budget; the insurance pool; savings, loans and interest in the granary; where every coin is. Always added up, never one player.
+- **Taxes and the budget**, only in towns with taxes: rates now and in each round, taxes paid and what came into the treasury per round,
+  how each round was shared out as the votes decided, voters, and the levels of the public works.
+- **Land**, only in towns with land: plots owned of all, the middle (median), lowest and highest value that owners said, land tax a day and
+  paid in the last 7 days, and plots taken back.
+- **Storm insurance**, only in towns with insurance: the rate, the storm loss rate that prices it, claims paid of premiums, premiums and
+  claims, and policies in force.
+- **Activity**: players who did something themselves in the last day and week (deeds of the record that name them; what time did for
+  them, such as land tax, does not count), trades, quibs by job, goods in the wild, with players and in the
+  stalls, what quibs brought home and storms took.
+
+**It only reads.** It takes no turn and writes nothing, so looking is never a deed and the record stays the same. Every figure is added up
+from what the record wrote: balances from the accounts, history from the lines of the events, day by day in town time (a day of the town's
+clock), and the rounds, plots and policies from their tables. `proof` in the JSON names the entry of the record that the figures stand on,
+the fingerprint of the newest public entry, the fingerprint of the rules and the newest statements on IPFS, so another copy that replays
+the record gets the same figures, and the statements fix that record on Evrmore. Entries that tell what scouts reported in a round that is
+not over are only counted, not shown (`held_back`), as on the page of the record.
+
+Figures are kept for 5 minutes, and never after the next entry of the record. Days that are over never change, so what they add up to is
+kept for a day and only today is added up again. The JSON is limited like the open API: `API_PUBLIC_REQUESTS_PER_MINUTE` a minute for
+each visitor.
+
 ## Several sites guard a town
 
 A town of one site is as safe as that site. An admin can share control with 2 to 8 other copies (`guards.py`):
@@ -497,6 +529,9 @@ Open towns are listed in the arcades of other copies, and people there can play 
 the site of the town holds what they bring, and can only send it home. A **caravan** (`/arcade/frontier/<town>/caravan/`, `caravans.py`) takes coins
 or goods out of town and offers them in the market that all copies share. A town never takes the goods of another town: it has no price for them,
 and anybody can make an asset.
+
+The figures of a town are at the same path on the copy that runs it, `<its address>/arcade/frontier/<number>/api/economy/`, so any copy
+or tool that knows a town from its note can read its economy and check it against its record.
 
 ## Unfinished transactions
 

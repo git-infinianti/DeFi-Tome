@@ -1,0 +1,188 @@
+{% extends "site/base.html" %}
+{% load static site_tags frontier_tags %}
+{% block title %}Economy of {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+{% with coin=e.town.wares.coin.name proof=e.proof %}
+<div class="container town econ">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'frontier_how' land.pk %}">← How {{ land.title }} works</a>
+        <h1>Economy of {{ land.title }}</h1>
+        <p class="lead">What things cost here, where the money is, what taxes brought in and how busy the town is. Every number comes from the town's <a href="{% url 'frontier_record' land.pk %}">public record</a>, and nobody needs to sign in to see it. No number here belongs to one player.</p>
+    </div></div>
+    <p class="town-note">Numbers as of entry {{ proof.deed|amount }} of the record. Days are days of the town's own clock, which stops while the site is down or the town is paused. {{ coin }} is the coin of the town: all prices are in it.{% if land.status == 'paused' %} This town is paused, so nothing changes until it opens again.{% endif %}</p>
+
+    <section class="town-card is-lamp" id="prices" aria-labelledby="prices-title">
+        <h2 id="prices-title">Prices of the goods</h2>
+        <p>What one of each good costs at its market stall, in {{ coin }}. Each stall holds coins and goods, and the price is the one divided by the other, so every trade moves it a little: buying makes a good dearer, selling makes it cheaper.</p>
+        {% if e.specialty %}<p class="econ-specialty"><strong>{% if e.specialty.rich %}Rich in {{ e.specialty.rich_name }}{% endif %}{% if e.specialty.rich and e.specialty.poor %}, short of {{ e.specialty.poor_name }}{% elif e.specialty.poor %}Short of {{ e.specialty.poor_name }}{% endif %}.</strong> {{ e.specialty.words }} So, other things being equal, the plentiful good tends to be cheaper here and the scarce one dearer than in other towns.</p>{% endif %}
+        {% for one in prices %}
+        <article class="econ-good">
+            <h3>{{ one.name }}</h3>
+            <dl class="town-places">
+                <div><dt>Price now<small>Coins for one {{ one.name }} if you bought a tiny amount right now. A large trade gets a worse price.</small></dt><dd>{{ one.now|figure }} {{ coin }}</dd></div>
+                <div><dt>Change in the last day<small>Against the price 24 hours ago.</small></dt><dd>{{ one.change_day|signed }}</dd></div>
+                <div><dt>Change in 7 days<small>Against the price at the end of the day a week ago.</small></dt><dd>{{ one.change_week|signed }}</dd></div>
+                <div><dt>Change in 30 days<small>Against the price at the end of the day 30 days ago.</small></dt><dd>{{ one.change_month|signed }}</dd></div>
+                <div><dt>Lowest and highest in 30 days<small>Of the prices at the end of each day.</small></dt><dd>{{ one.low_month|figure }} to {{ one.high_month|figure }}</dd></div>
+            </dl>
+            <div class="econ-charts">
+                {% if one.chart %}{% include "frontier/_chart.html" with chart=one.chart %}{% endif %}
+                {% if one.hours %}{% include "frontier/_chart.html" with chart=one.hours %}{% endif %}
+            </div>
+            {% if not one.chart and not one.hours %}<p class="town-note">Not enough prices yet for a chart.</p>{% endif %}
+            <details class="town-more"><summary>Every day as a table</summary>
+                <div class="town-table"><table>
+                    <thead><tr><th scope="col">Day</th><th scope="col">Price at the end of the day</th><th scope="col">Trades</th><th scope="col">{{ coin }} traded</th></tr></thead>
+                    <tbody>{% for day in one.table %}<tr><td>Day {{ day.number }}</td><td>{{ day.price|figure }}</td><td>{{ day.trades|amount }}</td><td>{{ day.volume|figure }}</td></tr>{% endfor %}</tbody>
+                </table></div>
+            </details>
+        </article>
+        {% empty %}
+        <p>This town has no market stalls yet.</p>
+        {% endfor %}
+    </section>
+
+    <section class="town-card is-sea" id="money" aria-labelledby="money-title">
+        <h2 id="money-title">Money</h2>
+        <p>The town works like a country. <strong>The chest is its central bank</strong>: it holds the town's own coins, pays wages and buys goods by rules fixed when the town opened, and nobody votes on it.{% if e.taxes %} <strong>The treasury is its government</strong>: it only has what taxes bring in, and the players who pay them vote on how it is spent. The two are kept apart, and the treasury can never take coins from the chest.{% endif %}</p>
+        <dl class="town-places">
+            <div><dt>All {{ coin }} in the town<small>Every coin that lies at the town's address on the Evrmore network, whoever it belongs to. No coins are made for rewards.</small></dt><dd>{{ e.money.supply|figure }}</dd></div>
+            {% if e.money.destroyed != '0' %}<div><dt>Destroyed<small>Taken out of circulation from the town's fees, like a central bank retires money. They stay at the address where nothing can move them.</small></dt><dd>{{ e.money.destroyed|figure }}</dd></div>{% endif %}
+            <div><dt>In the chest (central bank)<small>{{ e.money.chest_percent|amount }}% of all coins. Wages and prizes are always a small part of it, so they shrink when it empties. Fees fill it up again.</small></dt><dd>{{ e.money.chest|figure }}</dd></div>
+            <div><dt>With players<small>{{ e.money.players_percent|amount }}% of all coins. In players' purses, together. They can move them to their wallets at any time.</small></dt><dd>{{ e.money.players|figure }}</dd></div>
+            {% if e.money.treasury is not None %}<div><dt>In the treasury<small>Taxes of the round that is on now. When it ends, they go to the lines of the budget below.</small></dt><dd>{{ e.money.treasury|figure }}</dd></div>
+            {% for name, coins in fund_rows %}<div><dt>Fund: {{ name }}<small>Left to spend on this line of the budget.</small></dt><dd>{{ coins|figure }}</dd></div>{% endfor %}{% endif %}
+            {% if e.money.insurance is not None %}<div><dt>In the insurance pool<small>Premiums that players paid. Only they fill it, and it pays claims after storms.</small></dt><dd>{{ e.money.insurance|figure }}</dd></div>{% endif %}
+        </dl>
+        <div class="econ-charts">
+            {% if chest_chart %}{% include "frontier/_chart.html" with chart=chest_chart %}{% endif %}
+            {% if players_chart %}{% include "frontier/_chart.html" with chart=players_chart %}{% endif %}
+        </div>
+        <h3>Savings and loans</h3>
+        <p>Players save coins in the granary, and the lodge lends them to other players, who put down goods or a quib as security.</p>
+        <dl class="town-places">
+            <div><dt>Saved in the granary<small>All savings together, with the interest that they earned. Some lie there, the rest is lent out.</small></dt><dd>{{ e.money.granary.saved|figure }}</dd></div>
+            <div><dt>Lent out<small>{{ e.money.granary.lent_percent }}% of the savings are with borrowers now. The more is lent, the higher the interest.</small></dt><dd>{{ e.money.granary.lent|figure }}</dd></div>
+            <div><dt>Interest for borrowers<small>A year, at the moment. It changes with every loan.</small></dt><dd>{{ e.money.granary.borrow_rate }}%</dd></div>
+            <div><dt>Interest for savers<small>A year, at the moment, after the town's part.</small></dt><dd>{{ e.money.granary.saver_rate }}%</dd></div>
+            <div><dt>Loans running<small>Loans that are not paid back yet.</small></dt><dd>{{ e.money.granary.loans|amount }}</dd></div>
+            <div><dt>Lost on loans<small>Debts that nothing covered any more. All savers carried them.</small></dt><dd>{{ e.money.granary.lost|figure }}</dd></div>
+            <div><dt>In fixed savings<small>Saved for a fixed time, with all the interest that the chest promised for it.</small></dt><dd>{{ e.money.granary.fixed|figure }}</dd></div>
+        </dl>
+        <details class="town-more"><summary>Where every coin is</summary>
+            <dl class="town-places">{% for one in e.money.places %}<div><dt>{{ one.name }}{% if one.about %}<small>{{ one.about }}</small>{% endif %}</dt><dd>{{ one.coins|figure }}</dd></div>{% endfor %}</dl>
+        </details>
+    </section>
+
+    {% if e.taxes %}
+    <section class="town-card is-leaf" id="taxes" aria-labelledby="taxes-title">
+        <h2 id="taxes-title">Taxes and the budget</h2>
+        <p>Taxes go to the treasury. In each round of the budget, which lasts {{ e.taxes.round_days }} day{{ e.taxes.round_days|pluralize }}, players vote on the tax rates and on what the treasury pays for: public stores, repairs, guards, roads, a sea wall, storm relief, or back to the chest. A vote weighs what its player paid in taxes, and the middle of the votes counts, so a few extreme votes change nothing.</p>
+        <dl class="town-places">
+            {% if e.taxes.round %}<div><dt>Sales tax now<small>On every trade at a stall, in coins, on top of the fee. Voters can choose up to {{ e.taxes.sales_most }}%.</small></dt><dd>{{ e.taxes.sales_tax }}%</dd></div>
+            <div><dt>Income tax now<small>On wages, rent, interest of fixed savings and other pay. Not on selling goods. Voters can choose up to {{ e.taxes.income_most }}%.</small></dt><dd>{{ e.taxes.income_tax }}%</dd></div>
+            <div><dt>This round<small>Round {{ e.taxes.round.number }} ends in {{ round_left }}. {{ e.taxes.round.votes }} player{{ e.taxes.round.votes|pluralize }} voted so far; a vote counts with at least {{ e.taxes.least_voters }} voters who paid tax.</small></dt><dd>{{ e.taxes.round.taxes|figure }} paid</dd></div>{% endif %}
+            {% for what, name, one in works_rows %}<div><dt>{{ name }}: level {{ one.level }} of {{ one.most }}<small>A public work, paid by its fund and kept every round.{% if what == 'roads' %} Each level brings more of every haul, for everybody.{% elif what == 'seawall' %} Each level takes a part off storm damage, for everybody.{% endif %}</small></dt><dd>{% if what == 'roads' %}+{{ one.percent }}% hauls{% elif what == 'seawall' %}−{{ one.percent }}% storm damage{% else %}{{ one.percent }}%{% endif %}</dd></div>{% endfor %}
+        </dl>
+        <div class="econ-charts">
+            {% if taxes_chart %}{% include "frontier/_chart.html" with chart=taxes_chart %}{% endif %}
+            {% if treasury_chart %}{% include "frontier/_chart.html" with chart=treasury_chart %}{% endif %}
+        </div>
+        <h3>Each round</h3>
+        <p>Tax rates that counted during each round, what came in, how many voted, and where the treasury went when it ended.</p>
+        <div class="town-table"><table>
+            <thead><tr><th scope="col">Round</th><th scope="col">Sales tax</th><th scope="col">Income tax</th><th scope="col">Taxes paid</th><th scope="col">Into the treasury</th><th scope="col">Voters</th></tr></thead>
+            <tbody>{% for one in rounds %}<tr><td>{{ one.number }}{% if not one.is_over %} (now){% endif %}</td><td>{{ one.sales_tax }}%</td><td>{{ one.income_tax }}%</td><td>{{ one.taxes|figure }}</td><td>{{ one.treasury_in|figure }}</td><td>{{ one.voters|amount }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% for one in rounds %}{% if one.is_over %}
+        <details class="town-more"><summary>How round {{ one.number }} was shared out</summary>
+            <div class="town-table"><table>
+                <thead><tr><th scope="col">Line</th><th scope="col">Share</th><th scope="col">{{ coin }}</th></tr></thead>
+                <tbody>{% for name, share, spent in one.split_rows %}<tr><td>{{ name }}</td><td>{{ share }}%</td><td>{{ spent|figure }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            {% if one.works %}<p class="town-note">After it: roads at level {{ one.works.roads|default:0 }}, sea wall at level {{ one.works.seawall|default:0 }}.</p>{% endif %}
+        </details>
+        {% endif %}{% endfor %}
+        <p class="town-note">Share: the part of the treasury that each line got when the round ended, as the votes decided. What a line does not spend stays with it.</p>
+    </section>
+    {% endif %}
+
+    {% if e.land %}
+    <section class="town-card" id="land" aria-labelledby="land-title">
+        <h2 id="land-title">Land</h2>
+        <p>Owners say what their plot is worth and pay land tax on that, {{ e.land.land_tax }}% a week. Anybody can buy a plot for what its owner says, so saying little is cheap but risky. The taxes go to the {% if e.land.to == 'treasury' %}treasury{% else %}chest{% endif %}.</p>
+        <dl class="town-places">
+            <div><dt>Plots owned<small>Of all plots in the meadow, the wood and the caves. The town sells the others for {{ e.land.first_price|figure }} {{ coin }}.</small></dt><dd>{{ e.land.owned }} of {{ e.land.plots }}</dd></div>
+            <div><dt>Owners<small>Players who own at least one plot.</small></dt><dd>{{ e.land.owners }}</dd></div>
+            <div><dt>Middle value<small>Half the owned plots are said to be worth more, half less (the median).</small></dt><dd>{{ e.land.median|figure }}</dd></div>
+            <div><dt>Lowest and highest value<small>What owners say their plots are worth.</small></dt><dd>{{ e.land.low|figure }} to {{ e.land.high|figure }}</dd></div>
+            <div><dt>Land tax a day<small>What all owners together pay each day at the values they said.</small></dt><dd>{{ e.land.tax_a_day|figure }}</dd></div>
+            <div><dt>Land tax in the last 7 days<small>What was actually paid.</small></dt><dd>{{ e.land.tax_week|figure }}</dd></div>
+            <div><dt>Plots taken back<small>Because their owners owed land tax too long. The town then sells them at a falling price. {{ e.land.taken_month }} in the last 30 days.</small></dt><dd>{{ e.land.taken }}</dd></div>
+            <div><dt>On sale by the town<small>Plots that it took back and sells now.</small></dt><dd>{{ e.land.on_sale }}</dd></div>
+        </dl>
+        <div class="town-table"><table>
+            <thead><tr><th scope="col">Region</th><th scope="col">Good</th><th scope="col">Plots owned</th></tr></thead>
+            <tbody>{% for one in regions %}<tr><td>{{ one.name|capfirst }}</td><td>{{ one.good_name }}</td><td>{{ one.owned }} of {{ one.plots }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+    </section>
+    {% endif %}
+
+    {% if e.insurance %}
+    <section class="town-card is-sea" id="insurance" aria-labelledby="insurance-title">
+        <h2 id="insurance-title">Storm insurance</h2>
+        <p>Players can insure their trips against storms. Premiums go into a pool, and the pool pays {{ e.insurance.cover }}% of what a storm takes from an insured trip. The chest never pays into it. The price follows how much storms took of all trips in the last {{ e.insurance.look_back }} days.</p>
+        <dl class="town-places">
+            <div><dt>Price of cover now<small>Of the value insured. {% if e.insurance.loaded %}It includes a margin that builds the pool's reserve.{% else %}The pool has a large reserve, so the margin is off for now.{% endif %}</small></dt><dd>{{ e.insurance.rate }}%</dd></div>
+            <div><dt>Storm loss rate<small>What storms took of all trips that came back in the last {{ e.insurance.look_back }} days, of what they were worth. This sets the price.</small></dt><dd>{{ e.insurance.loss_ratio|figure }}%</dd></div>
+            <div><dt>Claims paid of premiums<small>Of all premiums ever paid, how much went back as claims (the loss ratio of an insurer). Below 100% the pool grows.</small></dt><dd>{% if e.insurance.paid_of_premiums %}{{ e.insurance.paid_of_premiums|amount }}%{% else %}–{% endif %}</dd></div>
+            <div><dt>Premiums paid<small>All together. In the last {{ e.insurance.look_back }} days: {{ e.insurance.recent.premiums|figure }}.</small></dt><dd>{{ e.insurance.premiums|figure }}</dd></div>
+            <div><dt>Claims paid<small>All together. {{ e.insurance.claims|figure }} was asked; when the pool is short everybody gets the same part. In the last {{ e.insurance.look_back }} days: {{ e.insurance.recent.paid|figure }}.</small></dt><dd>{{ e.insurance.paid|figure }}</dd></div>
+            <div><dt>Policies in force<small>Of {{ e.insurance.policies }} ever bought. Cover left in them: {{ e.insurance.cover_in_force|figure }}.</small></dt><dd>{{ e.insurance.in_force }}</dd></div>
+        </dl>
+        {% if insurance_chart %}<div class="econ-charts">{% include "frontier/_chart.html" with chart=insurance_chart %}</div>{% endif %}
+    </section>
+    {% endif %}
+
+    <section class="town-card" id="activity" aria-labelledby="activity-title">
+        <h2 id="activity-title">Activity</h2>
+        <dl class="town-places">
+            <div><dt>Players<small>Everybody who ever came to this town.</small></dt><dd>{{ e.activity.players|amount }}</dd></div>
+            <div><dt>Active in the last day<small>Players who did something themselves, such as a trade or sending a quib out.</small></dt><dd>{{ e.activity.active_day|amount }}</dd></div>
+            <div><dt>Active in the last 7 days</dt><dd>{{ e.activity.active_week|amount }}</dd></div>
+            <div><dt>Trades<small>At the stalls in the last day, and in the last 7 days.</small></dt><dd>{{ e.activity.trades_day|amount }} / {{ e.activity.trades_week|amount }}</dd></div>
+            <div><dt>Storms<small>In the last 7 days, and in the last 30. A storm takes a part of what quibs outside carry.</small></dt><dd>{{ e.activity.storms_week }} / {{ e.activity.storms_month }}</dd></div>
+        </dl>
+        <h3>Quibs</h3>
+        <dl class="town-places">
+            <div><dt>Grown quibs in town<small>What they are doing now.{% if e.activity.helpers %} Besides them, {{ e.activity.helpers }} town helper{{ e.activity.helpers|pluralize }}.{% endif %}{% if e.activity.young %} And {{ e.activity.young }} quibling{{ e.activity.young|pluralize }} growing up in the daycare.{% endif %}</small></dt><dd>{{ e.activity.quibs|amount }}</dd></div>
+            {% for one in e.activity.jobs %}<div><dt>{{ one.name }}</dt><dd>{{ one.quibs|amount }}</dd></div>{% endfor %}
+        </dl>
+        <h3>Goods</h3>
+        <p>Goods in the wild are there for quibs to find. What players use up goes back there, and so do the goods that the town buys.</p>
+        <div class="town-table"><table>
+            <thead><tr><th scope="col">Good</th><th scope="col">In the wild</th><th scope="col">With players</th><th scope="col">In the stalls</th><th scope="col">Elsewhere</th><th scope="col">Brought home in 7 days</th><th scope="col">Lost to storms in 7 days</th></tr></thead>
+            <tbody>{% for one in goods_rows %}<tr><td>{{ one.name }}</td><td>{{ one.wild|figure }}</td><td>{{ one.players|figure }}</td><td>{{ one.stalls|figure }}</td><td>{{ one.elsewhere|figure }}</td><td>{{ one.brought|figure }}</td><td>{{ one.lost|figure }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        <p class="town-note">Elsewhere: on the way home, given as security for loans, with artisans, on ships and the like.</p>
+    </section>
+
+    <section class="town-card is-lamp" id="proof" aria-labelledby="proof-title">
+        <h2 id="proof-title">Check these numbers</h2>
+        <div class="town-prose">
+            <p>Nothing here is worked out on the side. Every trade, tax, vote and payment is an entry in the <a href="{% url 'frontier_record' land.pk %}">public record</a> of the town, and the numbers are added up from what those entries did. Another copy of DeFi Tome that does the record again gets the same numbers.</p>
+            <p>Whenever a player moves something to their wallet, the payment carries the fingerprint of a statement on IPFS with all that they got and gave, and the fingerprint of the record. So the record is fixed on the Evrmore network, and looking at this page adds nothing to it.</p>
+            {% if proof.held_back %}<p>The record shows entries up to {{ proof.public_deed|amount }}. {{ proof.held_back|amount }} newer entr{{ proof.held_back|pluralize:"y is,ies are" }} shown later, because {{ proof.held_back|pluralize:"it tells,they tell" }} what scouts reported in a round that is not over.</p>{% endif %}
+        </div>
+        <dl class="town-risks">
+            {% if proof.digest %}<div><dt>Fingerprint of entry {{ proof.public_deed|amount }}</dt><dd class="town-hash"><code>{{ proof.digest }}</code></dd></div>{% endif %}
+            <div><dt>Fingerprint of the rules</dt><dd class="town-hash"><code>{{ proof.rules_hash|default:"–" }}</code></dd></div>
+            <div><dt>The numbers as data</dt><dd class="town-hash"><a href="{% url 'frontier_economy_api' land.pk %}">{{ proof.api }}</a> (JSON, for other copies and tools)</dd></div>
+            {% if proof.statements %}<div><dt>Newest statements</dt><dd><ul class="econ-statements">{% for one in proof.statements %}<li><a href="{{ one.url }}">Statement {{ one.number }}</a> <code class="town-hash">{{ one.cid|truncatechars:20 }}</code></li>{% endfor %}</ul></dd></div>{% endif %}
+        </dl>
+        <div class="town-actions"><a class="btn" href="{% url 'frontier_record' land.pk %}">See the record</a><a class="btn" href="{% url 'frontier_record_file' land.pk %}">Download the record</a><a class="btn btn-primary" href="{% url 'frontier' land.pk %}">Go to town</a></div>
+    </section>
+</div>
+{% endwith %}
+{% endblock %}
