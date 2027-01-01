@@ -74,6 +74,24 @@ class StartTests(TownCase):
         self.pay_rent(ann)
         self.assertEqual(len(self.helpers(ann)), 1)
 
+    def test_the_rent_goes_to_those_who_gather(self):
+        ann, ben, cat = self.player(), self.player(), self.player()
+        self.quib(ann)
+        big, small = self.quib(ben, power=30_000), self.quib(cat, power=10_000)
+        self.do(ben, 'gather', resident=big.pk, good='berry', hours=4)
+        self.do(cat, 'gather', resident=small.pk, good='timber', hours=1)
+        self.pay_rent(ann)
+        self.assertEqual((self.has(ben, EVR), self.has(cat, EVR), self.has('chest', EVR)), (RENT * 3 // 4, RENT // 4, 0))
+        # With nobody out, the guards share it.
+        self.wait(5 * HOUR)
+        self.do(ben, 'collect', resident=big.pk)
+        self.do(cat, 'collect', resident=small.pk)
+        self.do(cat, 'guard', resident=small.pk)
+        self.pay_rent(ann)
+        self.assertEqual((self.has(ben, EVR), self.has(cat, EVR)), (RENT * 3 // 4, RENT // 4 + RENT))
+        note = self.land.events.filter(kind='helper_hired').last()
+        self.assertEqual(note.data['shared'], {str(cat.pk): RENT})
+
     def test_a_player_who_started_stays_started(self):
         ann = self.player(coin=100, timber=1000, crystal=1000)
         quib = self.quib(ann)

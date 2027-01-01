@@ -108,7 +108,7 @@
     {% if helper %}
     <section class="town-card is-leaf" id="helper" aria-labelledby="helper-title">
         <h2 id="helper-title">Town helper</h2>
-        <p>The town helper gathers at {{ helper.power }}% of an average quib. It only gathers, and never eats. Rent it for {{ helper.days }} day{{ helper.days|pluralize }} for {{ helper.price|amount }} {% evr %}. The {% evr %} goes from your wallet to the chest of the town.</p>
+        <p>The town helper gathers at {{ helper.power }}% of an average quib. It only gathers, and never eats. Rent it for {{ helper.days }} day{{ helper.days|pluralize }} for {{ helper.price|amount }} {% evr %}. The {% evr %} goes from your wallet to the town, and the players whose quibs are out gathering then share it, since the helper gathers from the same wild.</p>
         {% if helper.days_left is not None %}<p><strong>Your helper works for {{ helper.days_left }} more day{{ helper.days_left|pluralize }}.</strong> Paying again adds {{ helper.days }} day{{ helper.days|pluralize }}.</p>{% endif %}
         {% if helper.why_not %}<p class="town-note">{{ helper.why_not }}</p>
         {% else %}<form method="post" action="{% url 'frontier_hire' land.pk %}">{% csrf_token %}<button type="submit" class="btn-primary"{% if not is_open %} disabled{% endif %}>{% if helper.days_left is not None %}Pay {{ helper.days }} more day{{ helper.days|pluralize }}{% else %}Rent the helper{% endif %} for {{ helper.price|amount }} {% evr %}</button></form>{% endif %}

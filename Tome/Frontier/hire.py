@@ -6,11 +6,16 @@ on they have started, also when that quib leaves again, so nothing of theirs is 
 
 There is no free helper there. A player who has started can rent the town helper instead, for helper_rent_days at a time. The rent is a
 real payment of EVR from their wallet to the pot of the town, like any shipment, and counts once it is in a block (wharf.hire_helper).
-It goes to the chest of the town. Paying again while a helper works adds the days to it. When its time is up, it finishes the trip that
+Paying again while a helper works adds the days to it. When its time is up, it finishes the trip that
 it is on (no trip can be longer than the rent) and leaves. The helper gathers like helper_power says, only gathers, and never eats.
 
 Towns that opened before this keep their rules: start_grown is off for them and the helper is not for rent, so whoever got a free
 helper there keeps it.
+
+Who gets the rent: the players who pay for the helper's haul. It gathers from the same wild as everybody, and counts in the same crowd
+(work.py), so each quib that is out gathering or salvaging when the rent comes in brings home a little less. Those players share the
+rent by the power of their quibs, at once, into their purse, from where they can take it to their wallet like any EVR. Where nobody
+is out, the quibs on guard share it, since they keep storms off the hauls. Only where neither is there does it go to the chest.
 """
 from decimal import Decimal
 
@@ -24,8 +29,8 @@ OPTIONS = (
     Option('start_grown', GROUP, 'Players start with a quib that they raised to maturity', YES_NO, True, missing=False,
            help='Nobody gets a free helper. A player can do nothing in town until a grown quib of their own has arrived.'),
     Option('helper_rent_evr', GROUP, 'Rent of the town helper', EVR_AMOUNT, Decimal('0.5'), Decimal(0), Decimal(1_000_000), missing=Decimal(0),
-           help='Only where players start with a grown quib. Paid from the wallet of the player to the pot, for the days below. It goes to the chest. '
-                '0, or a helper that gathers nothing, means that it is not for rent.'),
+           help='Only where players start with a grown quib. Paid from the wallet of the player to the pot, for the days below. The players whose quibs '
+                'are out gathering then share it, or those on guard. 0, or a helper that gathers nothing, means that it is not for rent.'),
     Option('helper_rent_days', GROUP, 'Days that one rent of the helper lasts', WHOLE, 7, 1, 30, missing=7),
 )
 
@@ -78,13 +83,35 @@ def why_not_rent(land, settler):
     return ''
 
 
+def _share_out(turn, sats):
+    """Give the rent to the players whose quibs gather now, or guard, by power. Returns {settler id: sats}."""
+    from . import work
+    here = Resident.objects.filter(land=turn.land, status=Resident.HERE, quib__isnull=False).order_by('id')
+    for found in (here.filter(job__in=work.OUTSIDE, job_ends__gt=turn.now), here.filter(job=Resident.GUARD)):
+        found = list(found)
+        total = sum(one.power for one in found)
+        if total:
+            break
+    else:
+        turn.arrive(CHEST, EVR, sats)
+        return {}
+    got = {}
+    for one in found:
+        got[one.settler_id] = got.get(one.settler_id, 0) + sats * one.power // total
+    # What rounding leaves goes to the first of them.
+    got[found[0].settler_id] += sats - sum(got.values())
+    for settler_id, part in sorted(got.items()):
+        turn.arrive(f'settler:{settler_id}', EVR, part)
+    return got
+
+
 def hired(turn, data):
-    """The rent is in a block. wharf.py counts it once. It comes to the chest whatever happens, so that the pot always adds up."""
+    """The rent is in a block. wharf.py counts it once, and it is shared out whatever happens, so that the pot always adds up."""
     sats = data['sats']
-    turn.arrive(CHEST, EVR, sats)
+    shared = _share_out(turn, sats)
     if sats != price(turn.rules):
         # Can't happen: the price is fixed when the town opens. The EVR is in the town, so it is at least counted.
-        turn.note('helper_rent_odd', shipment=data['shipment'])
+        turn.note('helper_rent_odd', shipment=data['shipment'], shared={str(key): value for key, value in shared.items()})
         return None
     adds = turn.rules['helper_rent_days'] * DAY
     helper = rented_helper(turn.settler)
@@ -95,7 +122,7 @@ def hired(turn, data):
     else:
         helper.until = max(helper.until, turn.now) + adds
         helper.save(update_fields=['until'])
-    turn.note('helper_hired', resident=helper.pk, until=helper.until, shipment=data['shipment'])
+    turn.note('helper_hired', resident=helper.pk, until=helper.until, shipment=data['shipment'], shared={str(key): value for key, value in shared.items()})
     return helper
 
 
