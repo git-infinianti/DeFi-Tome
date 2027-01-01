@@ -74,11 +74,15 @@ def give_job(turn, resident, job, ends=None, **data):
     from . import rentals, upkeep
     upkeep.before_job(turn, resident, job)
     rentals.before_job(turn, resident, job, ends)
+    upkeep.comes_back(resident, turn.now)
     resident.job, resident.job_began, resident.job_ends, resident.job_data = job, turn.now, ends, data
     resident.save(update_fields=['job', 'job_began', 'job_ends', 'job_data'])
 
 
-def end_job(resident):
+def end_job(resident, now):
+    """now: the time of the turn."""
+    from . import upkeep
+    upkeep.comes_back(resident, now)
     resident.job, resident.job_ends, resident.job_data = Resident.IDLE, None, {}
     resident.save(update_fields=['job', 'job_ends', 'job_data'])
 

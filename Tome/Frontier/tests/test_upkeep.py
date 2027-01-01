@@ -3,7 +3,7 @@ from fractions import Fraction
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from Frontier import build, options, residents, upkeep, watch, work
+from Frontier import build, deeds, options, residents, testing, upkeep, watch, wharf, work
 from Frontier.clock import DAY, HOUR
 from Frontier.models import Event, Pantry, Resident, Wear
 from Frontier.testing import SATS, TownCase
@@ -106,8 +106,28 @@ class FoodTests(UpkeepCase):
         self.do(ann, 'stand_down', resident=hungry.pk)
         hungry.refresh_from_db()
         self.assertEqual(hungry.job, Resident.STANDING_DOWN)
+        self.wait(DAY)  # it had a day of food when it went there, and that waited
+        self.assertEqual(self.see(ann)['upkeep']['food']['hungry'], 0)
+        self.assertEqual(self.see(ann)['upkeep']['quibs'][fed.pk]['left'], 7 * DAY)
         self.wait(DAY)
         self.assertEqual(self.see(ann)['upkeep']['food']['hungry'], 1)
+
+    def test_only_the_first_time_in_town_is_on_the_house(self):
+        ann = self.player(berry=10_000)
+        quib = self.quib(ann)
+        self.do(ann, 'gather', resident=quib.pk, good='berry', hours=1)
+        self.wait(2 * DAY)
+        self.do(ann, 'collect', resident=quib.pk)
+        data = {'resident': quib.pk, 'was': 'here', 'is': 'leaving'}
+        with take_turn(self.land, ann, deed=('quib_moves', data)) as turn:
+            wharf._quib_moves(turn, data)
+        data = {**data, 'was': 'leaving', 'is': 'gone'}
+        with take_turn(self.land, ann, deed=('quib_moves', data)) as turn:
+            wharf._quib_moves(turn, data)
+        data = {'quib': deeds.quib_facts(quib.quib), 'power': quib.power, 'talent': quib.talent}
+        with take_turn(self.land, ann, deed=('test_quib', data)) as turn:
+            again = testing._quib(turn, data)
+        self.assertTrue(self.see(ann)['upkeep']['quibs'][again.pk]['is_hungry'])
 
     def test_paying_only_for_what_is_missing(self):
         ann = self.player(berry=10_000)

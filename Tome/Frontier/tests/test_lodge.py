@@ -581,7 +581,7 @@ class LodgeTests(TownCase):
 
     def end_early(self, turn, resident):
         turn.move(f'trip:{resident.pk}', resident.settler.owner, BERRY, turn.balance(f'trip:{resident.pk}', BERRY))
-        residents.end_job(resident)
+        residents.end_job(resident, turn.now)
         turn.note('called_home', settler=resident.settler)
 
     # ---------- The whole ----------

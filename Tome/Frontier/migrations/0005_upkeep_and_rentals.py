@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("Frontier", "0003_board"),
+        ("Frontier", "0004_guild_badge"),
     ]
 
     operations = [

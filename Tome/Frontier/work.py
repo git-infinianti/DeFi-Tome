@@ -355,7 +355,7 @@ def _take_in(turn, resident):
     rent = rentals.split(turn, resident, good, gets)  # what the owner of a rented quib got of it
     turn.move(trip, f'settler:{resident.settler_id}', good, gets - rent)
     turn.move(trip, 'wild', good, has - gets)
-    residents.end_job(resident)
+    residents.end_job(resident, turn.now)
     return good, gets - rent
 
 

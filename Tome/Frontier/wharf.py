@@ -536,8 +536,11 @@ def quibs_of(settler):
     """[(Resident, why it can't leave now or '')]: all that live with a player, and those that work for somebody else."""
     here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).select_related('quib')
     lent = settler.lent.filter(status=Lease.RUNNING).select_related('resident__quib').order_by('ends', 'id')
-    return [(one, why_not_out(one)) for one in here] + [
-        (one.resident, 'You rented this quib out. It comes back to you when its time is up, and can leave after that.') for one in lent]
+    why = '' if settler.land.status == Land.STATUS_PAUSED else LENT
+    return [(one, why_not_out(one)) for one in here] + [(one.resident, why) for one in lent]
+
+
+LENT = 'You rented this quib out. It comes back to you when its time is up, and can leave after that.'
 
 
 def why_not_out(resident):
@@ -566,9 +569,15 @@ def leave_town(land, user, resident):
     require_ready(land)
     settler = _settler(land, user)
     number = int(resident) if isinstance(resident, int) or str(resident).isdecimal() and len(str(resident)) < 18 else 0
+    if land.status == Land.STATUS_PAUSED and (lease := settler.lent.filter(resident=number, status=Lease.RUNNING).first()):
+        # Time stands still, so it would never come back by itself.
+        _payer(user)
+        data = {'lease': lease.pk}
+        with take_turn(land, settler, deed=('rent_release', data)) as turn:
+            rentals.release(turn, data)
     found = settler.residents.filter(pk=number).select_related('quib__vault').first()
     if found is None or found.status == Resident.GONE:
-        raise PracticeError('That quib is not in your town.')
+        raise PracticeError(LENT if settler.lent.filter(resident=number, status=Lease.RUNNING).exists() else 'That quib is not in your town.')
     problem = why_not_out(found)
     if problem:
         raise PracticeError(problem)

@@ -7,9 +7,9 @@ import re
 
 from django.db.models import F, Q
 
-from . import residents, upkeep
+from . import deeds, residents, upkeep
 from .clock import DAY, HOUR, MINUTE
-from .models import COIN, Lease, Resident
+from .models import COIN, Land, Lease, Resident
 from .options import PERCENT, Option
 from .turn import TownError, plain, read_number, read_sats
 
@@ -35,8 +35,6 @@ def before_job(turn, resident, job, ends):
     lease = _running(resident)
     if ends is None or ends > lease.ends:
         raise TownError(f'This quib is rented for only {_time(lease.ends - turn.now)} more, and has to be back by then.')
-    lease.worked_at = turn.now
-    lease.save(update_fields=['worked_at'])
 
 
 def split(turn, resident, good, sats):
@@ -44,6 +42,9 @@ def split(turn, resident, good, sats):
     if resident.hold != Resident.RENTED:
         return 0
     lease = _running(resident)
+    if resident.job_ends is not None and turn.now >= resident.job_ends:
+        lease.worked_at = resident.job_ends  # a whole trip. One that is called home again at once is no work
+        lease.save(update_fields=['worked_at'])
     part = sats * lease.share // 100
     if part:
         turn.move(f'trip:{resident.pk}', lease.owner.owner, good, part)
@@ -198,10 +199,18 @@ def call_back(turn, data):
 
 
 def _can_call_back(turn, lease):
-    """A haul that nobody collects doesn't keep a quib: it did nothing since it came back."""
+    """A haul that nobody collects doesn't keep a quib: it did nothing since it came back. Nor do trips that were broken off."""
     resident = lease.resident
     since = resident.job_ends if resident.job in JOBS else lease.worked_at
     return not lease.price and turn.now - since >= IDLE_DAYS * DAY
+
+
+@deeds.deed('rent_release')
+def release(turn, data):
+    """Only while the town is paused, when no lease could end: its owner takes the quib out of town (wharf.leave_town)."""
+    if turn.land.status != Land.STATUS_PAUSED:
+        raise TownError('This quib comes back when its time is up.')
+    _go_back(turn, _lease(turn, data, owner=turn.settler), 'rent_over')
 
 
 ACTIONS = {'rent_offer': offer, 'rent_end': take_down, 'rent_take': take, 'rent_return': give_back, 'rent_call_back': call_back}

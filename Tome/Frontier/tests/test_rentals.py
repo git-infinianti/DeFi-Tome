@@ -1,7 +1,7 @@
 """Quibs that work for somebody else for a while, and how they always come back."""
 from unittest.mock import patch
 
-from Frontier import guilds, rentals, wharf, work
+from Frontier import deeds, guilds, rentals, wharf, work
 from Frontier.clock import DAY, HOUR
 from Frontier.models import Event, Lease, Resident
 from Frontier.testing import SATS, TownCase
@@ -269,7 +269,7 @@ class EndTests(RentCase):
         self.refused('did nothing', self.ann, 'rent_call_back', lease=lease)
         self.do(self.ben, 'collect', resident=self.number)
         self.assertFalse(self.rentals(self.ann)['lent'][0]['can_call_back'])
-        self.wait(1)
+        self.wait(HOUR + 1)  # counted from the end of its last trip
         self.assertTrue(self.rentals(self.ann)['lent'][0]['can_call_back'])
         self.refused('not rented any more', self.ben, 'rent_call_back', lease=lease)
         self.do(self.ann, 'rent_call_back', lease=lease)
@@ -293,6 +293,35 @@ class EndTests(RentCase):
             with self.assertRaises(PracticeError), take_turn(self.land, who) as turn:
                 wharf._quib_moves(turn, data)
         self.assertEqual(self.now().status, Resident.HERE)
+
+    def test_trips_that_are_broken_off_keep_nothing(self):
+        lease = self.rent('0', 50, 14)
+        self.wait(DAY)
+        self.go()
+        self.do(self.ben, 'call_home', resident=self.number)
+        self.wait(DAY)
+        self.do(self.ann, 'rent_call_back', lease=lease)
+
+    def test_its_owner_takes_it_out_of_a_paused_town(self):
+        lease = self.rent()
+        data = {'lease': lease}
+        with self.assertRaises(TownError), take_turn(self.land, self.ann) as turn:
+            rentals.release(turn, data)
+        self.assertTrue(wharf.quibs_of(self.ann)[0][1])
+        sats = self.go(hours=4)
+        self.wait(HOUR)
+        paused = {'status': 'paused'}
+        with take_turn(self.land, deed=('status', paused)) as turn:
+            deeds.set_status(turn, paused)
+        self.land.refresh_from_db()
+        ann = self.land.settlers.get(pk=self.ann.pk)
+        self.assertEqual(wharf.quibs_of(ann)[0][1], '')
+        with self.assertRaises(TownError), take_turn(self.land, self.ben) as turn:
+            rentals.release(turn, data)
+        with take_turn(self.land, ann, deed=('rent_release', data)) as turn:
+            rentals.release(turn, data)
+        self.assertEqual((self.now().settler, wharf.why_not_out(self.now())), (self.ann, ''))
+        self.assertEqual(self.has(self.ben, 'timber'), sats // 4)
 
     def test_not_when_it_was_paid_for(self):
         lease = self.rent('0.00000001', 50, 14)

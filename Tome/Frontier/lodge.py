@@ -266,7 +266,7 @@ def _end_work(turn, resident):
     work.end_early(turn, resident)
     watch.end_guard(turn, resident)
     if resident.job == Resident.VOYAGE and resident.job_ends is None:
-        residents.end_job(resident)  # the ship is still in the harbour
+        residents.end_job(resident, turn.now)  # the ship is still in the harbour
     resident.refresh_from_db(fields=['job', 'job_ends', 'job_data'])
 
 

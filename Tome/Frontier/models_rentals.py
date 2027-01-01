@@ -25,7 +25,7 @@ class Lease(models.Model):
     # The most days that it can be rented for, and how many it was.
     most_days = models.PositiveSmallIntegerField()
     days = models.PositiveSmallIntegerField(default=0)
-    # Town time. worked_at: when it last left for work, or when the lease began.
+    # Town time. worked_at: when its last whole trip ended, or when the lease began.
     began = models.BigIntegerField(null=True, blank=True)
     ends = models.BigIntegerField(null=True, blank=True, db_index=True)
     worked_at = models.BigIntegerField(null=True, blank=True)
