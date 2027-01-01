@@ -200,7 +200,7 @@ See `voyages.py`.
 
 ## Guilds and regions
 
-Founding a guild costs 100 coins. It has up to 20 members. The town has five regions, and each gets a tenth of the fees made there.
+Founding a guild costs 100 coins. It has up to 20 members. The town has five regions, and each gets a tenth of the fees made there. A town with a night district has a sixth, the Night Market.
 
 A round lasts 3 days. Members put coins under a banner in a region. Coins count by how long they stand there, and guards add up to 20%. **All
 of them come back** a day after the round. The guild with the most holds the region in the next round and gets its fees: 70% for the members by
@@ -209,6 +209,26 @@ their banners, 30% for the guild.
 Once a week the council votes which stall gets 0.1% of the chest as a bonus over the next week. A vote counts by the strength of one's guards.
 
 See `guilds.py`.
+
+## The night district
+
+An admin can make a casino of this site the **night district** of a town (in the casino's admin page, under Night district). Both have to use
+the same coin on the same network, and a town has at most one. Then:
+
+- Players move coins straight from their purse in town to their seat at the casino, and chips or prizes in the goods of the town back into
+  town. Each is one payment from one pot to the other, with the usual statement or proof, and the player pays the network fee. A guarded town
+  only sends to the player's own address, so there they still go through the wallet.
+- Coins that come from the town are brought, never bought, so they can't win the jackpot.
+- Whoever has a loan running in the town can't bet there, bring coins or buy into Hold'em until it is paid. Moving chips back into town always works.
+- Once a day the casino's bank pays the town a rent: a part of all chips bet on games that pay chips (0.5% unless the admin chose otherwise,
+  at most 5%). The town gives 30% of it to the guild that holds the **Night Market**, a sixth region, 50% to the tip jar, and the rest to the chest.
+  The admin who joined the two pays the network fee.
+- Grown quibs can work a **night shift** of 4 or 8 hours. Quibs on shift share the tip jar hour by hour by power, the way guards share their
+  wages. It shows in the game as a Night tab in the market.
+- Slot machines that pay a good of the town take their rate from the town's market where no pool of this site trades that good.
+
+The Night Market joins the war for regions in the round after the district opens. Whether a town has a district is written down by a deed of
+its own, so a copy that does the deeds again gets the same result without a casino. See `night.py` and `Lucky/district.py`.
 
 ## Fixed savings and the notice board
 
@@ -319,7 +339,7 @@ case what it did in the town is undone.
     cd Tome
     python manage.py test Frontier
 
-    python scripts/e2e_practice.py --evrmored /path/to/evrmored --only frontier
+    python scripts/e2e_practice.py --evrmored /path/to/evrmored --only frontier,district
     python scripts/build_frontier.py --godot /path/to/godot
 
 The first line runs the tests, the second one tries a town on a private network, and the third one builds the game after a change in
