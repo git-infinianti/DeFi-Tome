@@ -11,6 +11,7 @@ than adding standalone Markdown files at the repository root.
 - [Test site](TEST_SITE.md): run everything on one computer or server
 - [Operator runbook](OPERATOR_RUNBOOK.md)
 - [Testnet release criteria](TESTNET_RELEASE_CRITERIA.md)
+- [Production plan](PRODUCTION_PLAN.md): secrets, database, backups, monitoring and the Mainnet pilot
 - [Threat model](THREAT_MODEL.md)
 - [Google and Discord sign-in](SOCIAL_SIGN_IN.md)
 - [Two-step sign-in](TWO_STEP_SIGN_IN.md)

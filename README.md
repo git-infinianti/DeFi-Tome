@@ -314,7 +314,7 @@ Roadmap status reflects repository implementation, not production readiness.
 - [x] Threat model of key custody and settlement
 - [ ] Security review of the threat model's open items
 - [ ] Independent audit of transaction and authorization paths
-- [ ] Production secrets, database, backup, monitoring, and alerting plan
+- [x] Production secrets, database, backup, monitoring, and alerting plan
 - [ ] Limited-value mainnet pilot with emergency pause procedures
 - [ ] General mainnet availability after pilot acceptance criteria are met
 
@@ -332,6 +332,7 @@ Maintainer references are collected in [`.github/docs/`](.github/docs/README.md)
 
 - [Operator runbook](.github/docs/OPERATOR_RUNBOOK.md)
 - [Testnet release criteria](.github/docs/TESTNET_RELEASE_CRITERIA.md)
+- [Production plan](.github/docs/PRODUCTION_PLAN.md)
 - [Threat model](.github/docs/THREAT_MODEL.md)
 - [EVRMore command cheatsheet](.github/docs/commands-cheatsheet.md)
 - [Asset type reference](.github/docs/EVRMORE_ASSET_TYPES.md)
