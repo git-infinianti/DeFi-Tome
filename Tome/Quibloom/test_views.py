@@ -14,8 +14,8 @@ from django.test import TestCase
 from django.urls import reverse
 
 from Frontier.house.models import LendingMarket, TokenPool
-from Practice.chain import NodeUnavailable, PracticeError
-from Practice.models import ChainAction, PracticeIssuer
+from Chain.chain import NodeUnavailable, ChainError
+from Chain.models import ChainAction, MainAsset
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
@@ -72,7 +72,7 @@ class PageTestCase(TestCase):
         for name in ('coin.deliver_paid', 'quibs.settle', 'quibs.leave_unpaid_quibs', 'quibs.burn_departed'):
             self.stand_in(name)
         self.stand_in('views.refresh_actions')
-        patcher = patch('Practice.page.refresh_actions')
+        patcher = patch('Chain.page.refresh_actions')
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -157,7 +157,7 @@ class PlayTests(PageTestCase):
 
     def test_the_game_opens_without_asking_the_network(self):
         garden = self.garden()
-        with patch('Practice.chain.RPC') as node:
+        with patch('Chain.chain.RPC') as node:
             page = self.page('quibloom', garden.pk)
         self.assertEqual(node.mock_calls, [])
         self.assertIn(reverse('quibloom_frame', args=[garden.pk]), page)
@@ -275,7 +275,7 @@ class CollectAndBuyTests(PageTestCase):
 
     def test_a_refusal_is_a_message(self):
         confirm_password_recently(self.client)
-        for problem in (NodeUnavailable('The node is off.'), PracticeError('Too few.'), game.GameError('No room.')):
+        for problem in (NodeUnavailable('The node is off.'), ChainError('Too few.'), game.GameError('No room.')):
             self.stand_in('coin.collect', side_effect=problem)
             self.stand_in('coin.buy', side_effect=problem)
             for name, data in (('quibloom_collect', {}), ('quibloom_buy', {'qty_cloth': '1'})):
@@ -373,7 +373,7 @@ class NewQuibTests(PageTestCase):
         self.assertIn('Hatch its egg', self.said(response))
 
     def test_a_refusal_keeps_the_page_and_the_word(self):
-        self.stand_in('quibs.adopt', side_effect=PracticeError('File storage is off. Nothing was paid.'))
+        self.stand_in('quibs.adopt', side_effect=ChainError('File storage is off. Nothing was paid.'))
         confirm_password_recently(self.client)
         response = self.client.post(self.url, {'word': 'my own', 'agree': 'yes'})
         self.assertContains(response, 'File storage is off. Nothing was paid.')
@@ -441,7 +441,7 @@ class RerollTests(PageTestCase):
         response = self.client.post(self.url, fields)
         self.assertContains(response, f'{art.title(self.old.traits)} ({rules.RARITIES[self.old.rarity].lower()}, earns ')
         self.burn.assert_not_called()
-        self.burn.side_effect = PracticeError('Nothing was burned.')
+        self.burn.side_effect = ChainError('Nothing was burned.')
         response = self.client.post(self.url, {**fields, 'confirm_password': 'pw'})
         self.burn.assert_called_once_with(self.meadow, self.user, self.old.asset, 'my own')
         self.assertContains(response, 'Nothing was burned.')
@@ -1028,7 +1028,7 @@ class CreateTests(PageTestCase):
         super().setUp()
         self.client.force_login(self.staff)
         self.address = reverse('quibloom_create')
-        PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.pot)
+        MainAsset.objects.create(root_name='PRACTICE', treasury=self.pot)
         self.stand_in('views.held_coins', return_value=self.HELD)
         self.stand_in('coin.call', return_value=None)
         self.stored = self.stand_in('views.storage_is_ready', return_value=True)
@@ -1036,7 +1036,7 @@ class CreateTests(PageTestCase):
         self.stand_in('forms.normalize_coin', side_effect=str)
         self.stand_in('forms.coin_units', side_effect={'APPLES': 2, 'EVR': 8}.get)
         # parse_amount asks for the decimal places itself.
-        patcher = patch('Practice.chain.coin_units', side_effect={'APPLES': 2, 'EVR': 8}.get)
+        patcher = patch('Chain.chain.coin_units', side_effect={'APPLES': 2, 'EVR': 8}.get)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1201,7 +1201,7 @@ class CreateTests(PageTestCase):
 
     def test_going_back_and_a_refusal_keep_everything(self):
         confirm_password_recently(self.client)
-        self.stand_in('coin.create_garden', side_effect=PracticeError('Too little EVR.'))
+        self.stand_in('coin.create_garden', side_effect=ChainError('Too little EVR.'))
         for step in ('edit', 'confirm'):
             response = self.client.post(self.address, self.typed(title='My own', price_cloth='7', step=step))
             self.assertContains(response, 'value="My own"')
@@ -1263,7 +1263,7 @@ class RewardPageTests(PageTestCase):
         self.assertIn('Last played in Forest', card)
         self.assertIn('Upkeep for the first day: 0.1 test EVR', card)
         confirm_password_recently(self.client)
-        swap = self.stand_in('quibs.swap', side_effect=PracticeError('This quib is not in your wallet.'))
+        swap = self.stand_in('quibs.swap', side_effect=ChainError('This quib is not in your wallet.'))
         answer = self.client.post(reverse('quibloom_swap', args=[self.meadow.pk]), {'asset': other.asset})
         self.assertEqual(swap.call_args.args, (self.meadow, self.user, other.asset))
         self.assertIn('not in your wallet', self.said(answer))

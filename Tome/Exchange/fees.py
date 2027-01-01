@@ -6,7 +6,7 @@ seller out of what they get. Whoever placed the order gets exactly what they ask
 from dataclasses import dataclass
 from decimal import Decimal
 
-from Practice.chain import EVR, to_amount, to_sats
+from Chain.chain import EVR, to_amount, to_sats
 
 from .models import Company, Term, TradeFee
 

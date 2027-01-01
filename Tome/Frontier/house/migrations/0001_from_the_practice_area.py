@@ -1,5 +1,5 @@
 """The tables of the practice area become the tables of the Counting House. They keep their names in the database."""
-import Practice.models
+import Chain.models
 import Tome.rpc_client
 import django.db.models.deletion
 from decimal import Decimal
@@ -116,7 +116,7 @@ class Migration(migrations.Migration):
                     "db_table": "Practice_lendingmarket",
                     "ordering": ("coin",),
                 },
-                bases=(Practice.models.Placed, models.Model),
+                bases=(Chain.models.Placed, models.Model),
             ),
             migrations.CreateModel(
                 name="Loan",
@@ -210,7 +210,7 @@ class Migration(migrations.Migration):
                     "db_table": "Practice_loan",
                     "ordering": ("-id",),
                 },
-                bases=(Practice.models.Placed, models.Model),
+                bases=(Chain.models.Placed, models.Model),
             ),
             migrations.CreateModel(
                 name="LoanPayment",
@@ -387,7 +387,7 @@ class Migration(migrations.Migration):
                     "db_table": "Practice_savingsdesk",
                     "ordering": ("coin",),
                 },
-                bases=(Practice.models.Placed, models.Model),
+                bases=(Chain.models.Placed, models.Model),
             ),
             migrations.CreateModel(
                 name="SavingsBond",
@@ -461,7 +461,7 @@ class Migration(migrations.Migration):
                     "db_table": "Practice_savingsbond",
                     "ordering": ("-id",),
                 },
-                bases=(Practice.models.Placed, models.Model),
+                bases=(Chain.models.Placed, models.Model),
             ),
             migrations.CreateModel(
                 name="TokenPool",
@@ -523,7 +523,7 @@ class Migration(migrations.Migration):
                     "db_table": "Practice_tokenpool",
                     "ordering": ("id",),
                 },
-                bases=(Practice.models.Placed, models.Model),
+                bases=(Chain.models.Placed, models.Model),
             ),
             migrations.CreateModel(
                 name="PoolEntry",

@@ -30,9 +30,9 @@ from django.utils import timezone
 from django.utils.http import urlencode
 
 from Casino.limits import SpendingLimitReached, check_break, format_time
-from Practice.actions import perform, undo_for
-from Practice.chain import EVR, AtomicTransaction, PracticeError, coin_data, parse_amount, to_sats
-from Practice.models import ChainAction
+from Chain.actions import perform, undo_for
+from Chain.chain import EVR, AtomicTransaction, ChainError, coin_data, parse_amount, to_sats
+from Chain.models import ChainAction
 from Quibloom import draw, game, quibs
 from Quibloom.coin import coin_title
 from Quibloom.models import Garden, Quib, QuibMove
@@ -188,9 +188,9 @@ def _checked(claim):
     """A claim that can still be collected, read again under a lock."""
     claim = QuibClaim.objects.select_related('garden', 'quib').get(pk=claim.pk)
     if claim.quib and claim.quib.status != Quib.STATUS_OFFERED:
-        raise PracticeError('You already collected this quib.')
+        raise ChainError('You already collected this quib.')
     if claim.expires_at <= timezone.now():
-        raise PracticeError('This quib could be collected until ' + format_time(claim.expires_at) + '. That time is over.')
+        raise ChainError('This quib could be collected until ' + format_time(claim.expires_at) + '. That time is over.')
     return claim
 
 
@@ -204,14 +204,14 @@ def prepare(house, user, claim):
     garden = claim.garden
     _checked(claim)
     if garden.status == Garden.STATUS_OPEN and not game.needs_quib(game.keeper_for(garden, user)):
-        raise PracticeError(f'You can only look after one quib at a time in {garden.title}. Take yours out to your wallet first, then collect this one.')
+        raise ChainError(f'You can only look after one quib at a time in {garden.title}. Take yours out to your wallet first, then collect this one.')
     quibs.offer(garden, user)
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)
         claim = _checked(claim)
         quibs._check_moves_done(keeper)
         if not game.needs_quib(keeper):
-            raise PracticeError('You already look after a quib in this game.')
+            raise ChainError('You already look after a quib in this game.')
         if claim.quib:
             return claim.quib
         quibs._drop_offer(keeper)
@@ -433,31 +433,31 @@ def _locked(house):
 def _read_weight(value):
     text = str(value or '').strip()
     if not text.isdecimal() or not 1 <= int(text[:12]) <= MOST_WEIGHT:
-        raise PracticeError(f'How likely: use a whole number from 1 to {MOST_WEIGHT:,}.')
+        raise ChainError(f'How likely: use a whole number from 1 to {MOST_WEIGHT:,}.')
     return int(text)
 
 
 def _check_room(wheel):
     if len(wheel.places) >= MOST_PLACES:
-        raise PracticeError(f'A wheel has at most {MOST_PLACES} places. Take one off first.')
+        raise ChainError(f'A wheel has at most {MOST_PLACES} places. Take one off first.')
 
 
 def _check_chips(house, wheel, sats):
     if sats % _step(house):
-        raise PracticeError(f'{house.coin_name} has at most {house.units} decimal places.' if house.units else f'{house.coin_name} only comes in whole numbers.')
+        raise ChainError(f'{house.coin_name} has at most {house.units} decimal places.' if house.units else f'{house.coin_name} only comes in whole numbers.')
     if sats > wheel.chips_a_day_sats:
-        raise PracticeError(f'The wheel gives away at most {plain(coins(wheel.chips_a_day_sats))} {house.coin_name} a day. Choose a smaller prize or raise that limit first.')
+        raise ChainError(f'The wheel gives away at most {plain(coins(wheel.chips_a_day_sats))} {house.coin_name} a day. Choose a smaller prize or raise that limit first.')
 
 
 def _read_coin(value):
     """A coin or a one-of-a-kind asset from Evrmore, as (name, units, whether there is only one)."""
     coin = normalize_asset_name(value)
     if not coin:
-        raise PracticeError('Choose what can be won.')
+        raise ChainError('Choose what can be won.')
     if coin == EVR:
-        raise PracticeError('The wheel gives away chips, coins and collectibles that were made on Evrmore, never EVR.')
+        raise ChainError('The wheel gives away chips, coins and collectibles that were made on Evrmore, never EVR.')
     if coin[0] in '$#' or any(mark in coin for mark in '!~'):
-        raise PracticeError('This kind of asset can\'t be a prize. Use an ordinary coin or a collectible.')
+        raise ChainError('This kind of asset can\'t be a prize. Use an ordinary coin or a collectible.')
     data = coin_data(coin)
     units = int(data.get('units') or 0)
     is_single = '#' in coin or (units == 0 and data.get('amount') == 1 and not data.get('reissuable'))
@@ -468,7 +468,7 @@ def add_without_coin(house, weight, level=None):
     """A place where a quib of a level is won, or nothing at all."""
     weight = _read_weight(weight)
     if level is not None and level not in range(len(RARITIES)):
-        raise PracticeError('Choose one of the levels of quibs.')
+        raise ChainError('Choose one of the levels of quibs.')
     with transaction.atomic():
         house, wheel = _locked(house)
         _check_room(wheel)
@@ -499,7 +499,7 @@ def add_prize(user, house, coin, amount, weight, pool_amount=None):
     pool = wheel.pools.filter(coin=coin).first()
     has_some = pool is not None and (pool.pool_sats or in_transit(pool))
     if is_single and has_some:
-        raise PracticeError(f'There is only one {coin}, and it is on the wheel already or on its way.')
+        raise ChainError(f'There is only one {coin}, and it is on the wheel already or on its way.')
     if has_some and pool_amount in (None, ''):
         with transaction.atomic():
             _house, wheel = _locked(house)
@@ -508,7 +508,7 @@ def add_prize(user, house, coin, amount, weight, pool_amount=None):
         return None
     added = prize if is_single else parse_amount(pool_amount or 0, coin, 'What you put in')
     if not has_some and added < prize:
-        raise PracticeError('Put in at least as much as one prize.')
+        raise ChainError('Put in at least as much as one prize.')
 
     def record(action):
         _house, wheel = _locked(house)
@@ -534,7 +534,7 @@ def _pool_for(wheel, user, coin, units, is_single):
         return DailyPool.objects.create(wheel=wheel, coin=coin, coin_name=coin_title(coin), units=units, is_single=is_single, owner=user)
     if pool.owner_id != user.pk:
         if pool.pool_sats or in_transit(pool):
-            raise PracticeError('What is left of this coin goes back to the admin who put it in, so only they can add more.')
+            raise ChainError('What is left of this coin goes back to the admin who put it in, so only they can add more.')
         pool.owner = user
         play.save(pool, 'owner')
     return pool
@@ -561,13 +561,13 @@ def fill(user, house, pool, amount):
     """Add more of a coin that is on the wheel already. Returns the ChainAction."""
     bank._require_ready(house)
     if pool.is_single:
-        raise PracticeError('There is only one of this. Put it on the wheel as a new prize when you have it again.')
+        raise ChainError('There is only one of this. Put it on the wheel as a new prize when you have it again.')
     amount = parse_amount(amount, pool.coin)
 
     def record(action):
         _house, wheel = _locked(house)
         if not prizes(wheel.places, pool.coin):
-            raise PracticeError(f'{pool.coin_name} is not on the wheel any more.')
+            raise ChainError(f'{pool.coin_name} is not on the wheel any more.')
         _record_fill(house, _pool_for(wheel, user, pool.coin, pool.units, False), amount, action)
     return _send(user, house, pool.coin, amount, record)
 
@@ -598,7 +598,7 @@ def add(pool_id, sats):
 def _find(wheel, place_id):
     found = next((one for one in wheel.places if one['id'] == place_id), None)
     if found is None:
-        raise PracticeError('This prize is not on the wheel any more.')
+        raise ChainError('This prize is not on the wheel any more.')
     return found
 
 
@@ -615,7 +615,7 @@ def change_prize(house, place_id, amount, weight):
         if place['coin'] == house.coin:
             _check_chips(house, wheel, sats)
         elif not fixed and sats != place['sats'] and sats > wheel.pools.get(coin=place['coin']).pool_sats:
-            raise PracticeError(f'The wheel doesn\'t have that much {place["coin_name"]}. Add more first.')
+            raise ChainError(f'The wheel doesn\'t have that much {place["coin_name"]}. Add more first.')
         wheel.places = [{**one, 'sats': sats, 'weight': weight} if one['id'] == place_id else one for one in wheel.places]
         play.save(wheel, 'places')
 
@@ -634,20 +634,20 @@ def set_limits(house, chips_a_day, spins_a_day, quibs_a_day, garden=None):
     """The most chips, spins and quibs in a day. garden: the Quibloom game for the quibs, where the casino has no open one."""
     text = str(spins_a_day or '').strip()
     if not text.isdecimal() or not 1 <= int(text[:12]) <= MOST_SPINS:
-        raise PracticeError(f'Spins a day: use a whole number from 1 to {MOST_SPINS:,}.')
+        raise ChainError(f'Spins a day: use a whole number from 1 to {MOST_SPINS:,}.')
     quib_text = str(quibs_a_day or '0').strip()
     if not quib_text.isdecimal() or int(quib_text[:12]) > MOST_QUIBS:
-        raise PracticeError(f'Quibs a day: use a whole number from 0 to {MOST_QUIBS:,}.')
+        raise ChainError(f'Quibs a day: use a whole number from 0 to {MOST_QUIBS:,}.')
     if garden and (garden.network_mode != house.network_mode or garden.status != Garden.STATUS_OPEN):
-        raise PracticeError('Choose a Quibloom game that is open.')
+        raise ChainError('Choose a Quibloom game that is open.')
     sats = 0 if str(chips_a_day or '').strip() in ('', '0') else to_sats(parse_amount(chips_a_day, house.coin, 'Chips a day'))
     with transaction.atomic():
         house, wheel = _locked(house)
         most = house.bank_sats * MOST_PART.numerator // MOST_PART.denominator
         if sats > most:
-            raise PracticeError(f'The wheel can give away at most 1% of the bank a day, which is {plain(coins(most // _step(house) * _step(house)))} {house.coin_name}.')
+            raise ChainError(f'The wheel can give away at most 1% of the bank a day, which is {plain(coins(most // _step(house) * _step(house)))} {house.coin_name}.')
         if sats < max((one['sats'] for one in prizes(wheel.places, house.coin)), default=0):
-            raise PracticeError('Chips a day can\'t be less than the biggest prize in chips. Change that prize first.')
+            raise ChainError('Chips a day can\'t be less than the biggest prize in chips. Change that prize first.')
         wheel.chips_a_day_sats, wheel.spins_a_day, wheel.quibs_a_day, wheel.garden = sats, int(text), int(quib_text), garden
         play.save(wheel, 'chips_a_day_sats', 'spins_a_day', 'quibs_a_day', 'garden')
 
@@ -657,7 +657,7 @@ def set_open(house, is_open):
         house, wheel = _locked(house)
         places = shown(wheel)
         if is_open and (len(places) < LEAST_PLACES or not prizes(places)):
-            raise PracticeError(f'A wheel needs at least {LEAST_PLACES} places and one prize that has arrived.')
+            raise ChainError(f'A wheel needs at least {LEAST_PLACES} places and one prize that has arrived.')
         wheel.is_open = bool(is_open)
         play.save(wheel, 'is_open')
 
@@ -685,7 +685,7 @@ def return_rest(house, pool):
         play.lock(house)
         now = DailyPool.objects.select_related('wheel').get(pk=pool.pk)
         if not _is_unused(now) or now.pool_sats != to_sats(amount) or now.owner_id != pool.owner_id:
-            raise PracticeError('The wheel changed in the meantime. Try again.')
+            raise ChainError('The wheel changed in the meantime. Try again.')
         now.pool_sats = 0
         play.save(now, 'pool_sats')
         Transfer.objects.create(house=house, daily_pool=now, kind=Transfer.KIND_EMPTY, coin=now.coin, amount=amount, action=action)
@@ -714,7 +714,7 @@ def run():
         try:
             return_rest(pool.wheel.house, pool)
             yield pool, ''
-        except PracticeError as exc:
+        except ChainError as exc:
             yield pool, str(exc)
 
 

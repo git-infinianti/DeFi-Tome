@@ -39,12 +39,12 @@ from django.utils import timezone
 from DeFi import calls, shared_swaps
 from Lightning import nostr, relays
 from Lightning.chain import lock_address
-from Practice.actions import fail_action, perform, undo_for
-from Practice.chain import (
-    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, Lock, NodeUnavailable, Party, PracticeError, call, new_vault, sign_part, spendable_outputs, to_amount,
+from Chain.actions import fail_action, perform, undo_for
+from Chain.chain import (
+    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, Lock, NodeUnavailable, Party, ChainError, call, new_vault, sign_part, spendable_outputs, to_amount,
     to_sats, user_party,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Settings.networks import site_network
 from Tome.locks import Busy, hold
 from Tome.rpc_client import using_network_mode
@@ -191,7 +191,7 @@ def answer(site, body):
     with using_network_mode(site_network()):
         try:
             return does(site, body)
-        except PracticeError as exc:
+        except ChainError as exc:
             raise calls.Refused(str(exc)) from exc
 
 
@@ -199,13 +199,13 @@ def answer(site, body):
 def share(land, user, guard_ids):
     """Move everything in a town to an address that these guards and this site hold together. user pays. Returns the ChainAction."""
     if land.pot_script:
-        raise PracticeError('This town is guarded already.')
+        raise ChainError('This town is guarded already.')
     guards = list(land.guards.filter(pk__in=guard_ids, status=Guard.OFFERED))
     if len(guards) != len(set(guard_ids)) or not LEAST <= len(guards) <= MOST:
-        raise PracticeError(f'Choose {LEAST} to {MOST} sites that offered to help.')
+        raise ChainError(f'Choose {LEAST} to {MOST} sites that offered to help.')
     for guard in guards:
         if guard.problem or not guard.number:
-            raise PracticeError('One of these sites has not checked the town yet. Wait until each says that it did.')
+            raise ChainError('One of these sites has not checked the town yet. Wait until each says that it did.')
     old, payer, vault = land.pot, user_party(user), new_vault()
     script = script_for([public_key(vault.wif), *(guard.key for guard in guards)])
     address = lock_address(bytes.fromhex(script))
@@ -222,7 +222,7 @@ def share(land, user, guard_ids):
         data = {'pot': address, 'script': script, 'txid': action.txid}
         with take_turn(land, deed=('guarded', data)) as turn:
             if turn.land.pot_id != old.pk or _is_moving(land):
-                raise PracticeError('Something is on its way into or out of the town. Try again when it has arrived, in a few minutes.')
+                raise ChainError('Something is on its way into or out of the town. Try again when it has arrived, in a few minutes.')
             WalletAddress.objects.filter(pk=vault.pk).update(address=address)
             Land.objects.filter(pk=land.pk).update(pot=vault)
             set_guarded(turn, data)
@@ -305,7 +305,7 @@ def again(shipment):
             data = {'shipment': shipment.pk, 'unit': shipment.unit, 'sats': shipment.sats, 'to': shipment.statement['sent']['to'], 'raw': raw}
             with take_turn(land, shipment.settler, deed=('go_again', data)) as turn:
                 if not Shipment.objects.filter(pk=shipment.pk, action=old).update(action=action, raw=raw):
-                    raise PracticeError('This was just done.')
+                    raise ChainError('This was just done.')
                 go_again(turn, data)
         start(old.user, old.kind, old.summary, built, record)
     shipment.refresh_from_db()
@@ -378,7 +378,7 @@ def finish(shipment, patience=None):
 
 
 def _send(action):
-    from Practice.actions import BroadcastUncertain
+    from Chain.actions import BroadcastUncertain
     try:
         submit_signed_transaction(action.signed_tx)
     except BroadcastUncertain:
@@ -424,7 +424,7 @@ def _bones(raw):
 def _same_payment(half, raw):
     try:
         return len(half) < 400_000 and _bones(half) == _bones(raw)
-    except PracticeError:
+    except ChainError:
         return False
 
 
@@ -444,11 +444,11 @@ def folder():
 def offer(network, site, town):
     """Ask the site of a town whether this one may guard it. Returns the Keeping."""
     if network != site_network():
-        raise PracticeError('That town is on the other network.')
+        raise ChainError('That town is on the other network.')
     keeping = Keeping.objects.select_related('key').filter(network_mode=network, site=site, town=town).first()
     if keeping is None:
         if Keeping.objects.count() >= MAX_KEEPING:
-            raise PracticeError(f'This site guards {MAX_KEEPING} towns already.')
+            raise ChainError(f'This site guards {MAX_KEEPING} towns already.')
         with using_network_mode(network):
             key = new_vault()
         try:
@@ -462,9 +462,9 @@ def offer(network, site, town):
     except calls.CallError as exc:
         if not keeping.number:
             keeping.delete()
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     except (KeyError, TypeError) as exc:
-        raise PracticeError('The other site sent something that can\'t be read here. It may have another version.') from exc
+        raise ChainError('The other site sent something that can\'t be read here. It may have another version.') from exc
     keeping.refresh_from_db()
     return keeping
 
@@ -543,7 +543,7 @@ def _one_at_a_time(keeping):
         with hold(folder() / f'{keeping.pk}.lock'):
             yield Keeping.objects.get(pk=keeping.pk)
     except Busy as exc:
-        raise PracticeError('This town is being checked right now. Try again in a moment.') from exc
+        raise ChainError('This town is being checked right now. Try again in a moment.') from exc
 
 
 def check_again(keeping):
@@ -565,7 +565,7 @@ def replay(keeping, rows, where=None):
     )
     if done.returncode:
         logger.error('The deeds of %s could not be done again: %s', keeping, done.stderr[-2000:])
-        raise PracticeError('This site could not check the town just now.')
+        raise ChainError('This site could not check the town just now.')
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 

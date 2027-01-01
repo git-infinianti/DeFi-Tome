@@ -1,9 +1,9 @@
 """Quibs that move between games, and swapping one for another. The network is a small ledger, as in test_quibs.py."""
 from decimal import Decimal
 
-from Practice.actions import fail_action
-from Practice.chain import EVR, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, to_sats
+from Chain.models import ChainAction
 
 from . import game, proof, quibs, rewards
 from .care import DAY

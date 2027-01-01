@@ -50,4 +50,4 @@ Until the words are open, their owner has no copy of the wallet: if this site is
 ## Test
 
     cd Tome && python manage.py test Welcome
-    python scripts/e2e_practice.py --evrmored /path/to/evrmored --only welcome
+    python scripts/e2e_chain.py --evrmored /path/to/evrmored --only welcome

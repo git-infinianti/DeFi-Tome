@@ -71,7 +71,7 @@
                 <label class="pick"><input type="radio" name="coin_choice" value="existing" id="coin_existing"{% if form.coin_choice.value == 'existing' %} checked{% endif %}><span class="pick-text"><strong>A coin you have</strong>Any coin in your wallet, or EVR.</span></label>
             </div>
             <div class="quib-if-new">
-                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'house_setup' %}">Set it up first</a>.</p>{% endif %}
                 <div class="quib-grid">
                     {% include "quibloom/_field.html" with field=form.new_name %}
                     {% include "quibloom/_field.html" with field=form.new_supply %}

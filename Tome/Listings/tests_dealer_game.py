@@ -44,8 +44,8 @@ from Listings.models import (
     DecPokerPayoutPolicy,
 )
 from Listings.testing import deal_hand
-from Practice.chain import EVR, Output, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.chain import EVR, Output, ChainError, to_sats
+from Chain.models import ChainAction
 from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress, WalletProfile
@@ -326,7 +326,7 @@ class DealerFeeTests(DealerGameTestCase):
         page = reverse("dec_poker_instance", args=[self.instance.pk])
         stranger = get_user_model().objects.create_user("stranger")
         with using_network_mode("mainnet"):
-            with self.assertRaisesMessage(PracticeError, "belongs to testnet"):
+            with self.assertRaisesMessage(ChainError, "belongs to testnet"):
                 dec_closing.send_back(self.player, self.instance)
         with patch("Settings.middleware.site_network", return_value="mainnet"):
             self.client.force_login(stranger)

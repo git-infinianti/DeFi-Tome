@@ -114,7 +114,7 @@ collection of disconnected protocol demos. The near-term priorities are:
 
 The Counting House of Quib Frontier has token pools, lending, savings and price reports. All of it runs
 on the Evrmore network the site is on, with ordinary Evrmore assets and transactions; see
-[how it works](.github/docs/PRACTICE_AREA.md). It is not
+[how it works](.github/docs/COUNTING_HOUSE.md). It is not
 audited, and the site holds the keys of the shared pots. Contract records are still
 research.
 

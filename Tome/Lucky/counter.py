@@ -10,7 +10,7 @@ from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from django.db import transaction
 
 from Casino.limits import SpendingLimitReached, check_player
-from Practice.chain import PracticeError, to_sats
+from Chain.chain import ChainError, to_sats
 
 from . import machines, play
 from .models import Entry, Machine
@@ -74,7 +74,7 @@ def _read(amount, machine):
     except ArithmeticError:
         is_right = False
     if not is_right:
-        raise PracticeError(f'That is not an amount of {machine.coin_name} that can be traded.')
+        raise ChainError(f'That is not an amount of {machine.coin_name} that can be traded.')
     return amount
 
 
@@ -83,13 +83,13 @@ def _trade(house, user, machine, amount, do):
     try:
         check_player(user)
     except SpendingLimitReached as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     seat = play.seat_of(house, user)
     with transaction.atomic():
         _house, machine = machines._locked(machine)
         seat = play.fresh(seat)
         if not is_open(machine):
-            raise PracticeError('This machine doesn\'t trade right now.')
+            raise ChainError('This machine doesn\'t trade right now.')
         chips = do(seat, machine, amount)
         machines.settle_status(machine)
         play.save(machine, 'pool_sats', 'sale_sats', 'trade_sats', 'status', 'ran_empty')
@@ -101,9 +101,9 @@ def buy(house, user, machine, amount):
     def do(seat, machine, amount):
         sats, price = to_sats(amount), (amount * selling_price(machine)).quantize(Decimal('0.00000001'), ROUND_UP)
         if sats > machine.sale_sats:
-            raise PracticeError(f'There are {plain(coins(machine.sale_sats))} {machine.coin_name} for sale right now.')
+            raise ChainError(f'There are {plain(coins(machine.sale_sats))} {machine.coin_name} for sale right now.')
         if to_sats(price) > seat.balance_sats:
-            raise PracticeError(f'That costs {plain(price)} {machine.house.coin_name}, and you have {plain(coins(seat.balance_sats))} here.')
+            raise ChainError(f'That costs {plain(price)} {machine.house.coin_name}, and you have {plain(coins(seat.balance_sats))} here.')
         play.add_entry(seat, Entry.KIND_COUNTER, -to_sats(price), machine=machine.title)
         play.add_won(seat, Entry.KIND_COUNTER, play.purse_of(seat, machine.coin, machine.coin_name, machine.units), sats, machine=machine.title)
         machine.sale_sats -= sats
@@ -118,9 +118,9 @@ def sell(house, user, machine, amount):
         sats, price = to_sats(amount), (amount * buying_price(machine)).quantize(Decimal('0.00000001'), ROUND_DOWN)
         purse = play.purse_of(seat, machine.coin, machine.coin_name, machine.units)
         if sats > purse.balance_sats:
-            raise PracticeError(f'You have {plain(coins(purse.balance_sats))} {machine.coin_name} here.')
+            raise ChainError(f'You have {plain(coins(purse.balance_sats))} {machine.coin_name} here.')
         if amount > can_sell(machine) or to_sats(price) > machine.trade_sats:
-            raise PracticeError(f'This machine buys at most {plain(can_sell(machine))} {machine.coin_name} right now.')
+            raise ChainError(f'This machine buys at most {plain(can_sell(machine))} {machine.coin_name} right now.')
         play.add_won(seat, Entry.KIND_COUNTER, purse, -sats, machine=machine.title)
         play.add_entry(seat, Entry.KIND_COUNTER, to_sats(price), machine=machine.title)
         machine.pool_sats += sats

@@ -13,13 +13,13 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, InvalidOperation, localc
 
 from django.db import IntegrityError, transaction
 
-from Practice import elsewhere
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain import elsewhere
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     DUST,
     EVR,
     AtomicTransaction,
-    PracticeError,
+    ChainError,
     balance,
     coin_units,
     confirmations,
@@ -32,8 +32,8 @@ from Practice.chain import (
     vault_party,
 )
 from Frontier.house.models import PoolEntry, TokenPool
-from Practice.issuer import new_name, new_vault, publish_metadata, require_issuer, treasury_party
-from Practice.models import ChainAction, OutsideEntry
+from Chain.issuer import new_name, new_vault, publish_metadata, require_issuer, treasury_party
+from Chain.models import ChainAction, OutsideEntry
 
 SHARE_SUPPLY = 10_000_000
 FIRST_SHARES = Decimal(100)
@@ -127,7 +127,7 @@ def get_pool(pool_id):
     try:
         return _pools().get(pk=int(pool_id))
     except (TypeError, ValueError, TokenPool.DoesNotExist) as exc:
-        raise PracticeError('Choose a pool first.') from exc
+        raise ChainError('Choose a pool first.') from exc
 
 
 def pool_price(coin):
@@ -141,14 +141,14 @@ def pool_price(coin):
 def _usable_state(pool, user=None):
     state = load_state(pool, user)
     if not state.is_ready:
-        raise PracticeError('This pool is still being opened. Try again after the next block, in about a minute.')
+        raise ChainError('This pool is still being opened. Try again after the next block, in about a minute.')
     return state
 
 
 def _swappable_state(pool, user=None):
     state = _usable_state(pool, user)
     if not state.has_coins:
-        raise PracticeError('This pool is empty. Someone has to put coins in first.')
+        raise ChainError('This pool is empty. Someone has to put coins in first.')
     return state
 
 
@@ -196,7 +196,7 @@ def _at_most(amount, units, limit=None):
 def _check_payout(coin, amount):
     """Evrmore cannot send nothing, and does not pass on less than 546 satoshis of EVR."""
     if amount <= 0 or (coin == EVR and to_sats(amount) < DUST):
-        raise PracticeError(f'This is too small: it comes to less {coin} than can be sent. Use a larger amount.')
+        raise ChainError(f'This is too small: it comes to less {coin} than can be sent. Use a larger amount.')
 
 
 # ---------- Working out what would happen ----------
@@ -220,7 +220,7 @@ def quote_swap(state, coin_in, amount):
     elif coin_in == pool.coin_b:
         coin_out, reserve_in, reserve_out, units = pool.coin_a, state.reserve_b, state.reserve_a, state.units_a
     else:
-        raise PracticeError('Choose one of the two coins in this pool.')
+        raise ChainError('Choose one of the two coins in this pool.')
     fee_rate = int(pool.fee_percent * 100)
     # Both sides are multiplied by WHOLE_FEE to stay in whole numbers.
     kept = to_sats(amount) * (WHOLE_FEE - fee_rate)
@@ -255,12 +255,12 @@ def quote_deposit(state, amount_a=None, amount_b=None):
     pool = state.pool
     if not state.shares_out:
         if amount_a is None or amount_b is None:
-            raise PracticeError('The first deposit sets the price, so enter an amount for both coins.')
+            raise ChainError('The first deposit sets the price, so enter an amount for both coins.')
         for coin, amount in ((pool.coin_a, amount_a), (pool.coin_b, amount_b)):
             _check_payout(coin, amount)
         return DepositQuote(amount_a, amount_b, FIRST_SHARES, amount_a, amount_b, FIRST_SHARES, True)
     if amount_a is None and amount_b is None:
-        raise PracticeError('Enter how much of one of the coins you want to put in.')
+        raise ChainError('Enter how much of one of the coins you want to put in.')
 
     out = to_sats(state.shares_out)
     limits = [None if amount is None else to_sats(amount) for amount in (amount_a, amount_b)]
@@ -283,7 +283,7 @@ def quote_deposit(state, amount_a=None, amount_b=None):
     names = (pool.coin_a, pool.coin_b)
     if not shares:
         least = f'{to_amount(_step(units[rough])).normalize():f} {names[rough]}'
-        raise PracticeError(f'This is too small. The smallest deposit here needs at least {least}.')
+        raise ChainError(f'This is too small. The smallest deposit here needs at least {least}.')
     paid_a, paid_b = (to_amount(sats) for sats in amounts)
     return DepositQuote(
         amount_a=paid_a, amount_b=paid_b, shares=to_amount(shares),
@@ -304,7 +304,7 @@ class RemoveQuote:
 def quote_remove(state, shares):
     """What some shares pay out. Giving back every share empties the pool."""
     if shares > state.shares_out:
-        raise PracticeError('This pool does not have that many shares.')
+        raise ChainError('This pool does not have that many shares.')
     amount_a = part_of(state.reserve_a, shares, state.shares_out, state.units_a)
     amount_b = part_of(state.reserve_b, shares, state.shares_out, state.units_b)
     _check_payout(state.pool.coin_a, amount_a)
@@ -345,7 +345,7 @@ def fees_for(user, state):
         shares = to_amount(to_sats(state.user_shares * gained))
     try:
         quote = quote_remove(state, shares)
-    except PracticeError:
+    except ChainError:
         quote = None
     return Fees(
         state=state, shares=shares, quote=quote,
@@ -418,7 +418,7 @@ class PoolTransaction(AtomicTransaction):
         if (now.reserve_a, now.reserve_b, now.shares_out) != (
             self.state.reserve_a, self.state.reserve_b, self.state.shares_out,
         ):
-            raise PracticeError('Someone else was just ahead of you, so the numbers changed. Look again and retry.')
+            raise ChainError('Someone else was just ahead of you, so the numbers changed. Look again and retry.')
         return built
 
 
@@ -431,16 +431,16 @@ def read_fee(value):
     try:
         fee = Decimal(str(value).strip())
     except InvalidOperation as exc:
-        raise PracticeError('The fee must be a number.') from exc
+        raise ChainError('The fee must be a number.') from exc
     if not fee.is_finite() or not MIN_FEE <= fee <= MAX_FEE or fee != fee.quantize(Decimal('0.01')):
-        raise PracticeError(f'The fee must be from {MIN_FEE} to {MAX_FEE} percent, with at most 2 decimal places.')
+        raise ChainError(f'The fee must be from {MIN_FEE} to {MAX_FEE} percent, with at most 2 decimal places.')
     return fee.quantize(Decimal('0.01'))
 
 
 def order_pair(first, second):
     """EVR always comes first, so that there is one pool per pair."""
     if first == second:
-        raise PracticeError('A pool needs two different coins.')
+        raise ChainError('A pool needs two different coins.')
     return tuple(sorted((first, second), key=lambda coin: (coin != EVR, coin)))
 
 
@@ -450,7 +450,7 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
     issuer = require_issuer()
     coin_a, coin_b = order_pair(normalize_coin(first), normalize_coin(second))
     if TokenPool.objects.here().filter(coin_a=coin_a, coin_b=coin_b).exists():
-        raise PracticeError(f'There already is a pool for {coin_a} and {coin_b}.')
+        raise ChainError(f'There already is a pool for {coin_a} and {coin_b}.')
     payer = user_party(user)
     asset, vault = new_name(issuer, '/POOL_{}'), new_vault()
     cid = publish_metadata(
@@ -483,7 +483,7 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
                     metadata_cid=cid, opened_by=user, open_action=action,
                 ))
         except IntegrityError as exc:
-            raise PracticeError(f'There already is a pool for {coin_a} and {coin_b}.') from exc
+            raise ChainError(f'There already is a pool for {coin_a} and {coin_b}.') from exc
     perform(user, 'pool_open', f'Opened a pool for {coin_a} and {coin_b}', build, record=record)
     return opened[0]
 
@@ -498,7 +498,7 @@ def swap(user, pool, coin_in, amount, min_receive):
     state = _swappable_state(pool)
     quote = quote_swap(state, coin_in, amount)
     if quote.receive < min_receive:
-        raise PracticeError(MOVED)
+        raise ChainError(MOVED)
     summary = f'Swapped {_text(amount, coin_in)} for {_text(quote.receive, quote.coin_out)}'
     if pool.elsewhere:
         return elsewhere.ask(
@@ -521,7 +521,7 @@ def deposit(user, pool, amount_a, amount_b, min_shares):
     state = _usable_state(pool, user)
     quote = quote_deposit(state, amount_a, amount_b)
     if quote.shares < min_shares:
-        raise PracticeError(MOVED)
+        raise ChainError(MOVED)
     held = state.user_shares
     current = share_value(
         state.reserve_a + quote.amount_a, state.reserve_b + quote.amount_b, state.shares_out + quote.shares,
@@ -557,7 +557,7 @@ def deposit(user, pool, amount_a, amount_b, min_shares):
 def _give_back(user, state, quote, min_a, min_b, kind, summary, record=None, details=None):
     """Exchange shares for their part of both coins. details: for a pool elsewhere, instead of record."""
     if quote.amount_a < min_a or quote.amount_b < min_b:
-        raise PracticeError(MOVED)
+        raise ChainError(MOVED)
     pool = state.pool
     if pool.elsewhere:
         # For the other copy, collecting fees is the same as giving back so many shares.
@@ -580,7 +580,7 @@ def remove(user, pool, shares, min_a, min_b):
     """Give back shares for at least min_a and min_b."""
     state = _swappable_state(pool, user)
     if shares > state.user_shares:
-        raise PracticeError(f'You have {state.user_shares.normalize():f} shares of this pool.')
+        raise ChainError(f'You have {state.user_shares.normalize():f} shares of this pool.')
     quote = quote_remove(state, shares)
 
     def record(action):
@@ -595,7 +595,7 @@ def claim(user, pool, min_a, min_b):
     state = _swappable_state(pool, user)
     fees = fees_for(user, state)
     if fees.quote is None:
-        raise PracticeError('There are no fees to collect yet, or too few to send.')
+        raise ChainError('There are no fees to collect yet, or too few to send.')
     current = state.share_value
     return _give_back(
         user, state, fees.quote, min_a, min_b, 'pool_claim', 'Collected fees of',

@@ -13,13 +13,13 @@
 </details>
 {% if not node_problem %}
 {% if can_report %}
-<div class="page-actions practice-actions">
+<div class="page-actions onchain-actions">
     <a class="btn" href="{% url 'submit_price' %}">Report a price</a>
     <a class="btn btn-secondary" href="{% url 'manage_oracle' %}">Manage price sources</a>
 </div>
 {% endif %}
 <h2>Prices now</h2>
-<div class="practice-grid">
+<div class="onchain-grid">
     {% for item in prices %}
     <section class="panel">
         <h3>{{ item.coin|asset_label }}</h3>
@@ -48,7 +48,7 @@
 {% if other_prices %}
 <h2>Prices on other DeFi Tome sites</h2>
 <p>These come from people whom other sites trust. Loans on this site don't use them, and loans on those sites do.</p>
-<div class="practice-grid">
+<div class="onchain-grid">
     {% for item in other_prices %}
     <section class="panel">
         <h3>{{ item.coin|asset_label }}</h3>
@@ -91,8 +91,8 @@
 {% endblock %}
 {% block styles %}
 <style>
-    .practice-actions { margin-bottom: 1.5rem; }
-    .practice h3 { margin-top: 0; overflow-wrap: anywhere; }
+    .onchain-actions { margin-bottom: 1.5rem; }
+    .onchain h3 { margin-top: 0; overflow-wrap: anywhere; }
     .price-now { margin: 0 0 0.5rem; font: 600 1.6rem var(--app-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     .price-pool { color: var(--app-muted); }
 </style>

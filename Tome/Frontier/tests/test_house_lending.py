@@ -1,4 +1,4 @@
-"""Lending rules, without a node. scripts/e2e_practice.py checks the transactions themselves."""
+"""Lending rules, without a node. scripts/e2e_chain.py checks the transactions themselves."""
 from datetime import timedelta
 from decimal import Decimal
 from itertools import count
@@ -16,10 +16,10 @@ from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from Frontier.house import lending
 from Frontier.house.models import LendingMarket, Loan
-from Practice.actions import fail_action
-from Practice.chain import NodeUnavailable, Party, PracticeError
-from Practice.models import ChainAction, PracticeIssuer
-from Practice.page import coin_choices
+from Chain.actions import fail_action
+from Chain.chain import NodeUnavailable, Party, ChainError
+from Chain.models import ChainAction, MainAsset
+from Chain.page import coin_choices
 
 UNITS = {'APPLES': 2, 'TICKETS': 0, 'EVR': 8}
 # Before the tests replace it.
@@ -37,7 +37,7 @@ class LendingTestCase(TestCase):
         self.wallet = UserWallet.objects.create(
             user=self.staff, name='site', entropy=BIP39Entropy.generate(128), passphrase='',
         )
-        self.issuer = PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.vault())
+        self.issuer = MainAsset.objects.create(root_name='PRACTICE', treasury=self.vault())
         self.market = LendingMarket.objects.create(
             coin='APPLES', receipt_asset='PRACTICE/LEND_1', vault=self.vault(),
             opened_by=self.staff, open_action=self.action('lending_open'),
@@ -56,9 +56,9 @@ class LendingTestCase(TestCase):
             def build(self):
                 return {'signed': '00', 'txid': f'{next(test.numbers):064x}', 'fee': Decimal('0.01')}
 
-        self.submit = self.patch('Practice.actions.submit_signed_transaction')
-        self.patch('Practice.actions.assert_broadcast_allowed')
-        self.patch('Practice.chain.coin_data', side_effect=lambda coin: {'name': coin, 'units': UNITS.get(coin, 8)})
+        self.submit = self.patch('Chain.actions.submit_signed_transaction')
+        self.patch('Chain.actions.assert_broadcast_allowed')
+        self.patch('Chain.chain.coin_data', side_effect=lambda coin: {'name': coin, 'units': UNITS.get(coin, 8)})
         self.patch('Frontier.house.lending.AtomicTransaction', Recorder)
         self.patch('Frontier.house.lending.balance', side_effect=lambda _addresses, coin: self.balances.get(coin, Decimal(0)))
         self.patch('Frontier.house.lending.outstanding', side_effect=lambda *_args: self.outstanding)
@@ -84,7 +84,7 @@ class LendingTestCase(TestCase):
 
     def price(self, coin, market=None):
         if coin not in self.prices:
-            raise PracticeError(f'No price for {coin}.')
+            raise ChainError(f'No price for {coin}.')
         return self.prices[coin]
 
     def vault(self):
@@ -105,7 +105,7 @@ class LendingTestCase(TestCase):
         })
 
     def refuses(self, text, function, *args, **kwargs):
-        with self.assertRaisesMessage(PracticeError, text):
+        with self.assertRaisesMessage(ChainError, text):
             function(*args, **kwargs)
         self.assertEqual(self.moves, [])
 
@@ -225,10 +225,10 @@ class BorrowTests(LendingTestCase):
         """The least favourable prices of the last day decide, on both sides of the loan."""
         lending.quote_borrow(self.market, '100', 'EVR', '400')
         self.ranges = {'APPLES': (Decimal(2), Decimal(4))}
-        with self.assertRaisesMessage(PracticeError, 'at most 60 APPLES'):
+        with self.assertRaisesMessage(ChainError, 'at most 60 APPLES'):
             lending.quote_borrow(self.market, '100', 'EVR', '400')
         self.ranges = {'EVR': (Decimal('0.5'), Decimal(1))}
-        with self.assertRaisesMessage(PracticeError, 'at most 60 APPLES'):
+        with self.assertRaisesMessage(ChainError, 'at most 60 APPLES'):
             lending.quote_borrow(self.market, '100', 'EVR', '400')
 
     def test_the_limit_is_exact(self):
@@ -246,7 +246,7 @@ class BorrowTests(LendingTestCase):
     def test_a_coin_that_its_creator_can_make_more_of_is_no_security(self):
         self.prices['PEARS'] = Decimal(1)
         data = self.patch('Frontier.house.lending.coin_data', return_value={'name': 'PEARS', 'reissuable': 1})
-        self.patch('Practice.chain.coin_units', return_value=8)
+        self.patch('Chain.chain.coin_units', return_value=8)
         self.refuses('can make more of it', lending.borrow, self.user, self.market, '1', 'PEARS', '100')
         # The site has the administrator token itself, or nobody can make more.
         type(self.wallet.user).objects.filter(pk=self.wallet.user_id).update(username='system')
@@ -258,7 +258,7 @@ class BorrowTests(LendingTestCase):
 
     def test_a_refused_loan_does_not_count(self):
         self.submit.side_effect = TransactionRejected('no')
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             self.borrow()
         self.assertEqual(Loan.objects.get().status, Loan.STATUS_FAILED)
 
@@ -313,7 +313,7 @@ class RepayTests(LendingTestCase):
     def test_a_refused_repayment_is_taken_back(self):
         self.submit.side_effect = TransactionRejected('no')
         for options in ({'amount': '50'}, {'everything': True}):
-            with self.assertRaises(PracticeError):
+            with self.assertRaises(ChainError):
                 lending.repay(self.user, self.debt, **options)
             self.assertEqual(self.state(), (100, 0, 'active'))
             self.assertEqual((self.debt.interest_from, self.debt.close_action), (self.start, None))
@@ -331,7 +331,7 @@ class RepayTests(LendingTestCase):
 
     def test_a_loan_that_changed_meanwhile_is_left_alone(self):
         with patch('Frontier.house.lending.interest_due', side_effect=self._change_and_answer):
-            with self.assertRaisesMessage(PracticeError, 'just changed'):
+            with self.assertRaisesMessage(ChainError, 'just changed'):
                 lending.repay(self.user, self.debt, '50')
         self.assertEqual(self.state()[0], 90)
         self.submit.assert_not_called()
@@ -396,7 +396,7 @@ class LiquidationTests(LendingTestCase):
     def test_one_wrong_price_can_not_take_the_locked_coins(self):
         # Unsafe at 2 EVR, but APPLES were at 1.5 during the wait: 150 EVR of debt against 199.50 allowed.
         self.recent['APPLES'] = (Decimal('1.5'), Decimal(2))
-        with self.settings(PRACTICE_LIQUIDATION_WAIT_MINUTES=60):
+        with self.settings(COUNTING_HOUSE_LIQUIDATION_WAIT_MINUTES=60):
             self.refuses('not at every price of the last 60 minutes', lending.liquidate, self.staff, self.debt)
         self.assertEqual([state.loan for state in lending.unsafe_loans()], [self.debt])
 
@@ -414,7 +414,7 @@ class LiquidationTests(LendingTestCase):
             # Without a wait, the price now.
             self.assertEqual(RECENT_RANGE('APPLES', self.market), (2, 2))
             self.assertEqual(price_range.call_count, 0)
-            with self.settings(PRACTICE_LIQUIDATION_WAIT_MINUTES=30):
+            with self.settings(COUNTING_HOUSE_LIQUIDATION_WAIT_MINUTES=30):
                 self.assertEqual(RECENT_RANGE('APPLES', self.market), (1, 3))
         since = price_range.call_args.kwargs['since']
         self.assertAlmostEqual((timezone.now() - since).total_seconds(), 1800, delta=5)
@@ -473,8 +473,8 @@ class PageTests(LendingTestCase):
     def test_the_coin_to_lend_is_picked_from_a_menu(self):
         self.log_in(self.staff)
         held = {'EVR': 5, 'APPLES': 3, 'FRUIT/PEAR': 2, 'PRACTICE/LEND_1': 1}
-        self.patch('Practice.page.held_coins', return_value=[(coin, Decimal(amount)) for coin, amount in held.items()])
-        self.patch('Practice.page.suggested_coins', return_value=['APPLES', 'PLUM', 'PRACTICE/POOL_2'])
+        self.patch('Chain.page.held_coins', return_value=[(coin, Decimal(amount)) for coin, amount in held.items()])
+        self.patch('Chain.page.suggested_coins', return_value=['APPLES', 'PLUM', 'PRACTICE/POOL_2'])
         page = self.client.get(reverse('open_lending_market'))
         # APPLES has a pot already, and receipts and pool shares are not coins to lend.
         self.assertEqual(page.context['coins'], {'mine': [('EVR', 5), ('FRUIT/PEAR', 2)], 'others': ['PLUM']})
@@ -485,8 +485,8 @@ class PageTests(LendingTestCase):
         self.assertContains(page, 'title="FRUIT/PEAR" selected')
 
     def test_a_menu_offers_evr_and_no_coin_twice(self):
-        self.patch('Practice.page.held_coins', return_value=[('PLUM', Decimal(1))])
-        self.patch('Practice.page.suggested_coins', return_value=['PLUM'])
+        self.patch('Chain.page.held_coins', return_value=[('PLUM', Decimal(1))])
+        self.patch('Chain.page.suggested_coins', return_value=['PLUM'])
         self.assertEqual(coin_choices(self.staff), {'mine': [('PLUM', 1)], 'others': ['EVR']})
         self.assertEqual(coin_choices(self.staff, skip={'EVR'}, chosen='FIG')['others'], ['FIG'])
 

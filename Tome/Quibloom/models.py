@@ -10,7 +10,7 @@ from functools import cached_property
 from django.conf import settings
 from django.db import models
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 
 from . import options
 

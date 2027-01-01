@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from Practice.actions import fail_action
-from Practice.chain import EVR, to_sats
+from Chain.actions import fail_action
+from Chain.chain import EVR, to_sats
 
 from . import bank, bought, play, proof
 from .games import BY_SLUG

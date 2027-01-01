@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 from django.urls import reverse
 
-from Practice.actions import fail_action
-from Practice.chain import EVR, NodeUnavailable, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, NodeUnavailable, to_sats
+from Chain.models import ChainAction
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from . import coin, fund, game, interest, options, quibs, upkeep

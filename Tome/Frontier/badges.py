@@ -15,10 +15,10 @@ from django.views.decorators.cache import never_cache
 from Clubs import services as clubs
 from Clubs.models import Club
 from Lucky.guests import guest_of, require_here
-from Practice.actions import perform
-from Practice.chain import ISSUE_COSTS, TAG_COST, AtomicTransaction, NodeUnavailable, PracticeError, to_amount, user_party
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.actions import perform
+from Chain.chain import ISSUE_COSTS, TAG_COST, AtomicTransaction, NodeUnavailable, ChainError, to_amount, user_party
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from User.password_check import password_required
 
 from .api import _land
@@ -61,7 +61,7 @@ def _strays(guild, holders):
             known.update(_addresses(member.settler.user))
         except NodeUnavailable:
             raise
-        except PracticeError:  # no wallet any more
+        except ChainError:  # no wallet any more
             continue
     return [address for address in holders if address not in known]
 
@@ -74,9 +74,9 @@ def _own_badges(user):
 
 def _need_leader(member):
     if not member.is_leader:
-        raise PracticeError('Only the leader of the guild can do that.')
+        raise ChainError('Only the leader of the guild can do that.')
     if guest_of(member.settler.user):
-        raise PracticeError('You are a guest here. Only a leader with an account on this site can choose the badge.')
+        raise ChainError('You are a guest here. Only a leader with an account on this site can choose the badge.')
 
 
 def _terms(guild):
@@ -88,10 +88,10 @@ def choose(member, badge):
     _need_leader(member)
     user = member.settler.user
     if badge not in _own_badges(user):
-        raise PracticeError('That badge is not in your wallet.')
+        raise ChainError('That badge is not in your wallet.')
     club = Club.objects.here().filter(badge=badge).first() or clubs.open_club(user, badge, **_terms(member.guild))
     if club.owner_id != user.pk:
-        raise PracticeError('Somebody else has the page of that badge.')
+        raise ChainError('Somebody else has the page of that badge.')
     GuildBadge.objects.update_or_create(guild=member.guild, defaults={'club': club})
     return club
 
@@ -109,10 +109,10 @@ def collect(member):
     user, club = member.settler.user, _club(member.guild)
     require_here(user)
     if club is None or not _is_ready(club):
-        raise PracticeError('Your guild has no badge yet.')
+        raise ChainError('Your guild has no badge yet.')
     missing = clubs.without(club.badge, _addresses(user))
     if not missing:
-        raise PracticeError('You have the badge already.')
+        raise ChainError('You have the badge already.')
     build = AtomicTransaction(user_party(user))
     build.tag(user_party(club.owner), club.badge, missing)
     return perform(user, 'guild_badge', f'Got the badge {club.badge} of {member.guild.name}', build)
@@ -123,7 +123,7 @@ def take_back(member, address):
     _need_leader(member)
     club = _club(member.guild)
     if club is None or address not in _strays(member.guild, clubs.members(club.badge)):
-        raise PracticeError('That address belongs to somebody in your guild, or has no badge.')
+        raise ChainError('That address belongs to somebody in your guild, or has no badge.')
     return clubs.take_back(member.settler.user, club.badge, [address])
 
 
@@ -141,7 +141,7 @@ def _summary(request):
 @login_required
 @never_cache
 @password_required('change the badge', recent_ok=True, summarize=_summary)
-@practice_view
+@chain_view
 def page(request, land_id):
     land = _land(land_id)
     member = _member(land, request.user)
@@ -159,7 +159,7 @@ def page(request, land_id):
             context |= _look(member)
         except NodeUnavailable as exc:
             context['node_problem'] = str(exc)
-        except PracticeError as exc:  # no wallet yet
+        except ChainError as exc:  # no wallet yet
             context['wallet_problem'] = str(exc)
     return render(request, 'frontier/guild.html', context)
 
@@ -193,4 +193,4 @@ def _act(request, member):
     elif do == 'take':
         announce(request, take_back(member, post.get('address', '')), 'The badge is being taken back.')
     else:
-        raise PracticeError('Choose what to do.')
+        raise ChainError('Choose what to do.')

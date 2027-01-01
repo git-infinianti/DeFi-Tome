@@ -28,7 +28,7 @@
 </section>
 {% endif %}
 {% if selected %}{% with pool=selected.pool %}
-<div class="practice-grid">
+<div class="onchain-grid">
     <section class="panel">
         <h2>Put coins into {{ pool.coin_a|market_symbol }} / {{ pool.coin_b|market_symbol }}</h2>
         {% include "site/_elsewhere_place.html" with item=pool.elsewhere %}

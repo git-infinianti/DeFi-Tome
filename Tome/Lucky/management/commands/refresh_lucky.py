@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand
 from Lucky import bank, district, machines, play, refill, trophies
 from Lucky.manage import note_problem
 from Lucky.models import House, Machine
-from Practice.actions import refresh_actions
+from Chain.actions import refresh_actions
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, using_network_mode
 
 logger = logging.getLogger(__name__)

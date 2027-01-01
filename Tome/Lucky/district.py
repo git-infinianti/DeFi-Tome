@@ -23,9 +23,9 @@ from django.utils import timezone
 from Frontier import night, wharf
 from Frontier.models import COIN, GOODS, Land, Loan, Settler, Shipment
 from Frontier.open import require_open as require_town_open
-from Practice.actions import perform, undo_for
-from Practice.chain import AtomicTransaction, PracticeError, to_amount, to_sats
-from Practice.models import ChainAction
+from Chain.actions import perform, undo_for
+from Chain.chain import AtomicTransaction, ChainError, to_amount, to_sats
+from Chain.models import ChainAction
 
 from . import bank, guests, play
 from .models import District, House, Round, Transfer
@@ -37,7 +37,7 @@ RENT_EVERY = timedelta(days=1)
 MOST_RENT = Decimal(5)
 
 
-class DistrictError(PracticeError):
+class DistrictError(ChainError):
     """It did not happen. The message is for the player or the admin."""
 
 

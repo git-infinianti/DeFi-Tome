@@ -1,9 +1,9 @@
 {% extends "site/base.html" %}
 {% load market_tags site_tags static %}
 {# Every page about clubs and members-only coins extends this. Fill in: title, heading, lead, actions and club. #}
-{% block head %}<link rel="stylesheet" href="{% static 'css/practice.css' %}"><link rel="stylesheet" href="{% static 'css/clubs.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/onchain.css' %}"><link rel="stylesheet" href="{% static 'css/clubs.css' %}">{% endblock %}
 {% block content %}
-<div class="container practice clubs">
+<div class="container onchain clubs">
     <div class="page-head">
         <div>
             <h1>{% block heading %}Clubs{% endblock %}</h1>
@@ -13,13 +13,13 @@
     </div>
     {% if node_problem %}<div class="warning-box" role="alert"><h3>The network can't be reached</h3><p>{{ node_problem }}</p></div>{% endif %}
     {% if open_actions %}
-    <section class="panel practice-waiting" aria-label="Waiting for the network">
+    <section class="panel onchain-waiting" aria-label="Waiting for the network">
         <h2>Waiting for the next block</h2>
         <ul>{% for action in open_actions %}<li>{{ action.summary|shorten }}. <a href="{% url 'transaction_detail' action.txid %}">View on the network</a></li>{% endfor %}</ul>
     </section>
     {% endif %}
     {% if outside_requests %}
-    <section class="panel practice-waiting" aria-label="On another site">
+    <section class="panel onchain-waiting" aria-label="On another site">
         <h2>On another DeFi Tome site</h2>
         <ul>{% for item in outside_requests %}<li>{{ item.summary|shorten }}. <strong>{{ item.get_status_display }}.</strong>{% if item.error %} {{ item.error }}{% endif %}</li>{% endfor %}</ul>
     </section>

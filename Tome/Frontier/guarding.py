@@ -9,7 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 from Casino import shared_games
 from Casino.models import SharedGame
 from Lightning import relays
-from Practice.page import announce, attempt, practice_view
+from Chain.page import announce, attempt, chain_view
 from Settings.networks import site_network
 from User.password_check import password_required
 
@@ -65,7 +65,7 @@ def _sharing(request):
 @admins_only
 @require_POST
 @password_required('share control of this town', recent_ok=True, summarize=_sharing)
-@practice_view
+@chain_view
 def share(request, land_id):
     land = _get(land_id)
     refresh(land)
@@ -94,7 +94,7 @@ def kept_towns():
 
 @admins_only
 @require_POST
-@practice_view
+@chain_view
 def offer(request):
     game = get_object_or_404(shared_games.open_elsewhere().filter(kind=SharedGame.FRONTIER), pk=request.POST.get('game') if (request.POST.get('game') or '').isdecimal() else 0)
     keeping = attempt(request, guards.offer, site_network(), game.site, game.number)
@@ -129,7 +129,7 @@ def _public(land):
 
 
 @require_GET
-@practice_view
+@chain_view
 def record(request, land_id):
     """What the record is, who checks it, and the newest of it."""
     land = _town(land_id)

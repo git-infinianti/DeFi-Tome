@@ -6,7 +6,7 @@ import uuid
 from django.db.models import Q
 from django.utils import timezone
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 
 # Constants for collateral calculations
 MAX_COLLATERAL_RATIO = Decimal('999')  # Maximum healthy collateral ratio

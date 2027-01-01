@@ -3,7 +3,7 @@
 Quibloom is the pet game of the arcade. Players pay for a pet of their own, a **quib**, earn a
 coin by looking after it, and pay for items in the game with that coin. There is no betting. Admins can open as many games as they
 like, each with its own coin, rules, reward fund and pets. Like the
-[practice area](PRACTICE_AREA.md) it is built on, it runs on the network that the site is on. On the test network nothing in it has
+[Counting House](COUNTING_HOUSE.md), it is built on the transactions that the whole site shares and runs on the network that the site is on. On the test network nothing in it has
 money value. **On the main network everything is paid in real EVR**, and works the same.
 
 A game belongs to the network it was opened on, with its coin, fund, pets and quibs. While the site is
@@ -17,7 +17,7 @@ a node for that network that this site can reach, IPFS running, and EVR in an ad
 
 | Coin | What it costs |
 |---|---|
-| A new coin, `ROOT/NAME` under the main asset of the practice area | 100 EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |
+| A new coin, `ROOT/NAME` under the main asset of the site | 100 EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |
 | A coin in your wallet, or EVR | What you put in the reward fund |
 
 A new coin gets the details that people see in the explorer: name, description, picture, website and
@@ -318,7 +318,7 @@ What it does **not** show:
 
 ## Unfinished transactions
 
-They are handled as in the practice area. Items go in the bag once the network has the payment.
+They are handled as at the Counting House. Items go in the bag once the network has the payment.
 If it is refused later, they are taken out again as far as they are still there. Refused rewards
 can be collected again. `python Tome/manage.py refresh_quibloom` settles everything without
 waiting for a visit. What was sent is settled, delivered and burned for both networks. Pets age, quibs leave and
@@ -327,7 +327,7 @@ last dividends are paid only on the network that the site is on.
 ## Checking it
 
     python Tome/manage.py test Quibloom
-    python scripts/e2e_practice.py --evrmored /path/to/evrmored --only quibloom
+    python scripts/e2e_chain.py --evrmored /path/to/evrmored --only quibloom
 
 Not tested yet: a real IPFS node (the checks use one in memory), the public test and main networks (they use
 a private one), Evrmore 2.0, upkeep over real days (the checks move the clock), several web server

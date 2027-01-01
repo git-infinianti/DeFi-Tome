@@ -20,9 +20,9 @@ from django.utils import timezone
 
 from Frontier.house import pools
 from Frontier.house.models import TokenPool
-from Practice.actions import perform, undo_for
-from Practice.chain import PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.actions import perform, undo_for
+from Chain.chain import ChainError, to_sats
+from Chain.models import ChainAction
 
 from . import bank, counter, machines, play
 from .models import House, Machine, Transfer
@@ -158,7 +158,7 @@ def _follow(machine, price):
     rate = _tidy(min(max(wanted, rate * (1 - RATE_STEP)), rate * (1 + RATE_STEP)))
     try:
         machines.set_terms(machine, min_bet=machine.terms['min_bet'], max_bet=machine.terms['max_bet'], rate=plain(rate))
-    except PracticeError as exc:
+    except ChainError as exc:
         # The pool is too small for higher prizes.
         logger.info('The rate of slot machine %s stays: %s', machine.pk, exc)
 
@@ -175,7 +175,7 @@ def _trade(house, machine, state, usual):
         return None
     try:
         quote = pools.quote_swap(state, chip, amount)
-    except PracticeError:
+    except ChainError:
         # Too little to buy the smallest part of the other coin.
         return None
     if quote.receive < amount * usual * WORSE:
@@ -189,7 +189,7 @@ def _trade(house, machine, state, usual):
     def record(action):
         _house, locked = machines._locked(machine)
         if locked.trade_sats < to_sats(amount):
-            raise PracticeError('The machine changed in the meantime. Try again.')
+            raise ChainError('The machine changed in the meantime. Try again.')
         locked.trade_sats -= to_sats(amount)
         play.save(locked, 'trade_sats')
         Transfer.objects.create(
@@ -230,5 +230,5 @@ def run(house=None):
             else:
                 look_after(machine.house, machine)
             yield machine, ''
-        except PracticeError as exc:
+        except ChainError as exc:
             yield machine, str(exc)

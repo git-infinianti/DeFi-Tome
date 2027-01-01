@@ -11,7 +11,7 @@ from Casino.limits import SpendingLimitReached, set_hidden, take_break
 from Casino.stats import casino_stats, holdem_stats, recent_history
 from Poker import engine, services
 from Poker.models import PokerSeat, PokerTable
-from Practice.chain import to_sats
+from Chain.chain import to_sats
 
 from . import bank, holdem, play
 from .models import Book, Entry, House, Machine, Round, Transfer

@@ -15,9 +15,9 @@ from Wallet.models import UserWallet, WalletAddress
 from Frontier.house import pools
 from Frontier.house.models import PoolEntry, TokenPool
 from Frontier.house.pools import PoolState, quote_deposit, quote_remove, quote_swap
-from Practice.actions import fail_action
-from Practice.chain import AtomicTransaction, NodeUnavailable, Party, PracticeError, vault_party
-from Practice.models import ChainAction, PracticeIssuer
+from Chain.actions import fail_action
+from Chain.chain import AtomicTransaction, NodeUnavailable, Party, ChainError, vault_party
+from Chain.models import ChainAction, MainAsset
 
 D = Decimal
 UNITS = {'EVR': 8, 'APPLES': 2, 'TICKETS': 0}
@@ -49,7 +49,7 @@ class SwapMathTests(SimpleTestCase):
                     side = turn % 2
                     try:
                         quote = quote_swap(state, coins[side], D(amounts[side]) * (turn + 1))
-                    except PracticeError:
+                    except ChainError:
                         continue
                     before = a * b
                     a, b = (a + quote.amount, b - quote.receive) if side == 0 else (a - quote.receive, b + quote.amount)
@@ -58,7 +58,7 @@ class SwapMathTests(SimpleTestCase):
     def test_refuses_what_rounds_to_nothing(self):
         # The last one comes to 199 satoshis of EVR, which the network does not pass on.
         for reserve, coin, amount in ((1000, 'EVR', '0.00000001'), ('0.001', 'APPLES', '0.01'), (1, 'APPLES', '0.01')):
-            with self.assertRaisesMessage(PracticeError, 'too small'):
+            with self.assertRaisesMessage(ChainError, 'too small'):
                 quote_swap(make_state(reserve, 5000, 100), coin, D(amount))
 
     def test_the_least_is_never_nothing(self):
@@ -66,7 +66,7 @@ class SwapMathTests(SimpleTestCase):
         self.assertEqual((quote.receive, quote.min_receive), (1, 1))
 
     def test_other_coins_are_refused(self):
-        with self.assertRaisesMessage(PracticeError, 'one of the two'):
+        with self.assertRaisesMessage(ChainError, 'one of the two'):
             quote_swap(make_state(1000, 5000, 100), 'TICKETS', D(1))
 
 
@@ -74,7 +74,7 @@ class DepositMathTests(SimpleTestCase):
     def test_the_first_deposit_sets_the_price(self):
         quote = quote_deposit(make_state(0, 0, 0), D(3), D(7))
         self.assertEqual((quote.amount_a, quote.amount_b, quote.shares, quote.min_shares), (3, 7, 100, 100))
-        with self.assertRaisesMessage(PracticeError, 'both coins'):
+        with self.assertRaisesMessage(ChainError, 'both coins'):
             quote_deposit(make_state(0, 0, 0), D(3))
 
     def test_nobody_pays_for_more_than_their_shares(self):
@@ -86,7 +86,7 @@ class DepositMathTests(SimpleTestCase):
         for amounts in ((D(10), None), (None, D(50))):
             quote = quote_deposit(make_state(1000, 5000, 200), *amounts)
             self.assertEqual((quote.amount_a, quote.amount_b, quote.shares), (10, 50, 2))
-        with self.assertRaisesMessage(PracticeError, 'one of the coins'):
+        with self.assertRaisesMessage(ChainError, 'one of the coins'):
             quote_deposit(make_state(1000, 5000, 200))
 
     def test_two_amounts_are_limits(self):
@@ -98,7 +98,7 @@ class DepositMathTests(SimpleTestCase):
         state = make_state(3000, 70, 100, coins=('APPLES', 'TICKETS'))
         quote = quote_deposit(state, D(1000))
         self.assertEqual((quote.amount_a, quote.amount_b), (D('985.72'), 23))
-        with self.assertRaisesMessage(PracticeError, 'at least 1 TICKETS'):
+        with self.assertRaisesMessage(ChainError, 'at least 1 TICKETS'):
             quote_deposit(state, D(5))
 
     def test_holders_never_lose_and_the_same_numbers_can_be_confirmed(self):
@@ -127,9 +127,9 @@ class RemoveMathTests(SimpleTestCase):
 
     def test_refusals(self):
         state = make_state(100, 10, 100, coins=('APPLES', 'TICKETS'))
-        with self.assertRaisesMessage(PracticeError, 'too small'):
+        with self.assertRaisesMessage(ChainError, 'too small'):
             quote_remove(state, D('9.9'))
-        with self.assertRaisesMessage(PracticeError, 'that many'):
+        with self.assertRaisesMessage(ChainError, 'that many'):
             quote_remove(state, D(101))
 
 
@@ -137,14 +137,14 @@ class InputTests(SimpleTestCase):
     def test_pairs_have_one_order(self):
         self.assertEqual(pools.order_pair('APPLES', 'EVR'), ('EVR', 'APPLES'))
         self.assertEqual(pools.order_pair('TICKETS', 'APPLES'), ('APPLES', 'TICKETS'))
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             pools.order_pair('EVR', 'EVR')
 
     def test_fees(self):
         self.assertEqual(pools.read_fee('0.05'), D('0.05'))
         self.assertEqual(pools.read_fee(' 5 '), D(5))
         for value in ('0.04', '5.01', '0.123', 'NaN', 'Infinity', '', None, '-1', '1e30'):
-            with self.assertRaises(PracticeError, msg=value):
+            with self.assertRaises(ChainError, msg=value):
                 pools.read_fee(value)
 
 
@@ -158,7 +158,7 @@ class PoolTestCase(TestCase):
             wallet=wallet, network_mode='testnet', address='nVault', wif='k', account=0, index=9, is_change=False,
         )
         done = self.action('pool_open', status=ChainAction.STATUS_CONFIRMED)
-        PracticeIssuer.objects.create(root_name='ROOT', treasury=self.vault, action=done)
+        MainAsset.objects.create(root_name='ROOT', treasury=self.vault, action=done)
         self.pool = TokenPool.objects.create(
             coin_a='EVR', coin_b='APPLES', share_asset='ROOT/POOL_1', vault=self.vault, opened_by=self.anna,
             open_action=done,
@@ -174,13 +174,13 @@ class PoolTestCase(TestCase):
             'Frontier.house.pool_views.balance': self.balance,
             'Frontier.house.pools.outstanding': lambda asset, vault: pools.SHARE_SUPPLY - self.balance(vault, asset),
             'Frontier.house.pools.coin_units': lambda coin: UNITS[coin],
-            'Practice.chain.coin_units': lambda coin: UNITS[coin],
+            'Chain.chain.coin_units': lambda coin: UNITS[coin],
             'Frontier.house.pools.confirmations': lambda txid: None,
             'Frontier.house.pools.user_party': lambda user: Party(keys={user.username: 'k'}, change=user.username),
             'Frontier.house.pools.user_addresses': lambda user: [user.username],
             'Frontier.house.pool_views.user_addresses': lambda user: [user.username],
-            'Practice.actions.confirmations': lambda txid: 0,
-            'Practice.actions.submit_signed_transaction': self.submit,
+            'Chain.actions.confirmations': lambda txid: 0,
+            'Chain.actions.submit_signed_transaction': self.submit,
         }.items():
             stack.enter_context(patch(target, replacement))
         stack.enter_context(patch.object(AtomicTransaction, 'build', autospec=True, side_effect=self.build))
@@ -217,11 +217,11 @@ class PoolNetworkTests(PoolTestCase):
     def test_real_and_test_pools_never_meet(self):
         self.assertEqual(pools.get_pool(self.pool.pk), self.pool)
         with using_network_mode('mainnet'):
-            with self.assertRaises(PracticeError):
+            with self.assertRaises(ChainError):
                 pools.get_pool(self.pool.pk)
             self.assertEqual(pools.list_pools(), [])
             self.assertIsNone(pools.pool_price('APPLES'))
-            with self.assertRaisesMessage(PracticeError, 'another network'):
+            with self.assertRaisesMessage(ChainError, 'another network'):
                 vault_party(self.vault)
             # The same pair can have a pool on each network.
             real = TokenPool.objects.create(
@@ -256,9 +256,9 @@ class PoolServiceTests(PoolTestCase):
             lambda: pools.remove(self.anna, self.pool, D(10), D(1), D('500.01')),
             lambda: self.deposit(self.ben, 100, min_shares='10.00000001'),
         ):
-            with self.assertRaisesMessage(PracticeError, 'The pool changed'):
+            with self.assertRaisesMessage(ChainError, 'The pool changed'):
                 change()
-        with self.assertRaisesMessage(PracticeError, 'You have 100 shares'):
+        with self.assertRaisesMessage(ChainError, 'You have 100 shares'):
             pools.remove(self.anna, self.pool, D(101), D(1), D(1))
         self.assertEqual(self.balances, before)
 
@@ -266,16 +266,16 @@ class PoolServiceTests(PoolTestCase):
         self.deposit(self.anna, 1000, 5000)
         build = pools.PoolTransaction(Party({'ben': 'k'}, 'ben'), pools.load_state(self.pool))
         self.balances['nVault', 'EVR'] += 1
-        with self.assertRaisesMessage(PracticeError, 'just ahead of you'):
+        with self.assertRaisesMessage(ChainError, 'just ahead of you'):
             build.build()
 
     def test_an_empty_or_new_pool(self):
-        with self.assertRaisesMessage(PracticeError, 'pool is empty'):
+        with self.assertRaisesMessage(ChainError, 'pool is empty'):
             pools.swap(self.ben, self.pool, 'EVR', D(1), D(1))
         ChainAction.objects.update(status=ChainAction.STATUS_SENT)
         self.pool.refresh_from_db()
         self.assertFalse(pools.list_pools()[0].is_ready)
-        with self.assertRaisesMessage(PracticeError, 'still being opened'):
+        with self.assertRaisesMessage(ChainError, 'still being opened'):
             self.deposit(self.anna, 1, 1)
         self.assertIsNone(pools.pool_price('APPLES'))
 
@@ -317,7 +317,7 @@ class PoolServiceTests(PoolTestCase):
         self.balances['anna', 'ROOT/POOL_1'] -= 40
         self.balances['ben', 'ROOT/POOL_1'] = D(40)
         self.assertFalse(pools.list_fees(self.ben)[0].shares)
-        with self.assertRaisesMessage(PracticeError, 'no fees'):
+        with self.assertRaisesMessage(ChainError, 'no fees'):
             pools.claim(self.ben, self.pool, D(1), D(1))
 
     def test_taking_everything_out_forgets_the_entry(self):
@@ -334,7 +334,7 @@ class PoolServiceTests(PoolTestCase):
 class UndoTests(PoolTestCase):
     def test_a_refused_deposit_leaves_no_entry(self):
         self.refuse = True
-        with self.assertRaisesMessage(PracticeError, 'just ahead of you'):
+        with self.assertRaisesMessage(ChainError, 'just ahead of you'):
             self.deposit(self.anna, 1000, 5000)
         self.assertIsNone(self.entry(self.anna))
         self.assertEqual(ChainAction.objects.first().status, ChainAction.STATUS_FAILED)
@@ -369,7 +369,7 @@ class UndoTests(PoolTestCase):
             patch('Frontier.house.pools.new_vault', return_value=self.vault),
             patch('Frontier.house.pools.publish_metadata', return_value='Qm') as metadata,
         ):
-            with self.assertRaisesMessage(PracticeError, 'already is a pool'):
+            with self.assertRaisesMessage(ChainError, 'already is a pool'):
                 pools.open_pool(self.anna, 'APPLES', 'EVR')
             pool = pools.open_pool(self.anna, 'TICKETS', 'EVR', '1')
         self.assertEqual((pool.coin_a, pool.coin_b, pool.fee_percent), ('EVR', 'TICKETS', 1))
@@ -425,7 +425,7 @@ class PageTests(PoolTestCase):
 
     def test_visitors_see_the_overview_and_must_sign_in_for_the_rest(self):
         self.client.logout()
-        self.assertContains(self.client.get(reverse('testnet_home')), 'What is a token pool?')
+        self.assertContains(self.client.get(reverse('counting_house')), 'What is a token pool?')
         for name in ('open_pool', 'swap', 'liquidity', 'claim_fees'):
             for method in (self.client.get, self.client.post):
                 self.assertEqual(method(reverse(name)).status_code, 302)
@@ -433,6 +433,6 @@ class PageTests(PoolTestCase):
     def test_pages_without_a_node(self):
         problem = NodeUnavailable('The Evrmore test network did not answer (getblockcount).')
         with patch('Frontier.house.pools.balance', side_effect=problem):
-            for name in ('testnet_home', 'swap', 'liquidity', 'claim_fees'):
+            for name in ('counting_house', 'swap', 'liquidity', 'claim_fees'):
                 self.assertContains(self.client.get(reverse(name)), "can't be reached")
             self.assertContains(self.post('swap', step='preview', coin='EVR', amount='1'), "can't be reached")

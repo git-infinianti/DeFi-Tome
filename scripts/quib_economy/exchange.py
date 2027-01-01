@@ -68,8 +68,8 @@ from Exchange.tests.network import APPLES, ExchangeCase  # noqa: E402
 from Listings.models import LimitOrder, OrderExecution  # noqa: E402
 from Frontier.house import lending
 from Frontier.house.models import LendingMarket, Loan, PriceReport, PriceSource
-from Practice.chain import EVR, Output, Party, PracticeError, to_amount, to_sats  # noqa: E402
-from Practice.models import ChainAction
+from Chain.chain import EVR, Output, Party, ChainError, to_amount, to_sats  # noqa: E402
+from Chain.models import ChainAction
 from Quibloom import draw, rewards, options as quib_options  # noqa: E402
 from Quibloom.care import EVOLVED_FORMS, baby_of  # noqa: E402
 from Quibloom.models import Keeper, Quib  # noqa: E402
@@ -120,14 +120,14 @@ class World(ExchangeCase):
             'Wallet.rpc._get_estimated_feerate_evr_per_kb': lambda **_options: (PER_KB, {}),
             'Wallet.rpc._get_fee_floor_evr_per_kb': lambda: (D('0.01'), {}),
             'Exchange.rules.random.SystemRandom': Dice,
-            'Practice.chain.AtomicTransaction.build': lambda tx: world.build(tx),
+            'Chain.chain.AtomicTransaction.build': lambda tx: world.build(tx),
             'Frontier.house.lending.user_party': lambda user: Party({user.username: 'key'}, user.username),
             'Frontier.house.lending.user_addresses': lambda user: [user.username] if user else [],
             'Frontier.house.lending.new_vault': lambda: self.address(f'escrow{next(self.addresses)}'),
             'Frontier.house.lending.publish_metadata': lambda *_args, **_options: 'cid',
             'Frontier.house.lending._resolve_burn_address': lambda key: 'burn',
             'Frontier.house.lending.call': self.call,
-            'Practice.issuer.call': self.call, 'Frontier.house.lending.coin_units': lambda coin: self.units.get(coin, 8),
+            'Chain.issuer.call': self.call, 'Frontier.house.lending.coin_units': lambda coin: self.units.get(coin, 8),
             'Frontier.house.lending.holds': lambda addresses, asset: any(self.held(address, asset) for address in addresses),
         }.items():
             patcher = patch(target, stand_in)
@@ -160,7 +160,7 @@ class World(ExchangeCase):
                 self.piece(address, sats)
 
     def build(self, tx):
-        """As AtomicTransaction.build: the largest outputs first, until there is enough. Practice/chain.py."""
+        """As AtomicTransaction.build: the largest outputs first, until there is enough. Chain/chain.py."""
         picked, payer_evr = tx._collect()
         payer_evr += self.issue_cost(tx)
         others = sum(len(one[3]) for one in picked.values())
@@ -371,7 +371,7 @@ def months():
                     if w.held(job.user.username, APPLES) >= 10 and not work.has_lunch(Effort.objects.filter(term=company.term, job=job).first()):
                         try:
                             work.buy_lunch(job.user, job.pk, f'{rules.lunch_price(company, company.term).normalize():f}')
-                        except PracticeError as exc:
+                        except ChainError as exc:
                             world['refused'] = str(exc)
 
         w.run(company, 180, daily)
@@ -799,7 +799,7 @@ def lent():
             try:
                 sale = lending.quote_liquidation(loan)
                 worth = f'whoever pays it off gets {f(sale.receive)} EVR for {f(sale.debt_value)} EVR of coins ({f(sale.receive - sale.debt_value)})'
-            except PracticeError as exc:
+            except ChainError as exc:
                 worth = str(exc)
             print(f'    {price:>4}: health {f(state.health)}, {worth}')
         # How long is a price believed?
@@ -809,7 +809,7 @@ def lent():
         w.moment += 2 * HOUR
         try:
             lending.quote_liquidation(loan)
-        except PracticeError as exc:
+        except ChainError as exc:
             print(f'  Without a new report nobody can pay off an unsafe loan: "{exc}"')
 
 

@@ -1,4 +1,4 @@
-"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py and "elsewhere" and "others" of e2e_practice.py, which start it.
+"""Another copy of the site, for the "other-sites" and "other-markets" scenarios of e2e_regtest.py and "elsewhere" and "others" of e2e_chain.py, which start it.
 
 It has its own process and database, and does what it reads from standard input.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from e2e_practice import MemoryIPFS
+from e2e_chain import MemoryIPFS
 from e2e_regtest import MODE, World, configure_django
 
 
@@ -202,14 +202,14 @@ def main():
             found = client.post(path, data)
         return [found.status_code, found.headers.get('Location', ''), found.content.decode()]
 
-    # Pools, lending and savings (practice_scenarios/others.py).
+    # Pools, lending and savings (chain_scenarios/others.py).
 
-    def practice_work():
+    def house_work():
         cache.delete('shared-swaps-read')
         cache.delete('practice-refresh')
         shared_swaps.exchange()
 
-    def practice_post(name, data, *args):
+    def house_post(name, data, *args):
         """Send a form the way a person does. A form with a preview is sent twice, the second time with what the page filled in."""
         url = reverse(name, args=args)
         if data.get('step') == 'preview':
@@ -222,31 +222,31 @@ def main():
             data.pop('csrfmiddlewaretoken')
         return said(client.post(url, data))
 
-    def practice_page(name, *args):
+    def chain_page(name, *args):
         response = client.get(reverse(name, args=args))
         assert response.status_code == 200, response.status_code
         return response.content.decode()
 
-    def practice_items():
-        from Practice.models import SharedItem
+    def house_items():
+        from Chain.models import SharedItem
         with using_network_mode(MODE):
             return {f'{item.kind} {item.key}': [item.ref, item.data] for item in SharedItem.objects.here()}
 
-    def practice_request():
-        from Practice.models import OutsideRequest
+    def house_request():
+        from Chain.models import OutsideRequest
         request = OutsideRequest.objects.first()
         return request and [request.status, request.error, request.action.txid if request.action else '']
 
-    def practice_admin():
+    def house_admin():
         site.buyer.user.is_staff = True
         site.buyer.user.save()
 
-    def practice_refresh():
-        from Practice.actions import refresh_actions
+    def house_refresh():
+        from Chain.actions import refresh_actions
         with using_network_mode(MODE):
             refresh_actions(limit=100)
 
-    # Guarding a town of the other site (practice_scenarios/guards.py).
+    # Guarding a town of the other site (chain_scenarios/guards.py).
     from DeFi import calls
     from Frontier import guards
     from Frontier.models import Keeping
@@ -277,9 +277,9 @@ def main():
     actions = {
         'guard_ahead': lambda seconds: setattr(guards, '_latest', lambda at: at - seconds),
         'guard_again': guard_again, 'guard_listen': guard_listen, 'guard_offer': guard_offer, 'guard_work': guard_work, 'guard_state': guard_state,
-        'practice_work': practice_work, 'practice_post': practice_post, 'practice_page': practice_page,
-        'practice_items': practice_items, 'practice_request': practice_request, 'practice_admin': practice_admin,
-        'practice_refresh': practice_refresh, 'game_pass': game_pass, 'fill': fill, 'browse': browse,
+        'house_work': house_work, 'house_post': house_post, 'chain_page': chain_page,
+        'house_items': house_items, 'house_request': house_request, 'house_admin': house_admin,
+        'house_refresh': house_refresh, 'game_pass': game_pass, 'fill': fill, 'browse': browse,
         'open_garden': open_garden, 'games': games,
         'casinos': casinos, 'casino_pass': casino_pass, 'casino_pay': casino_pay,
         'address': lambda: site.buyer.address, 'look': look, 'take': take, 'state': state, 'open_market': open_market,

@@ -18,14 +18,14 @@ from django.utils import timezone
 
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     EVR,
     ISSUE_COSTS,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     balance,
     call,
     coin_data,
@@ -39,8 +39,8 @@ from Practice.chain import (
     user_addresses,
     user_party,
 )
-from Practice.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
+from Chain.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
@@ -75,7 +75,7 @@ class GameTransaction(AtomicTransaction):
             scripts = [output['scriptPubKey'] for output in call('decoderawtransaction', raw)['vout']]
             # 6a is OP_RETURN and 20 the length: an output that only says something.
             if [script['hex'] for script in scripts if script['type'] == 'nulldata'] != [f'6a20{self.note}']:
-                raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
+                raise ChainError('The transaction did not match what you asked for, so it was not signed.')
             transfers = [*transfers, (None, EVR, 0)]
         super()._verify(raw, spent, transfers)
 
@@ -100,7 +100,7 @@ def create_garden(
     """
     title = _read_title(title)
     if coin_choice not in ('new', 'existing'):
-        raise PracticeError('Choose a new coin or an existing one.')
+        raise ChainError('Choose a new coin or an existing one.')
     is_new = coin_choice == 'new'
     if is_new:
         issuer = require_issuer()
@@ -112,7 +112,7 @@ def create_garden(
         values = game_options.read(options or {}, units)
         values = game_options.to_json(game_options.for_evr(values) if coin == EVR else values)
     except game_options.OptionError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
 
     payer, pot = user_party(user), new_vault()
     # What upkeep in EVR goes to, and interest in EVR comes from.
@@ -153,9 +153,9 @@ def _undo_create(action):
 def _read_title(value):
     title = ' '.join(str(value or '').split())
     if not 1 <= len(title) <= 60:
-        raise PracticeError('Give the game a title of at most 60 characters.')
+        raise ChainError('Give the game a title of at most 60 characters.')
     if Garden.objects.here().filter(title__iexact=title).exists():
-        raise PracticeError('There already is a game with that title.')
+        raise ChainError('There already is a game with that title.')
     return title
 
 
@@ -163,21 +163,21 @@ def _read_new_coin(issuer, name, supply, units):
     """Returns the full name, the decimal places and the supply of a coin that does not exist yet."""
     name = str(name or '').strip().upper()
     if not COIN_NAME.fullmatch(name) or name.endswith('_') or '__' in name:
-        raise PracticeError(
+        raise ChainError(
             'For the name of the coin, use 2 to 13 letters, numbers and single underscores, starting with a letter.'
         )
     supply = _whole(supply, 'The number of coins', 1, MAX_SUPPLY)
     units = _whole(units, 'The number of decimal places', 0, 8)
     coin = f'{issuer.root_name}/{name}'
     if call('getassetdata', coin):
-        raise PracticeError(f'{coin} already exists. Choose another name, or open the game with that coin.')
+        raise ChainError(f'{coin} already exists. Choose another name, or open the game with that coin.')
     return coin, units, Decimal(supply)
 
 
 def _whole(value, label, low, high):
     text = str(value).strip()
     if not re.fullmatch(r'[0-9]{1,11}', text) or not low <= int(text) <= high:
-        raise PracticeError(f'{label} must be a whole number from {low} to {high:,}.')
+        raise ChainError(f'{label} must be a whole number from {low} to {high:,}.')
     return int(text)
 
 
@@ -206,7 +206,7 @@ def _publish(coin, details, terms):
     try:
         metadata = build_asset_metadata(coin, details)
     except ValueError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     return _store_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
 
 
@@ -214,7 +214,7 @@ def _store_metadata(metadata):
     try:
         return store_asset_metadata(metadata)
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'The details of the coin could not be stored, because file storage (IPFS) is off. '
             'Nothing was sent. Try again later.'
         ) from exc
@@ -297,15 +297,15 @@ def refresh_garden(garden):
 def _require_ready(garden):
     """A game whose fund is on the network, also while it is paused."""
     if refresh_garden(garden).status == Garden.STATUS_SETTING_UP:
-        raise PracticeError('This game is being set up. Try again in about a minute.')
+        raise ChainError('This game is being set up. Try again in about a minute.')
     if garden.status == Garden.STATUS_FAILED:
-        raise PracticeError('This game could not be set up.')
+        raise ChainError('This game could not be set up.')
     return garden
 
 
 def require_open(garden):
     if _require_ready(garden).status == Garden.STATUS_PAUSED:
-        raise PracticeError('This game is paused.')
+        raise ChainError('This game is paused.')
     return garden
 
 
@@ -421,11 +421,11 @@ def make_more(user, garden, amount, final=False):
     supply = Decimal(str(data['amount']))
     why_not = _why_not_more(garden, user, supply, is_reissuable(garden.coin))
     if why_not:
-        raise PracticeError(why_not)
+        raise ChainError(why_not)
     is_none = final and str(amount or 0).strip() in ('0', '')
     amount = Decimal(0) if is_none else parse_amount(amount, garden.coin)
     if supply + amount > MAX_SUPPLY:
-        raise PracticeError(
+        raise ChainError(
             f'There can be at most {MAX_SUPPLY:,} of a coin, so you can make at most '
             f'{proof.plain(MAX_SUPPLY - supply)} more.'
         )
@@ -445,7 +445,7 @@ def make_more(user, garden, amount, final=False):
     def record(action):
         # The first write takes the lock, so of two at once only one gets here.
         if _is_making_more_besides(action):
-            raise PracticeError('Someone was just ahead of you. Look again and retry.')
+            raise ChainError('Someone was just ahead of you. Look again and retry.')
         if cid:
             games.update(metadata_cid=cid)
     return perform(
@@ -483,7 +483,7 @@ def _with_new_supply(data, supply, reissuable):
         metadata = fetch_metadata_json(cid)
         terms = metadata['practice']
     except (ValueError, KeyError) as exc:
-        raise PracticeError(
+        raise ChainError(
             'The details of the coin could not be read from file storage (IPFS). They say how many coins there are, '
             'so they have to change too. Nothing was sent. Try again later.'
         ) from exc
@@ -512,7 +512,7 @@ def _twice(send):
     """Try once more when someone else was just ahead and used the same coins of the fund."""
     try:
         return send()
-    except PracticeError as exc:
+    except ChainError as exc:
         if 'ahead of you' not in str(exc):
             raise
     return send()
@@ -571,7 +571,7 @@ def fee_for(size):
 def _check_can_pay(player):
     """Say early that someone has no EVR at all, before anything is prepared for them."""
     if not spendable_outputs(player.addresses, EVR):
-        raise PracticeError(
+        raise ChainError(
             f'You need about {proof.plain(fee_for(600))} EVR in your wallet for the network fee, and you have none. '
             'Nothing was sent, and everything stays yours.'
         )
@@ -607,9 +607,9 @@ def _collect(garden, user):
         keeper = game.locked_keeper(garden, user)
         entries = proof.open_entries(keeper).filter(pk__in=proven.entries)
         if entries.count() != len(proven.entries) or _carried(keeper) != proven.carried:
-            raise PracticeError(f'This {garden.coin_name} was already collected.')
+            raise ChainError(f'This {garden.coin_name} was already collected.')
         if keeper.earned_sats < proof.sats(proven.amount):
-            raise PracticeError(f'Some of this {garden.coin_name} was just used for upkeep. Try again.')
+            raise ChainError(f'Some of this {garden.coin_name} was just used for upkeep. Try again.')
         payout = Payout.objects.create(
             keeper=keeper, amount=proven.amount, action=action, proof_cid=cid, proof=proven.document,
         )
@@ -652,7 +652,7 @@ def _prove(garden, user, to_address, fund):
         _check_enough(garden, earned)
         amount = min(earned, fund)
         if amount < garden.rules['min_collect']:
-            raise PracticeError(f'The fund is empty right now. Your {garden.coin_name} stays yours, so try again later.')
+            raise ChainError(f'The fund is empty right now. Your {garden.coin_name} stays yours, so try again later.')
         return Proven(
             amount=amount, document=proof.build_proof(keeper, amount, to_address),
             entries=list(proof.open_entries(keeper).values_list('pk', flat=True)), carried=_carried(keeper),
@@ -662,7 +662,7 @@ def _prove(garden, user, to_address, fund):
 def _check_enough(garden, earned):
     least = garden.rules['min_collect']
     if earned < least or not earned:
-        raise PracticeError(
+        raise ChainError(
             f'You can collect from {proof.plain(least)} {garden.coin_name} on. You have earned {proof.plain(earned)} so far.'
         )
 
@@ -676,7 +676,7 @@ def _store_proof(garden, document):
     try:
         return store_asset_metadata(document)
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'The proof of your game could not be saved, because file storage (IPFS) is off. '
             f'Nothing was sent. Your {garden.coin_name} stays yours, so try again later.'
         ) from exc
@@ -700,7 +700,7 @@ def collect_interest(garden, user):
 def _collect_interest(garden, user):
     player, keeper = user_party(user), game.keeper_for(garden, user)
     if not garden.upkeep_vault or not (keeper.interest_evr or keeper.interest_coin):
-        raise PracticeError('You have no interest to collect yet.')
+        raise ChainError('You have no interest to collect yet.')
     _check_can_pay(player)
     in_coin = _round_down(min(proof.coins(keeper.interest_coin), _spendable([garden.pot.address], garden.coin)), garden.units)
     evr = min(proof.coins(keeper.interest_evr), _spendable([garden.upkeep_vault.address], EVR))
@@ -709,7 +709,7 @@ def _collect_interest(garden, user):
         evr = Decimal(0)
     fee = fee_for(700)
     if not in_coin and evr <= fee:
-        raise PracticeError(
+        raise ChainError(
             f'The network fee is about {proof.plain(fee)} EVR, which is more than your interest so far. '
             'It stays yours, so collect it once there is more.'
         )
@@ -726,7 +726,7 @@ def _collect_interest(garden, user):
         locked.interest_evr -= to_sats(evr)
         locked.interest_coin -= to_sats(in_coin)
         if locked.interest_evr < 0 or locked.interest_coin < 0:
-            raise PracticeError('This interest was already collected.')
+            raise ChainError('This interest was already collected.')
         locked.save(update_fields=['interest_evr', 'interest_coin', 'updated_at'])
         InterestPayout.objects.create(keeper=locked, evr=evr, coin=in_coin, action=action)
     amounts = ' and '.join(
@@ -764,10 +764,10 @@ def _read_basket(items):
     if not isinstance(items, dict) or any(
         item not in rules.PRICES or type(count) is not int or count < 0 for item, count in items.items()
     ):
-        raise PracticeError('That is not for sale here.')
+        raise ChainError('That is not for sale here.')
     basket = {item: count for item, count in items.items() if count}
     if not basket:
-        raise PracticeError('Choose something to buy first.')
+        raise ChainError('Choose something to buy first.')
     return basket
 
 
@@ -797,7 +797,7 @@ def _payer_of(garden, user, total, coin=None, name=''):
     """The wallet of a player who has enough for a payment."""
     held = _spendable(user_addresses(user), coin or garden.coin)
     if held < total:
-        raise PracticeError(
+        raise ChainError(
             f'This costs {proof.plain(total)} {name or garden.coin_name}, and you have {proof.plain(held)} in your wallet.'
         )
     player = user_party(user)
@@ -813,7 +813,7 @@ def _check_room(keeper, items):
         room = max(0, game.bag_room(keeper, item) - sum(others.get(item, 0) for others in waiting))
         if count > room:
             name = rules.ITEMS[item][0]
-            raise PracticeError(
+            raise ChainError(
                 f'Your bag has room for {room} more of {name}.' if room else f'Your bag has no room for another {name}.'
             )
 

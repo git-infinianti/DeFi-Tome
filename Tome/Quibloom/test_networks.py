@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Settings.networks import set_site_network
 from Tome.rpc_client import get_current_network_mode, using_network_mode
 

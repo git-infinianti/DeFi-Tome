@@ -18,12 +18,12 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
 from Listings.dec_service import _ensure_system_user
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
-    PracticeError,
+    ChainError,
     balance,
     new_vault,
     parse_amount,
@@ -32,7 +32,7 @@ from Practice.chain import (
     user_party,
     vault_party,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Settings.networks import site_network
 from Tome.rpc_client import NETWORK_MAINNET, get_current_network_mode, using_network_mode
 
@@ -92,10 +92,10 @@ def set_terms(is_on, amount, a_day):
     """For gifts from now on, also for those who are in line already."""
     amount = parse_amount(amount, EVR, 'The gift')
     if amount < SMALLEST:
-        raise PracticeError(f'The gift must be at least {SMALLEST.normalize():f} EVR.')
+        raise ChainError(f'The gift must be at least {SMALLEST.normalize():f} EVR.')
     text = str(a_day or '').strip()
     if not text.isdecimal() or not 1 <= int(text[:12]) <= MOST_A_DAY:
-        raise PracticeError(f'Gifts a day: use a whole number from 1 to {MOST_A_DAY:,}.')
+        raise ChainError(f'Gifts a day: use a whole number from 1 to {MOST_A_DAY:,}.')
     pool = ready_pool()
     WelcomePool.objects.filter(pk=pool.pk).update(is_on=is_on, amount=amount, a_day=int(text))
 
@@ -113,7 +113,7 @@ def take_back(user):
     pool = ready_pool()
     amount = to_amount(sum(output.sats for output in spendable_outputs([pool.vault.address], EVR)[:MAX_INPUTS_PER_COIN]))
     if not amount:
-        raise PracticeError('The pool is empty.')
+        raise ChainError('The pool is empty.')
     build = AtomicTransaction(user_party(user))
     build.move(vault_party(pool.vault), build.payer.change, EVR, amount)
     return perform(user, 'welcome_take_back', f'Took {amount.normalize():f} EVR out of the pool for new accounts', build)
@@ -201,7 +201,7 @@ def _next(most):
 def pay():
     """Pay the next accounts in line on the network in use, in one transaction. Returns how many.
 
-    Does nothing while the site is on the other network. Raises PracticeError when nothing was sent.
+    Does nothing while the site is on the other network. Raises ChainError when nothing was sent.
     """
     pool = pool_here()
     if not pool.is_on or pool.vault is None or pool.network_mode != site_network():
@@ -225,13 +225,13 @@ def pay():
             if not WelcomeGift.objects.filter(pk=gift.pk, action=None).update(
                 action=action, amount=pool.amount, mailbox=gift.mailbox, domain=gift.domain,
             ):
-                raise PracticeError('These gifts are being paid already.')
+                raise ChainError('These gifts are being paid already.')
         # Read again under the lock, because another payment may have been recorded since.
         current = WelcomePool.objects.get(pk=pool.pk)
         if not current.is_on or current.amount != pool.amount:
-            raise PracticeError('An admin has just changed the gift.')
+            raise ChainError('An admin has just changed the gift.')
         if _paid().filter(action__created_at__gt=timezone.now() - DAY).count() > current.a_day:
-            raise PracticeError('All gifts of today are given.')
+            raise ChainError('All gifts of today are given.')
     perform(
         _ensure_system_user(), 'welcome_gift',
         f'{pool.amount.normalize():f} EVR for {len(chosen)} new account{"" if len(chosen) == 1 else "s"}', build, record=record,
@@ -259,7 +259,7 @@ def pay_soon(user=None):
         try:
             if user is None or in_line().filter(user=user).exists():
                 pay()
-        except PracticeError as exc:
+        except ChainError as exc:
             logger.info('Welcome gifts wait: %s', exc)
         except Exception:
             logger.exception('Welcome gifts could not be paid.')

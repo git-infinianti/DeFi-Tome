@@ -297,7 +297,7 @@ def run_forever(stop=None):
                 from DeFi import calls
                 from Announcements import reader
                 from Frontier import guards
-                from Practice import elsewhere
+                from Chain import elsewhere
                 _try(calls.listen)
                 _try(guards.work_soon)
                 run_once()

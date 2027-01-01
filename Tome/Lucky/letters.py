@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 from Tome.rpc_client import RPC
 
 VERSION = 1
@@ -88,7 +88,7 @@ def sign(kind, content, wif):
     try:
         proof = RPC.signmessagewithprivkey(wif, _statement(kind, content))
     except Exception as exc:
-        raise PracticeError('The Evrmore node can\'t be reached right now. Try again in a moment.') from exc
+        raise ChainError('The Evrmore node can\'t be reached right now. Try again in a moment.') from exc
     text = json.dumps({'content': content, 'proof': proof}, separators=(',', ':'))
     return base64.urlsafe_b64encode(text.encode()).decode()
 

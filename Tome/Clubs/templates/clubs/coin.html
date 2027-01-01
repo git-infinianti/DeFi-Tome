@@ -7,7 +7,7 @@
 {% block club %}
 {% if not node_problem %}
 {% if is_paused %}<div class="warning-box"><h3>Paused</h3><p>Its creator has stopped this coin, so nobody can send it right now.</p></div>{% endif %}
-<div class="practice-grid">
+<div class="onchain-grid">
     <section class="panel">
         <h2>Can you hold it?</h2>
         {% if not user.is_authenticated %}<p><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in</a> to see whether you can.</p>
@@ -43,7 +43,7 @@
 </section>
 {% if is_own %}
 <h2>Only you can change this</h2>
-<div class="practice-grid">
+<div class="onchain-grid">
     {% if can_make_more %}
     <section class="panel">
         <h3>Who can hold it</h3>

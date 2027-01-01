@@ -14,8 +14,8 @@ from Casino.models import SharedGame
 from Listings import shared_markets
 from Listings.models import TradingPair
 from Frontier.house import lending
-from Practice.chain import EVR, NodeUnavailable, balance, coin_data, to_amount, user_addresses
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import EVR, NodeUnavailable, balance, coin_data, to_amount, user_addresses
+from Chain.page import announce, attempt, chain_view
 from Quibloom.coin import fee_for
 from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
@@ -52,7 +52,7 @@ def _plain(done, coin, side):
 # ---------- The floor ----------
 
 @require_GET
-@practice_view
+@chain_view
 def home(request):
     rows = [_row(company) for company in Company.objects.here().exclude(status=Company.CLOSED)]
     mine = {}
@@ -124,7 +124,7 @@ def how(request):
 # ---------- A company ----------
 
 @require_GET
-@practice_view
+@chain_view
 def company(request, company_id):
     one = _company(company_id)
     row = _row(one)
@@ -252,7 +252,7 @@ def vote(request, company_id):
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-@practice_view
+@chain_view
 @password_required('borrow for this bet', recent_ok=True)
 def fall(request, company_id):
     one = _company(company_id)
@@ -303,7 +303,7 @@ def _values(request, terms, is_new=False):
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-@practice_view
+@chain_view
 def found(request):
     if request.method == 'POST':
         one = attempt(
@@ -323,7 +323,7 @@ def found(request):
 
 @login_required
 @require_GET
-@practice_view
+@chain_view
 def run(request, company_id):
     one = _company(company_id)
     user = request.user

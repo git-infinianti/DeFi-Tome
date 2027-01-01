@@ -7,7 +7,7 @@
 {% if not node_problem %}
 <h2>Coins you lent</h2>
 {% if deposits %}
-<div class="practice-grid">
+<div class="onchain-grid">
     {% for state in deposits %}
     <section class="panel">
         <h3>{{ state.market.coin|asset_label }}</h3>
@@ -38,7 +38,7 @@
 
 <h2>Loans you can pay back</h2>
 {% if loans %}
-<div class="practice-grid">
+<div class="onchain-grid">
     {% for state in loans %}
     <section class="panel">
         <h3>{{ state.loan.principal|amount }} {{ state.loan.market.coin|asset_label }}</h3>

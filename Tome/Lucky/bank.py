@@ -19,12 +19,12 @@ from django.utils import timezone
 from Casino.limits import SpendingLimitReached, check_player, check_spend, release_spend
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     EVR,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     balance,
     coin_units,
     new_vault,
@@ -36,8 +36,8 @@ from Practice.chain import (
     user_addresses,
     user_party,
 )
-from Practice.issuer import METADATA_VERSION, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.issuer import METADATA_VERSION, require_issuer, treasury_party
+from Chain.models import ChainAction
 from Quibloom import coin as quibloom
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
@@ -66,7 +66,7 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
     """
     title = _read_title(title)
     if source not in dict(House.SOURCES):
-        raise PracticeError('Choose where the chips come from.')
+        raise ChainError('Choose where the chips come from.')
     if source == House.FROM_NEW:
         issuer = require_issuer()
         coin, units, amount = quibloom._read_new_coin(issuer, new_name, new_supply, new_units)
@@ -76,13 +76,13 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
         coin = normalize_coin(coin)
         units, amount = coin_units(coin), parse_amount(deposit or 0, coin, 'The bank')
     if coin == EVR:
-        raise PracticeError('A casino needs a coin that was made on Evrmore. EVR can only be used to buy chips.')
+        raise ChainError('A casino needs a coin that was made on Evrmore. EVR can only be used to buy chips.')
     if garden is not None and garden.network_mode != get_current_network_mode():
-        raise PracticeError('This Quibloom game is on the other network.')
+        raise ChainError('This Quibloom game is on the other network.')
     try:
         values = casino_options.to_json(casino_options.read(options or {}, units))
     except casino_options.OptionError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
 
     payer, pot = user_party(user), new_vault()
     till = new_vault() if Decimal(values['chip_price']) else None
@@ -97,7 +97,7 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
     elif source == House.FROM_GARDEN:
         most = most_from_garden(garden)
         if amount > most:
-            raise PracticeError(f'At most {plain(most)} {garden.coin_name} can come from the reward fund of {garden.title}.')
+            raise ChainError(f'At most {plain(most)} {garden.coin_name} can come from the reward fund of {garden.title}.')
         build.move(Party(keys={garden.pot.address: garden.pot.wif}, change=garden.pot.address), pot.address, coin, amount)
         summary = f'Opened {title} with {plain(amount)} {coin} from the reward fund of {garden.title}'
     else:
@@ -129,15 +129,15 @@ def _undo_create(action):
 def _read_title(value):
     title = ' '.join(str(value or '').split())
     if not 1 <= len(title) <= 60:
-        raise PracticeError('Give the casino a name of at most 60 characters.')
+        raise ChainError('Give the casino a name of at most 60 characters.')
     if House.objects.here().filter(title__iexact=title).exists():
-        raise PracticeError('There already is a casino with that name.')
+        raise ChainError('There already is a casino with that name.')
     return title
 
 
 def _require_garden(garden):
     if garden is None or garden.status not in (Garden.STATUS_OPEN, Garden.STATUS_PAUSED):
-        raise PracticeError('Choose a Quibloom game that is open.')
+        raise ChainError('Choose a Quibloom game that is open.')
     return garden
 
 
@@ -163,11 +163,11 @@ def _publish(coin, details, terms):
     try:
         metadata = build_asset_metadata(coin, details)
     except ValueError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     try:
         return store_asset_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'The details of the coin could not be stored, because file storage (IPFS) is off. Nothing was sent. Try again later.'
         ) from exc
 
@@ -204,15 +204,15 @@ def refresh_house(house):
 def _require_ready(house):
     """A casino whose coins are on the network, also while it is paused."""
     if refresh_house(house).status == House.STATUS_SETTING_UP:
-        raise PracticeError('This casino is being set up. Try again in about a minute.')
+        raise ChainError('This casino is being set up. Try again in about a minute.')
     if house.status == House.STATUS_FAILED:
-        raise PracticeError('This casino could not be set up.')
+        raise ChainError('This casino could not be set up.')
     return house
 
 
 def _require_open(house):
     if _require_ready(house).status == House.STATUS_PAUSED:
-        raise PracticeError('This casino is paused. You can still cash out.')
+        raise ChainError('This casino is paused. You can still cash out.')
     return house
 
 
@@ -246,9 +246,9 @@ def withdraw(user, house, amount):
     """Take coins out of the bank. Never what belongs to players, and only while nobody can bet against it."""
     _require_ready(house)
     if not can_withdraw(house):
-        raise PracticeError('The bank of this casino can\'t be taken out. It is only there to pay players.')
+        raise ChainError('The bank of this casino can\'t be taken out. It is only there to pay players.')
     if house.status != House.STATUS_PAUSED:
-        raise PracticeError('Pause the casino first, so that nobody bets against a bank that is leaving.')
+        raise ChainError('Pause the casino first, so that nobody bets against a bank that is leaving.')
     amount = parse_amount(amount, house.coin)
     _check_bank_has(house, amount)
     player = _payer(user)
@@ -258,7 +258,7 @@ def withdraw(user, house, amount):
     def record(action):
         locked = play.lock(house)
         if locked.status != House.STATUS_PAUSED:
-            raise PracticeError('Pause the casino first.')
+            raise ChainError('Pause the casino first.')
         _check_bank_has(locked, amount)
         locked.bank_sats -= to_sats(amount)
         play.save(locked, 'bank_sats')
@@ -271,7 +271,7 @@ def withdraw(user, house, amount):
 def _check_bank_has(house, amount):
     free = house.bank_sats - play.at_risk(house)
     if free < to_sats(amount):
-        raise PracticeError(f'The bank has {plain(coins(free))} {house.coin_name} that nobody is playing for.')
+        raise ChainError(f'The bank has {plain(coins(free))} {house.coin_name} that nobody is playing for.')
 
 
 @undo_for('lucky_withdraw')
@@ -337,7 +337,7 @@ def _payer(user, coin=None, amount=0):
     if coin:
         held = quibloom._spendable(user_addresses(user), coin)
         if held < amount:
-            raise PracticeError(f'This takes {plain(amount)} {coin}, and you have {plain(held)} in your wallet.')
+            raise ChainError(f'This takes {plain(amount)} {coin}, and you have {plain(held)} in your wallet.')
     player = user_party(user)
     quibloom._check_can_pay(player)
     return player
@@ -347,7 +347,7 @@ def _check_may_bet(user):
     try:
         check_player(user)
     except SpendingLimitReached as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
 
 
 def _check_no_loan(house, user):
@@ -355,7 +355,7 @@ def _check_no_loan(house, user):
     from .district import loan_problem
     problem = loan_problem(house, user)
     if problem:
-        raise PracticeError(problem)
+        raise ChainError(problem)
 
 
 def _spending(user, evr, send):
@@ -363,7 +363,7 @@ def _spending(user, evr, send):
     try:
         reservation = check_spend(user, evr)
     except SpendingLimitReached as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     try:
         return send()
     finally:
@@ -405,14 +405,14 @@ def split_sale(evr):
         return {}
     share = (evr * ADMIN_PART / len(addresses)).quantize(Decimal('0.00000001'), ROUND_DOWN)
     if share < LEAST_EVR:
-        raise PracticeError(f'Buy chips for at least {plain(LEAST_EVR / ADMIN_PART * len(addresses))} EVR.')
+        raise ChainError(f'Buy chips for at least {plain(LEAST_EVR / ADMIN_PART * len(addresses))} EVR.')
     return dict.fromkeys(addresses, share)
 
 
 def _address_of(user):
     try:
         return user_party(user).change
-    except PracticeError:
+    except ChainError:
         # Someone without a wallet can't be paid.
         return None
 
@@ -422,7 +422,7 @@ def buy(house, user, amount):
     """Buy chips from the bank for EVR. They are at the seat once the payment is in a block. Returns the Transfer."""
     _require_open(house)
     if not house.sells_chips:
-        raise PracticeError('This casino doesn\'t sell chips.')
+        raise ChainError('This casino doesn\'t sell chips.')
     amount = parse_amount(amount, house.coin)
     evr = evr_for(house, amount)
     seat = play.seat_of(house, user)
@@ -431,7 +431,7 @@ def buy(house, user, amount):
     def record(action):
         locked = play.lock(house)
         if locked.bank_sats - play.at_risk(locked) < to_sats(amount):
-            raise PracticeError('The bank doesn\'t have so many chips to sell right now.')
+            raise ChainError('The bank doesn\'t have so many chips to sell right now.')
         # Set aside, so that the bank doesn't promise them to anybody else.
         locked.bank_sats -= to_sats(amount)
         play.save(locked, 'bank_sats')
@@ -579,7 +579,7 @@ def _pay_out(house, user, coin, typed, elsewhere=None):
     player, to_address = (guests.payer(house), guest.address) if guest else ((party := _payer(user)), party.change)
     if elsewhere:
         if guest or coin == EVR:
-            raise PracticeError('This only goes to your wallet.')
+            raise ChainError('This only goes to your wallet.')
         to_address = elsewhere[0]
     fits = fits_at_once(house.till.address if coin == EVR else house.pot.address, coin, _units(seat, _held(seat, coin)))
     if guest and coin == EVR:
@@ -587,12 +587,12 @@ def _pay_out(house, user, coin, typed, elsewhere=None):
     proven = _prove(house, seat, coin, typed, to_address, fits)
     is_right, _findings = proof.check_proof(proven.document)
     if not is_right:
-        raise PracticeError('Your rounds don\'t add up when they are played again, so nothing was sent. Please tell the site admin.')
+        raise ChainError('Your rounds don\'t add up when they are played again, so nothing was sent. Please tell the site admin.')
     # Slow, so not while anything is locked. record() checks that it still holds.
     try:
         cid = store_asset_metadata(proven.document)
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'The proof of your rounds could not be saved, because file storage (IPFS) is off. Nothing was sent, and what you have is '
             'still at your seat. Try again later.'
         ) from exc
@@ -611,7 +611,7 @@ def _pay_out(house, user, coin, typed, elsewhere=None):
         now = play.fresh(seat)
         _check_out(now, coin, typed)
         if _unproven(now) != (proven.entries, proven.books) or proof.ends(now) != proven.document['end']:
-            raise PracticeError('You played on in the meantime. Try again.')
+            raise ChainError('You played on in the meantime. Try again.')
         held = _held(now, coin)
         held.balance_sats -= to_sats(proven.amount)
         play.save(held, 'balance_sats')
@@ -638,14 +638,14 @@ def _pay_out(house, user, coin, typed, elsewhere=None):
 def _check_out(seat, coin, typed):
     # One at a time, so that a payment that fails after all can always be taken back.
     if seat.transfers.filter(kind=Transfer.KIND_CASH_OUT, action__status__in=ChainAction.OPEN_STATUSES).exists():
-        raise PracticeError('Your last payment is still on its way. Try again in about a minute.')
+        raise ChainError('Your last payment is still on its way. Try again in about a minute.')
     if seat.rounds.filter(is_done=False).exists():
-        raise PracticeError('Finish your round first.')
+        raise ChainError('Finish your round first.')
     most = most_out(seat, coin)
     if not most:
-        raise PracticeError('You have nothing of that here that can be moved to your wallet.')
+        raise ChainError('You have nothing of that here that can be moved to your wallet.')
     if typed is not None and typed > most:
-        raise PracticeError(f'You can move at most {plain(most)} to your wallet.')
+        raise ChainError(f'You can move at most {plain(most)} to your wallet.')
 
 
 def _unproven(seat):
@@ -663,12 +663,12 @@ def _prove(house, seat, coin, typed, to_address, fits):
         amount = most_out(seat, coin) if typed is None else typed
         if 0 < fits < amount:
             if typed is not None:
-                raise PracticeError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
+                raise ChainError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
             # The rest stays at the seat for the next time.
             amount = fits
         entries, books = _unproven(seat)
         if coin == EVR and amount < LEAST_EVR:
-            raise PracticeError(f'The network does not send less than {LEAST_EVR} EVR.')
+            raise ChainError(f'The network does not send less than {LEAST_EVR} EVR.')
         document = proof.build_proof(seat, coin, to_sats(amount), to_address)
         return Proven(amount=amount, document=document, entries=entries, books=books)
 

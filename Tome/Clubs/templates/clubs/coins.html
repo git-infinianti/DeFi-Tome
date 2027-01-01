@@ -8,13 +8,13 @@
 {% if not node_problem %}
 {% if own %}
 <h2>Yours</h2>
-<div class="practice-grid">{% for item in own %}
+<div class="onchain-grid">{% for item in own %}
     <section class="panel club-card"><h3>{{ item.name|asset_label }}</h3><p>For {{ item.who }}.</p><a class="btn" href="{% url 'member_coin' item.name %}">Manage</a></section>
 {% endfor %}</div>
 {% endif %}
 <h2>{% if own %}Others{% else %}On the network{% endif %}</h2>
 {% if others %}
-<div class="practice-grid">{% for item in others %}
+<div class="onchain-grid">{% for item in others %}
     <section class="panel club-card"><h3>{{ item.name|asset_label }}</h3><p>For {{ item.who }}.</p>
         {% if item.allowed %}<p><strong>You can hold this.</strong></p>{% elif item.allowed is False %}<p class="muted">You don't have the badge for this.</p>{% endif %}
         <a class="btn btn-secondary" href="{% url 'member_coin' item.name %}">Look at it</a></section>

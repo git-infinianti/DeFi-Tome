@@ -1,20 +1,20 @@
 {% extends "site/base.html" %}
 {% load site_tags static %}
 {% block title %}EVR for new accounts{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'css/practice.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/onchain.css' %}">{% endblock %}
 {% block content %}
-<div class="container practice">
+<div class="container onchain">
     <div class="page-head">
         <div>
             <h1>{% if user_network_mode == 'mainnet' %}EVR{% else %}Test EVR{% endif %} for new accounts</h1>
             <p class="lead">Every new account gets a little {{ pool.coin }} to start with, out of a pool that admins fill.</p>
         </div>
     </div>
-    <p class="practice-note">{% if user_network_mode == 'mainnet' %}This is the Mainnet pool. It gives away real EVR, which can't be taken back from people. Testnet has a pool and settings of its own.{% else %}This is the Testnet pool. Test EVR has no value. Mainnet has a pool and settings of its own.{% endif %}</p>
+    <p class="onchain-note">{% if user_network_mode == 'mainnet' %}This is the Mainnet pool. It gives away real EVR, which can't be taken back from people. Testnet has a pool and settings of its own.{% else %}This is the Testnet pool. Test EVR has no value. Mainnet has a pool and settings of its own.{% endif %}</p>
     {% if node_problem %}
     <div class="warning-box" role="alert"><h3>The network can't be reached</h3><p>{{ node_problem }}</p></div>
     {% endif %}
-    <div class="practice-grid">
+    <div class="onchain-grid">
         <section class="panel">
             <h2>The pool</h2>
             <dl>

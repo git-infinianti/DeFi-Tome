@@ -1,8 +1,8 @@
 """Pay the EVR that new accounts are waiting for."""
 from django.core.management.base import BaseCommand, CommandError
 
-from Practice.actions import refresh_actions
-from Practice.chain import PracticeError
+from Chain.actions import refresh_actions
+from Chain.chain import ChainError
 from Settings.networks import site_network
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, using_network_mode
 from Welcome import gifts
@@ -25,6 +25,6 @@ class Command(BaseCommand):
             try:
                 while paid := gifts.pay():
                     total += paid
-            except PracticeError as exc:
+            except ChainError as exc:
                 raise CommandError(f'{total} new accounts were paid, then it stopped: {exc}') from exc
             self.stdout.write(f'{total} new accounts were paid. {gifts.in_line().count()} are in line.')

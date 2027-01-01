@@ -12,20 +12,20 @@ import logging
 from django.db import transaction
 from django.db.models import Sum
 
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     call,
     spendable_outputs,
     to_amount,
     to_sats,
     user_addresses,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Settings.networks import site_network
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
@@ -62,7 +62,7 @@ def pay_due(garden=None):
     for one in gardens:
         try:
             sent += _pay(one)
-        except PracticeError as exc:
+        except ChainError as exc:
             logger.warning('The dividend of Quibloom game %s has to wait: %s', one.pk, exc)
     return sent
 
@@ -166,7 +166,7 @@ def _send(garden):
     def record(action):
         shares = _unpaid(garden).filter(address__in=ready)
         if (shares.aggregate(sum=Sum('amount_sats'))['sum'] or 0) != total:
-            raise PracticeError('These dividends were just sent.')
+            raise ChainError('These dividends were just sent.')
         DividendShare.objects.filter(pk__in=list(shares.values_list('pk', flat=True))).update(action=action)
     count = len(ready)
     action = perform(

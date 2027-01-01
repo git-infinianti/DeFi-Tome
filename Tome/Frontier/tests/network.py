@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from Frontier import open as opening, wharf
 from Frontier.models import COIN, GOODS, UNITS, Account, Land
-from Practice.chain import EVR, Party, balance, to_amount, to_sats
-from Practice.models import ChainAction
+from Chain.chain import EVR, Party, balance, to_amount, to_sats
+from Chain.models import ChainAction
 from Quibloom.care import GROWS_INTO
 from Quibloom.models import Keeper, Quib
 from Quibloom.quibs import take_out
