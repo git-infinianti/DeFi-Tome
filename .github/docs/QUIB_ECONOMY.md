@@ -6,7 +6,7 @@ games, and the long runs of Quibloom and the casino call their formulas from a s
 
     python scripts/quib_economy/months.py --players 50 --strong 4 --days 60        # ordinary play, about 5 minutes
     python scripts/quib_economy/months.py --set town_buys=0 --set gather_berry=1.2  # the same with other options
-    python scripts/quib_economy/attacks.py                                          # 28 tricks against a town, 10 minutes
+    python scripts/quib_economy/attacks.py                                          # 27 tricks against a town, 10 minutes
     python scripts/quib_economy/attacks.py pump --seed 2 --set pledge_percent=50
     python scripts/quib_economy/crafts.py                                           # what runes cost and bring
     python scripts/quib_economy/quibloom_casino.py --only hop

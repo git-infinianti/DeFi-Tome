@@ -136,9 +136,9 @@ def form_of(world, title, **changes):
 
 def from_before(fields):
     """A town as towns opened before players started with a grown quib (Frontier/hire.py), before daycares, taxes and burned fees:
-    everybody starts at once, with the free helper, only grown quibs come in, and fees go to the chest. The first towns here are such
-    towns, so that trades, loans and guards can be checked with round numbers and without raising a quib first. grown_start() opens
-    a town the way towns open now."""
+    everybody starts at once, with the free helper of those towns, only grown quibs come in, and fees go to the chest. The first towns
+    here are such towns, so that trades, loans and guards can be checked with round numbers and without raising a quib first.
+    grown_start() opens a town the way towns open now."""
     return {**{name: value for name, value in fields.items() if name not in ('start_grown', 'taxes')}, 'daycare_places': '0', 'fee_burn_percent': '0'}
 
 
@@ -582,9 +582,8 @@ def life_of_a_quib(towns, land, haven, ann, ben):
 
 
 def grown_start(towns, account, quib):
-    """In a town that opens as towns do now, a player starts with a grown quib of their own, and can then rent the town helper for EVR.
-    The rent is a real payment to the pot, shared by the players whose quibs are out gathering, or on guard, or else kept in the chest."""
-    from Frontier import hire, wharf
+    """In a town that opens as towns do now, a player can do nothing until a grown quib of their own has arrived, and from then on they
+    have started, also once it leaves again."""
     from Frontier.models import Land, Resident, Settler
     world, node = towns.world, towns.node
     world.post(world.operator, 'frontier_create', {**form_of(world, 'Grown Cove'), 'coin-from': 'new', 'step': 'confirm'}, expect='is being set up')
@@ -593,22 +592,14 @@ def grown_start(towns, account, quib):
     check(cove.status == 'open' and cove.rules['start_grown'], 'the town does not start players with a grown quib')
     said = towns.ask(account, cove, 'trade', ok=False, good='berry', side='buy', amount='1', least='0.01')
     check('You start here with a quib of your own' in said, f'a player did something before a quib of theirs arrived: {said}')
-    refused('Bring a grown one first', wharf.hire_helper, cove, account.user)
     world.post(account, 'frontier_settle', {'asset': quib.asset}, (cove.pk,), expect='is on its way into town')
     towns.block()
     check(Settler.objects.get(land=cove, user=account.user).started, 'the player did not start when the grown quib arrived')
-    pot = node.evr(cove.pot.address)
-    wharf.hire_helper(cove, account.user)
-    towns.block()
-    settler = Settler.objects.get(land=cove, user=account.user)
-    helper = hire.rented_helper(settler)
-    rent = hire.price(cove.rules)
-    check(helper is not None and helper.until > 0 and node.evr(cove.pot.address) - pot == Decimal(rent) / SATS, 'the helper was not rented')
-    towns.books()
     resident = Resident.objects.get(land=cove, quib=quib)
     world.post(account, 'frontier_leave', {'resident': resident.pk}, (cove.pk,), expect='is on its way to your wallet')
     towns.block()
     check(node.asset(account.address, quib.asset) == 1, 'the quib did not come back')
+    check(Settler.objects.get(land=cove, user=account.user).started, 'the player stopped having started when the quib left')
 
 
 def artisan(towns, land, ann, ben, quib):
