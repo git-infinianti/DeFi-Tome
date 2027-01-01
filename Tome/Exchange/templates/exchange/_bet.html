@@ -1,0 +1,21 @@
+{% load site_tags market_tags quibloom_tags %}
+<div class="exchange-bet">
+    <h3>Your bet with {{ one.bet.loan.principal|amount }} borrowed {{ one.bet.company.coin|market_symbol }}</h3>
+    <dl class="quib-facts">
+        <div><dt>Locked up</dt><dd>{{ one.bet.loan.collateral_amount|amount }} {% evr %}</dd></div>
+        <div><dt>Sold for</dt><dd>{{ one.bet.got_evr|amount }} {% evr %}</dd></div>
+        {% if one.bet.paid_evr %}<div><dt>Bought back for</dt><dd>{{ one.bet.paid_evr|amount }} {% evr %}</dd></div>{% endif %}
+        {% if one.debt %}<div><dt>To give back now</dt><dd>{{ one.debt|amount }} {{ one.bet.company.coin|market_symbol }}</dd></div>{% endif %}
+        {% if one.bet.sold %}<div><dt>If you ended it now</dt><dd>{% if one.result is None %}Too few are for sale{% elif one.result < 0 %}You lose {{ one.loss|amount }} {% evr %}{% else %}You win {{ one.result|amount }} {% evr %}{% endif %}</dd></div>{% endif %}
+        {% if one.health is not None %}<div><dt>Safety of the loan</dt><dd>{{ one.health|floatformat:2 }}{% if one.health < 1.2 %}, dangerously low{% endif %}</dd></div>{% endif %}
+    </dl>
+    <p class="exchange-note{% if one.health is not None and one.health < 1.2 %} is-warning{% endif %}">Below a safety of 1, anybody may pay the loan off and take locked {% evr %} for it. You can also <a href="{% url 'lending_home' %}">add more {% evr %} or pay it back on the lending page</a>.</p>
+    {% if one.step == 'wait' %}<p>The loan is on its way. You can sell in about a minute.</p>
+    {% else %}
+    <form method="post" action="{% url 'exchange_bet_step' one.bet.pk %}" class="exchange-actions">{% csrf_token %}
+        {% if one.step == 'sell' %}<button type="submit" name="step" value="sell" class="btn-primary">Sell the borrowed coins</button>
+        {% elif one.step == 'buy' %}<button type="submit" name="step" value="buy" class="btn-primary"{% if one.to_close is None %} disabled{% endif %}>Buy back {{ one.missing|amount }} {{ one.bet.company.coin|market_symbol }}{% if one.to_close %} for about {{ one.to_close|amount }} {% evr %}{% endif %}</button>
+        {% if one.can_sell_rest %}<button type="submit" name="step" value="sell" class="btn-secondary">Sell the rest first</button>{% endif %}
+        {% else %}<button type="submit" name="step" value="repay" class="btn-primary">Pay the loan back</button>{% endif %}
+    </form>{% endif %}
+</div>

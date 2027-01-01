@@ -1,0 +1,24 @@
+{% extends "site/base.html" %}
+{% load static site_tags market_tags quibloom_tags %}
+{% block title %}A slice of everything{% endblock %}
+{% block head %}{% include "exchange/_head.html" %}{% endblock %}
+{% block content %}
+<div class="container exchange is-narrow">
+    <div class="page-head"><div><a class="back-link" href="{% url 'exchange' %}">← Quib Exchange</a>
+        <h1>{% if is_done %}Your slice of everything{% else %}A slice of everything{% endif %}</h1>
+        <p class="lead">{% if is_done %}You spent {{ spent|amount }} {% evr %}, and the coins are in your wallet.{% else %}{{ found.each|amount }} {% evr %} for each company, at the prices of now.{% endif %}</p></div></div>
+    <section class="exchange-card">
+        <div class="exchange-table"><table>
+            <thead><tr><th scope="col">Company</th><th scope="col" class="is-number">You get</th><th scope="col" class="is-number">For {% evr %}</th></tr></thead>
+            <tbody>{% for one in found.slices %}<tr><th scope="row"><a href="{% url 'exchange_company' one.company.pk %}">{{ one.company.title }}</a>{% if one.problem %}<small>{{ one.problem }}</small>{% endif %}</th>
+                {% if is_done %}<td class="is-number">{{ one.got|amount }} {{ one.company.coin|market_symbol }}</td><td class="is-number">{{ one.paid|amount }}</td>
+                {% else %}<td class="is-number">{{ one.quantity|amount }} {{ one.company.coin|market_symbol }}</td><td class="is-number">{{ one.cost|amount }}</td>{% endif %}</tr>{% endfor %}</tbody>
+        </table></div>
+        {% if is_done %}<div class="exchange-actions"><a class="btn btn-primary" href="{% url 'exchange' %}">Back to the exchange</a></div>
+        {% else %}
+        <p>Together {{ found.cost|amount }} {% evr %}, with the fees for the companies. Network fees come on top, usually far less than {{ network_fees|amount }}. What can't be bought stays in your wallet.</p>
+        {% if found.cost %}<form method="post">{% csrf_token %}<input type="hidden" name="evr" value="{{ evr_typed }}"><div class="exchange-actions"><button type="submit" class="btn-primary">Buy all of these</button></div></form>{% endif %}
+        <p class="exchange-note">Each one is a trade of its own in the market. Prices can change until then, and you can lose money.</p>{% endif %}
+    </section>
+</div>
+{% endblock %}

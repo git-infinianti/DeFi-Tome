@@ -160,7 +160,7 @@ def come_in(request, house_id):
 class GuestMiddleware:
     """Guests only get to the games. Every other page of the site is made for people with an account here."""
 
-    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|frontier/manage/|dealer/|admin/|elsewhere/|over/|lucky/manage/)|static/|explorer/|user/logout/)')
+    OPEN = re.compile(r'/(arcade/(?!quibloom/manage/|frontier/manage/|exchange/|dealer/|admin/|elsewhere/|over/|lucky/manage/)|static/|explorer/|user/logout/)')
 
     def __init__(self, get_response):
         self.get_response = get_response

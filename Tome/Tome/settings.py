@@ -97,6 +97,7 @@ INSTALLED_APPS = [
     'Quibloom',
     'Lucky',
     'Frontier',
+    'Exchange',
     'Clubs',
     'Settings',
     'User',

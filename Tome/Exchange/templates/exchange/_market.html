@@ -1,0 +1,7 @@
+{% load static market_tags quibloom_tags %}
+{% if company %}
+<p class="exchange-market">
+    <a href="{% url 'exchange_company' company.pk %}">{{ company.title }}</a> is the quib company behind {{ company.coin|market_symbol }}.
+    {% if company.terms.fee != '0' %}Whoever takes an order here pays {{ company.terms.fee }}% in {% evr %} to it. That is what the company earns and shares with everybody who has the coin.{% else %}It takes no fee on trades.{% endif %}
+</p>
+{% endif %}
