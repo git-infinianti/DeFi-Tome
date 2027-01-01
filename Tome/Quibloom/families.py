@@ -18,13 +18,14 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import EVR, ISSUE_COSTS, MAX_INPUTS_PER_COIN, AtomicTransaction, ChainError, to_amount
 from Chain.issuer import require_issuer, treasury_party
 from Chain.models import ChainAction
 from Media.kubo_api import StorageUnavailable
 
-from . import burn_record, coin, draw, game, proof, quibs
+from . import coin, draw, game, proof, quibs
 from .care import DAY
 from .models import Quib, QuibMove
 from .network import on_its_network
@@ -212,8 +213,8 @@ def have_egg(garden, user, first, second, word=''):
         raise ChainError('The record of the family could not be saved, because file storage (IPFS) is off. Nothing was paid.') from exc
     burn = None
     if asked['burned']:
-        burn = burn_record.prepare(
-            coin=garden.coin, amount=asked['burned'], place=burn_record.place(garden),
+        burn = ledger.prepare(
+            ledger.BURN, coin=garden.coin, amount=asked['burned'], place=f'quibloom:{garden.pk}',
             what=f'Part of the price of the egg {egg.asset}', by=player.change, facts={'family': cid, 'egg': egg.asset},
         )
 

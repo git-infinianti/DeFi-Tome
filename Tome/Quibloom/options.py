@@ -1,4 +1,8 @@
-"""What an admin chooses when creating a game. Fixed from then on, so that nobody's rewards change halfway.
+"""What an admin chooses when creating a game.
+
+An admin can change an option later, like a central bank changes its rates (rule_changes.py): every change is written in
+the money record first, and proofs check each reward with the rules it was earned under. An option marked fixed only
+decides how a game starts, so changing it later would mean nothing.
 
 Defaults are those of Quibloom 0.6.0, for a coin of which a player earns about a hundred a day.
 Amounts of the coin or of EVR are Decimal in Python and strings in the database.
@@ -31,6 +35,8 @@ class Option:
     places: int = 0
     # What can be chosen: value -> how it is called.
     choices: tuple = ()
+    # It only decides how a game or town starts, so an admin can't change it later.
+    fixed: bool = False
 
     @property
     def is_decimal(self):
@@ -92,6 +98,8 @@ OPTIONS = (
           ('day', 'for a day', '10', 'In the coin of the game, paid together with the EVR. 0 means EVR only.'),
           ('week', 'for a week', '60', ''), ('month', 'for 30 days', '220', ''), ('year', 'for 365 days', '2400', ''),
       )),
+    Option('upkeep_burn_percent', UPKEEP, 'Part of the upkeep in the coin that is destroyed', PERCENT, Decimal(25), 0, 100, places=2,
+           missing=Decimal(0), help='Destroyed for good, to make up for coins that are made. The rest goes to the reward fund.'),
     Option('upkeep_first_days', UPKEEP, 'Days included with a new quib', WHOLE, 3, 0, 30, help='Counted from when it hatches.'),
     Option('upkeep_grace_days', UPKEEP, 'Days to pay late', WHOLE, 3, 1, 30,
            help='A quib that is still not paid for after these leaves for good, and its asset is destroyed.'),

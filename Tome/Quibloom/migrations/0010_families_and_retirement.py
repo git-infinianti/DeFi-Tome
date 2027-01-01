@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("Quibloom", "0008_interest"),
+        ("Quibloom", "0009_burns_and_rule_changes"),
     ]
 
     operations = [

@@ -144,6 +144,10 @@ class TownCase(TestCase):
         'start_grown': False,
         # The wild gives as much of each good as the rules say. test_specialty.py has the other way.
         'rich_good': 'none', 'poor_good': 'none',
+        # No taxes, as in towns from before. test_taxes.py has them.
+        'taxes': False,
+        # All fees go to the chest, as in towns from before. test_burning.py has the other way.
+        'fee_burn_percent': 0,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out

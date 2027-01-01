@@ -2,7 +2,7 @@ class_name GuildsScreen
 extends UiScreen
 ## The war for the regions, the player's guild, the council of the town and what happened before.
 
-const TABS := {"war": "War", "guild": "Guild", "council": "Council", "past": "Past"}
+const TABS := {"war": "War", "guild": "Guild", "council": "Council", "hall": "Hall", "past": "Past"}
 
 var tab := "war"
 var _tabs := UiTheme.row(6)
@@ -35,6 +35,7 @@ func draw_state() -> void:
 		"war": _draw_war(guilds)
 		"guild": _draw_guild(guilds)
 		"council": _draw_council(guilds)
+		"hall": _draw_hall(Town.state.get("taxes"))
 		"past": _draw_past(guilds)
 
 
@@ -287,6 +288,69 @@ func _stall_row(good: String, council: Dictionary) -> Control:
 	column.add_child(GuildLook.entry(UiTheme.sprite("stall_" + good, 44), Town.name_of(good) + " stall", "%d%% of the votes" % floori(part), right))
 	column.add_child(GuildBar.new(part / 100.0, UiTheme.GOLD if is_mine else UiTheme.LINE_UP))
 	return UiTheme.panel(column, UiTheme.GOLD if is_mine else UiTheme.LINE)
+
+
+# ---------- The town hall: taxes, the budget and public works ----------
+const WORK_SPRITES := {"roads": "cart", "seawall": "shutters"}
+const WORK_SAYS := {"roads": "%d%% more of every haul", "seawall": "%d%% less damage from storms"}
+
+
+func _draw_hall(taxes: Variant) -> void:
+	if not taxes is Dictionary:
+		_add(UiTheme.label("This town has no taxes and no town budget.", UiTheme.BODY, UiTheme.MUTED, true))
+		return
+	_add(UiTheme.title("What do taxes pay for?", 19))
+	_add(Countdown.new(taxes.round.left, "The budget is counted in %s", "Being counted", UiTheme.BODY, UiTheme.GOLD))
+	var rates := UiTheme.column(6)
+	rates.add_child(UiTheme.line("coin", "Sales tax on each trade", UiTheme.word("%s%%" % taxes.sales_tax, UiTheme.BODY, UiTheme.GOLD, true)))
+	rates.add_child(UiTheme.line("shield", "Income tax on wages, pay and rent", UiTheme.word("%s%%" % taxes.income_tax, UiTheme.BODY, UiTheme.GOLD, true)))
+	rates.add_child(UiTheme.line("chest", "In the treasury this round", UiTheme.word(GuildLook.coins(taxes.treasury), UiTheme.BODY, UiTheme.GOLD, true)))
+	_add(UiTheme.panel(rates))
+	_add(GuildLook.heading("Where the treasury goes"))
+	var lines := UiTheme.column(6)
+	for pair: Array in taxes.lines:
+		var key: String = pair[0]
+		var part := str(taxes.split[key]).to_float()
+		var has: String = "" if key == "reserve" else "  ·  has " + GuildLook.coins(taxes.funds[key])
+		lines.add_child(GuildLook.entry(UiTheme.sprite(_line_sprite(key), 30), pair[1], "%s%%%s" % [String.num(part, 1).trim_suffix(".0"), has]))
+		lines.add_child(GuildBar.new(part / 100.0, UiTheme.LINE_UP))
+	_add(UiTheme.panel(lines))
+	_add(GuildLook.heading("Public works"))
+	var works := UiTheme.column(8)
+	for key: String in taxes.works:
+		var work: Dictionary = taxes.works[key]
+		var says: String = (WORK_SAYS[key] % int(work.percent)) if int(work.level) > 0 else "Not built yet"
+		var next: String = ("Next level: %s" % GuildLook.coins(work.next)) if work.next != null else "At its highest level"
+		var name: String = "Roads" if key == "roads" else "Sea wall"
+		works.add_child(GuildLook.entry(UiTheme.sprite(WORK_SPRITES[key], 36), "%s, level %d of %d" % [name, int(work.level), int(work.most)],
+			"%s\n%s. Upkeep %s a round." % [says, next, GuildLook.coins(work.upkeep)]))
+	_add(UiTheme.panel(works))
+	if taxes.mine is Dictionary:
+		var mine: Dictionary = taxes.mine
+		if Money.to_sats(mine.weight) > 0:
+			_add(UiTheme.line("star", "Your vote weighs %s of taxes, %s%% of all." % [GuildLook.coins(mine.weight), mine.share]))
+		else:
+			_add(UiTheme.label("Your vote weighs nothing yet. It weighs what you paid in taxes during the last %d rounds." % int(taxes.vote_rounds),
+				UiTheme.SMALL, UiTheme.MUTED))
+		_add(UiTheme.wide_button("Change your vote" if mine.vote is Dictionary else "Vote on the budget", "Primary", _open_vote.bind(taxes)))
+	_add(GuildLook.note("A vote counts by the taxes that its player paid, so more accounts don't weigh more. Tax rates are the middle of the votes. "
+		+ "With fewer than %d voters everything stays as it is. The chest is the town's own bank: the budget can never take from it." % int(taxes.least_voters)))
+	if taxes.last is Dictionary:
+		_add(GuildLook.heading("Last round"))
+		var column := UiTheme.column(6)
+		for pair: Array in taxes.lines:
+			column.add_child(UiTheme.line(_line_sprite(pair[0]), pair[1], UiTheme.word(GuildLook.coins(taxes.last.spent[pair[0]]), UiTheme.BODY, UiTheme.GOLD, true)))
+		_add(UiTheme.panel(column))
+
+
+func _line_sprite(key: String) -> String:
+	return {"buyback": "granary", "repairs": "hammer", "guards": "shield", "roads": "cart", "seawall": "shutters", "relief": "storm", "reserve": "chest"}.get(key, "coin")
+
+
+func _open_vote(taxes: Dictionary) -> void:
+	var sheet := HallSheet.new(taxes)
+	sheet.voted.connect(func(body: Dictionary) -> void: _do("budget_vote", body, "You voted on the budget."))
+	sheet_wanted.emit(sheet)
 
 
 # ---------- Past rounds ----------

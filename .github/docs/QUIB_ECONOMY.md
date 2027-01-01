@@ -29,8 +29,11 @@ Run `months.py` after any change to a default of a town. Prices should stay with
 | Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
 | A town short of berries, with 30% less of them a day, saw berries rise to 2.2 times their first price in 60 days | Towns are rich in one good and short of another by 25% (`rich_percent`, `poor_percent`) |
 | An egg of two epic quibs with each rarer level twice as likely would earn 36% more than a plain quib on average | A quarter more per parent: two epic parents earn 17% more on average, for 20 EVR and 1,000 coins instead of 5 EVR. With made-up players, quibs level off near 4,300 for 300 players once retirement starts after a year, and eggs of two are about a third of new quibs |
+| Taxes and a voted budget: with the first level of a public work at 500 coins, 60 days of taxes from 50 players would never build one | The first level costs 100 (`works_coin`). Taxes brought in about 20 coins a day at 0.5% and 5%, and prices stayed within 1% of a town without taxes. Votes weigh taxes paid, so more accounts weigh nothing more |
 
-Options are fixed when a town, game or wheel opens, so what is open already keeps its numbers.
+Options are set when a town, game or wheel opens. Admins can change those of a town or a Quibloom game later, like a central
+bank, and each change is a line of the [money record](MONEY.md). `python scripts/quib_economy/quibloom_casino.py --only burns`
+compares the coins an admin makes to keep a fund full with what burns take out again.
 
 ## Still open
 

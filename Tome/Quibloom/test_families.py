@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from Chain.actions import fail_action
 from Chain.chain import EVR, to_sats
-from Chain.models import ChainAction
+from Chain.models import ChainAction, LedgerEntry
 from Quibery.models import Clerk, Vault
 from User.testing import confirm_password_recently
 from Wallet.rpc import TransactionRejected
@@ -23,9 +23,6 @@ from .test_quibs import QuibTestCase
 class FamilyTestCase(QuibTestCase):
     def setUp(self):
         super().setUp()
-        patcher = patch('Quibloom.burn_record.store_asset_metadata', self.store)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.ledger['anna', EVR] = to_sats(200)
         self.add('anna', SPARK, to_sats(10_000))
         self.add(self.garden.pot.address, SPARK, -to_sats(10_000))
@@ -78,6 +75,9 @@ class FamilyTests(FamilyTestCase):
         self.assertEqual((egg.family_cid, egg.family['egg'], [p['asset'] for p in egg.family['parents']]),
                          (CID, egg.asset, [self.mum.asset, self.dad.asset]))
         self.assertEqual(QuibMove.objects.filter(kind=QuibMove.KIND_PARENT).count(), 2)
+        # The burned half is a line of the money record.
+        line = LedgerEntry.objects.get(kind=LedgerEntry.KIND_BURN, coin=SPARK)
+        self.assertEqual((line.amount, line.place), (500, f'quibloom:{self.garden.pk}'))
         self.assertEqual(families.eggs_of(self.mum), [(egg.asset, ChainAction.objects.get(kind='quibloom_family').created_at)])
 
     def test_the_metadata_names_both_parents_and_the_chances_follow_from_them(self):
@@ -216,6 +216,7 @@ class RetirementTests(FamilyTestCase):
         self.assertEqual((self.status(self.old), self.old.left_reason), ('left', 'retired'))
         self.assertEqual((self.held('burn', self.old.asset), self.held('anna') - spark, pot - self.held(self.garden.pot.address)), (1, 200, 200))
         self.assertEqual(self.old.retired['reward']['amount'], '200')
+        self.assertTrue(LedgerEntry.objects.filter(kind=LedgerEntry.KIND_BURN, coin=self.old.asset, amount=1).exists())
         # Nobody else burns it again, and once the network has it, it is gone for good.
         self.assertEqual(quibs.burn_departed(self.garden), 0)
         self.confirm()
@@ -314,6 +315,11 @@ class PageTests(FamilyTestCase):
         self.assertContains(page, 'Its family')
         self.assertContains(page, reverse('quibloom_quib', args=[egg.pk]))
         self.assertContains(page, 'Had an egg')
+        # The passport tells the same, with links to each other's passports.
+        page = self.client.get(reverse('quibloom_passport', args=[egg.pk]))
+        self.assertContains(page, 'Hatched from an egg of two quibs')
+        self.assertContains(page, reverse('quibloom_passport', args=[self.mum.pk]))
+        self.assertContains(self.client.get(reverse('quibloom_passport', args=[self.mum.pk])), 'Had an egg')
 
     def test_the_new_quib_page_offers_an_egg_of_two(self):
         self.assertContains(self.client.get(reverse('quibloom_new', args=[self.garden.pk])), 'Choose two parents')
@@ -334,6 +340,7 @@ class PageTests(FamilyTestCase):
         page = self.client.get(reverse('quibloom_quib', args=[self.mum.pk]))
         self.assertContains(page, 'kept as a keepsake')
         self.assertContains(page, 'The whole record')
+        self.assertContains(self.client.get(reverse('quibloom_passport', args=[self.mum.pk])), 'Retired as a keepsake')
 
     def test_a_young_quib_cannot_retire_yet(self):
         self.assertContains(self.client.get(reverse('quibloom_retire', args=[self.mum.pk])), 'can retire from')

@@ -86,6 +86,7 @@ def family(request, garden_id):
             **_shown(quib), 'why': why, 'eggs': len(families.eggs_of(quib)),
         } for quib, why in listed]
         context['ready'] = sum(not row['why'] for row in context['candidates'])
+    context['step_number'] = [key for key, _label in STEPS].index(context['step'])
     return render(request, 'quibloom/family.html', context)
 
 

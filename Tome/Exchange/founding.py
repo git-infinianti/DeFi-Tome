@@ -17,6 +17,7 @@ from django.utils import timezone
 from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import (
     CHANGE_COST,
@@ -187,7 +188,11 @@ def found_new(user, name, supply, units, title, about, trade, terms):
     build.issue_asset(
         'sub', coin, payer.change, quantity=supply, units=units, metadata_cid=cid, owner=treasury_party(issuer), reissuable=True,
     )
-    return _send(user, company, first, build, f'Started {company.title} with the new coin {coin}', cid, '')
+    minted = ledger.prepare(
+        ledger.MINT, coin=coin, amount=supply, place='exchange', by=payer.change,
+        what=f'Made the first {supply} {coin} for the founder of {company.title}', facts={'metadata': cid},
+    )
+    return _send(user, company, first, build, f'Started {company.title} with the new coin {coin}', cid, '', minted=minted)
 
 
 def found_existing(user, coin, title, about, trade, terms, may_found):
@@ -268,9 +273,12 @@ def _store(metadata):
         ) from exc
 
 
-def _send(user, company, first, build, summary, cid, before):
+def _send(user, company, first, build, summary, cid, before, minted=None):
     def record(action):
         company.save()
+        if minted:
+            minted.place = f'exchange:{company.pk}'
+            minted.write(action)
         first.company = company
         first.save()
         _open_market(user, company)

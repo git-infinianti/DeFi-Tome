@@ -27,8 +27,9 @@ coin can't be made. A picture is stored as soon as you choose it, everything els
 
 Rewards, limits, prices, the part of each purchase that is destroyed (0% unless you change it, with
 up to 2 decimal places), how much care a pet needs, how rare the special looks are, what each level earns and how rewards are damped all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
-form checks everything and shows it once more before it sends anything. **The rules are fixed
-from then on**, so that nobody's rewards change halfway. The game opens after the next block.
+form checks everything and shows it once more before it sends anything. The game opens after the next block. An admin can
+change the rules later under **Change the rules**, like a central bank changes its rates: a change counts for what is earned from
+then on, each change is a line of the [money record](MONEY.md) first, and proofs check every reward with the rules it was earned under.
 
 The fund is only for rewards. **The game never pays a network fee**, also not in a game with EVR.
 Players pay their own, and see each fee before they pay it.
@@ -147,8 +148,8 @@ and pay (with the password).
   destroys for the asset, what is set aside for its leaving and the network fee. Each egg that the two parents already had (one
   they had together counts once) doubles the price.
 - **One transaction** makes the egg, pays everything and moves both parents from the player to the player with the CID of the
-  family record (parents, their earlier eggs, the price, the rules fingerprint). The burn carries a statement of the money record
-  (`burn_record.py`, which uses `Chain/ledger.py` once that is part of the site).
+  family record (parents, their earlier eggs, the price, the rules fingerprint). The burn is a line of the
+  [money record](MONEY.md) and carries its statement.
 
 ### Retirement
 
@@ -161,6 +162,7 @@ After a long life a grown quib in a wallet can retire (`retirement.py`), from it
 - **Burned for a reward**: the asset goes to the burn address with the record, and the holder gets `retire_reward` (200) of the
   coin from the reward fund of its last game, in the same transaction. The reward shrinks with the pace of the fund and is never
   more than the fund holds beyond what players earned and didn't collect. Nothing new is made for it.
+- The quib page and its passport show parents, eggs and how it retired (the Family chapter).
 - Each burned quib balances a new one. `scripts/quib_economy/families.py` shows the balance over three years.
 
 Games opened before families and retirement existed have neither (`missing` in `options.py`): their rules stay as they opened.
@@ -225,8 +227,10 @@ be above 0. A coin price of 0 means EVR only. Games opened before there was upke
   game is EVR, there is only the EVR price.
 - **Moving in:** a quib that comes from another game pays only EVR for its first time there, because nobody has the
   coin of a game before playing it.
-- **Older games:** the prices of a game never change once it is open. A game opened when upkeep was only in EVR, or
-  only in its own coin, keeps that. Open a new game to have both.
+- **Older games:** a game opened when upkeep was only in EVR, or only in its own coin, keeps that. Open a new game to have both.
+  Prices can change under **Change the rules**, from then on.
+- **Burning:** a part of the upkeep paid in the coin is destroyed (`upkeep_burn_percent`, 25% by default in new games), as is
+  `burn_percent` of each purchase. Each burn is a line of the [money record](MONEY.md).
 - **Paying:** players choose a time, 1 to 12 of it at once, up to 2 years ahead. They pay from their
   wallet. Where the coin of the game is EVR, or in an older game, they can also use what they earned and
   did not collect. Nothing is ever taken by itself.

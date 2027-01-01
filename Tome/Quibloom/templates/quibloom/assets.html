@@ -57,13 +57,8 @@
         <p><a href="{% url 'login' %}?next={{ request.path }}">Sign in</a> to see your good days.</p>
         {% endif %}
 
-        {% if setup %}
-        <h3>For admins: making the marks</h3>
-        <p class="muted">The badge and its three levels are made once, one after the other, and the site's Counting House holds them. Whoever makes them pays what Evrmore destroys.</p>
-        <ul>{% for piece in setup %}<li><code>{{ piece.name }}</code>: {% if piece.is_made %}made{% elif piece.is_waiting %}on its way{% else %}{{ piece.cost|amount }} {% evr %}{% endif %}</li>{% endfor %}</ul>
-        <form method="post" action="{% url 'quib_assets_act' %}">{% csrf_token %}
-            <button type="submit" class="btn-secondary" name="do" value="set_up">Make the next part</button>
-        </form>
+        {% if can_manage %}
+        <p class="muted">For admins: the badge and its three levels are made once, step by step. <a href="{% url 'quib_assets_marks' %}">Make the keeper's marks</a></p>
         {% endif %}
     </section>
 </div>

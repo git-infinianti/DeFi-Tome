@@ -206,9 +206,24 @@ class Life:
         return {
             'day': round(self.world.day), 'price': {good: round(self.prices[good], 5) for good in GOODS},
             'goods with people': {good: f'{goods[good] / (goods[good] + found["wild"].get(good, 0)):.0%}' for good in GOODS},
-            'chest': round(found['chest'].get(COIN, 0) / SATS), 'with players': round(sum(mine)),
+            'chest': round(found['chest'].get(COIN, 0) / SATS), 'burned': round(found.get('burned', {}).get(COIN, 0) / SATS),
+            'with players': round(sum(mine)),
             'taken home': round(sum(-sats for (_pk, kind, unit), sats in self.world.of_player.items() if kind == 'out' and unit == COIN) / SATS),
             'idle savings': round(found['granary'].get(COIN, 0) / SATS), 'loans': Loan.objects.filter(land=land, status__in=Loan.RUNNING).count(),
+            **({'taxes': self.taxes(found)} if land.rules.get('taxes') else {}),
+        }
+
+    def taxes(self, found):
+        """What taxes brought in so far, what the lines of the budget hold, and the public works."""
+        from Frontier.models import Budget, TaxPaid, Works
+        land = self.world.land
+        budget = Budget.objects.filter(land=land, is_over=False).first()
+        return {
+            'paid': round(sum(TaxPaid.objects.filter(budget__land=land).values_list('sats', flat=True)) / SATS),
+            'treasury': round(found.get('treasury', {}).get(COIN, 0) / SATS),
+            'funds': {owner.partition(':')[2]: round(has.get(COIN, 0) / SATS) for owner, has in found.items() if owner.startswith('fund:')},
+            'works': dict(Works.objects.filter(land=land).values_list('what', 'level')),
+            'rates': budget and [budget.sales_tax / 100, budget.income_tax / 100],
         }
 
     def who_earned(self):

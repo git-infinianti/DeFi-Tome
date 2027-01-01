@@ -152,7 +152,7 @@ def _end(turn, resident, at):
     """Pay a quib on shift what it earned up to a time, and let it rest. Returns what it got."""
     sats = _due(resident, _set_aside(turn, at))
     turn.move(SET_ASIDE, resident.settler.owner, COIN, sats)
-    turn.earn(resident.settler, sats)
+    turn.earn(resident.settler, sats, income=True)
     residents.end_job(resident, at)
     turn.note('shift_over', settler=resident.settler, resident=resident.pk, tips=plain(sats))
     return sats
@@ -192,7 +192,7 @@ def collect(turn, data):
     if not sats:
         raise TownError('There are no tips to collect yet.')
     turn.move(SET_ASIDE, turn.me, COIN, sats)
-    turn.earn(turn.settler, sats)
+    turn.earn(turn.settler, sats, income=True)
     turn.note('collect_tips', tips=plain(sats))
     return {'tips': plain(sats)}
 

@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import EVR, AtomicTransaction, ChainError, coin_units, normalize_coin, parse_amount, to_sats
 from Chain.models import ChainAction
@@ -83,9 +84,14 @@ def open_machine(user, house, *, title, game, coin='', amount=None, min_bet=None
         return machine
     machine.owner = user
 
+    minted = None
+
     def record(action):
         machine.pk, machine.open_action = None, action
         machine.save()
+        if minted:
+            minted.place = f'lucky:{house.pk}:machine:{machine.pk}'
+            minted.write(action)
     if new_coin:
         summary, build = f'Opened the slot machine {title} with the new coin {coin}', AtomicTransaction(bank._payer(user))
         details = new_coin.get('details')
@@ -94,6 +100,10 @@ def open_machine(user, house, *, title, game, coin='', amount=None, min_bet=None
         build.issue_asset(
             'sub', coin, house.pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer),
             reissuable=reissuable,
+        )
+        minted = ledger.prepare(
+            ledger.MINT, coin=coin, amount=amount, place=f'lucky:{house.pk}', what=summary, by=ledger.ADMIN,
+            facts={'metadata': cid, 'to': 'the casino'},
         )
     else:
         summary, build = f'Opened the slot machine {title} with {plain(amount)} {coin}', _moving(user, house, coin, amount)

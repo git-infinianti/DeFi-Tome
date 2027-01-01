@@ -29,6 +29,7 @@ from Listings.dec_views import _can_manage_dec_admin
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable, storage_is_ready
 from Frontier.house.models import LendingMarket, TokenPool
+from Chain import ledger
 from Chain.actions import refresh_actions
 from Chain.chain import EVR, ISSUE_COSTS, NodeUnavailable, ChainError, parse_amount, to_amount
 from Chain.issuer import get_issuer
@@ -37,7 +38,7 @@ from Chain.page import announce, attempt, chain_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import art, coin, dividends, draw, fund, game, interest, proof as proofs, quibs, rewards, rules, upkeep, uptime
+from . import art, coin, dividends, draw, fund, game, interest, options, proof as proofs, quibs, rewards, rule_changes, rules, upkeep, uptime
 from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
@@ -954,6 +955,46 @@ def _more_quote(request, garden):
     if held < needed:
         raise ChainError(f'You need about {shown_amount(needed)} {evr_name()} for this, and you have {shown_amount(held)}.')
     return {'amount': amount, 'typed': proofs.plain(amount), 'total': total, 'is_final': is_final, 'supply': supply}
+
+
+def _rule_fields(garden, typed=None):
+    """(group, [(option, name of its field, what it shows)]) of the rules that an admin can change."""
+    values, found = options.to_json(garden.rules), {}
+    for option in rule_changes.changeable(garden):
+        name = f'rule-{option.key}'
+        shown = typed.get(name, '') if typed is not None else values[option.key]
+        found.setdefault(option.group, []).append((option, name, shown))
+    return list(found.items())
+
+
+def _changing_rules(request):
+    return request.method == 'POST'
+
+
+@admins_only
+@password_required('change the rules of this game', recent_ok=True, when=_changing_rules)
+@chain_view
+def manage_rules(request, garden_id):
+    """Change the rules of a game that is open. Every change is a line of the money record first."""
+    garden = _game(garden_id)
+    typed = None
+    if request.method == 'POST':
+        typed = request.POST
+        wanted = {}
+        for option in rule_changes.changeable(garden):
+            name = f'rule-{option.key}'
+            if option.kind == options.YES_NO:
+                wanted[option.key] = 'on' if request.POST.get(name) else ''
+            elif name in request.POST:
+                wanted[option.key] = request.POST.get(name, '')
+        changed = attempt(request, rule_changes.change_rules, garden, wanted, request.POST.get('reason', '').strip())
+        if changed:
+            messages.success(request, f'Changed {len(changed)} rule{"s" if len(changed) != 1 else ""}. It is in the money record, and everything earned from now on follows the new rules.')
+            return redirect('quibloom_manage_rules', garden.pk)
+    return render(request, 'quibloom/rules.html', {
+        'garden': garden, 'groups': _rule_fields(garden, typed), 'history': [ledger.as_data(entry) for entry in rule_changes.history(garden)[:50]],
+        'reason': request.POST.get('reason', '') if typed is not None else '',
+    })
 
 
 @admins_only

@@ -1,0 +1,49 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Rules of {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town">
+    <a href="{% url 'frontier_manage_land' land.pk %}" class="back-link">← {{ land.title }}</a>
+    <div class="page-head">
+        <div>
+            <h1>Rules of {{ land.title }}</h1>
+            <p class="lead">Change a rule the way a central bank changes its rates. It counts from now on. The change is a deed of the town record, so every guard does it again, and it is written in the <a href="{% url 'money_record' %}">money record</a> first, with why.</p>
+        </div>
+    </div>
+    <p>This town has destroyed {{ destroyed|amount }} {{ coin }} so far.</p>
+    <form method="post" class="town-card">
+        {% csrf_token %}
+        <div class="quib-options">{% for group, fields in groups %}
+            <div>
+                <h3>{{ group }}</h3>
+                {% for option, name, value in fields %}
+                <div class="quib-field">
+                    {% if option.kind == 'yes_no' %}
+                    <label><input type="checkbox" name="{{ name }}"{% if value == True or value == 'on' %} checked{% endif %}> {{ option.label }}</label>
+                    {% else %}
+                    <label for="{{ name }}">{{ option.label }}</label>
+                    <div class="quib-with-unit"><input type="text" id="{{ name }}" name="{{ name }}" value="{{ value }}" inputmode="decimal" autocomplete="off"><span>{% if option.kind == 'coin' %}{{ coin }}{% elif option.kind == 'evr' %}EVR{% elif option.kind == 'percent' %}%{% endif %}</span></div>
+                    {% endif %}
+                    {% if option.help %}<small>{{ option.help }}</small>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        {% endfor %}</div>
+        <div class="form-group">
+            <label for="reason">Why (shown to everyone in the money record)</label>
+            <input type="text" id="reason" name="reason" maxlength="200" value="{{ reason }}" autocomplete="off">
+        </div>
+        <button type="submit">Change the rules</button>
+    </form>
+    <section class="town-card">
+        <h2>Changes so far</h2>
+        {% if history %}
+        <div class="table-wrap"><table>
+            <thead><tr><th>#</th><th>Rule</th><th>Before</th><th>After</th><th>Why</th></tr></thead>
+            <tbody>{% for row in history %}<tr><td>{{ row.n }}</td><td>{{ row.statement.what }}<br><span class="muted">{{ row.statement.time }}</span></td><td>{{ row.statement.before }}</td><td>{{ row.statement.after }}</td><td>{{ row.statement.reason|default:"" }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% else %}<p class="muted">The rules are as the town was opened with.</p>{% endif %}
+    </section>
+</div>
+{% endblock %}

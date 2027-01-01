@@ -292,8 +292,10 @@ def repair(turn, data):
         turn.move(turn.me, 'wild', good, sats)
     for one in worn:
         renew(turn.settler, one)
-    turn.note('repair', what=list(worn))
-    return {'price': {good: plain(sats) for good, sats in price.items()}}
+    from . import taxes
+    grant = taxes.repair_grant(turn, price)
+    turn.note('repair', what=list(worn), **({'grant': plain(grant)} if grant else {}))
+    return {'price': {good: plain(sats) for good, sats in price.items()}, **({'grant': plain(grant)} if grant else {})}
 
 
 ACTIONS = {'feed': feed, 'repair': repair}

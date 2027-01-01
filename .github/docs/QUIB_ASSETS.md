@@ -56,8 +56,11 @@ that breaks the specification is left out instead of refused.
 - A good day is a day (UTC) on which a player's quibs together earned at least 12 hours of good care, by the same rule as
   rewards. Only care that the game sealed into proof entries counts, played again from them. Several quibs at once make no day
   longer, and a day with a little care is not a good day. The levels match the steps at which interest goes up.
-- An admin makes the badge and its levels once, on the same page, one transaction after the other (1000 + 3 × 100 EVR, which
-  Evrmore destroys). The Counting House holds them.
+- An admin makes the badge and its levels once, with a step-by-step wizard at `/arcade/quibloom/evrmore/marks/`: four steps,
+  one transaction each (1000 + 3 × 100 EVR, which Evrmore destroys). Each step shows the name, the kind, the cost and the
+  metadata it will write before anything is paid, and opens only once the step before is in a block, because each level is
+  made with the badge. A step that is no longer the next one when the form arrives is refused. The Counting House holds them.
+  Evrmore makes one new asset per transaction, so the four can't be one.
 - A player asks for the highest level earned and pays what Evrmore destroys for a badge on an address (0.1 EVR) and the network
   fee. The proof, with every care entry that counted, goes on IPFS, and its hash is the message of the badge in the same
   transaction. `marks.check()` plays it again.

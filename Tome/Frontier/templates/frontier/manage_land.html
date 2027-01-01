@@ -80,6 +80,6 @@
     </section>
     {% endif %}
 
-    <section class="town-card"><h2>Rules</h2><p>Fixed since the town was opened.</p>{% include "frontier/_rules.html" %}</section>
+    <section class="town-card"><h2>Rules</h2><p>You can change them like a central bank changes its rates. Each change is a deed of the town record, which guards do again, and a line of the <a href="{% url 'money_record' %}">money record</a>.</p>{% if is_ready %}<p><a class="btn" href="{% url 'frontier_rules' land.pk %}">Change the rules</a></p>{% endif %}{% include "frontier/_rules.html" %}</section>
 </div>
 {% endblock %}

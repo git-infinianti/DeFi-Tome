@@ -14,7 +14,7 @@ var problem := ""  # refuses the next thing with this line
 
 func _init() -> void:
 	state = _read("core")
-	for part: String in ["work", "build", "market", "granary", "certificates", "board", "lodge", "watch", "voyages", "guilds", "runes", "upkeep", "rentals", "night", "daycare"]:
+	for part: String in ["work", "build", "market", "granary", "certificates", "board", "lodge", "watch", "voyages", "guilds", "runes", "upkeep", "rentals", "night", "daycare", "taxes"]:
 		state[part] = _read(part)
 
 

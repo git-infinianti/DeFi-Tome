@@ -1,0 +1,22 @@
+{
+  "sales_tax": "0.5",
+  "income_tax": "5",
+  "sales_parts": 50,
+  "sales_most": "2",
+  "income_most": "20",
+  "treasury": "812.4",
+  "round": {"number": 3, "left": 190000, "lasts": 604800},
+  "split": {"buyback": "20", "repairs": "10", "guards": "15", "roads": "15", "seawall": "10", "relief": "10", "reserve": "20"},
+  "lines": [["buyback", "Public stores"], ["repairs", "Repair grants"], ["guards", "Guard pay"], ["roads", "Roads"], ["seawall", "Sea wall"], ["relief", "Storm relief"], ["reserve", "Back to the chest"]],
+  "funds": {"buyback": "120.5", "repairs": "64", "guards": "88.25", "roads": "410", "seawall": "90", "relief": "55"},
+  "works": {
+    "roads": {"level": 1, "most": 5, "percent": 3, "next": "1000", "upkeep": "25"},
+    "seawall": {"level": 0, "most": 5, "percent": 0, "next": "500", "upkeep": "0"}
+  },
+  "grants": {"repair": 50, "relief": 50},
+  "voters": 4,
+  "least_voters": 3,
+  "vote_rounds": 4,
+  "mine": {"weight": "31.5", "share": "12.5", "vote": null},
+  "last": {"number": 2, "voters": 5, "spent": {"buyback": "140", "repairs": "70", "guards": "105", "roads": "105", "seawall": "70", "relief": "70", "reserve": "140"}}
+}

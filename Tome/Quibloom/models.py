@@ -40,6 +40,8 @@ class Garden(models.Model):
     options = models.JSONField()
     # SHA-256 of everything that decides rewards, which every proof repeats.
     rules_hash = models.CharField(max_length=64)
+    # Rules the game had before an admin changed them: rules_hash -> options. Proofs of rewards earned under them need them.
+    past_rules = models.JSONField(default=dict, blank=True)
     metadata_cid = models.CharField(max_length=100, blank=True)
     pot = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     # Where upkeep in EVR goes: the interest fund of the quibs, see interest.py. Empty for a game from before that, whose
@@ -266,6 +268,8 @@ class Upkeep(models.Model):
     amount = models.DecimalField(max_digits=20, decimal_places=8)
     # What was paid in the game's coin on top of that.
     coin_amount = models.DecimalField(max_digits=20, decimal_places=8, default=0)
+    # Of coin_amount, what went to the burn address (upkeep_burn_percent).
+    coin_burned = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     # The payment from a wallet, or else the entry that takes it from what was earned.
     action = models.OneToOneField(
         'Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+',

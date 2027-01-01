@@ -16,8 +16,8 @@
     {% if closed %}
     <section class="panel"><h2>Not in this game</h2><p>Quibs can't have eggs in {{ garden.title }}. The rules of a game are fixed when it opens.</p></section>
     {% else %}
-    <ol class="quib-steps" aria-label="Steps">{% for key, label in steps %}
-        <li{% if key == step %} class="is-now" aria-current="step"{% endif %}>{{ label }}</li>
+    <ol class="quib-steps is-three" aria-label="Steps">{% for key, label in steps %}
+        <li{% if key == step %} class="is-now" aria-current="step"{% elif forloop.counter0 < step_number %} class="is-done"{% endif %}>{{ label }}</li>
     {% endfor %}</ol>
     {% if problem %}<div class="warning-box" role="alert"><h3>You can't go on right now</h3><p>{{ problem }}</p></div>{% endif %}
     {% include "quibloom/_waiting.html" %}

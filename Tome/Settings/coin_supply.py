@@ -37,11 +37,26 @@ def new_coins_reissuable():
         return True
 
 
-def set_fixed(fixed, user):
+def set_fixed(fixed, user, reason=''):
+    """Like every rule of the site's money, the change is a line of the money record first (Chain/ledger.py).
+
+    Raises ledger.RecordUnavailable, and changes nothing, when file storage is off.
+    """
+    from Chain import ledger
+    before = 'fixed' if not new_coins_reissuable() else 'reissuable'
+    after = 'fixed' if fixed else 'reissuable'
+    statement = None
+    if before != after:
+        statement = ledger.prepare(
+            ledger.RULE, place='site', by=ledger.ADMIN, what='Whether new coins of the site can be added to later',
+            rule='new_coin_supply', before=before, after=after, reason=reason, required=True,
+        )
     with transaction.atomic():
         row, _created = NewCoinSupply.objects.select_for_update().get_or_create(pk=1)
         row.fixed, row.changed_by, row.changed_at = bool(fixed), user, timezone.now()
         row.save()
+        if statement:
+            statement.write()
     logger.warning('User %s made new coins %s.', getattr(user, 'pk', None), 'fixed' if fixed else 'reissuable')
     return row
 

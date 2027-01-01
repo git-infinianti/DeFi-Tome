@@ -19,12 +19,13 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import EVR, AtomicTransaction, ChainError, to_amount
 from Chain.models import ChainAction
 from Media.kubo_api import StorageUnavailable
 
-from . import burn_record, coin, families, fund, game, proof, quibs, rewards
+from . import coin, families, fund, game, proof, quibs, rewards
 from .care import DAY
 from .models import Garden, Quib, QuibMove
 from .network import on_its_network
@@ -116,8 +117,8 @@ def _retire(garden, user, quib, how):
         raise ChainError('The record of its retirement could not be saved, because file storage (IPFS) is off. Nothing was sent.') from exc
     burn = None
     if how == BURN:
-        burn = burn_record.prepare(
-            coin=quib.asset, amount=Decimal(1), place=burn_record.place(garden), what=f'{quib.asset} retired and was burned',
+        burn = ledger.prepare(
+            ledger.BURN, coin=quib.asset, amount=Decimal(1), place=f'quibloom:{garden.pk}', what=f'{quib.asset} retired and was burned',
             by=player.change, facts={'retirement': cid, 'reward': proof.plain(reward)},
         )
 

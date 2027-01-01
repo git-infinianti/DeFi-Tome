@@ -94,7 +94,8 @@
 
     <section class="panel">
         <h2>Rules</h2>
-        <p class="muted">Fixed since the game was opened, so that nobody's rewards change halfway. For other rules, open a new game.</p>
+        <p class="muted">You can change them like a central bank changes its rates. A change counts for what is earned from then on, and it is written in the <a href="{% url 'money_record' %}">money record</a> first.</p>
+        <p><a class="btn" href="{% url 'quibloom_manage_rules' garden.pk %}">Change the rules</a></p>
         {% include "quibloom/_options.html" %}
     </section>
     <a href="{% url 'quibloom_manage' %}" class="back-link">← Back to all games</a>
