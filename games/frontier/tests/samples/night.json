@@ -1,0 +1,25 @@
+{
+	"is_open": true,
+	"name": "Night Garden",
+	"region": "night",
+	"hours": [
+		4,
+		8
+	],
+	"jar": "1200",
+	"dues": "720",
+	"on_shift": 1,
+	"power": 100.0,
+	"per_hour": "0.5",
+	"rent": "2400",
+	"rent_ago": 7200,
+	"dues_percent": 30,
+	"tips_percent": 50,
+	"mine": [
+		{
+			"resident": 5,
+			"tips": "0.99974024"
+		}
+	],
+	"to_collect": "0.99974024"
+}

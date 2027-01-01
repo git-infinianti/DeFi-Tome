@@ -161,3 +161,23 @@ class MarketTests(NightCase):
         # 70 percent of the dues for the banners that won it, and the rest for the treasury.
         self.assertEqual(self.do(ann, 'guild_collect')['result']['coins'], '210')
         self.assertEqual(guilds.REGIONS['night'], 'Night Market')
+
+
+class SampleTests(NightCase):
+    def test_the_sample_of_the_game_has_what_the_site_says(self):
+        import json
+        import os
+        from django.conf import settings
+        path = settings.BASE_DIR.parent / 'games/frontier/tests/samples/night.json'
+        self.open_district()
+        self.rent(2400)
+        ann = self.player()
+        quib = self.quib(ann)
+        self.do(ann, 'night_shift', resident=quib.pk, hours=8)
+        self.wait(2 * HOUR)
+        shown = self.shown(ann)
+        if os.environ.get('WRITE_SAMPLES'):
+            path.write_text(json.dumps(shown, indent='\t') + '\n')
+        sample = json.loads(path.read_text())
+        self.assertEqual(set(sample), set(shown))
+        self.assertEqual(set(sample['mine'][0]), set(shown['mine'][0]))

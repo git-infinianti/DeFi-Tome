@@ -104,6 +104,9 @@ func _place_it(walker: MapWalker, standing: Dictionary) -> bool:
 	elif one.job == "scout":
 		where = "market"
 		walker.sign_over = "spyglass"
+	elif one.job == "shift":
+		where = "market"
+		walker.sign_over = "lantern"
 	elif one.job in ["gather", "salvage"]:
 		if one.left == null or Town.left(one.left) > 0.0:
 			return false

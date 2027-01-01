@@ -62,6 +62,8 @@ func _init(one: Dictionary) -> void:
 		_action("Go to the harbour", "Button", "place", {"place": "harbour"})
 	elif one.job in ["craft", "repair"]:
 		_action("Go to the runes", "Button", "place", {"place": "runes"})
+	elif one.job == "shift":
+		_action("Go to the Night Market", "Button", "place", {"place": "market", "tab": "night"})
 
 
 static func is_rented(one: Dictionary) -> bool:
@@ -98,7 +100,7 @@ func _action(text: String, kind: String, what: String, data := {}) -> void:
 
 func _doing(one: Dictionary, is_away: bool, is_back: bool) -> Control:
 	var column := UiTheme.column(6)
-	var icon: String = {"": "lodge", "guard": "shield", "standing_down": "shield", "scout": "spyglass", "voyage": "ship", "craft": "workshop", "repair": "hammer"}.get(one.job, "map")
+	var icon: String = {"": "lodge", "guard": "shield", "standing_down": "shield", "scout": "spyglass", "voyage": "ship", "craft": "workshop", "repair": "hammer", "shift": "lantern"}.get(one.job, "map")
 	if one.job == "":
 		icon = "sun"
 	var name_of_job := str(one.job_name)

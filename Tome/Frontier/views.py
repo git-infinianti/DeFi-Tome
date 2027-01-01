@@ -100,6 +100,9 @@ def frame(request, land_id):
         'guild': reverse('frontier_guild', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
         'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}',
     }
+    night = _night(land, None)
+    if night:
+        pages['casino'] = reverse('lucky_district', args=[night['house'].pk])
     return render(request, 'frontier/frame.html', {'land': land, 'site': {'urls': urls, 'pages': pages}})
 
 
