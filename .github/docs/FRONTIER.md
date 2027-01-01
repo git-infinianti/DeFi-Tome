@@ -99,7 +99,7 @@ All numbers are defaults. An admin can change them when opening a town, and they
   quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
 - The weather of a day follows from the hash of an Evrmore block that nobody had found yet when that day was planned, so no site can choose it or know it before. The page shows the block afterwards.
 - **Buildings** have 5 levels: the cabin (room for quibs), the cart (+8% haul a level) and shutters (15% less storm damage a level). The first
-  level costs 200 timber, 50 crystals and 20 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
+  level costs 80 timber, 20 crystals and 10 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
 
 See `work.py` and `build.py`.
 

@@ -12,10 +12,10 @@ from .turn import SATS, TownError, plain
 
 BUILD = 'Buildings'
 OPTIONS = (
-    Option('build_timber', BUILD, 'Timber for the first level of a building', AMOUNT, Decimal(200), Decimal('0.00000001'),
+    Option('build_timber', BUILD, 'Timber for the first level of a building', AMOUNT, Decimal(80), Decimal('0.00000001'),
            help='Each further level costs 2.2 times as much as the one before. There are 5.'),
-    Option('build_crystal', BUILD, 'Crystal for the first level', AMOUNT, Decimal(50), Decimal('0.00000001')),
-    Option('build_coin', BUILD, 'Coins for the first level', AMOUNT, Decimal(20), Decimal('0.00000001'), help='They go to the chest of the town.'),
+    Option('build_crystal', BUILD, 'Crystal for the first level', AMOUNT, Decimal(20), Decimal('0.00000001')),
+    Option('build_coin', BUILD, 'Coins for the first level', AMOUNT, Decimal(10), Decimal('0.00000001'), help='They go to the chest of the town.'),
 )
 
 CABIN, CART, SHUTTERS, TOOLS = 'cabin', 'cart', 'shutters', 'tools'

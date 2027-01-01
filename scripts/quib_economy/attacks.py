@@ -299,7 +299,7 @@ def _pump(times, honest_power, coins=400_000, seed=0, good='timber'):
 
 @attack
 def pump():
-    """Lift the price of timber by 10% a day, buy what others sell, borrow on half a stall, dump the rest and never pay."""
+    """Lift the price of timber by 10% a day, buy what others sell, borrow as much as the lodge takes, dump the rest and never pay."""
     rows = {f'x{times}, {power // 10_000} quibs selling': _pump(times, power) for times, power in ((4, 0), (9, 0), (4, 60_000), (4, 600_000))}
     best = max(rows.values(), key=lambda one: one['profit'])
     return told('pump', best['profit'], days=best['days'], cost=400_000, verdict='WORKS' if best['profit'] > 0 else 'fails',
@@ -575,9 +575,9 @@ def _council(capital, weeks=4, seed=0):
 
 @attack
 def council_bonus():
-    """One common quib on guard decides alone which stall gets 0.5% of the chest each week, and its owner has stocked that stall."""
+    """One common quib on guard decides alone which stall gets the council's part of the chest each week, and its owner has stocked that stall."""
     rows = {capital: _council(capital) for capital in (2_000, 20_000, 100_000)}
-    return told('council_bonus', rows[20_000][0], days=35, cost=20_000, verdict='WORKS', lost='the chest: 3,600 coins a week at most',
+    return told('council_bonus', rows[20_000][0], days=35, cost=20_000, verdict='WORKS', lost='the chest: what the council shares out',
                 rows={capital: {'profit': round(one[0], 1), 'bonus': round(one[1], 1), 'a_year_percent': round(one[0] / capital * 1000, 1)}
                       for capital, one in rows.items()})
 
@@ -946,7 +946,7 @@ def block_pledges():
         world.act(me, 'trade', good='timber', side='buy', amount='17500', least=TINY)
         world.act(me, 'borrow', goods={'timber': '1000'}, amount='1')
         loan = Loan.objects.get(land=world.land)
-        world.act(me, 'add_security', loan=loan.pk, goods={'timber': plain(world.has(me, 'timber'))})
+        world.tries(me, 'add_security', loan=loan.pk, goods={'timber': plain(world.has(me, 'timber'))})
         pledged, most = sum(world.accounts()[loan.owner].values()), market.in_stall(world.land, 'timber') // 2
         refused = world.tries(other, 'borrow', goods={'timber': '1000'}, amount='1') is None
         world.wait(29 * DAY)

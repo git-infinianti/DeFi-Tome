@@ -1,0 +1,43 @@
+# Simulating the quib economy
+
+`scripts/quib_economy` plays months of a town, Quibloom, the casino and Quib Exchange with made-up players, also greedy and cheating ones. It runs in
+memory, without a node, and never touches the database of the site. The rules are not copied: the towns and the exchange run the code of the
+games, and the long runs of Quibloom and the casino call their formulas from a small ledger.
+
+    python scripts/quib_economy/months.py --players 50 --strong 4 --days 60        # ordinary play, about 5 minutes
+    python scripts/quib_economy/months.py --set town_buys=0 --set gather_berry=1.2  # the same with other options
+    python scripts/quib_economy/attacks.py                                          # 28 tricks against a town, 10 minutes
+    python scripts/quib_economy/attacks.py pump --seed 2 --set pledge_percent=50
+    python scripts/quib_economy/crafts.py                                           # what runes cost and bring
+    python scripts/quib_economy/quibloom_casino.py --only hop
+    python scripts/quib_economy/exchange.py looks
+
+Run `months.py` after any change to a default of a town. Prices should stay within about half and double of where they start.
+
+## What it found, and what changed
+
+| Found | Changed |
+|---|---|
+| Everybody sells goods and nobody new pays for them: prices fell by 89 to 95% in 60 days, and by 84 to 91% with food and repairs | The town buys goods for 0.2% of its chest a day (`town_buys`). Quibs find a quarter as much, and buildings and runes cost less to match |
+| Guards earned about 19 coins a day for each average quib, those who gather 1 to 5. Scouts could take 0.6% of the chest a day by repeating the price | `wage_percent` 0.3 to 0.1, `scout_percent` 0.1 to 0.01 |
+| Scouts who agreed on a wrong price took the pay of honest ones | Nobody is paid for a report more than 5% from the market (`scout_market`) |
+| One guard could vote 0.5% of the chest a week to a stall of its owner | `council_percent` 0.5 to 0.1 |
+| Loans on goods with a pushed up price, or on quibs that count for more than they cost, are never paid back | `pledge_percent` 50 to 10, quibs count for half, and added security counts for the limit (`pledge_later`) |
+| One quib passed around 25 accounts earned 22 days of Quibloom rewards in one day | What a quib earned on a day counts for its next player too |
+| 20 accounts won nearly all quibs of the daily wheel, with the same 100 EVR | A new wheel has 1 quib a day instead of 3, fewer good ones and no ultra rare ones |
+| Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
+
+Options are fixed when a town, game or wheel opens, so what is open already keeps its numbers.
+
+## Still open
+
+- **Pushing up a price** and never paying the loan still works for somebody with very many coins (400,000 in the test). Savers lost up to about 3,500 of 180,000.
+- **Quibs as security** are only safe while a coin is worth less than about 0.06 EVR. Nothing watches that price.
+- **One person with many accounts** is stopped nowhere for good, only made less worthwhile.
+- **Sharing one coin** between Quibloom, a casino and a town: a Quibloom fund of a billion brings out several town chests of coins in a year, which then
+  compete with the chips that the casino sells, and can win its EVR jackpot. Use a chip price near what the coin really costs, or a coin for each.
+- **No coin is ever destroyed** unless a game destroys a part of purchases (0% unless changed).
+- The chest of a town gets smaller over time, as it pays wages and buys goods. All of that are parts of what is left, so it slows down and never ends.
+- Cheap mischief: filling the notice board with tiny offers, or the crew of somebody's ship without bringing coins.
+
+The players are simple. Real ones come and go, talk to each other and find tricks that nobody tried here. What a coin is worth outside is not simulated.

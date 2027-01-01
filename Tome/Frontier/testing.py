@@ -78,7 +78,7 @@ class TownCase(TestCase):
     USUAL = {
         'gather_berry': '1.2', 'gather_timber': '0.5', 'gather_crystal': '0.1', 'wage_percent': '0.3', 'scout_percent': '0.1', 'council_percent': '0.5',
         'pledge_percent': 50, 'town_buys': 0, 'quib_worth_common': 100, 'quib_worth_uncommon': 200, 'quib_worth_rare': 500, 'quib_worth_epic': 1500,
-        'quib_worth_ultra': 5000,
+        'quib_worth_ultra': 5000, 'rune_berry': 200, 'rune_timber': 80, 'rune_crystal': 20, 'build_timber': 200, 'build_crystal': 50, 'build_coin': 20,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
