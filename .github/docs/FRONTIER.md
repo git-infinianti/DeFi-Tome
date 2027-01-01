@@ -101,8 +101,9 @@ and the money record count them. Towns from before keep every fee in the chest (
 - **A trip** lasts 1, 4 or 8 hours. What it brings is set aside from the wild when it starts. In a day, all quibs together find 0.3% of
   the berries, 0.12% of the timber and 0.03% of the crystals that are left, so the wild never runs dry. That is shared by strength, and
   never by fewer than 100 average quibs. Longer trips bring a little less per hour. Lunch costs berries and brings more.
-- **Everybody starts with a free helper**, a quarter as strong as an average quib. It can only gather. All helpers together count as at
-  most 10 average quibs, so many accounts gain nothing.
+- **Players start with a grown quib of their own** in a new town, and can then rent the town helper for EVR (`hire.py`). It is a quarter
+  as strong as an average quib and only gathers; its rent goes to the players whose quibs are out gathering. Towns from before keep the
+  free helper. `scripts/quib_economy/attacks.py helpers` checks that renting helpers on many accounts does not pay.
 - **Weather** changes twice a day: a bloom brings 150%, a shortage 40%. Up to two **storms** a day last 20 minutes and take 30% of what
   quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
 - The weather of a day follows from the hash of an Evrmore block that nobody had found yet when that day was planned, so no site can choose it or know it before. The page shows the block afterwards.
@@ -455,5 +456,6 @@ case what it did in the town is undone.
     python scripts/build_frontier.py --godot /path/to/godot
 
 The first line runs the tests, the second one tries a town on a private network, and the third one builds the game after a change in
-`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
+`games/frontier`. After every test, the record of the town is done again and compared, also where a test makes up prices or the
+weather (`make_up()` in `Frontier/testing.py` keeps what it made up with each deed), and no quib may be in two places (`Quibloom/places.py`). The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
 tried on a real node on a private network.
