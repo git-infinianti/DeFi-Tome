@@ -114,7 +114,7 @@ def floor(request, house, _data):
         'sells_chips': house.sells_chips, 'is_signed_in': user.is_authenticated, 'guest_from': guest.home if guest else '',
         # Older versions of the game, on other copies of the site, ask for the age unless this is set.
         'is_adult': True, 'is_on_break': user.is_authenticated and quib_link.is_on_break(user),
-        'balance': plain(coins(seat.balance_sats)) if seat else '0',
+        'balance': plain(coins(seat.balance_sats)) if seat else '0', 'bought': plain(coins(seat.bought_sats)) if seat else '0',
         'purses': [{'coin': coin, 'balance': balance} for coin, balance in _purses(seat)],
         'jackpot': _jackpot(house) or '0', 'jackpot_odds': house.rules['jackpot_odds'],
         'quib': _quib(house, user), 'games': games, 'holdem': _tables(house, user), 'daily': _wheel_sign(house, user),

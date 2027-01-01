@@ -691,7 +691,7 @@ class PlayTests(BankTestCase):
         seat = self.seat(self.house)
         # As if the rest was lost.
         House.objects.filter(pk=self.house.pk).update(bank_sats=F('bank_sats') + seat.balance_sats)
-        type(seat).objects.filter(pk=seat.pk).update(balance_sats=0)
+        type(seat).objects.filter(pk=seat.pk).update(balance_sats=0, bought_sats=0)
         self.give(self.house, 10)
         self.check_books(self.house)
         self.assertEqual(bank.cash_out(self.house, self.anna).proof['books'], [])

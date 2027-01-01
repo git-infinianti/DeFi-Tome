@@ -1,12 +1,14 @@
 {% load static site_tags quibloom_tags %}
-{# The jackpot in plain words. jackpot: from cashier._jackpot. #}
+{# The jackpot in plain words. jackpot: from cashier._jackpot. seat, bought, balance, coin: from floor._bar. #}
 <section class="lucky-card is-gold money-jackpot" id="jackpot" aria-labelledby="jackpot-title">
     <div class="money-pot">
         <img class="lucky-sprite" src="{% static 'lucky/sprites/crown.png' %}" alt="" width="64" height="64">
         <div><h2 id="jackpot-title">The jackpot now</h2><p><strong>{{ jackpot.evr|amount }}</strong> {% evr %}</p></div>
     </div>
     <div>
-        <p>Every chip that you bet on any slot machine is one chance in {{ jackpot.odds|amount }} to win all of it. So a bet of 10 has 10 chances in {{ jackpot.odds|amount }}, and it makes no difference whether you bet them at once or one by one.</p>
+        <p>Every chip that you bought with {% evr %} and bet on any slot machine is one chance in {{ jackpot.odds|amount }} to win all of it. So a bet of 10 such chips has 10 chances in {{ jackpot.odds|amount }}, and it makes no difference whether you bet them at once or one by one.</p>
+        <p>Chips from anywhere else, such as coins farmed in Quibloom, brought in from a wallet, given by a quib or won on the daily wheel, play and win as usual, but have no chance at the jackpot. Only chips that were bought paid into it. A spin uses your bought chips first, and what it pays back in chips counts as bought in the same share.</p>
+        {% if seat %}<p><strong>{{ bought|amount }}</strong> of your {{ balance|amount }} {{ coin }} were bought with {% evr %} and can win it.</p>{% endif %}
         <p>On average it's won once for every {{ jackpot.odds|amount }} chips that all players bet on slots together. It is never due: every spin has the same chance as the one before.</p>
         {% if not jackpot.can_be_won %}<p class="lucky-note is-warning">It has to hold at least {{ jackpot.least|amount }} {% evr %} before it can be won, because less isn't worth sending. A spin that hits it before then wins nothing extra.</p>{% endif %}
     </div>

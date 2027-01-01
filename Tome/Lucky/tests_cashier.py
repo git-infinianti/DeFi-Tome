@@ -288,7 +288,7 @@ class ReadingTests(PageCase):
             self.assertTrue(row['tables'], row['name'])
         self.assertEqual(len(response.context['games']) + len(response.context['machines']), len(GAMES))
         self.assertContains(response, 'one chance in 1,000,000')
-        self.assertContains(response, 'a bet of 10 has 10 chances in 1,000,000')
+        self.assertContains(response, 'a bet of 10 such chips has 10 chances in 1,000,000')
 
     def test_a_machine_that_pays_another_coin(self):
         machine = self.open()

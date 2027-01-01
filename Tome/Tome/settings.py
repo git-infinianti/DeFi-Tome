@@ -352,6 +352,13 @@ if not 0 <= LIGHTNING_UPKEEP_PERCENT <= 50:
 CACHES = {'default': {
     'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'OPTIONS': {'MAX_ENTRIES': 50_000},
 }}
+# How many questions a minute one visitor may ask the /api/v1/ views that reach the node. The open
+# ones share one count, and those that need an API key share another. 0 = no limit. The count is
+# kept in the cache above, so each server process counts on its own.
+API_PUBLIC_REQUESTS_PER_MINUTE = config('API_PUBLIC_REQUESTS_PER_MINUTE', default=60, cast=int)
+API_KEYED_REQUESTS_PER_MINUTE = config('API_KEYED_REQUESTS_PER_MINUTE', default=300, cast=int)
+if API_PUBLIC_REQUESTS_PER_MINUTE < 0 or API_KEYED_REQUESTS_PER_MINUTE < 0:
+    raise ImproperlyConfigured('The API request limits must be 0 or more.')
 # Relays carry offers between copies of DeFi Tome and EvrLight apps: comma-separated wss:// addresses.
 # An https:// address is the relay of another copy of this site, which each one has at /relay/.
 # Empty = the one of defitome.com, the relay EvrLight Desktop uses, and two large general ones, because copies see
