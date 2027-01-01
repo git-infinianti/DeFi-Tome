@@ -613,7 +613,7 @@ def _look_up(keeping, number, body, held):
 
 
 # What a town still does once others guard it. Nothing else can put coins into its books.
-ALLOWED = {'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves', 'rune_moves'}
+ALLOWED = {'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves', 'rune_moves', 'rent_release'}
 
 
 def _latest(at):

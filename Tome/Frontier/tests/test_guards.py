@@ -1,7 +1,9 @@
 """Towns that several sites guard, without a network. scripts/practice_scenarios/guards.py does it with real ones."""
 import json
+import sqlite3
 import tempfile
 import time
+from contextlib import closing
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,6 +75,20 @@ class ReplayTests(TownCase):
         found = self.replay(rows)
         self.assertEqual((found['number'], found['problem']), (len(rows), ''))
         self.assertEqual(found['held'], totals(self.land))
+
+    def test_a_site_that_followed_the_town_before_an_update(self):
+        """Its database of the town has neither the tables nor the columns that came since."""
+        ann = self.with_coins()
+        self.replay(self.rows())
+        with closing(sqlite3.connect(guards.folder() / f'{self.keeping.pk}.sqlite3')) as old:
+            for table in ('lease', 'pantry', 'wear'):
+                old.execute(f'DROP TABLE "Frontier_{table}"')
+            old.execute('ALTER TABLE "Frontier_settler" DROP COLUMN "next_home"')
+            old.commit()
+        play.act(self.land, ann.user, 'trade', {'good': 'berry', 'side': 'buy', 'amount': '20', 'least': '0.01', 'key': 'a'})
+        rows = self.rows()
+        found = self.replay(rows)
+        self.assertEqual((found['number'], found['problem'], found['held']), (len(rows), '', totals(self.land)))
 
     def test_what_was_held_is_told_again(self):
         """The payment behind a move may need a block more until it can be looked up."""

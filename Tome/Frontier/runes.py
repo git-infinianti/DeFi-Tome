@@ -445,16 +445,16 @@ def _end_craft(turn, craft):
         turn.move(craft.owner, craft.settler.owner, unit, turn.balance(craft.owner, unit))
     craft.status = Craft.OFF
     craft.save(update_fields=['status'])
-    _set_free(craft)
+    _set_free(turn, craft)
     turn.note('rune_off', settler=craft.settler, craft=craft.pk)
 
 
-def _set_free(work):
+def _set_free(turn, work):
     """The artisan is idle again, whoever it belongs to by now."""
     resident = Resident.objects.get(pk=work.resident_id)
     job, key = (Resident.CRAFT, 'craft') if isinstance(work, Craft) else (Resident.REPAIR, 'repair')
     if resident.job == job and resident.job_data.get(key) == work.pk:
-        residents.end_job(resident)
+        residents.end_job(resident, turn.now)
 
 
 def end_early(turn, resident):
@@ -513,7 +513,7 @@ def _finish_craft(turn, craft):
     craft.status = Craft.DONE
     craft.save()
     has_risen = _learn(turn, craft.resident, SIZES[craft.size].teaches)
-    _set_free(craft)
+    _set_free(turn, craft)
     turn.note('rune_made', settler=craft.settler, craft=craft.pk, rune=craft.rune.pk, level=level, helps=kind, risen=has_risen)
 
 
@@ -550,6 +550,8 @@ def _hired(turn, data):
     found = Resident.objects.filter(land=turn.land, pk=number, status=Resident.HERE, quib__isnull=False).select_related('quib', 'settler').first()
     if found is None:
         raise TownError('That artisan is not in town.')
+    if found.hold == Resident.RENTED:
+        raise TownError('This quib is rented. It makes and repairs nothing until it goes back.')
     artisan = _artisan(turn, found)
     is_mine = found.settler_id == turn.settler.pk
     if not is_mine and artisan.repair_price is None:
@@ -611,7 +613,7 @@ def _finish_repair(turn, made):
     rune.save()
     made.save()
     _learn(turn, made.resident, 1)
-    _set_free(made)
+    _set_free(turn, made)
     turn.note('rune_repaired', settler=made.settler, repair=made.pk, rune=rune.pk, result=made.result, level=rune.level)
 
 
@@ -620,6 +622,8 @@ def offer_repairs(turn, data):
     resident = residents.mine(turn, data)
     if resident.is_helper:
         raise TownError('The town helper can only gather.')
+    if resident.hold == Resident.RENTED:
+        raise TownError('You only rent this quib. Its owner decides who it works for.')
     artisan, typed = _artisan(turn, resident), data.get('price')
     artisan.repair_price = None if typed in (None, '') else read_sats(typed, 'The price')
     artisan.save()
@@ -630,7 +634,7 @@ def look(turn, data):
     """All about one rune of the player: what a repair takes, and what each artisan can do for it. Changes nothing."""
     rune = _rune(turn, data)
     others = Resident.objects.filter(
-        land=turn.land, status=Resident.HERE, quib__isnull=False, job=Resident.IDLE).exclude(hold=Resident.FOR_SALE).select_related('quib')
+        land=turn.land, status=Resident.HERE, quib__isnull=False, job=Resident.IDLE).exclude(hold__in=(Resident.FOR_SALE, Resident.RENTED)).select_related('quib')
     known = {one.quib_id: one for one in Artisan.objects.filter(land=turn.land)}
     found = []
     for one in others:
@@ -782,7 +786,7 @@ def _mine(turn, crafts):
     on_offer = {one.rune_id: {'id': one.pk, 'price': plain(one.price), 'money': one.money} for one in BoardOffer.objects.filter(settler=turn.settler, status=BoardOffer.OPEN, rune__isnull=False)}
     return {
         'runes': [{**show_rune(turn, one), 'offer': on_offer.get(one.pk)} for one in runes.order_by('-level', 'kind', 'id')[:MOST_RUNES]],
-        'artisans': [_show_artisan(turn, one) for one in residents.in_town(turn).filter(quib__isnull=False)],
+        'artisans': [_show_artisan(turn, one) for one in residents.in_town(turn).filter(quib__isnull=False).exclude(hold=Resident.RENTED)],
         'crafts': [_show_craft(turn, one) for one in crafts.filter(status__in=(Craft.FUNDED, Craft.WORKING))],
         'repairs': [_show_repair(turn, one) for one in fixes.filter(status=Repair.WORKING)],
         'last': [_show_done(turn, one) for one in crafts.filter(status=Craft.DONE).order_by('-due', '-id')[:LOG]],

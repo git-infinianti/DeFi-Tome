@@ -81,8 +81,8 @@ func check_nobody_free() -> void:
 
 func check_building() -> void:
 	var sheet: BuildSheet = await _open(BuildSheet.new())
-	need("Room for 4 quibs" in texts(sheet) and "16% more from every trip" in texts(sheet), "what they give")
-	need("You still need" in texts(sheet), "what is missing")
+	need("Room for 4 quibs" in texts(sheet) and "6.8% more from every trip, not 16%" in texts(sheet), "what they give")
+	need("For level 2 you still need 13.75 Crystal." in texts(sheet), "what is missing")
 	need(await press("Build level 1: 15% less", sheet), "build")
 	need(_asked().do == "build" and _asked().what == "shutters" and _asked().level == 1, "what is sent")
 	need("Shutters: level 1" in main._toast.text, "told")
