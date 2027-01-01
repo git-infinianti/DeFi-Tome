@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from e2e_regtest import MODE, SecondSite, check
 
-from .frontier import SATS, Towns, check_statement, form_of
+from .frontier import SATS, Towns, check_statement, form_of, from_before
 from .others import SiteRelay
 from .quibloom import refused
 
@@ -55,7 +55,8 @@ class Guarded:
     def everything(self):
         from Frontier import guards, wharf
         world, towns = self.world, self.towns
-        world.post(world.operator, 'frontier_create', {**form_of(world, 'Guarded Bay'), 'coin-from': 'new', 'step': 'confirm'}, expect='is being set up')
+        world.post(world.operator, 'frontier_create', {**from_before(form_of(world, 'Guarded Bay')), 'coin-from': 'new', 'step': 'confirm'},
+                   expect='is being set up')
         towns.block()
         land = self.reload()
         check(land.status == 'open', f'the town is {land.status}')

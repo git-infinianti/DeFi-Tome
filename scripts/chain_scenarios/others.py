@@ -137,6 +137,12 @@ class Both:
 
         # ---------- Lending ----------
         self.here(operator, 'manage_oracle', {'action': 'register', 'name': 'Others'}, 'Registered') if not operator_has_source(operator) else None
+        # New loans count the least favourable price of the last day (prices.price_range). Earlier scenarios reported other prices
+        # of this coin minutes ago, so those are made a day old, as if this one ran the next day.
+        from django.utils import timezone
+        from Frontier.house.models import PriceReport
+        day_ago = timezone.now() - timedelta(days=1, minutes=1)
+        PriceReport.objects.filter(coin=THERE).update(created_at=day_ago, expires_at=day_ago)
         self.here(operator, 'submit_price', {'coin': THERE, 'price': '0.25', 'accept_unusual': f'{THERE} 0.25'}, 'Reported')
         market = LendingMarket.objects.filter(coin=THERE).first()
         if market is None:

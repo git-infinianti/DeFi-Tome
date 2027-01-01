@@ -159,14 +159,36 @@ def debts(world, whose=None):
         return sum(books.owed(one) for one in (loans.filter(settler__in=whose) if whose else loans)) / SATS
 
 
-# ---------- 1. Many accounts with only the free helper ----------
+# ---------- 1. Many accounts that each rent the town helper ----------
+# Since PR 138 nobody gets a free helper where players start with a grown quib (the default). An account can do nothing until a grown quib
+# of its own has arrived once, and can then rent the helper for EVR. So the old trick, many accounts with a free helper each, is now
+# many accounts that each paid the rent. Started is set here as if each had brought a grown quib once; whether that quib really costs
+# one per account is a question of the wharf (one quib can be sent from wallet to wallet), not of this attack.
+def rent_helper(world, player):
+    """As wharf.hire_helper() does once the rent is in a block: the start is set and the rent is shared out."""
+    from Frontier import hire
+    from Frontier.models import Settler
+    from Frontier import turn as turns
+    Settler.objects.filter(pk=player.pk).update(started=True)
+    with turns.take_turn(world.land, player, world.time, draws=world.draws(world.land), deed=('hire', {})) as turn:
+        return hire.hired(turn, {'sats': hire.price(turn.rules), 'shipment': 0})
+
+
 def _helpers(accounts, days=2, seed=0):
+    from Frontier import hire
+    from Frontier.models import EVR
     with town(seed) as world:
-        others, newcomers = folk(world, 15, 40_000), [world.player(helper=True) for _ in range(5)]
-        sybils = [world.player(helper=True) for _ in range(accounts)]
+        rent = hire.price(world.land.rules) / SATS
+        rent_days = world.land.rules['helper_rent_days']
+        others, newcomers = folk(world, 15, 40_000), folk(world, 5)
+        sybils = [world.player() for _ in range(accounts)]
         for step in range(days * 3):
             wave(world, others)
             wave(world, newcomers)
+            if step == 0:
+                # Rented while the honest quibs are out, so that they share the rent as the game says.
+                for one in sybils:
+                    rent_helper(world, one)
             for one in sybils:
                 world.tries(one, 'collect_all')
             for one in sybils:
@@ -174,24 +196,38 @@ def _helpers(accounts, days=2, seed=0):
                 if one is sybils[0]:
                     good = best_good(world, one, helper)
                 world.tries(one, 'gather', resident=helper.pk, good=good, hours=8)
-            counted = sum(one.job_data.get('_power', 0) for one in Resident.objects.filter(settler__in=sybils)) / 100_000
             world.wait(8 * HOUR)
         for one in (*newcomers, *sybils, *others):
             world.tries(one, 'collect_all')
-        return worth(world, sybils) / days, worth(world, newcomers) / 5 / days, worth(world, others) / 15 / days, counted
+        evr_to_others = sum(sats for (player, _kind, unit), sats in world.of_player.items()
+                            if unit == EVR and player in {one.pk for one in (*others, *newcomers)} and sats > 0) / SATS
+        return {
+            'coins_a_day': worth(world, sybils) / days,
+            'newcomer_a_day': worth(world, newcomers) / 5 / days,
+            'rent_a_day': accounts * rent / rent_days,
+            'evr_to_honest': evr_to_others,
+        }
 
 
 @attack
 def helpers():
-    """10, 100 and 400 accounts with nothing but the free helper, next to 60 average quibs and 5 honest newcomers."""
+    """10, 100 and 400 accounts that each rent the town helper for EVR, next to 60 average quibs and 5 honest newcomers with one quib.
+    The trick pays only where the coins that the helpers bring home are worth more than the rent: break_even says at what price of the
+    town coin in EVR that happens."""
     alone = _helpers(0)
     rows = {count: _helpers(count) for count in (10, 100, 400)}
     top = rows[400]
+    break_even = top['rent_a_day'] / top['coins_a_day'] if top['coins_a_day'] else float('inf')
     return told(
-        'helpers', top[0], alone[1], lost=f'honest newcomers with only a helper: {alone[1]:.2f} -> {top[1]:.2f} coins a day', days=1,
-        verdict='WORKS' if top[0] > 100 else 'fails', a_day={count: round(row[0], 1) for count, row in rows.items()},
-        newcomer_a_day={0: round(alone[1], 2), **{count: round(row[1], 2) for count, row in rows.items()}},
-        counts_as_part_of_the_limit={count: round(row[3], 2) for count, row in rows.items()})
+        'helpers', top['coins_a_day'], alone['newcomer_a_day'], cost=top['rent_a_day'],
+        lost=f"honest newcomers with one quib: {alone['newcomer_a_day']:.2f} -> {top['newcomer_a_day']:.2f} coins a day, "
+             f"while honest players got {top['evr_to_honest']:.2f} EVR of rent",
+        days=2,
+        # A town coin worth more than 0.05 EVR is where other attacks start to pay too (QUIB_ECONOMY.md).
+        verdict='WORKS' if break_even < 0.05 else 'fails', break_even_evr_a_coin=break_even,
+        a_day={count: round(row['coins_a_day'], 1) for count, row in rows.items()},
+        rent_evr_a_day={count: round(row['rent_a_day'], 2) for count, row in rows.items()},
+        newcomer_a_day={0: round(alone['newcomer_a_day'], 2), **{count: round(row['newcomer_a_day'], 2) for count, row in rows.items()}})
 
 
 # ---------- 2. Borrow and never pay back ----------
