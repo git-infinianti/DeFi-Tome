@@ -176,7 +176,8 @@ def change_network_mode(request):
 
 @login_required
 @require_http_methods(["POST"])
-@password_required('create an API key', recent_ok=True)
+# Asked every time, with a two-step code where that is on: a key keeps working until it is revoked.
+@password_required('create an API key')
 def create_api_key(request):
     """Create a new API key for the user"""
     name = request.POST.get('name', '').strip()

@@ -218,20 +218,28 @@ class ManageTests(TwoStepTestCase):
         self.enter_code(backup_codes[0], client)
         self.assertSignedIn(client=client)
 
-    def test_every_change_needs_the_password_even_if_entered_recently(self):
+    def test_every_change_needs_the_password_and_a_code_even_if_entered_recently(self):
         self.post('two_step_start')
-        self.client.post(reverse('two_step_setup'), {'code': app_code(self.shown_secret(), self.now // STEP_SECONDS)})
+        secret = self.shown_secret()
+        self.client.post(reverse('two_step_setup'), {'code': app_code(secret, self.now // STEP_SECONDS)})
         before = set(BackupCode.objects.values_list('digest', flat=True))
         for name in ('two_step_turn_off', 'two_step_backup_codes'):
             self.assertContains(self.post(name, password=''), "Confirm it's you")
             self.assertEqual(self.post(name, password='wrong').status_code, 403)
+            # The password alone is no longer enough.
+            self.assertContains(self.post(name), 'a code from your authenticator app')
         self.assertEqual(set(BackupCode.objects.values_list('digest', flat=True)), before)
 
-        self.assertContains(self.post('two_step_backup_codes'), 'old backup codes no longer work')
+        page = self.client.post(reverse('two_step_backup_codes'), {
+            'confirm_password': PASSWORD, 'confirm_code': app_code(secret, self.now // STEP_SECONDS + 1),
+        })
+        self.assertContains(page, 'old backup codes no longer work')
         after = set(BackupCode.objects.values_list('digest', flat=True))
         self.assertEqual((len(after), before & after), (10, set()))
 
-        self.post('two_step_turn_off')
+        # A backup code works in place of the app, for someone who lost their phone.
+        backup_code = re.findall(r'<li>([a-z2-9-]{14})</li>', page.content.decode())[0]
+        self.client.post(reverse('two_step_turn_off'), {'confirm_password': PASSWORD, 'confirm_code': backup_code})
         self.assertFalse(TwoStepSignIn.objects.exists() or BackupCode.objects.exists())
 
     def test_setup_page_needs_the_password_step(self):
