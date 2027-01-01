@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, passport, showcase, views
+from . import api, passport, showcase, views, views_families
 
 urlpatterns = [
     path('evrmore/', showcase.page, name='quib_assets'),
@@ -14,6 +14,7 @@ urlpatterns = [
     path('quib/<int:quib_id>/', views.quib_page, name='quibloom_quib'),
     path('quib/<int:quib_id>/passport/', passport.page, name='quibloom_passport'),
     path('quib/<int:quib_id>/picture.png', views.quib_picture, name='quibloom_picture'),
+    path('quib/<int:quib_id>/retire/', views_families.retire, name='quibloom_retire'),
     path('example/<int:level>.png', views.example_picture, name='quibloom_example'),
     path('<int:garden_id>/', views.play, name='quibloom'),
     path('<int:garden_id>/frame/', views.frame, name='quibloom_frame'),
@@ -23,6 +24,7 @@ urlpatterns = [
     path('<int:garden_id>/buy/', views.buy, name='quibloom_buy'),
     path('<int:garden_id>/new/', views.new_quib, name='quibloom_new'),
     path('<int:garden_id>/reroll/', views.reroll, name='quibloom_reroll'),
+    path('<int:garden_id>/family/', views_families.family, name='quibloom_family'),
     path('<int:garden_id>/quibs/', views.gallery, name='quibloom_quibs'),
     path('<int:garden_id>/upkeep/', views.pay_upkeep, name='quibloom_upkeep'),
     path('<int:garden_id>/take-out/', views.take_out, name='quibloom_take_out'),

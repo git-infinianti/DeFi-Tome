@@ -1,0 +1,46 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Retire {{ name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>Retire {{ name }}</h1>
+            <p class="lead">After a long life a grown quib can retire. It can stay with you as a keepsake, or be burned for a small reward.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'quibloom_quib' quib.pk %}">Back to its page</a></div>
+    </div>
+    {% include "quibloom/_waiting.html" %}
+    {% if said.problem %}<div class="warning-box" role="alert"><h3>It can't retire right now</h3><p>{{ said.problem }}</p></div>{% endif %}
+
+    <div class="quib-columns">
+        <section class="panel">
+            <h2>A keepsake</h2>
+            <p>It stays in your wallet with its picture and its whole record, and its last transfer says that it retired. It earns nothing from now on, and it can't play, live in a town, work or have eggs again.</p>
+            <p>You pay only the network fee.</p>
+        </section>
+        <section class="panel quib-warning">
+            <h2>Burned for a reward</h2>
+            <p>Its asset is destroyed for good, with the record of its life. You get <strong>{{ said.reward|amount }} {{ garden.coin_name }}</strong> from the reward fund of {{ garden.title }} in the same transaction.</p>
+            <p class="muted">The reward comes from money that is already in the fund, never from what players earned and didn't collect. It is smaller while rewards are slowed so the fund lasts.</p>
+        </section>
+    </div>
+
+    {% if not said.problem %}
+    <form method="post" class="panel">
+        {% csrf_token %}
+        <h2>How it retires</h2>
+        <div class="quib-field">
+            <label><input type="radio" name="how" value="{{ keepsake }}" required{% if how == keepsake %} checked{% endif %}> Keep it as a keepsake</label>
+            <label><input type="radio" name="how" value="{{ burn }}"{% if how == burn %} checked{% endif %}> Burn it for {{ said.reward|amount }} {{ garden.coin_name }}</label>
+        </div>
+        <div class="quib-field quib-check quib-agree{% if has_forgotten %} has-error{% endif %}">
+            <label><input type="checkbox" name="agree" value="yes" required> I understand that a retired quib never earns again, and that a burned one is gone for good.</label>
+            {% if has_forgotten %}<p class="quib-error">Tick this box first. Nothing was sent.</p>{% endif %}
+        </div>
+        <button type="submit" class="btn-danger">Retire it</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

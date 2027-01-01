@@ -1,0 +1,118 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}An egg of two quibs{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>An egg of two quibs</h1>
+            <p class="lead">Two grown quibs from your wallet can have an egg. It hatches here in {{ garden.title }}, and its record names both parents for good.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'quibloom_new' garden.pk %}">Get a quib another way</a><a class="btn" href="{% url 'quibloom' garden.pk %}">Back to {{ garden.title }}</a></div>
+    </div>
+    {% include "quibloom/_guest.html" %}
+
+    {% if closed %}
+    <section class="panel"><h2>Not in this game</h2><p>Quibs can't have eggs in {{ garden.title }}. The rules of a game are fixed when it opens.</p></section>
+    {% else %}
+    <ol class="quib-steps is-three" aria-label="Steps">{% for key, label in steps %}
+        <li{% if key == step %} class="is-now" aria-current="step"{% elif forloop.counter0 < step_number %} class="is-done"{% endif %}>{{ label }}</li>
+    {% endfor %}</ol>
+    {% if problem %}<div class="warning-box" role="alert"><h3>You can't go on right now</h3><p>{{ problem }}</p></div>{% endif %}
+    {% include "quibloom/_waiting.html" %}
+
+    {% if step == 'parents' %}
+    <form method="get" class="panel">
+        <input type="hidden" name="step" value="price">
+        <h2>Choose the parents</h2>
+        <p>Both have to be fully grown and in your wallet, not in a town, at a desk or working for a company. Take one out of its game first if it plays. A parent rests {{ rules.family_rest_days }} day{{ rules.family_rest_days|pluralize }} between eggs and has at most {{ rules.family_eggs_most }} in its life.</p>
+        {% if candidates %}
+        <ul class="quib-parents">{% for one in candidates %}
+            <li{% if one.why %} class="is-never"{% endif %}>
+                <img src="{% url 'quibloom_picture' one.quib.pk %}?form={{ one.form }}" alt="{{ one.name }}" width="96" height="96">
+                <div>
+                    <h3>{{ one.name }}</h3>
+                    <p>{% if one.rarity %}{% include "quibloom/_level.html" with level=one.level name=one.rarity %}{% endif %} {{ one.eggs }} egg{{ one.eggs|pluralize }} so far</p>
+                    {% if one.why %}<p class="muted">{{ one.why }}</p>{% else %}
+                    <label><input type="radio" name="first" value="{{ one.quib.pk }}"{% if first == one.quib.pk|stringformat:"d" %} checked{% endif %}> First parent</label>
+                    <label><input type="radio" name="second" value="{{ one.quib.pk }}"{% if second == one.quib.pk|stringformat:"d" %} checked{% endif %}> Second parent</label>
+                    {% endif %}
+                </div>
+            </li>
+        {% endfor %}</ul>
+        {% else %}<p class="muted">There are no quibs in your wallet on this network.</p>{% endif %}
+        <button type="submit"{% if ready < 2 %} disabled{% endif %}>Next: the price and the chances</button>
+        {% if ready < 2 %}<p class="muted">You need two grown quibs that can have an egg now.</p>{% endif %}
+    </form>
+    {% endif %}
+
+    {% if step == 'price' or step == 'word' %}
+    <section class="panel">
+        <h2>The parents</h2>
+        <ul class="quib-family-row">{% for parent in parents %}
+            <li><img src="{% url 'quibloom_picture' parent.quib.pk %}?form={{ parent.form }}" alt="{{ parent.name }}" width="96" height="96"><span>{{ parent.name }}</span> {% include "quibloom/_level.html" with level=parent.level name=parent.rarity %}</li>
+        {% endfor %}</ul>
+        <p>Both stay yours. In the same transaction they move from your wallet to your wallet with the record of the family, so anyone can see that whoever held them asked for this egg.</p>
+        <a class="btn" href="{% url 'quibloom_family' garden.pk %}?first={{ first }}&second={{ second }}">Choose others</a>
+    </section>
+
+    <section class="panel">
+        <h2>What can be in the egg</h2>
+        <p>Each level above common is a quarter more likely for each parent at that level or above. Nothing is certain.</p>
+        <ul class="quib-odds">{% for one in levels %}
+            <li{% if not one.chance %} class="is-never"{% endif %}>
+                {% include "quibloom/_level.html" with level=one.level name=one.name %}
+                <strong>{{ one.chance }}%</strong>
+                {% if one.chance != one.before %}<small>{{ one.before }}% for a quib without parents</small>{% endif %}
+            </li>
+        {% endfor %}</ul>
+    </section>
+
+    <section class="panel">
+        <h2>What it costs</h2>
+        {% if cost %}
+        <dl class="quib-facts">
+            <div><dt>To the interest fund of {{ garden.title }}</dt><dd>{{ cost.evr|amount }} {% evr %}</dd></div>
+            {% if garden.coin != 'EVR' %}<div><dt>In {{ garden.coin_name }}</dt><dd>{{ cost.coin|amount }}: {{ cost.burned|amount }} destroyed, {{ cost.to_fund|amount }} to the reward fund</dd></div>{% endif %}
+            <div><dt>Making its asset</dt><dd>{{ cost.issue|amount }} {% evr %}, which the network destroys</dd></div>
+            <div><dt>Set aside for its leaving</dt><dd>{{ cost.reserve|amount }} {% evr %}</dd></div>
+            <div><dt>Network fee, at most</dt><dd>{{ cost.fee|amount }} {% evr %}</dd></div>
+            <div class="quib-sum"><dt>You pay at most</dt><dd>{{ cost.total|amount }} {% evr %}{% if garden.coin != 'EVR' %} and {{ cost.coin|amount }} {{ garden.coin_name }}{% endif %}</dd></div>
+            <div><dt>In your wallet</dt><dd>{{ cost.wallet|amount }} {% evr %}{% if garden.coin != 'EVR' %} and {{ cost.wallet_coin|amount }} {{ garden.coin_name }}{% endif %}</dd></div>
+        </dl>
+        {% if cost.step > 1 %}<p>These parents already had eggs, so this one costs {{ cost.step }} times as much.</p>{% endif %}
+        <p>An egg is meant to be hard to come by, so that new quibs don't flood the game. The part that is destroyed is gone for good, and the money record of the site lists it.</p>
+        {% if not cost.enough %}<p class="quib-error">Your wallet doesn't have enough for this egg.</p>{% endif %}
+        {% else %}<p>The price is not known right now.</p>{% endif %}
+        <p>After it hatches it costs upkeep like any quib, and it can leave for good if it is neglected.</p>
+    </section>
+
+    {% if step == 'price' %}
+    <form method="get" class="panel">
+        <input type="hidden" name="step" value="word"><input type="hidden" name="first" value="{{ first }}"><input type="hidden" name="second" value="{{ second }}">
+        <button type="submit"{% if not cost.enough %} disabled{% endif %}>Next: your word</button>
+    </form>
+    {% else %}
+    <form method="post" class="panel">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="word"><input type="hidden" name="first" value="{{ first }}"><input type="hidden" name="second" value="{{ second }}">
+        <h2>Your word</h2>
+        <p>Our half of the draw was fixed before you came, and your word is the other half. The parents are fixed with the draw, so trying other parents later gives no other egg.</p>
+        <div class="quib-field">
+            <label for="word">Any word you like</label>
+            <input type="text" name="word" id="word" value="{{ word }}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"{% if egg.asset %} readonly{% endif %}>
+            <small>{% if egg.asset %}You chose this word before. The draw is fixed now.{% else %}Everyone can read it later, so don't use a password. Leave it empty and we take a random one.{% endif %}</small>
+        </div>
+        <details class="explain"><summary>Check it yourself later</summary><div><p class="hash-value">{{ egg.commitment }}</p></div></details>
+        <div class="quib-field quib-check quib-agree{% if has_forgotten %} has-error{% endif %}">
+            <label><input type="checkbox" name="agree" value="yes" required> I understand that this costs what is shown above, that part of it is destroyed, and that the new quib leaves for good if I neglect it.</label>
+            {% if has_forgotten %}<p class="quib-error">Tick this box first. Nothing was paid.</p>{% endif %}
+        </div>
+        <button type="submit"{% if not cost.enough %} disabled{% endif %}>Pay{% if cost %} up to {{ cost.total|amount }} {% evr %}{% if garden.coin != 'EVR' %} and {{ cost.coin|amount }} {{ garden.coin_name }}{% endif %}{% endif %}</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

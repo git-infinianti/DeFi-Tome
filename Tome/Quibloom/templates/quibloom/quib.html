@@ -7,7 +7,7 @@
     <div class="page-head">
         <div>
             <h1>{{ name }}</h1>
-            <p class="lead">{% if quib.left_reason == 'reroll' %}Its player burned it for a new quib on {{ quib.left_at|date:"F j, Y" }}.{% elif quib.status == 'burned' %}It left for good on {{ quib.left_at|date:"F j, Y" }}{% if quib.left_reason == 'unpaid' %} because its upkeep was not paid{% endif %}, and its asset was destroyed.{% elif quib.status == 'left' %}It left for good on {{ quib.left_at|date:"F j, Y" }}. Its asset is being destroyed.{% elif quib.status == 'making' %}It is being made right now.{% elif stay %}It works in {{ stay.land.title }}, a town of Quib Frontier. Its stats wait as they were.{% elif quib.status == 'out' %}It rests in a wallet. Time stands still for it.{% elif is_egg %}It waits to be hatched in {{ garden.title }}.{% else %}It lives in {{ garden.title }}.{% endif %}</p>
+            <p class="lead">{% if quib.left_reason == 'retired' %}It retired after a long life on {{ quib.retired_at|date:"F j, Y" }}, and its holder burned it for a small reward.{% elif quib.status == 'retired' %}It retired after a long life on {{ quib.retired_at|date:"F j, Y" }} and is kept as a keepsake. It earns nothing any more.{% elif quib.left_reason == 'reroll' %}Its player burned it for a new quib on {{ quib.left_at|date:"F j, Y" }}.{% elif quib.status == 'burned' %}It left for good on {{ quib.left_at|date:"F j, Y" }}{% if quib.left_reason == 'unpaid' %} because its upkeep was not paid{% endif %}, and its asset was destroyed.{% elif quib.status == 'left' %}It left for good on {{ quib.left_at|date:"F j, Y" }}. Its asset is being destroyed.{% elif quib.status == 'making' %}It is being made right now.{% elif stay %}It works in {{ stay.land.title }}, a town of Quib Frontier. Its stats wait as they were.{% elif quib.status == 'out' %}It rests in a wallet. Time stands still for it.{% elif is_egg %}It waits to be hatched in {{ garden.title }}.{% else %}It lives in {{ garden.title }}.{% endif %}</p>
         </div>
         <div class="page-actions">
             <a class="btn" href="{% url 'quibloom_passport' quib.pk %}">Passport</a>
@@ -41,13 +41,15 @@
         <h2>What happened to it</h2>
         <ul class="quib-history">
             {% for move in history %}
-            {% if move.kind == 'burn' and quib.left_at and quib.left_reason != 'reroll' %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
-            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% if quib.left_reason == 'reroll' %} by its player for a new quib{% endif %}{% elif move.kind == 'take_out' %}Taken out of {{ move.keeper.garden.title }} to a wallet{% else %}Brought into {{ move.keeper.garden.title }}{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network={{ quib.garden.network_mode }}">See it on the network</a></li>
+            {% if move.kind == 'burn' and quib.left_at and quib.left_reason != 'reroll' and quib.left_reason != 'retired' %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
+            <li><span>{{ move.created_at|date:"M j, Y, H:i" }} UTC</span><span>{% if move.kind == 'make' %}Made for the player who paid for it{% elif move.kind == 'burn' %}Destroyed{% if quib.left_reason == 'reroll' %} by its player for a new quib{% elif quib.left_reason == 'retired' %} after it retired{% endif %}{% elif move.kind == 'take_out' %}Taken out of {{ move.keeper.garden.title }} to a wallet{% elif move.kind == 'parent' %}Had an egg{% elif move.kind == 'retire' %}Retired as a keepsake{% else %}Brought into {{ move.keeper.garden.title }}{% endif %}</span><a href="{% url 'transaction_detail' move.action.txid %}?network={{ quib.garden.network_mode }}">See it on the network</a></li>
             {% endfor %}
             {% if quib.left_at and quib.status == 'left' and not burn %}<li><span>{{ quib.left_at|date:"M j, Y, H:i" }} UTC</span><span>Left for good, because {% if quib.left_reason == 'unpaid' %}its upkeep was not paid{% else %}it was neglected{% endif %}</span><span></span></li>{% endif %}
         </ul>
         <dl class="quib-facts"><div><dt>Asset</dt><dd class="hash-value">{% if is_egg %}{{ quib.asset|default:"Not made yet" }}{% else %}<a href="{% url 'explorer_asset_detail' quib.asset %}?network={{ quib.garden.network_mode }}">{{ quib.asset|asset_label }}</a>{% endif %}</dd></div></dl>
     </section>
+
+    {% include "quibloom/_family.html" %}
 
     {% if saved %}
     <section class="panel">
