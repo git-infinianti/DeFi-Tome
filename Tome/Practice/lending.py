@@ -10,8 +10,10 @@ network does not know the prices, so this site refuses to sign anything outside 
 """
 from collections import namedtuple
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db.models import F, Q
 from django.utils import timezone
 
@@ -85,6 +87,24 @@ def _price_range(coin, market=None):
         return elsewhere.price_at(market.elsewhere.site, coin)[1:]
     from .prices import price_range
     return price_range(coin)
+
+
+def wait_minutes():
+    """For how long a loan must be unsafe at every price before someone else may pay it off."""
+    return max(0, int(getattr(settings, 'PRACTICE_LIQUIDATION_WAIT_MINUTES', 0) or 0))
+
+
+def _recent_range(coin, market=None):
+    """The lowest and highest price over the wait before paying off a loan, and the price now.
+
+    A market of another copy of the site: that copy checks its own wait when it is asked, so the price there now.
+    """
+    minutes = wait_minutes()
+    if (market is not None and market.elsewhere) or not minutes:
+        price = _price(coin, market)
+        return price, price
+    from .prices import price_range
+    return price_range(coin, since=timezone.now() - timedelta(minutes=minutes))
 
 
 def current_price(coin, market=None):
@@ -678,35 +698,73 @@ def _undo_repay(action):
 
 
 def _reopen(action):
-    Loan.objects.filter(close_action=action).update(status=Loan.STATUS_ACTIVE, close_action=None)
+    Loan.objects.filter(close_action=action).update(status=Loan.STATUS_ACTIVE, close_action=None, shortfall=0)
 
 
 # ---------- Paying off an unsafe loan ----------
 
 @dataclass(frozen=True)
 class LiquidationTerms:
+    """debt: what the loan owes. pay: what the buyer pays into the pot, less than debt when the locked coins no
+    longer cover it. shortfall: what the lenders lose then."""
+
     loan: Loan
     debt: Decimal
-    debt_value: Decimal
+    pay: Decimal
+    pay_value: Decimal
     receive: Decimal
     receive_value: Decimal
     rest: Decimal
 
+    @property
+    def shortfall(self):
+        return self.debt - self.pay
+
+
+def _round_up(amount, coin):
+    return amount.quantize(Decimal(1).scaleb(-coin_units(coin)), rounding=ROUND_CEILING)
+
 
 def quote_liquidation(loan):
-    """What someone pays and gets for an unsafe loan. Refuses while it is safe."""
+    """What someone pays and gets for an unsafe loan. Refuses while it is safe.
+
+    Every price of the wait before counts in the borrower's favour: the debt at the lowest price of the borrowed
+    coin, the locked coins at the highest price of theirs. So a loan is only sold once it has been unsafe at every
+    price for that long, and never for less than it was worth at the best of them.
+
+    When the locked coins are worth less than the debt and the reward, the buyer gets all of them and pays only
+    what they are worth without the reward. The rest of the debt is lost to the lenders, as a shortfall. Otherwise
+    nobody would pay such a loan off, it would keep counting in the pot at its full value, and the last lenders to
+    take out their coins would bear all of the loss.
+    """
     loan = _open_loan(loan)
-    loan_price, collateral_price = _price(loan.market.coin, loan.market), _price(loan.collateral_coin, loan.market)
-    state = loan_states([loan])[0]
-    if not state.is_unsafe:
+    market = loan.market
+    # Raises without a price now.
+    _price(market.coin, market), _price(loan.collateral_coin, market)
+    current = loan_states([loan])[0]
+    loan_price = _recent_range(market.coin, market)[0]
+    collateral_price = _recent_range(loan.collateral_coin, market)[1]
+    debt, collateral = current.debt, loan.collateral_amount
+    if collateral * collateral_price * market.liquidation_limit >= debt * loan_price * 100:
+        if current.is_unsafe:
+            raise PracticeError(
+                f'This loan is unsafe at the newest price, but not at every price of the last {wait_minutes()} '
+                'minutes. It can be paid off once it stays unsafe that long, so that one wrong price report '
+                "can't take the borrower's locked coins."
+            )
         raise PracticeError('This loan is safe again, so its locked coins are not for sale.')
-    wanted = state.debt * loan_price * (100 + loan.market.liquidation_bonus) / (collateral_price * 100)
-    receive = min(loan.collateral_amount, round_down(wanted, loan.collateral_coin))
-    if not receive:
+    wanted = debt * loan_price * (100 + market.liquidation_bonus) / (collateral_price * 100)
+    if wanted <= collateral:
+        receive, pay = round_down(wanted, loan.collateral_coin), debt
+    else:
+        receive = collateral
+        worth = collateral * collateral_price * 100 / (loan_price * (100 + market.liquidation_bonus))
+        pay = min(debt, _round_up(worth, market.coin))
+    if not receive or not pay:
         raise PracticeError('This loan is too small to pay off for a reward.')
     return LiquidationTerms(
-        loan, state.debt, state.debt * loan_price,
-        receive, receive * collateral_price, loan.collateral_amount - receive,
+        loan, debt, pay, pay * loan_price,
+        receive, receive * collateral_price, collateral - receive,
     )
 
 
@@ -729,6 +787,11 @@ def liquidate(user, loan, min_receive=0):
     if terms.receive < min_receive:
         raise PracticeError('You would now get less than you agreed to. Look at the new numbers.')
     summary = f'Paid off a loan of {money(terms.debt, market.coin)} for {money(terms.receive, loan.collateral_coin)}'
+    if terms.shortfall:
+        summary = (
+            f'Paid {money(terms.pay, market.coin)} for {money(terms.receive, loan.collateral_coin)}, all that was locked '
+            f'up for a loan of {money(terms.debt, market.coin)}'
+        )
     if loan.elsewhere:
         later = loan.principal + interest_due(loan, coin_units(market.coin), timezone.now() + elsewhere.INTEREST_AHEAD)
         least = max(Decimal(min_receive), Decimal(1).scaleb(-coin_units(loan.collateral_coin)))
@@ -738,13 +801,13 @@ def liquidate(user, loan, min_receive=0):
         )
     payer, escrow = user_party(user), vault_party(loan.escrow)
     build = AtomicTransaction(payer)
-    build.move(payer, market.vault.address, market.coin, terms.debt)
+    build.move(payer, market.vault.address, market.coin, terms.pay)
     build.move(escrow, payer.change, loan.collateral_coin, terms.receive)
     if terms.rest:
         build.move(escrow, _rest_address(loan), loan.collateral_coin, terms.rest)
 
     def record(action):
-        _change_loan(loan, status=Loan.STATUS_LIQUIDATED, close_action=action)
+        _change_loan(loan, status=Loan.STATUS_LIQUIDATED, close_action=action, shortfall=terms.shortfall)
     return perform(user, 'liquidate', summary, build, record=record)
 
 

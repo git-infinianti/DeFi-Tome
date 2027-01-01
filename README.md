@@ -321,8 +321,8 @@ Roadmap status reflects repository implementation, not production readiness.
 ### Milestone 5: Protocol Expansion - Future
 
 - [ ] Harden liquidity and fee-distribution workflows
-- [ ] Validate decentralized price-feed and oracle assumptions
-- [ ] Harden lending, liquidation, and rate-market workflows
+- [x] Validate decentralized price-feed and oracle assumptions
+- [x] Harden lending, liquidation, and rate-market workflows
 - [ ] Stabilize versioned external API and developer SDK
 - [ ] Add governance only after operational and security foundations mature
 
