@@ -16,7 +16,7 @@ TERMS = {'fee': '1', 'workers': '40', 'lunch': '10', 'days': '7'}
 
 
 class ExchangeCase(NetworkCase):
-    """staff made APPLES and can start its company. anna and ben trade. The market moves the ledger as its transactions would."""
+    """staff made APPLES and can start its company, for the founding fee. anna and ben trade. The market moves the ledger as its transactions would."""
 
     def setUp(self):
         super().setUp()
@@ -24,6 +24,8 @@ class ExchangeCase(NetworkCase):
         for user in (self.staff, self.anna, self.ben):
             self.wallet_for(user)
         self.ledger['staff', f'{APPLES}!'] = to_sats(1)
+        # A company can only have a coin that more can be made of, whose metadata can change.
+        self.reissuable.add(APPLES)
         self.ledger['anna', EVR] = self.ledger['ben', EVR] = to_sats(500)
 
         def wallet(user):
@@ -34,7 +36,9 @@ class ExchangeCase(NetworkCase):
         for target, stand_in in {
             'Exchange.earnings.call': self.call, 'Exchange.earnings.spendable_outputs': self.outputs, 'Exchange.earnings._resolve_burn_address': lambda key: 'burn',
             'Exchange.companies.call': self.call, 'Exchange.companies.user_addresses': own, 'Exchange.companies.user_party': wallet,
-            'Exchange.companies.new_vault': lambda: self.address(f'company{next(self.addresses)}'), 'Exchange.companies.held_coins': self.coins_of,
+            'Exchange.founding.new_vault': lambda: self.address(f'company{next(self.addresses)}'), 'Exchange.companies.held_coins': self.coins_of,
+            'Exchange.founding.user_party': wallet, 'Exchange.founding.call': self.call, 'Exchange.founding.tolls_work': lambda: False,
+            'Exchange.founding.store_asset_metadata': self.store, 'Exchange.founding.fetch_metadata_json': lambda cid: self.published[cid],
             'Exchange.work.call': self.call, 'Exchange.work.user_addresses': own, 'Exchange.work.user_party': wallet,
             'Exchange.trade.user_addresses': own, 'Exchange.views.user_addresses': own,
             'Listings.views._settle_market_fill': self.settle, 'Listings.views._derive_user_wif_for_address': lambda user, address: 'key',
@@ -73,7 +77,11 @@ class ExchangeCase(NetworkCase):
     # ---------- Helpers ----------
 
     def found(self, coin=APPLES, title='Apple Orchard', **terms):
-        return companies.found(self.staff, coin, title, 'Food for pets', Company.FARM, {**TERMS, **terms})
+        """Started, and its transaction in a block."""
+        company = companies.found(self.staff, coin, title, 'Food for pets', Company.FARM, {**TERMS, **terms})
+        self.confirm()
+        self.payers.clear()
+        return company
 
     def offer(self, user, side, price, quantity, coin=APPLES):
         order = LimitOrder.objects.create(

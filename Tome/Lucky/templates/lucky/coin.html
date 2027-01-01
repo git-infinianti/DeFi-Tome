@@ -84,7 +84,7 @@
         </section>
         <section class="lucky-card">
             <h2>How many there are</h2>
-            {% if is_new_coin %}<p>All {{ coin }} started in the bank of this casino, and no more can ever be made. {% if not can_withdraw %}Nobody can take the bank out. It is there to pay players, to fill machines and the daily wheel, and to sell chips.{% endif %}</p>
+            {% if is_new_coin %}<p>All {{ coin }} started in the bank of this casino. The network shows whether more can be made. {% if not can_withdraw %}Nobody can take the bank out. It is there to pay players, to fill machines and the daily wheel, and to sell chips.{% endif %}</p>
             {% else %}<p>{{ coin }} existed before this casino. The network shows how many there are and whether more can be made.{% if can_withdraw %} The admins can take what is in the bank out again, but only while the casino is paused, and never what belongs to players.{% endif %}</p>{% endif %}
             {% if house.garden %}<p>It is also the coin of <a href="{% url 'quibloom' house.garden.pk %}">{{ house.garden.title }}</a>, a game about looking after a quib. What you earn there you can bet here, and what you win here you can spend there. <a href="{% url 'quibloom_coin' house.garden.pk %}">How it works in that game</a></p>{% endif %}
             <p><a href="{% url 'explorer_asset_detail' house.coin %}?network={{ house.network_mode }}">Look up {{ house.coin|market_symbol }}</a></p>

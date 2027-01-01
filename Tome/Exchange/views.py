@@ -14,14 +14,15 @@ from Casino.models import SharedGame
 from Listings import shared_markets
 from Listings.models import TradingPair
 from Frontier.house import lending
-from Chain.chain import EVR, NodeUnavailable, balance, coin_data, to_amount, user_addresses
+from Chain.chain import EVR, NodeUnavailable, ChainError, balance, coin_data, to_amount, user_addresses
+from Chain.issuer import get_issuer
 from Chain.page import announce, attempt, chain_view
 from Quibloom.coin import fee_for
 from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.addresses import public_address
 
-from . import companies, earnings, fees, rules, trade, work
+from . import companies, earnings, fees, founding, rules, trade, work
 from .models import Bet, Company, Handover, Job, Notice, Payout, Term
 
 PAST_SHOWN = 6
@@ -139,6 +140,7 @@ def company(request, company_id):
     if row['term']:
         context['lunch'] = rules.lunch_price(one, row['term'])
         context['workers_part'] = rules.workers_percent(one, row['term'])
+    context['setting_up'] = founding.setting_up(one)
     try:
         data = coin_data(one.coin)
         context.update(supply=Decimal(str(data['amount'])), can_grow=bool(int(data.get('reissuable') or 0)))
@@ -146,6 +148,10 @@ def company(request, company_id):
             context.update(_mine(request.user, one, row['term']))
     except NodeUnavailable as exc:
         context['node_problem'] = str(exc)
+    except ChainError:
+        if not context['setting_up']:
+            raise
+        context['node_problem'] = 'Its new coin is on the network after the next block.'
     return render(request, 'exchange/company.html', context)
 
 
@@ -301,23 +307,46 @@ def _values(request, terms, is_new=False):
     ]
 
 
+def _founding(request):
+    """One line about what starting the company is about to cost, for the password prompt."""
+    costs = founding.costs()
+    burned = costs['new_cost'] if request.POST.get('kind') == 'new' else costs['change_cost']
+    return f'Starting the company costs {costs["fee"].normalize():f} EVR, {burned.normalize():f} EVR that Evrmore burns, and the network fee.'
+
+
 @login_required
 @require_http_methods(['GET', 'POST'])
+@password_required('start a company', recent_ok=True, summarize=_founding)
 @chain_view
 def found(request):
+    post = request.POST
     if request.method == 'POST':
-        one = attempt(
-            request, companies.found, request.user, request.POST.get('coin'), request.POST.get('title'), request.POST.get('about'),
-            request.POST.get('trade'), request.POST,
-        )
+        if post.get('kind') == 'new':
+            one = attempt(
+                request, companies.found_new, request.user, post.get('coin_name'), post.get('supply'), post.get('units'),
+                post.get('title'), post.get('about'), post.get('trade'), post,
+            )
+        else:
+            one = attempt(request, companies.found, request.user, post.get('coin'), post.get('title'), post.get('about'), post.get('trade'), post)
         if one:
-            messages.success(request, f'{one.title} is open. Its coin trades in the same market as before, and the company earns {one.terms["fee"]}% of each trade there.')
+            messages.success(request, (
+                f'{one.title} is starting. It is open once its transaction is in a block, in about a minute. Its coin trades in the market '
+                f'of the site, and the company earns {one.terms["fee"]}% of each trade there.'
+            ))
             return redirect(one_url(one))
-    context = {'trades': Company.TRADES, 'typed': request.POST, 'fields': _values(request, request.POST, is_new=True), 'chosen': request.POST.get('coin') or request.GET.get('coin', '')}
+    context = {
+        'trades': Company.TRADES, 'typed': post, 'fields': _values(request, post, is_new=True),
+        'chosen': post.get('coin') or request.GET.get('coin', ''), 'kind': post.get('kind') or ('existing' if request.GET.get('coin') else 'new'),
+        'costs': founding.costs(), 'issuer': get_issuer(),
+    }
     try:
-        context['coins'] = companies.coins_to_found(request.user)
+        context['coins'], context['fixed'] = companies.coins_to_found_split(request.user)
+        context['evr_held'] = balance(user_addresses(request.user), EVR)
+        context['costs']['fee_address'] = founding.fee_address()
     except NodeUnavailable as exc:
         context['node_problem'] = str(exc)
+    except ChainError as exc:
+        context['cannot'] = str(exc)
     return render(request, 'exchange/found.html', context)
 
 

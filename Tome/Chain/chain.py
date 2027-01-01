@@ -18,6 +18,7 @@ from Tome.rpc_client import (
     BroadcastBlockedError,
     get_current_network_mode,
 )
+from Settings import coin_supply
 from Wallet.asset_names import normalize_asset_name
 from Wallet.holder_rules import HolderRefused, check_transfer
 from Wallet.models import WalletAddress, WalletProfile
@@ -360,10 +361,12 @@ class AtomicTransaction:
         self.moves.append((sender, to_address, coin, sats, message, int(expires)))
 
     def issue_asset(self, kind, name, to_address, *, quantity=1, units=0, metadata_cid='', owner=None,
-                    reissuable=False, rule='', toll=0, toll_address=''):
+                    reissuable=None, rule='', toll=0, toll_address=''):
         """Create an asset. owner holds the owner token of the asset it belongs to.
 
-        reissuable: whether more of a main asset or a coin can be made later.
+        reissuable: whether more of a main asset or a coin can be made later, and its metadata changed. None follows
+        the site's setting for new coins (Settings/coin_supply.py), which is yes unless an admin made new coins fixed.
+        Kinds that can never be reissuable (one-of-a-kind items, channels, badges) ignore it.
         rule: who can hold a members-only coin, for the kind 'restricted' (Wallet/holder_rules.py).
         toll: EVR that goes to toll_address each time one coin or item is sent. Only main and sub assets and
         one-of-a-kind items, and only when tolls_work(). Nobody can change it later.
@@ -372,6 +375,10 @@ class AtomicTransaction:
             raise ValueError('Evrmore allows one kind of new asset per transaction.')
         if toll and (kind not in ('main', 'sub', 'unique') or not MIN_TOLL <= to_sats(toll) <= MAX_TOLL):
             raise ValueError('This asset can\'t have that toll.')
+        if kind not in coin_supply.KINDS:
+            reissuable = False
+        elif reissuable is None:
+            reissuable = coin_supply.new_coins_reissuable()
         self.issue = {
             'kind': kind, 'name': name, 'to': to_address, 'quantity': quantity, 'units': units, 'cid': metadata_cid,
             'reissuable': bool(reissuable), 'rule': rule, 'toll': Decimal(str(toll or 0)), 'toll_address': toll_address,

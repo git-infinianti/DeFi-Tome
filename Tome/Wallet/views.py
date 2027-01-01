@@ -72,6 +72,7 @@ from hdwallet.entropies import BIP39Entropy
 from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
 from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode
+from Settings import coin_supply
 from Welcome.gifts import pay_soon
 from Welcome.recovery_words import are_locked, opened_words_required
 from User.password_check import password_required
@@ -720,8 +721,10 @@ def asset_creation_wizard(request):
     ).exclude(status=AssetCreationRequest.STATUS_ACCEPTED)[:25]
     can_create = bool(user_wallet)
     # A link can open the form with a kind and an asset already picked.
+    # The box for making more later starts as the site's setting for new coins says.
     form_values = request.POST or {
         'asset_kind': request.GET.get('kind', ''), 'parent_asset': request.GET.get('under', ''),
+        'reissuable': coin_supply.new_coins_reissuable(),
     }
     return render(request, 'portfolio/asset_creation.html', {
         'active_network_mode': network_mode,
@@ -804,14 +807,15 @@ def _format_asset_amount(amount):
 
 
 ASSET_PRESENTATION = {
-    TrackedAsset.ASSET_TYPE_MAIN: ('Main asset', 'A', 'Fungible root asset'),
-    TrackedAsset.ASSET_TYPE_SUB: ('Sub asset', '/', 'Scoped asset under a root'),
-    TrackedAsset.ASSET_TYPE_UNIQUE: ('Unique asset', '#', 'Indivisible collectible'),
-    TrackedAsset.ASSET_TYPE_MESSAGING: ('Message channel', '~', 'Broadcast and messaging channel'),
-    TrackedAsset.ASSET_TYPE_QUALIFIER: ('Qualifier', 'Q', 'Address eligibility credential'),
-    TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: ('Sub qualifier', 'Q/', 'Scoped eligibility credential'),
-    TrackedAsset.ASSET_TYPE_RESTRICTED: ('Restricted asset', '$', 'Verifier-controlled asset'),
-    TrackedAsset.ASSET_TYPE_ADMIN: ('Administrator', '!', 'Issuance and governance control'),
+    # What kind it is (the same words as the marks in asset_display), a letter for its tile, and one plain line.
+    TrackedAsset.ASSET_TYPE_MAIN: ('Main', 'A', 'A coin that can be split and traded'),
+    TrackedAsset.ASSET_TYPE_SUB: ('Sub', '/', 'A coin made under a main coin'),
+    TrackedAsset.ASSET_TYPE_UNIQUE: ('Unique', '#', 'A one-of-a-kind item'),
+    TrackedAsset.ASSET_TYPE_MESSAGING: ('Channel', '~', 'Sends updates to the people who hold it'),
+    TrackedAsset.ASSET_TYPE_QUALIFIER: ('Badge', 'Q', 'A badge that can be given to an address'),
+    TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: ('Sub badge', 'Q/', 'A badge made under another badge'),
+    TrackedAsset.ASSET_TYPE_RESTRICTED: ('Members-only', '$', 'A coin only approved addresses can hold'),
+    TrackedAsset.ASSET_TYPE_ADMIN: ('Control', '!', 'Lets you make more under it and post updates'),
 }
 
 

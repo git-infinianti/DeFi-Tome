@@ -253,7 +253,8 @@ Destroyed coins never come back. A game with a high part destroyed therefore nee
 ### Making more of a coin
 
 This works only when the coin is **reissuable** on the network. For a new coin, tick "Let me make more
-later" when you open the game. Without it the number is fixed for good. A coin that already existed
+later" when you open the game; the box starts ticked unless an admin fixed new coins in Settings. Without it
+the number is fixed for good. A coin that already existed
 keeps what its maker chose, and the form shows which it is. EVR can't be made here.
 
 On the page of the game in Arcade admin, type how much to make and check it. It costs 100 EVR,

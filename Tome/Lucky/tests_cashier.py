@@ -265,7 +265,7 @@ class ReadingTests(PageCase):
         self.house.refresh_from_db()
         self.assertEqual((response.context['bank'], response.context['players']), (coins(self.house.bank_sats), 1000))
         self.assertEqual(response.context['in_chip_pools'], 5000)
-        for text in ('This is gambling', 'This is a test network', 'no more can ever be made', 'keeps the keys', '600 APPLES', self.house.till.address):
+        for text in ('This is gambling', 'This is a test network', 'The network shows whether more can be made', 'keeps the keys', '600 APPLES', self.house.till.address):
             self.assertContains(response, text)
         self.assertFalse(self.house.seats.filter(user=self.ben).exists())
 

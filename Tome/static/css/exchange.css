@@ -50,3 +50,15 @@
 .cabinet-exchange { --cabinet: #ffcf8f; }
 .cabinet-exchange .cabinet-screen { background: #14173a url("../images/exchange.svg") center bottom / auto 100% no-repeat; }
 .exchange-table tbody tr:last-child > * { border-bottom: 0; }
+
+/* Starting a company: a new coin, or one that was made before. */
+.exchange-found .picks { margin-bottom: 0.5rem; }
+.exchange-found .pick input { width: auto; min-height: 0; }
+.exchange-found:has(#kind_new:checked) .exchange-if-existing,
+.exchange-found:has(#kind_existing:checked) .exchange-if-new { display: none; }
+.exchange-found :is(.exchange-if-new, .exchange-if-existing) > label,
+.exchange-found > label { display: block; margin: 0.9rem 0 0.3rem; font-weight: 500; }
+.exchange-coin-name { display: flex; align-items: center; gap: 0.35rem; }
+.exchange-coin-name span { color: var(--app-muted); font-family: var(--app-mono, monospace); }
+.exchange-costs { margin: 0 0 0.5rem; padding-left: 1.2rem; }
+.exchange-costs li + li { margin-top: 0.35rem; }

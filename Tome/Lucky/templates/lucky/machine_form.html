@@ -17,7 +17,7 @@
         <dl class="quib-facts">
             <div><dt>{% if quote.is_new %}You pay{% else %}You put in{% endif %}</dt><dd>{{ quote.cost }}</dd></div>
             {% if quote.is_new %}<div><dt>The new coin</dt><dd>{{ quote.machine.coin|shorten }}{% full_names_in quote.machine.coin %}</dd></div>
-            <div><dt>It starts with</dt><dd>{{ quote.pool|amount }} {{ quote.machine.coin_name }}, all there will ever be</dd></div>{% endif %}
+            <div><dt>It starts with</dt><dd>{{ quote.pool|amount }} {{ quote.machine.coin_name }}{% if quote.can_grow %}. The site can make more later{% else %}, all there will ever be{% endif %}</dd></div>{% endif %}
             <div><dt>Bets</dt><dd>{{ quote.machine.terms.min_bet|amount }} to {{ quote.machine.terms.max_bet|amount }} {{ coin }}</dd></div>
             {% if not quote.machine.pays_chips %}<div><dt>A win of 1 {{ coin }} pays</dt><dd>{{ quote.rate|amount }} {{ quote.machine.coin_name }}</dd></div>{% endif %}
             <div><dt>Biggest win of the smallest bet</dt><dd>{{ quote.needed|amount }} {{ quote.machine.coin_name }}</dd></div>
