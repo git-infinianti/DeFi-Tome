@@ -15,7 +15,7 @@ from fractions import Fraction
 
 from django.db.models import Count, Sum
 
-from . import market, residents, watch
+from . import burning, market, residents, watch
 from .clock import DAY, WEEK
 from .models import (
     BERRY, COIN, CRYSTAL, GOODS, TIMBER, Banner, Council, CouncilVote, Front, Guild, GuildMember, GuildRequest, Resident, War,
@@ -137,7 +137,7 @@ def found(turn, data):
         raise TownError('You are in a guild. Leave it first.')
     if Guild.objects.filter(land=turn.land, ended=None, name_key=key_of(name)).exists():
         raise TownError('There is a guild with that name, or one that looks the same.')
-    turn.move(turn.me, 'chest', COIN, int(turn.rules['guild_price'] * SATS))
+    burning.pay_fee(turn, turn.me, int(turn.rules['guild_price'] * SATS))
     guild = Guild.objects.create(land=turn.land, name=name, name_key=key_of(name), crest=crest, began=turn.now)
     _enter(turn, guild, turn.settler, is_leader=True)
     turn.note('guild_found', guild=guild.pk)
@@ -265,7 +265,7 @@ def collect(turn, data):
         one.save(update_fields=['pay_sats'])
     if not total:
         raise TownError('There is nothing to collect yet.')
-    turn.earn(turn.settler, total)
+    turn.earn(turn.settler, total, income=True)
     turn.note('guild_collect')
     return {'coins': plain(total)}
 

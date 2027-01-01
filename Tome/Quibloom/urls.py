@@ -1,15 +1,18 @@
 from django.urls import path
 
-from . import showcase, api, views
+from . import api, passport, showcase, views
 
 urlpatterns = [
     path('evrmore/', showcase.page, name='quib_assets'),
     path('evrmore/act/', showcase.act, name='quib_assets_act'),
+    path('evrmore/marks/', showcase.wizard, name='quib_assets_marks'),
     path('manage/', views.manage, name='quibloom_manage'),
     path('manage/new/', views.create, name='quibloom_create'),
     path('manage/<int:garden_id>/', views.manage_garden, name='quibloom_manage_garden'),
+    path('manage/<int:garden_id>/rules/', views.manage_rules, name='quibloom_manage_rules'),
     path('proof/<int:payout_id>/', views.proof, name='quibloom_proof'),
     path('quib/<int:quib_id>/', views.quib_page, name='quibloom_quib'),
+    path('quib/<int:quib_id>/passport/', passport.page, name='quibloom_passport'),
     path('quib/<int:quib_id>/picture.png', views.quib_picture, name='quibloom_picture'),
     path('example/<int:level>.png', views.example_picture, name='quibloom_example'),
     path('<int:garden_id>/', views.play, name='quibloom'),

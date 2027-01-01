@@ -11,6 +11,7 @@ urlpatterns = [
     path('manage/<int:land_id>/give-up/', manage.give_up, name='frontier_give_up'),
     path('manage/<int:land_id>/supply/', manage.supply, name='frontier_supply'),
     path('manage/<int:land_id>/pause/', manage.set_paused, name='frontier_pause'),
+    path('manage/<int:land_id>/rules/', manage.rules, name='frontier_rules'),
     path('manage/<int:land_id>/share/', guarding.share, name='frontier_share'),
     path('manage/guard/', guarding.offer, name='frontier_guard'),
     path('manage/guard/<int:keeping_id>/again/', guarding.check_again, name='frontier_guard_again'),

@@ -1,4 +1,8 @@
-"""What an admin chooses when opening a town. Fixed from then on, so that nobody's terms change halfway.
+"""What an admin chooses when opening a town.
+
+An admin can change an option later (open.change_rules), like a central bank changes its rates: the change is a deed of the
+town's record, which every guard replays, and a line of the money record (Chain/ledger.py). Options marked fixed only decide
+how a town starts.
 
 Each part of the game has its options in its own module, as OPTIONS. Amounts of the coin and goods are Decimal in
 Python and text in the database.
@@ -10,8 +14,8 @@ from importlib import import_module
 
 from Quibloom.options import CHOICE, COIN, EVR, PERCENT, WHOLE, YES_NO, Option, OptionError, _read_one  # noqa: F401
 
-PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire',
-         'daycare', 'civic')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'taxes', 'burning',
+         'civic')
 
 
 def all_options():
@@ -34,6 +38,10 @@ def defaults():
     return {option.key: option.default for option in all_options()} | fixed()
 
 
+def by_key():
+    return {option.key: option for option in all_options()}
+
+
 def read(values, as_before=False):
     """Options typed into the form, checked. What is missing gets its default. Fixed ones get their value, whatever was sent.
 
@@ -41,11 +49,16 @@ def read(values, as_before=False):
     left_out = {} if as_before else fixed()
     chosen = {option.key: left_out[option.key] if option.key in left_out else _read_one(option, values.get(option.key, option.default), 8)
               for option in all_options()}
-    for part in PARTS:
-        check = getattr(import_module(f'Frontier.{part}'), 'check_options', None)
-        if check:
-            check(chosen)  # raises OptionError
+    check(chosen)
     return chosen
+
+
+def check(chosen):
+    """Whether options fit together. Raises OptionError."""
+    for part in PARTS:
+        checks = getattr(import_module(f'Frontier.{part}'), 'check_options', None)
+        if checks:
+            checks(chosen)  # raises OptionError
 
 
 def to_json(values):

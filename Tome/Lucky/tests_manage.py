@@ -14,6 +14,7 @@ from django.template import Context, Template
 from django.test import RequestFactory
 from django.urls import reverse
 
+from Chain.ledger_testing import fake_storage
 from Chain.actions import fail_action
 from Chain.chain import EVR, NodeUnavailable, ChainError, to_sats
 from Quibloom import coin as quibloom
@@ -325,7 +326,8 @@ class MachinePageTests(ManageMixin, MachineCase):
 
     def test_a_new_coin_is_fixed_when_the_site_says_so(self):
         from Settings import coin_supply
-        coin_supply.set_fixed(True, self.staff)
+        with fake_storage():
+            coin_supply.set_fixed(True, self.staff)
         form = self.page('lucky_new_machine', self.house.pk).context['form']
         self.assertIn('No more can ever be made.', form.fields['new_supply'].help_text)
         details = {f'details-{name}': form.details[name].value() or '' for name in form.details.fields}

@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from Chain.chain import AtomicTransaction, Party
+from Chain.ledger_testing import fake_storage
 from User.testing import confirm_password_recently
 
 from . import coin_supply
@@ -24,6 +25,7 @@ def _issue(kind='sub', **extra):
 class SettingTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('admin', 'admin@example.com', 'pw-admin-123')
+        self.enterContext(fake_storage())
 
     def test_new_coins_are_reissuable_until_an_admin_fixes_them(self):
         self.assertTrue(coin_supply.new_coins_reissuable())
@@ -46,6 +48,7 @@ class SettingTests(TestCase):
 class IssueTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('admin', 'admin@example.com', 'pw-admin-123')
+        self.enterContext(fake_storage())
 
     def test_coins_follow_the_setting(self):
         for kind in ('main', 'sub'):
@@ -73,6 +76,7 @@ class PageTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('admin', 'admin@example.com', 'pw-admin-123')
         self.staff = User.objects.create_user('staff', password='pw-staff-123', is_staff=True)
+        self.enterContext(fake_storage())
 
     def test_an_admin_changes_it_with_a_password(self):
         self.client.force_login(self.admin)
@@ -92,4 +96,30 @@ class PageTests(TestCase):
         self.assertNotContains(self.client.get(reverse('settings')), 'Fix the supply of new coins')
         confirm_password_recently(self.client)
         self.client.post(reverse('new_coin_supply'), {'supply': 'fixed'})
+        self.assertTrue(coin_supply.new_coins_reissuable())
+
+
+class MoneyRecordTests(TestCase):
+    """Changing the setting is a rule of the site's money, so it goes in the money record first."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('admin', 'admin@example.com', 'pw-admin-123')
+
+    def test_a_change_is_a_line_of_the_money_record(self):
+        from Chain.models import LedgerEntry
+        with fake_storage():
+            coin_supply.set_fixed(True, self.admin, reason='testing')
+            coin_supply.set_fixed(True, self.admin)
+        line = LedgerEntry.objects.get()
+        self.assertEqual((line.kind, line.place), ('rule', 'site'))
+        self.assertIn('"before":"reissuable"', line.statement)
+        self.assertIn('"after":"fixed"', line.statement)
+        self.assertIn('"reason":"testing"', line.statement)
+        self.assertNotIn('admin@example.com', line.statement)
+
+    def test_nothing_changes_while_file_storage_is_off(self):
+        from Chain.ledger import RecordUnavailable
+        from Chain.ledger_testing import storage_off
+        with storage_off(), self.assertRaises(RecordUnavailable):
+            coin_supply.set_fixed(True, self.admin)
         self.assertTrue(coin_supply.new_coins_reissuable())

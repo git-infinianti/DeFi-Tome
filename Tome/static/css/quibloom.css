@@ -272,3 +272,10 @@
     .quib-findings li { grid-template-columns: minmax(0, 1fr) auto; }
     .quib-findings li > span:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* The wizard that makes the keeper's marks, one step at a time. */
+.quib-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.quib-steps li { padding-top: 0.7rem; border-top: 3px solid var(--app-line); color: var(--app-muted); font-size: 0.9rem; line-height: 1.35; }
+.quib-steps .is-done { border-color: var(--app-accent); color: var(--app-text-secondary); }
+.quib-steps .is-now { border-color: var(--app-warning); color: var(--app-text); font-weight: 500; }
+@media (max-width: 560px) { .quib-steps li { font-size: 0.8rem; } }

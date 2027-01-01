@@ -1,4 +1,5 @@
 """Collecting coins with a proof of game, and paying with them. The network is replaced by a small ledger."""
+import json
 from datetime import timedelta
 from decimal import Decimal
 from itertools import cycle
@@ -10,6 +11,9 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from Media.kubo_api import StorageUnavailable
+from Chain import ledger
+from Chain.ledger_testing import fake_storage
+from Chain.models import LedgerEntry
 from Chain.actions import fail_action, refresh_actions
 from Chain.chain import (
     EVR, ISSUE_COSTS, AtomicTransaction, NodeUnavailable, Output, Party, ChainError, to_amount, to_sats,
@@ -31,6 +35,8 @@ AHEAD = TransactionRejected('txn-mempool-conflict')
 
 class CoinTestCase(TestCase):
     def setUp(self):
+        # Statements of the money record (Chain/ledger.py), which would otherwise look for an IPFS node.
+        self.statements = self.enterContext(fake_storage([]))
         self.kinds = cycle(('pot', 'upkeep'))  # the two addresses of a new game
         self.anna = User.objects.create_user('anna')
         self.ben = User.objects.create_user('ben')
@@ -226,7 +232,8 @@ class CreateTests(CoinTestCase):
 
     def test_a_new_coin_is_fixed_when_the_site_says_so(self):
         from Settings import coin_supply
-        coin_supply.set_fixed(True, self.staff)
+        with fake_storage():
+            coin_supply.set_fixed(True, self.staff)
         garden = self.create()
         self.assertEqual((self.published[garden.metadata_cid]['practice']['more_can_be_made'], self.reissuable), (False, set()))
         # What the admin chose wins over the setting.
@@ -235,10 +242,11 @@ class CreateTests(CoinTestCase):
 
     def test_the_details_of_a_new_coin(self):
         details = {**coin.default_details('Meadow', 'PRACTICE/SPARK'), 'name': 'Shiny', 'issuer': 'Anna', 'forsale': True}
-        garden = self.create(details=details, reissuable=True, options={'burn_percent': '0'})
+        garden = self.create(details=details, reissuable=True, options={'burn_percent': '0', 'upkeep_burn_percent': '0'})
         metadata = self.published[garden.metadata_cid]
         self.assertEqual({key: metadata[key] for key in details}, details)
-        self.assertNotIn('burn', str(metadata['practice']).replace('burn_percent', ''))
+        terms = {key: value for key, value in metadata['practice'].items() if key != 'money'}  # the money record explains burns
+        self.assertNotIn('burn', str(terms).replace('burn_percent', ''))
         self.assertEqual((metadata['practice']['more_can_be_made'], self.reissuable), (True, {SPARK}))
         count = len(self.published)
         for wrong in ({'website_url': 'no'}, {'symbol': 'OTHER'}, {'colour': 'red'}):
@@ -345,6 +353,13 @@ class MakeMoreTests(CoinTestCase):
         self.assertEqual(terms['rules_hash'], self.garden.rules_hash)
         [added] = coin.supply_info(self.garden)['added']
         self.assertEqual((added['amount'], added['final'], self.info()), (250, False, (1250, True, True)))
+        # Both mints are lines of the money record, and the new details say so, with the head of the record before this one.
+        made = LedgerEntry.objects.filter(kind='mint').order_by('number')
+        self.assertEqual([(line.amount, line.place) for line in made], [(1000, f'quibloom:{self.garden.pk}'), (250, f'quibloom:{self.garden.pk}')])
+        self.assertEqual(made[1].action, action)
+        self.assertEqual((terms['money']['made_in_all'], terms['money']['destroyed_in_all']), ('1250', '0'))
+        self.assertEqual(terms['money']['record']['head'], made[0].digest)
+        self.assertEqual(self.published[first]['practice']['money']['made_in_all'], '1000')
 
     def test_the_last_time(self):
         self.refuses('more than zero', coin.make_more, self.staff, self.garden, '0')
@@ -624,6 +639,14 @@ class BuyTests(CoinTestCase):
         self.assertEqual((self.bag(self.anna, 'sun_drop'), self.bag(self.anna, 'cloth')), (7, 5))
         coin.deliver_paid()
         self.assertEqual(self.bag(self.anna, 'sun_drop'), 7)
+        # The burn is a line of the money record, and carries its statement in its own transfer.
+        line = LedgerEntry.objects.get(kind='burn')
+        self.assertEqual((line.coin, line.amount, line.action, line.txid), (self.garden.coin, 13, order.action, order.action.txid))
+        burn = next(move for move in list(self.signed.values())[-1].moves if move[1] == 'burn')
+        self.assertEqual(burn[4], line.cid)
+        facts = json.loads(line.statement)
+        self.assertEqual((facts['by'], facts['facts']['rule'], facts['facts']['percent']), ('anna', 'burn_percent', '50'))
+        self.assertEqual(ledger.totals(self.garden.coin), (1_000_000_000, 13))
 
     def test_each_game_has_its_own_prices_and_burning(self):
         for part, burned in ((0, 0), (100, Decimal('0.15')), ('2.5', 0), ('33.33', Decimal('0.04'))):

@@ -22,7 +22,7 @@ from fractions import Fraction
 
 from django.db.models import Sum
 
-from . import build, daycare, market, night, rentals, residents, runes, watch, work
+from . import build, burning, daycare, market, night, rentals, residents, runes, watch, work
 from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
@@ -494,7 +494,7 @@ def buy_quib(turn, data):
     to_savings = min(price, books.owed(loan))
     fee = min(price - to_savings, price * SALE_PERCENT // 100)
     books.pay_in(loan, turn.me, to_savings)
-    turn.move(turn.me, CHEST, COIN, fee)
+    burning.pay_fee(turn, turn.me, fee)
     turn.move(turn.me, owner.owner, COIN, price - to_savings - fee)
     turn.earn(owner, price - to_savings - fee)
     _release(loan)

@@ -19,7 +19,10 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import open as opening, wharf
+from Chain import ledger
+from Chain.models import LedgerEntry
+
+from . import burning, open as opening, options as town_options, wharf
 from .forms import TownForm, described
 from .models import COIN, Account, Land, Resident, Shipment
 
@@ -173,6 +176,46 @@ def manage_land(request, land_id):
         'can_give_up': not is_ready and not land.ware_set.exclude(action=None).exists(),
         'waiting': shipments.count() + passages.count(), 'groups': described(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
         'given': [(one, to_amount(one.sats), land.wares[one.unit].name) for one in land.shipments.filter(kind=Shipment.SUPPLY).select_related('action')[:10]],
+    })
+
+
+def _changing(request):
+    return request.method == 'POST'
+
+
+@admins_only
+@password_required('change the rules of this town', recent_ok=True, when=_changing)
+@chain_view
+def rules(request, land_id):
+    """Change options of a town that is open. Every change is a deed of its record and a line of the money record first."""
+    land = _get(land_id)
+    if land.status not in (Land.STATUS_OPEN, Land.STATUS_PAUSED):
+        messages.error(request, 'The rules of a town can change once it is open.')
+        return redirect('frontier_manage_land', land.pk)
+    typed = request.POST if request.method == 'POST' else None
+    if typed is not None:
+        wanted = {}
+        for option in town_options.all_options():
+            name = f'rule-{option.key}'
+            if option.fixed:
+                continue
+            if option.kind == town_options.YES_NO:
+                wanted[option.key] = 'on' if typed.get(name) else ''
+            elif name in typed:
+                wanted[option.key] = typed.get(name, '')
+        changed = attempt(request, opening.change_rules, land, wanted, typed.get('reason', '').strip())
+        if changed:
+            messages.success(request, f'Changed {len(changed)} rule{"s" if len(changed) != 1 else ""}. Guards do the same from the town record, and it is in the money record.')
+            return redirect('frontier_rules', land.pk)
+    values, groups = town_options.to_json(land.rules), {}
+    for option in town_options.all_options():
+        if not option.fixed:
+            name = f'rule-{option.key}'
+            groups.setdefault(option.group, []).append((option, name, typed.get(name, '') if typed is not None else values[option.key]))
+    history = LedgerEntry.objects.filter(network_mode=land.network_mode, kind=ledger.RULE, place=f'frontier:{land.pk}').order_by('-number')[:50]
+    return render(request, 'frontier/rules.html', {
+        'land': land, 'coin': land.wares[COIN].name, 'groups': list(groups.items()), 'history': [ledger.as_data(entry) for entry in history],
+        'reason': typed.get('reason', '') if typed is not None else '', 'destroyed': to_amount(burning.destroyed(land)),
     })
 
 

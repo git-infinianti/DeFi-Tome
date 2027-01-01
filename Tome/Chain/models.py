@@ -198,3 +198,46 @@ class OutsideEntry(models.Model):
         constraints = [
             models.UniqueConstraint(fields=('user', 'share_asset'), name='practice_one_outside_entry'),
         ]
+
+
+class LedgerEntry(models.Model):
+    """One line of the money record (ledger.py): coins made, coins destroyed, or a rule that an admin changed.
+
+    Each line has the digest of the one before it on the same network, so no line can be changed or left out later
+    without every line after it changing too. The facts of each line are also a file on IPFS (cid), and a burn carries
+    that file in its transfer on the network.
+    """
+
+    KIND_MINT = 'mint'
+    KIND_BURN = 'burn'
+    KIND_RULE = 'rule'
+    KIND_CHOICES = ((KIND_MINT, 'Coins made'), (KIND_BURN, 'Coins destroyed'), (KIND_RULE, 'Rule changed'))
+
+    network_mode = network_field()
+    number = models.PositiveIntegerField()
+    kind = models.CharField(max_length=4, choices=KIND_CHOICES)
+    # Empty for a rule of the whole site.
+    coin = models.CharField(blank=True, **COIN_FIELD)
+    amount = models.DecimalField(**AMOUNT_FIELD, null=True, blank=True)
+    # Where it happened, such as 'quibloom:3', 'frontier:2' or 'site'.
+    place = models.CharField(max_length=40)
+    what = models.CharField(max_length=200)
+    # The exact JSON of the facts, as stored on IPFS.
+    statement = models.TextField()
+    cid = models.CharField(max_length=100, blank=True)
+    # The transaction that did it, for mints and burns.
+    action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, null=True, blank=True, related_name='ledger_entries')
+    # As it was when the line was written. A failed action can later give its id up (actions.py), the line keeps it.
+    txid = models.CharField(max_length=64, blank=True)
+    previous = models.CharField(max_length=64, blank=True)
+    digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        ordering = ('network_mode', 'number')
+        constraints = [models.UniqueConstraint(fields=('network_mode', 'number'), name='ledger_one_number_per_network')]
+
+    def __str__(self):
+        return f'{self.number}: {self.what}'

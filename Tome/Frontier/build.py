@@ -1,11 +1,13 @@
 """What a player builds for themselves: a cabin for more quibs, a cart for larger hauls, shutters against storms, and tools for
 more timber and crystal.
 
-It costs timber and crystal, which grow back in the wild, and coins, which go to the chest of the town. Nothing is destroyed.
+It costs timber and crystal, which grow back in the wild, and coins, which go to the chest of the town, less the share that
+is destroyed (burning.py).
 What was built wears out with use until its owner repairs it, see upkeep.py.
 """
 from decimal import Decimal
 
+from . import burning
 from .models import COIN, CRYSTAL, TIMBER, Lease, Resident
 from .options import COIN as AMOUNT, Option
 from .turn import SATS, TownError, plain
@@ -85,7 +87,10 @@ def build(turn, data):
     if 'level' in data and data['level'] != at + 1:
         raise TownError('This has changed since you looked. Please look again.')
     for unit, sats in price(turn.land, at).items():
-        turn.move(turn.me, 'chest' if unit == COIN else 'wild', unit, sats)
+        if unit == COIN:
+            burning.pay_fee(turn, turn.me, sats)
+        else:
+            turn.move(turn.me, 'wild', unit, sats)
     turn.settler.buildings = {**turn.settler.buildings, what: at + 1}
     turn.settler.save(update_fields=['buildings'])
     upkeep.renew(turn.settler, what)

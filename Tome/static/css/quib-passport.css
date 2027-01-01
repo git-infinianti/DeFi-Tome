@@ -1,0 +1,49 @@
+/* The passport of a quib (Quibloom/passport.py). Built on quibloom.css. */
+
+.quib-passport .eyebrow { margin: 0 0 0.25rem; color: var(--app-accent); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+
+.passport-card { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: start; gap: 1.5rem; }
+.passport-card img { display: block; width: 100%; height: auto; border-radius: var(--app-radius-sm); background: var(--app-surface-raised); image-rendering: pixelated; }
+.passport-card.is-gone img { filter: grayscale(1) brightness(0.7); }
+.passport-card p { margin: 0 0 0.5rem; }
+.passport-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 0 1.5rem; margin: 0; }
+.passport-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--app-line); }
+.passport-facts dt { color: var(--app-muted); }
+.passport-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.passport-chapters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1.5rem; }
+.passport-chapters a { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.75rem; border: 1px solid var(--app-line-strong); border-radius: 999px; color: var(--app-text); text-decoration: none; font-size: 0.9rem; }
+.passport-chapters a:hover { border-color: var(--app-accent); }
+.passport-chapters strong { min-width: 1.4rem; padding: 0 0.35rem; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-accent); text-align: center; font-variant-numeric: tabular-nums; }
+.passport-chapters a.is-empty { color: var(--app-muted); border-color: var(--app-line); }
+.passport-chapters a.is-empty strong { background: transparent; color: var(--app-muted); }
+
+.passport-chapter { scroll-margin-top: 5rem; }
+.passport-chapter > .muted { margin-top: -0.25rem; }
+.quibloom .panel ol.passport-stamps { margin: 0; padding: 0; list-style: none; }
+.passport-stamps > li { position: relative; display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.25rem 1.25rem; margin: 0; padding: 0.85rem 0 0.85rem 1.25rem; border-left: 2px solid var(--app-line-strong); }
+.passport-stamps > li::before { position: absolute; top: 1.15rem; left: -0.4rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--app-accent); content: ""; }
+.passport-stamps time { color: var(--app-muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.passport-stamps p { margin: 0.25rem 0 0; color: var(--app-text-secondary); }
+.passport-other a { font-weight: 600; }
+
+.quibloom .panel ul.passport-proofs { display: grid; gap: 0.35rem; margin: 0.6rem 0 0; padding: 0; list-style: none; }
+.passport-proofs li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 0.75rem; margin: 0; padding: 0.4rem 0.6rem; border-radius: var(--app-radius-sm); background: var(--app-surface-raised); font-size: 0.9rem; }
+.passport-proofs li::before { grid-row: span 2; color: var(--app-accent); font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.passport-proofs .proof-tx::before { content: "Evrmore"; }
+.passport-proofs .proof-asset::before { content: "Asset"; }
+.passport-proofs .proof-ipfs::before { content: "IPFS"; }
+.passport-proofs .proof-deed::before { content: "Town"; }
+.passport-proofs .proof-payout::before { content: "Payout"; }
+.passport-proofs .proof-entry::before { content: "Record"; }
+.passport-proofs .proof-page::before { content: "Check"; }
+.passport-proofs code { grid-column: 2; overflow-wrap: anywhere; color: var(--app-muted); font-size: 0.8rem; background: none; padding: 0; }
+.passport-proofs small { grid-column: 2; color: var(--app-muted); }
+
+@media (max-width: 700px) {
+    .passport-card { grid-template-columns: 96px minmax(0, 1fr); gap: 1rem; }
+    .passport-stamps > li { grid-template-columns: minmax(0, 1fr); }
+    .passport-proofs li { grid-template-columns: minmax(0, 1fr); }
+    .passport-proofs li::before { grid-row: auto; }
+    .passport-proofs :is(code, small) { grid-column: 1; }
+}

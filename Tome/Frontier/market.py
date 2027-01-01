@@ -13,7 +13,7 @@ from decimal import Decimal
 from fractions import Fraction
 from math import ceil, isqrt
 
-from . import clock, runes
+from . import burning, clock, runes, taxes
 from .models import COIN, GOODS, Account, Stall, StallShare
 from .options import COIN as COIN_AMOUNT, PERCENT, Option
 from .turn import SATS, TownError, plain, read_sats
@@ -33,9 +33,9 @@ MOST_TOGETHER = 48
 
 OPTIONS = (
     Option('stall_seed', 'Market', 'Part of the chest that goes into the three stalls at the start', PERCENT, 10, 1, 50,
-           help='Shared evenly, with goods of the same value from the wild. The town keeps these shares for good, so there is always something to trade with.'),
+           help='Shared evenly, with goods of the same value from the wild. The town keeps these shares for good, so there is always something to trade with.', fixed=True),
     *(Option(f'price_{good}', 'Market', f'First price of one {good}, in coins', COIN_AMOUNT, Decimal(price), Decimal('0.00000001'),
-             help='From then on trades decide the price.')
+             help='From then on trades decide the price.', fixed=True)
       for good, price in (('berry', '0.02'), ('timber', '0.05'), ('crystal', '0.25'))),
     Option('stall_fee', 'Market', 'Fee of a trade', PERCENT, Decimal(1), 0, 10, places=2,
            help='Four fifths stay in the stall for those who stock it. A tenth goes to the chest, and a tenth to the guild that holds the region.'),
@@ -230,13 +230,31 @@ def _worked_out(turn, stall, data):
         raise TownError('Choose whether you want to buy or to sell.')
     amount = read_sats(data.get('amount'))
     before = _holds(turn.land, stall.good)
-    found = work_out(*before, side, amount, fee_parts(turn, runes.haggler(turn)))
+    found = taxed(turn.land, *before, side, amount, fee_parts(turn, runes.haggler(turn)))
     if found['get'] <= 0:
         raise TownError('That is too little. You would get nothing for it.')
     return side, amount, found, {
-        'get': plain(found['get']), 'fee': plain(found['fee']), 'moves': plain(moves(before, found['after']) * SATS // 100),
+        'get': plain(found['get']), 'fee': plain(found['fee']), 'tax': plain(found['tax']), 'moves': plain(moves(before, found['after']) * SATS // 100),
         'price_after': plain(found['after'][0] * SATS // found['after'][1]),
     }
+
+
+def taxed(land, coins, goods, side, amount, fee_parts):
+    """work_out() with the sales tax of the town (taxes.py)."""
+    return with_tax(coins, goods, side, amount, fee_parts, taxes.sales_parts(land))
+
+
+def with_tax(coins, goods, side, amount, fee_parts, tax_parts):
+    """work_out() with a sales tax of tax_parts of 10000, in coins and rounded up: out of what a buyer gives, or out of what a seller gets.
+    get: what the player gets after it. tax: what the treasury gets. in: what goes into the stall. MarketMath.taxed() in the game counts
+    the same, see tests/samples/taxed_cases.json."""
+    if side == 'buy':
+        tax = up(amount * tax_parts, 10_000)
+        found = work_out(coins, goods, side, amount - tax, fee_parts)
+        return {**found, 'tax': tax, 'in': amount - tax}
+    found = work_out(coins, goods, side, amount, fee_parts)
+    tax = min(up(found['get'] * tax_parts, 10_000), found['get'])
+    return {**found, 'get': found['get'] - tax, 'tax': tax, 'in': amount}
 
 
 def quote(turn, data):
@@ -253,14 +271,15 @@ def trade(turn, data):
     quib, holds = runes.haggler(turn), _holds(turn.land, good)[0]
     if found['get'] < read_sats(data.get('least'), 'The least that you want to get'):
         raise TownError(f'The price just changed. You would get {plain(found["get"])} {turn.land.wares[gets].name} now. Look at it again.')
-    turn.move(turn.me, place, gives, amount)
+    turn.move(turn.me, place, gives, found['in'])
     turn.move(place, turn.me, gets, found['get'])
+    taxes.pay_sales_tax(turn, turn.me if side == 'buy' else place, turn.settler, found['tax'])
     if quib:
-        runes.has_haggled(turn, quib, amount if side == 'buy' else found['get'] + found['fee'], holds)
+        runes.has_haggled(turn, quib, found['in'] if side == 'buy' else found['get'] + found['tax'] + found['fee'], holds)
     if side == 'sell':
         turn.earn(turn.settler, found['get'])
     to_chest = found['leaves'] // 2
-    turn.move(place, 'chest', COIN, to_chest)
+    burning.pay_fee(turn, place, to_chest)
     turn.move(place, f'dues:{good}', COIN, found['leaves'] - to_chest)
     stall.fees_each += (found['fee'] - found['leaves']) * SCALE // stall.shares
     _sample(stall, turn.now)
@@ -340,7 +359,7 @@ def collect_stall(turn, data):
         raise TownError('There is no bonus for you to collect yet.')
     paid, share.bonus = share.bonus, 0
     turn.move(f'bonus:{stall.good}', turn.me, COIN, paid)
-    turn.earn(turn.settler, paid)
+    turn.earn(turn.settler, paid, income=True)
     share.save()
     stall.save()
     turn.note('collect_stall', good=stall.good)
