@@ -1,9 +1,9 @@
 """What a player's clerks report when they open the ledger: what they hold in the Counting House now, read from the network,
-and the Quibery rate.
+and what money costs in the lending markets.
 
-The Quibery rate works like the rate that a central bank watches: the average yearly rate that borrowers pay across all lending
-markets here, weighted by how much each has lent out. It is not set by anybody and pays nothing by itself. It tells a player
-whether a savings desk or a market pays more or less than money costs on this site right now.
+The market rate is what borrowers pay on average across all lending markets here, weighted by how much each has lent out. It is
+what the market says money costs, next to the Quibery rate that the admins set (bank.py), like the market rates a central bank
+watches next to its own.
 """
 from decimal import Decimal
 
@@ -17,7 +17,7 @@ def _plain(amount, places=8):
     return f'{Decimal(amount).quantize(Decimal(1).scaleb(-places)).normalize():f}'
 
 
-def quibery_rate(markets=None):
+def market_rate(markets=None):
     """The lending-weighted average borrowing rate, in percent a year, or None where nothing is lent out."""
     from Frontier.house import lending
     markets = lending.list_markets() if markets is None else markets
@@ -70,9 +70,9 @@ def holdings(user, warn_below):
 
 
 def read(user, warn_below):
-    """(rows, quibery rate, problem). Without the network, the rows are empty and problem says why."""
+    """(rows, market rate, problem). Without the network, the rows are empty and problem says why."""
     try:
         rows, markets = holdings(user, warn_below)
-        return rows, quibery_rate(markets), ''
+        return rows, market_rate(markets), ''
     except (NodeUnavailable, ChainError) as exc:
         return [], None, str(exc)

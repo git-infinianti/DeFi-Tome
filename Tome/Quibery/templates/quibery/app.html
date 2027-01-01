@@ -12,6 +12,8 @@
             <a href="{% url 'counting_house' %}">Counting House</a>
             {% if user.is_authenticated %}<a href="{% url 'transactions' %}">Your history</a>{% endif %}
             {% if not user.casino_guest %}<a href="{% url 'exchange' %}">Quib Exchange</a>{% endif %}
+            <a href="{% url 'quibery_bank' %}">The Quibery rate</a>
+            <a href="{% url 'money_record' %}">Money</a>
             <a href="{% url 'quibery_frame' %}">Full screen</a>
         </nav>
     </div>

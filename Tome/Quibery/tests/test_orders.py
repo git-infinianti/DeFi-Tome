@@ -94,5 +94,5 @@ class QuiberyRate(TestCase):
     def test_the_rate_is_weighted_by_what_is_lent_out(self):
         markets = [Thing(is_ready=True, lent=Decimal(300), borrow_rate=Decimal(4)), Thing(is_ready=True, lent=Decimal(100), borrow_rate=Decimal(8)),
                    Thing(is_ready=False, lent=Decimal(999), borrow_rate=Decimal(50))]
-        self.assertEqual(ledger.quibery_rate(markets), Decimal('5.00'))
-        self.assertIsNone(ledger.quibery_rate([]))
+        self.assertEqual(ledger.market_rate(markets), Decimal('5.00'))
+        self.assertIsNone(ledger.market_rate([]))
