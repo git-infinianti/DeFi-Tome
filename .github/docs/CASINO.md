@@ -82,7 +82,7 @@ One person with many accounts is the main risk. So an account needs three things
 - It made at least one quib, and the payment for it is confirmed. What became of the quib doesn't matter.
 - It is 1 day old.
 
-By default all players together have 200 spins and 3 quibs a day.
+By default all players together have 200 spins and 1 quib a day, and ultra rare ones are not on a new wheel.
 
 ## Quibs
 

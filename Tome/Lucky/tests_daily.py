@@ -114,7 +114,7 @@ class SpinTests(DailyCase):
         self.assertFalse(self.wheel.is_open)
         self.assertEqual(sum(one['weight'] for one in self.wheel.places), 1000)
         self.assertEqual(self.wheel.chips_a_day_sats, to_sats(bank.SUPPLY) // 10_000)
-        self.assertEqual(daily.costs(self.house, self.wheel)['average'], Decimal('8.60'))
+        self.assertEqual(daily.costs(self.house, self.wheel)['average'], Decimal('7.44'))
 
     def test_chips_come_from_the_bank(self):
         self.places((0, 1), (50, 1))
@@ -462,7 +462,7 @@ class QuibTests(DailyCase):
         House.objects.update(garden=self.garden)
         self.house = House.objects.get(pk=self.house.pk)
         self.ledger['anna', EVR] = self.ledger['ben', EVR] = to_sats(50)
-        self.places((0, 50), (10, 50))
+        self.places((0, 50), (10, 50), quibs_a_day=3)
         for level in range(5):
             daily.add_without_coin(self.house, '10', level)
 

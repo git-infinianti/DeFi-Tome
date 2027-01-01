@@ -7,7 +7,7 @@ from Practice.models import ChainAction
 
 from . import game, proof, quibs, rewards
 from .care import DAY
-from .models import Garden, QuibMove, Upkeep
+from .models import Garden, Keeper, QuibMove, Upkeep
 from .test_coin import FEE
 from .test_quibs import QuibTestCase
 
@@ -101,6 +101,18 @@ class OtherGameTests(MovingTestCase):
         quibs.bring_in(self.away, self.ben, quib.asset)
         quib.refresh_from_db()
         self.assertEqual(quib.keeper.user, self.ben)
+
+    def test_it_has_no_new_day_with_the_next_player(self):
+        quib, today = self.out(), self.moment.date()
+        Keeper.objects.filter(pk=quib.keeper_id).update(
+            play_day=today, play_today=150, earned_day=int(self.moment.timestamp() // DAY), earned_today=90 * 10 ** 8)
+        self.ledger['anna', quib.asset], self.ledger['ben', quib.asset] = 0, to_sats(1)
+        quibs.bring_in(self.away, self.ben, quib.asset)
+        keeper = self.keeper(self.ben, self.away)
+        self.assertEqual((keeper.play_day, keeper.play_today), (today, 150))
+        self.assertGreaterEqual(keeper.earned_today, 90 * 10 ** 8)
+        self.wait(days=1)
+        self.assertEqual(game._Turn(self.keeper(self.ben, self.away)).catches_left(), self.away.rules['catches_per_day'])
 
     def test_an_egg_pays_nothing_before_it_hatches(self):
         quib = self.adopt()

@@ -216,7 +216,21 @@ def _without_pet(keeper):
     return pet
 
 
+def _take_over_day(keeper, before):
+    """A quib that already earned for somebody today has no new day with the next player. Otherwise one quib that is passed around
+    could earn a whole day for each of many accounts. before: the Keeper who had it last."""
+    if before.pk == keeper.pk:
+        return
+    if before.play_day and (keeper.play_day is None or before.play_day >= keeper.play_day):
+        keeper.play_today = max(before.play_today, keeper.play_today if keeper.play_day == before.play_day else 0)
+        keeper.play_day = before.play_day
+    if before.earned_day >= keeper.earned_day:
+        keeper.earned_today = max(before.earned_today, keeper.earned_today if keeper.earned_day == before.earned_day else 0)
+        keeper.earned_day = before.earned_day
+
+
 def _settle_in(keeper, quib, pet):
+    _take_over_day(keeper, Keeper.objects.get(pk=quib.keeper_id))
     keeper.pet = pet.to_dict()
     keeper.care_from, keeper.care_log, keeper.care_sats = {}, [], 0
     keeper.interest_points = 0

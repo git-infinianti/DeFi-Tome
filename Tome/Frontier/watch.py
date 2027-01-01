@@ -28,7 +28,7 @@ OPTIONS = (
     Option('scout_hours', SCOUTS, 'Hours that a round of scouting takes', WHOLE, 4, 1, 12),
     Option('scout_bond', SCOUTS, 'Coins that are put behind each report', AMOUNT, Decimal(5),
            help='Half of them are lost when the report is far off.'),
-    Option('scout_percent', SCOUTS, 'What good reports get each round, in percent of the chest', PERCENT, Decimal('0.02'), 0, 2, places=2,
+    Option('scout_percent', SCOUTS, 'What good reports get each round, in percent of the chest', PERCENT, Decimal('0.01'), 0, 2, places=2,
            help='Shared by power and by how long a quib was out. A player gets at most a quarter of it.'),
     Option('scout_market', SCOUTS, 'Nobody is paid for a report that is further from the market than', PERCENT, 5, 0, 100, missing=0,
            help='Otherwise a few players who agree on a wrong price could take the pay of the honest ones. With 0 only the middle report counts.'),
