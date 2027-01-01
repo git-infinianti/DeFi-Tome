@@ -293,7 +293,7 @@ Roadmap status reflects repository implementation, not production readiness.
 - [x] Source-preserving EVR, asset, and authorization change
 - [x] Mempool preflight and fee-floor validation
 - [x] Asset issuance workspace and tracked asset inventory
-- [x] IPFS media, asset metadata, and RIP-0010 address tags
+- [x] IPFS media and asset metadata
 - [x] Verified messaging-channel policy lifecycle
 
 ### Milestone 3: Testnet Trading Alpha - Reached, Hardening Continues
