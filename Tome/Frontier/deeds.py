@@ -219,7 +219,7 @@ def join(turn, data, user=None):
     else:
         settler.user = user
         settler.save()
-    if data.get('helper') and turn.rules['helper_power']:
+    if data.get('helper') and turn.rules['helper_power'] and not turn.rules['start_grown']:
         residents.add_helper(settler)
     return settler
 
@@ -251,6 +251,7 @@ class Replay:
         import_module('Frontier.rune_wharf')  # with wharf.py, it registers what comes and goes
         import_module('Frontier.rentals')
         import_module('Frontier.night')
+        import_module('Frontier.hire')
         from .models import Land
         if first is not None:
             self._load(first)

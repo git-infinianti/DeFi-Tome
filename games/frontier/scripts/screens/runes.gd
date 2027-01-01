@@ -75,7 +75,7 @@ func _draw_artisans() -> void:
 		_time(panel, one)
 	var artisans := LodgeWords.panel(_list.body, "workshop", "Your artisans")
 	if mine.artisans.is_empty():
-		artisans.add_child(LodgeWords.small("You have no grown quib in town. The free helper only gathers. Raise a quib in Quibloom and bring it here, or buy a rune on the notice board."))
+		artisans.add_child(LodgeWords.small("You have no grown quib in town. The town helper only gathers. Raise a quib in Quibloom and bring it here, or buy a rune on the notice board."))
 	for about: Dictionary in mine.artisans:
 		var quib := Town.quib(int(about.resident))
 		if not quib.is_empty():

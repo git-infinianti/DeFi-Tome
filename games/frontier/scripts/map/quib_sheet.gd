@@ -18,7 +18,7 @@ func _init(one: Dictionary) -> void:
 	facts.size_flags_horizontal = SIZE_EXPAND_FILL
 	facts.size_flags_vertical = SIZE_SHRINK_CENTER
 	top.add_child(facts)
-	facts.add_child(UiTheme.title("Free helper" if one.is_helper else str(one.rarity), UiTheme.SMALL, UiTheme.GOLD))
+	facts.add_child(UiTheme.title(("Town helper" if one.get("rent_left") != null else "Free helper") if one.is_helper else str(one.rarity), UiTheme.SMALL, UiTheme.GOLD))
 	facts.add_child(UiTheme.label("%s: %s%% of an average quib" % [strength(float(one.power)), String.num(float(one.power), 0)], UiTheme.BODY))
 	facts.add_child(UiTheme.label("Best at finding %s." % FINDS.get(one.talent, one.talent), UiTheme.SMALL, UiTheme.MUTED))
 	for rune: Dictionary in RuneWords.worn_by(int(one.id)):

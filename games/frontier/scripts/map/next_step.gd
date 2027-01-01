@@ -56,7 +56,11 @@ func draw_state() -> void:
 ## {icon, text, button, what, data}. With `left`, the text has a %s for a time that runs down.
 static func work_out() -> Dictionary:
 	if Town.me().is_empty():
+		if Town.starts_grown():
+			return _step("lantern", "Look around as long as you like. You start here with a quib that you raised to maturity in Quibloom.", "Sign in", "sign_in")
 		return _step("lantern", "Look around as long as you like. Sign in and you get a free helper.", "Sign in", "sign_in")
+	if not Town.has_started():
+		return _step("solquib", "Raise a quib to maturity in Quibloom, move it to your wallet, and bring it here to start.", "Bring one", "wharf")
 	var loan := _worst_loan()
 	if not loan.is_empty():
 		return loan
@@ -80,7 +84,8 @@ static func work_out() -> Dictionary:
 	if not worn.is_empty():
 		return worn
 	if _own().is_empty():
-		return _step("solquib", "Bring a grown quib from your wallet. It gathers far more than a helper.", "Bring one", "wharf")
+		return _step("solquib", "Bring a grown quib from your wallet. It gathers far more than a helper." if not Town.starts_grown()
+			else "Bring a grown quib from your wallet, or rent the town helper at the wharf.", "Bring one", "wharf")
 	if not out.is_empty():
 		var first := INF
 		for one in out:

@@ -17,11 +17,11 @@ from django.utils import timezone
 
 from Quibloom import uptime
 
-from . import clock, deeds, draws, residents
+from . import clock, deeds, draws, hire, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire')
 
 
 def parts():
@@ -84,6 +84,7 @@ def do_act(turn, data):
         raise TownError('That is not something you can do here.')
     if turn.land.status != Land.STATUS_OPEN:
         raise TownError('This town is paused. What you have here is safe.')
+    hire.check_started(turn)
     result = do(turn, data) or {}
     turn.finish()
     if turn.repaid.get(turn.settler.pk):

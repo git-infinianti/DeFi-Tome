@@ -47,6 +47,16 @@ func me() -> Dictionary:
 	return state.me if state.get("me") is Dictionary else {}
 
 
+## Whether players start here with a quib that they raised to maturity, and rent the town helper for EVR (hire.py).
+func starts_grown() -> bool:
+	return bool(state.get("hire", {}).get("start_grown", false))
+
+
+## Whether the player can do things in town. Where they start with a grown quib, only once one of theirs has arrived.
+func has_started() -> bool:
+	return not me().is_empty() and bool(state.get("hire", {}).get("started", true))
+
+
 ## What the player has of a unit, in satoshis.
 func has(unit: String) -> int:
 	return Money.to_sats(me().get("purse", {}).get(unit, "0"))

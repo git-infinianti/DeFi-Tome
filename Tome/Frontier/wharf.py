@@ -24,7 +24,7 @@ from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, guards, night, play, rentals, residents, runes
+from . import build as building, deeds, guards, hire, night, play, rentals, residents, runes
 from .clock import DAY
 from .models import CARGO, COIN, EVR as EVR_UNIT, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
@@ -158,6 +158,36 @@ def bring(land, user, unit, amount):
     return Shipment.objects.select_related('action').get(action=action)
 
 
+@on_its_network
+def hire_helper(land, user):
+    """Pay the rent of the town helper from a wallet to the pot. It works once that is in a block (hire.py). Returns the Shipment."""
+    require_open(land)
+    settler = Settler.objects.filter(land=land, user=user).first()
+    problem = hire.why_not_rent(land, settler)
+    if problem:
+        raise ChainError(problem)
+    if settler.shipments.filter(kind=Shipment.HIRE, action__status__in=ChainAction.OPEN_STATUSES).exists() or settler.shipments.filter(
+            kind=Shipment.HIRE, action__status=ChainAction.STATUS_CONFIRMED, settled_at=None).exists():
+        raise ChainError('Your last rent of the helper is still on its way. Wait until it is through.')
+    sats = hire.price(land.rules)
+    amount = to_amount(sats)
+    payer = _payer(user, EVR, amount)
+    build = AtomicTransaction(payer)
+    build.move(payer, land.pot.address, EVR, amount)
+
+    def record(action):
+        same_pot(land)
+        Shipment.objects.create(land=land, settler=settler, kind=Shipment.HIRE, unit=EVR_UNIT, sats=sats, action=action)
+    days = land.rules['helper_rent_days']
+    action = perform(user, 'frontier_hire', f'Rented the town helper of {land.title} for {days} day{"s" * (days != 1)}', build, record=record)
+    return Shipment.objects.select_related('action').get(action=action)
+
+
+@deeds.deed('helper_hired')
+def _helper_hired(turn, data):
+    hire.hired(turn, data)
+
+
 def same_pot(land):
     """Inside the transaction that writes a payment down: the town has not got another address since it was made."""
     Land.objects.filter(pk=land.pk).update(updated_at=timezone.now())  # takes the lock
@@ -186,8 +216,8 @@ def settle(land=None, user=None):
 
 def _settle(shipment):
     data = {'shipment': shipment.pk, 'unit': shipment.unit, 'sats': shipment.sats, 'txid': shipment.action.txid}
-    # Rent of the night district is shared out there (night.py).
-    what, do = ('night_rent', night.take_rent) if shipment.kind == Shipment.RENT else ('come_in', _come_in)
+    # Rent of the night district is shared out there (night.py), and that of the town helper makes it work (hire.py).
+    what, do = {Shipment.RENT: ('night_rent', night.take_rent), Shipment.HIRE: ('helper_hired', _helper_hired)}.get(shipment.kind, ('come_in', _come_in))
     with take_turn(shipment.land, shipment.settler, deed=(what, data)) as turn:
         # Someone else may have settled it before the lock.
         if Shipment.objects.filter(pk=shipment.pk, settled_at=None).update(settled_at=timezone.now()):
@@ -529,6 +559,8 @@ def _quib_moves(turn, data):
             runes.take_all_off(turn, data['resident'])
         if note:
             turn.note(note, resident=data['resident'])
+        if note == 'quib_arrived':
+            hire.grown_arrived(turn, Resident.objects.get(pk=data['resident']))
         if data['is'] == Resident.GONE:
             rentals.withdraw(data['resident'])
 

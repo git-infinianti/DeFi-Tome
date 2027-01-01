@@ -21,7 +21,8 @@ def open_towns():
     """The towns that people can play in now."""
     lands = list(Land.objects.here().filter(status=Land.STATUS_OPEN).prefetch_related('ware_set'))
     for land in lands:
-        land.coin_name, land.has_helper = land.wares[COIN].name, bool(land.rules['helper_power'])
+        land.coin_name, land.has_helper = land.wares[COIN].name, bool(land.rules['helper_power']) and not land.rules['start_grown']
+        land.starts_grown = land.rules['start_grown']
     return lands
 
 
