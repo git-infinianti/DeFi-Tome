@@ -6,26 +6,55 @@
 <div class="container exchange is-narrow">
     <div class="page-head"><div><a class="back-link" href="{% url 'exchange' %}">← Quib Exchange</a>
         <h1>Start a company</h1>
-        <p class="lead">For a coin that you made. The coin stays what it is, and trades in the same market as before. It costs nothing to start.</p></div></div>
+        <p class="lead">With a new coin made for it, or with a coin that you made. The details of the company are written into the coin itself, so everyone can read them.</p></div></div>
     {% if node_problem %}<p class="exchange-note is-warning" role="alert">{{ node_problem }}</p>
-    {% elif not coins %}
-    <section class="exchange-card"><h2>You have no coin for this yet</h2>
-        <p>Only the creator of a coin can start its company. That is whoever has its administrator token, the coin's name with an exclamation mark, in their wallet.</p>
-        <div class="exchange-actions"><a class="btn btn-primary" href="{% url 'asset_creation_wizard' %}">Create a coin</a></div></section>
+    {% elif cannot %}<p class="exchange-note is-warning" role="alert">{{ cannot }}</p>
     {% else %}
-    <form method="post" class="exchange-card">{% csrf_token %}
-        <label for="coin">Coin</label>
-        <select id="coin" name="coin" required><option value="">Choose a coin</option>{% for name in coins %}<option value="{{ name }}" title="{{ name }}"{% if name == chosen %} selected{% endif %}>{{ name|market_symbol }}</option>{% endfor %}</select>
+    <section class="exchange-card" aria-labelledby="found-cost">
+        <h2 id="found-cost">What it costs</h2>
+        <ul class="exchange-costs">
+            <li><strong>{{ costs.fee|amount }} {% evr %}</strong> founding fee, for the site.</li>
+            <li><strong>{{ costs.new_cost|amount }} {% evr %}</strong> that Evrmore burns for a new coin, or <strong>{{ costs.change_cost|amount }} {% evr %}</strong> to write the details into a coin you made.</li>
+            <li>The network fee, a fraction of an EVR.</li>
+        </ul>
+        <p class="exchange-note">You pay all of it in one transaction, from your wallet. You have {{ evr_held|amount }} {% evr %}.</p>
+    </section>
+    <form method="post" class="exchange-card exchange-found">{% csrf_token %}
+        <div class="picks" role="radiogroup" aria-label="Coin">
+            <label class="pick"><input type="radio" name="kind" value="new" id="kind_new"{% if kind != 'existing' %} checked{% endif %}><span class="pick-text"><strong>A new coin</strong>Made for this company. All of it is yours, and you can make more later.</span></label>
+            <label class="pick"><input type="radio" name="kind" value="existing" id="kind_existing"{% if kind == 'existing' %} checked{% endif %}><span class="pick-text"><strong>A coin you made</strong>Only one that more can be made of.</span></label>
+        </div>
+        <div class="exchange-if-new">
+            {% if not issuer %}<p class="exchange-note is-warning">A new coin is made under the main asset of this site, which isn't there yet. A site admin has to set it up first.</p>{% endif %}
+            <label for="coin_name">Name of the coin</label>
+            <div class="exchange-coin-name">{% if issuer %}<span>{{ issuer.root_name }}/</span>{% endif %}<input id="coin_name" name="coin_name" maxlength="13" pattern="[A-Za-z][A-Za-z0-9_]{1,12}" value="{{ typed.coin_name }}" autocapitalize="characters" aria-describedby="coin_name_help"></div>
+            <small id="coin_name_help">2 to 13 letters, numbers and single underscores, starting with a letter.</small>
+            <label for="supply">How many coins</label>
+            <input id="supply" name="supply" type="number" inputmode="numeric" min="1" max="21000000000" step="1" value="{{ typed.supply|default:'1000000' }}" aria-describedby="supply_help">
+            <small id="supply_help">All of them go to your wallet. You sell them in the market of the site, and whoever holds them is a shareholder.</small>
+            <label for="units">Decimal places</label>
+            <input id="units" name="units" type="number" inputmode="numeric" min="0" max="8" step="1" value="{{ typed.units|default:'0' }}">
+        </div>
+        <div class="exchange-if-existing">
+            {% if coins %}
+            <label for="coin">Coin</label>
+            <select id="coin" name="coin"><option value="">Choose a coin</option>{% for name in coins %}<option value="{{ name }}" title="{{ name }}"{% if name == chosen %} selected{% endif %}>{{ name|market_symbol }}</option>{% endfor %}</select>
+            <small>Its supply stays as it is. Only its details change, with the company in them.</small>
+            {% else %}
+            <p class="exchange-note">You have no coin for this yet. It takes the administrator token of a coin, its name with an exclamation mark, in your wallet{% if fixed %}, and a coin that more can be made of{% endif %}.</p>
+            {% endif %}
+            {% if fixed %}<p class="exchange-note">These can't have a company, because their supply is fixed for good and so their details can never change: {% for name in fixed %}{{ name|market_symbol }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+        </div>
         <label for="title">Name of the company</label>
         <input id="title" name="title" minlength="3" maxlength="60" value="{{ typed.title }}" required>
-        <label for="about">What is the coin for?</label>
+        <label for="about">What is the company for?</label>
         <textarea id="about" name="about" maxlength="280" rows="3">{{ typed.about }}</textarea>
         <label for="trade">What do its quibs do?</label>
         <select id="trade" name="trade">{% for key, label in trades %}<option value="{{ key }}"{% if typed.trade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
         <small>Quibs that are best at this get more done here.</small>
         {% include "exchange/_fields.html" %}
         <p class="exchange-note is-warning">If somebody gets more than half of the coins that people have, they run the company from the next earnings day on. The coin itself stays yours.</p>
-        <div class="exchange-actions"><button type="submit" class="btn-primary">Start the company</button></div>
+        <div class="exchange-actions"><button type="submit" class="btn-primary">Pay and start the company</button></div>
     </form>{% endif %}
 </div>
 {% endblock %}

@@ -4,13 +4,34 @@ A stock market game at `/arcade/exchange/`. App: `Tome/Exchange`.
 
 ## One market
 
-The stock of a company is a coin that already exists. There is no share asset, no order book and no price of its own: buying, selling,
+The stock of a company is a coin: a new one made for it, or one that already exists. There is no share asset, no order book and no price of its own: buying, selling,
 the basket, bets and growth all place or take orders in the ordinary market (`Listings`). The page of a market names the company behind its coin.
 Starting a company opens the COIN/EVR market if there is none. A market that an admin closed stays closed.
 
+## Starting a company
+
+`Exchange/founding.py`. Two ways, on `/arcade/exchange/found/`, both in one transaction that the founder pays and signs with their own wallet:
+
+- **A new coin.** Anybody with a wallet of this site. The coin is issued as `ROOT/NAME` under the site's main asset, reissuable, with
+  the whole first supply and `COIN!` going to the founder. Evrmore burns 100 EVR for it.
+- **A coin made before.** Only whoever has its `COIN!`, or an admin for a coin of the site's games. The coin is reissued with a quantity of 0,
+  so only its metadata changes. Evrmore burns 1 EVR for that (100 EVR before Evrmore 2.0's rules are active).
+
+Either way the founder also pays the founding fee (`EXCHANGE_FOUNDING_FEE_EVR`, 250 EVR by default) to
+`EXCHANGE_FOUNDING_FEE_ADDRESS_MAINNET` or `_TESTNET`, or to the site's address that holds its main asset when those are empty, plus the network fee.
+Change goes back to the founder.
+
+**Only coins that more can be made of.** The details of the company go into the coin's metadata, and Evrmore only lets metadata change when a
+coin is reissued, so a coin whose supply is fixed can't have a company. The page lists those apart and says why. The metadata follows the Evrmore
+asset metadata specification (`ASSET_METADATA_SPEC.md`): the fields that a coin had stay, and the company goes under `practice.company` (name,
+what it is for, what its quibs do, its vault, its terms). A coin of a Quibloom game keeps the rest of its `practice` part, and its game follows the new CID.
+
+The company is saved when the transaction is sent and shows as starting until it is in a block. If the network refuses the transaction, the company is
+removed again, or closed if something already happened in it. Companies that were started before this, free and with coins of a fixed supply, keep running.
+
 ## Who has a say
 
-- **The coin** belongs to whoever has its administrator token, `COIN!`. Only they can start its company, make more of the coin (if it is reissuable), and hand the token over.
+- **The coin** belongs to whoever has its administrator token, `COIN!`. Only they can start a company with it, make more of the coin (if it is reissuable), and hand the token over.
   Admins can also start companies for coins whose token the site itself keeps. Those coins are made in their own game, not here.
 - **The company** is run by its founder, or by somebody of this site who has more than half of the coins in people's hands, on average since the last earnings day.
   That has to be at least 20% of all coins there are, so that a few coins don't decide when most lie in games.

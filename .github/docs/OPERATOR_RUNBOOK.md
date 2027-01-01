@@ -225,6 +225,19 @@ Real coins have their own emergency switch: with `MAINNET_BROADCAST_ENABLED=Fals
 nothing is sent on Mainnet, and Testnet goes on. Open games and trades then can't pay
 out until you remove it.
 
+## New coins: reissuable or fixed
+
+Every coin the site makes is **reissuable** unless an admin says otherwise: more can be made later and its
+metadata can change. That covers town coins and goods, casino and slot machine coins, Quibloom game coins,
+pool shares, lending receipts and the Counting House's main asset. Forms that let the creator choose
+(Quibloom, creating a coin in the wallet) start from the same setting, and the creator's choice wins.
+
+To fix the supply of new coins, an admin opens **Settings** and presses **Fix the supply of new coins**
+(password, recent is fine). It only decides for coins made after the change: Evrmore can fix a reissuable
+coin later, but never make a fixed one reissuable again. One-of-a-kind items, channels and badges are never
+reissuable. Code that needs a coin to stay reissuable passes `reissuable=True`, and the setting doesn't decide for it.
+The code is `Tome/Settings/coin_supply.py`; `AtomicTransaction.issue_asset(reissuable=None)` follows it.
+
 ## Switching between Testnet and Mainnet
 
 An admin does this for the whole site in **Settings**. Everything goes live together:

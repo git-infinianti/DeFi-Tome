@@ -307,6 +307,29 @@
                         {% endif %}
                     </form>
                 </div>
+                <div class="settings-item" id="new-coin-supply">
+                    <div>
+                        <label>New coins</label>
+                        <div class="description">
+                            {% if new_coin_supply.fixed %}
+                                Coins the site makes from now on have a fixed supply: nobody can make more or change their details{% if new_coin_supply.changed_by %}. Set by {{ new_coin_supply.changed_by.username }} on {{ new_coin_supply.changed_at|date:"M j, H:i" }}{% endif %}.
+                            {% else %}
+                                Coins the site makes from now on are reissuable, so more can be made and their details changed, which helps while testing.{% if new_coin_supply.changed_by %} Set by {{ new_coin_supply.changed_by.username }} on {{ new_coin_supply.changed_at|date:"M j, H:i" }}.{% endif %}
+                            {% endif %}
+                            This covers town coins and goods, casino and slot machine coins, pool shares, lending receipts and the Counting House. Forms that let the creator choose start from it. Coins that exist already keep what they were made with: the network can fix a reissuable coin later, but never the other way round.
+                        </div>
+                    </div>
+                    <form method="post" action="{% url 'new_coin_supply' %}" class="network-toggle-form">
+                        {% csrf_token %}
+                        {% if new_coin_supply.fixed %}
+                            <input type="hidden" name="supply" value="reissuable">
+                            <button type="submit" class="btn">Make new coins reissuable</button>
+                        {% else %}
+                            <input type="hidden" name="supply" value="fixed">
+                            <button type="submit" class="btn">Fix the supply of new coins</button>
+                        {% endif %}
+                    </form>
+                </div>
                 {% endif %}
                 <div class="settings-item">
                     <div>

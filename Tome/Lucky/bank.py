@@ -40,6 +40,7 @@ from Chain.issuer import METADATA_VERSION, require_issuer, treasury_party
 from Chain.models import ChainAction
 from Quibloom import coin as quibloom
 from Quibloom.models import Garden
+from Settings import coin_supply
 from Tome.rpc_client import get_current_network_mode
 
 from . import daily, guests, holdem, machines, options as casino_options, play, proof
@@ -89,9 +90,14 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
     rules_hash, cid = proof.rules_hash(values, coin), ''
     build = AtomicTransaction(payer)
     if source == House.FROM_NEW:
-        cid = _publish(coin, default_details(title, coin) if details is None else details, _economy(title, pot, till, amount, values, rules_hash))
+        reissuable = coin_supply.new_coins_reissuable()
+        cid = _publish(
+            coin, default_details(title, coin) if details is None else details,
+            _economy(title, pot, till, amount, values, rules_hash, reissuable),
+        )
         build.issue_asset(
             'sub', coin, pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer),
+            reissuable=reissuable,
         )
         summary = f'Opened {title} with the new coin {coin}'
     elif source == House.FROM_GARDEN:
@@ -172,7 +178,7 @@ def _publish(coin, details, terms):
         ) from exc
 
 
-def _economy(title, pot, till, supply, values, rules_hash):
+def _economy(title, pot, till, supply, values, rules_hash, reissuable=False):
     """The rules of a new coin, for its metadata."""
     sales = {
         'chip_price_evr': values['chip_price'],
@@ -181,7 +187,8 @@ def _economy(title, pot, till, supply, values, rules_hash):
         'jackpot': till.address if till else '',
     }
     return {
-        'agreement': 'casino chips', 'casino': title, 'supply': plain(supply), 'more_can_be_made': False,
+        'agreement': 'casino chips', 'casino': title, 'supply': plain(supply), 'more_can_be_made': bool(reissuable),
+        'making_more': coin_supply.more_can_be_made_text(reissuable),
         'bank': pot.address, 'start': 'The whole supply starts in the bank of the casino. Nobody received any beforehand.',
         'betting': 'Every game says how much of all bets comes back in the long run. It is less than was bet. A bet is only taken when the '
                    'biggest win can be paid.',

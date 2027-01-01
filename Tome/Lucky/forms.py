@@ -8,6 +8,7 @@ from Quibloom.coin import MAX_SUPPLY, _read_new_coin, _whole, coin_title
 from Quibloom.forms import NEW_COIN_COST, HeldCoins, _option_field, _sentence, _text, _title_of, held_coins
 from Quibloom.models import Garden
 from Quibloom.network import evr_name
+from Settings import coin_supply
 from User.templatetags.site_tags import amount as shown_amount
 from Wallet.asset_details import AssetDetailsForm
 
@@ -120,6 +121,7 @@ class CasinoForm(forms.Form):
 
     def __init__(self, *args, user, held, gardens, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['new_supply'].help_text = coin_supply.supply_help('All of them go in the bank.')
         self.user, self.held, self.gardens = user, dict(held), {str(one['garden'].pk): one for one in gardens}
         if House.objects.here().filter(title__iexact=self.fields['title'].initial).exists():
             self.fields['title'].initial = ''
@@ -355,6 +357,7 @@ class MachineForm(forms.Form):
 
     def __init__(self, *args, house, held, rates, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['new_supply'].help_text = coin_supply.supply_help('All of them go in the pool of this machine.')
         self.evr = dict(held).get(EVR, Decimal(0))
         held = [one for one in held if one[0] != EVR]
         self.house, self.held, self.rates = house, dict(held), rates
