@@ -80,10 +80,9 @@ class Towns:
             for row in opening.check_money(land):
                 ware = row['ware']
                 gap = (waiting or {}).get((land.pk, ware.unit), 0)
-                on_node = self.node.asset(land.pot.address, ware.asset)
+                on_node = self.held(land.pot.address, ware.asset)
                 check(row['pot'] == on_node == Decimal(should[ware.unit]) / SATS + gap,
                       f'{land}: {should[ware.unit]} satoshis of {ware.asset} are counted, and the node has {on_node}')
-            check(self.node.evr(land.pot.address) == 0, f'the pot of {land} has EVR')
 
     def block(self, waiting=None):
         """Mine, do what the regular job does, and compare the books."""
@@ -252,7 +251,7 @@ def bring(towns, account, land, unit, amount):
 
 def check_wallet(towns, account, land, before, fee, unit=None, change=0):
     units = [None, *land.wares]
-    expected = [had - fee * (one is None) + change * (one is not None and one == unit) for one, had in zip(units, before)]
+    expected = [had - fee * (one is None) + change * (one == unit if one else unit == 'evr') for one, had in zip(units, before)]
     check(towns.wallet(account, land) == expected, f'the wallet of {account.user.username} went from {before} to {towns.wallet(account, land)}, not {expected}')
 
 
@@ -275,16 +274,18 @@ def take(towns, account, land, unit, amount=''):
 def check_statement(towns, shipment, account, land):
     """The transfer on the node carries the file whose sums the page shows."""
     from Frontier.wharf import check_statement as add_up
-    ware = land.wares[shipment.unit]
+    ware = land.cargo[shipment.unit]
     outputs = [output['scriptPubKey'] for output in towns.node.rpc('getrawtransaction', shipment.action.txid, True)['vout']]
     sent = [(one['addresses'], one['asset']['amount'], one['asset']['message']) for one in outputs if (one.get('asset') or {}).get('message')]
-    check(sent == [([account.address], Decimal(shipment.sats) / SATS, shipment.statement_cid)], f'the transfer is {sent}')
+    # A transfer of EVR can't carry it. The next statement names it.
+    expected = [] if shipment.unit == 'evr' else [([account.address], Decimal(shipment.sats) / SATS, shipment.statement_cid)]
+    check(sent == expected, f'the transfer is {sent}')
     document = towns.world.ipfs.json(shipment.statement_cid)
     ok, findings = add_up(document)
     check(ok and document == shipment.statement, f'the statement is not right: {findings}')
     check((document['sent']['asset'], document['sent']['to'], document['rules_hash']) == (ware.asset, account.address, land.rules_hash), 'it is about something else')
-    now = {unit: towns.purse(account, land, unit) for unit in land.wares}
-    ends = {unit: Decimal(document['end'].get(unit, 0)) for unit in land.wares}
+    now = {unit: towns.purse(account, land, unit) for unit in land.cargo}
+    ends = {unit: Decimal(document['end'].get(unit, 0)) for unit in land.cargo}
     check(ends == now, f'the statement ends with {ends}, and the player has {now}')
     visitor = towns.world.client(towns.world.other)
     page = visitor.get(f'/arcade/frontier/statement/{shipment.pk}/').content.decode()
@@ -559,6 +560,7 @@ def life_of_a_quib(towns, land, haven, ann, ben):
     check(resident.status == 'gone', f'the quib is {resident.status}')
 
     troubles_of_quibs(towns, land, ben, quib)
+    artisan(towns, land, ann, ben, quib)
     # It goes on in Quibloom as it was.
     from Quibloom import quibs
     quibs.bring_in(garden, ben.user, quib.asset)
@@ -567,6 +569,70 @@ def life_of_a_quib(towns, land, haven, ann, ben):
     check((pet['stage'], pet['form']) == (quib.pet['stage'], quib.pet['form']), 'it is another pet')
     refused('not a quib that can move', wharf.settle_quib, land, ben.user, quib.asset)
     return days, paid, in_fee, out_fee
+
+
+def artisan(towns, land, ann, ben, quib):
+    """Ben funds his quib with EVR, Ann brings the goods for that. The rune is sold to her as an asset, and comes back into town."""
+    from Frontier import rune_wharf, runes, wharf
+    from Frontier.models import Craft, Resident, Rune
+    from Media.asset_metadata import read_asset_metadata
+    world, node = towns.world, towns.node
+    world.post(ben, 'frontier_settle', {'asset': quib.asset}, (land.pk,), expect='is on its way into town')
+    towns.block()
+    home = Resident.objects.filter(quib=quib).last()
+    bring(towns, ben, land, 'evr', '4.5')
+    check(node.evr(land.pot.address) == Decimal('4.5'), 'the EVR is not in the pot')
+    craft = towns.ask(ben, land, 'rune_fund', resident=home.pk, size='small', evr='4')['result']['craft']
+    bring(towns, ann, land, 'coin', 200)
+    for good, wants in next(one for one in towns.see(ann, land)['runes']['wanted'] if one['id'] == craft)['wants'].items():
+        for number in range(40):
+            if towns.purse(ann, land, good) >= Decimal(wants['missing']):
+                break
+            towns.ask(ann, land, 'trade', good=good, side='buy', amount='10', least='0.01', key=f'{good}{number}')
+        towns.ask(ann, land, 'rune_deliver', craft=craft, good=good, amount=wants['missing'])
+    check(towns.purse(ann, land, 'evr') == 4 and towns.purse(ben, land, 'evr') == Decimal('0.5'), 'the EVR did not go to who brought the goods')
+    towns.pass_time(hours=3)
+    check(not towns.see(ben, land)['runes']['mine']['runes'], 'the rune was there before its block')
+    world.mine(16)
+    towns.block()
+    made = Craft.objects.get(pk=craft)
+    check(made.status == Craft.DONE and made.secret == node.rpc('getblockhash', made.draw_height), f'the rune is {made.status}')
+    check(runes.outcome(made.secret, made.word, made.odds) == (made.rune.level, made.rune.kind, made.rune.second), 'another rune was drawn')
+    take(towns, ann, land, 'evr', '1.5')
+    take(towns, ann, land, 'evr')
+    take(towns, ben, land, 'evr')
+    check(node.evr(land.pot.address) == 0, 'EVR was left')
+
+    # To his wallet, to hers, and into town again.
+    rune, before = made.rune, towns.wallet(ben, land)
+    world.post(ben, 'frontier_rune_out', {'rune': rune.pk}, (land.pk,), expect='is on its way to your wallet')
+    refused('busy', rune_wharf.take_out, land, ben.user, rune.pk)
+    towns.block()
+    rune.refresh_from_db()
+    check(rune.status == Rune.OUT and node.asset(ben.address, rune.asset) == 1, f'the rune is {rune.status}')
+    check_wallet(towns, ben, land, before, 5 + towns.fee(towns.last('frontier_rune_out')))
+    found = node.rpc('getassetdata', rune.asset)
+    metadata = world.ipfs.json(found['ipfs_hash'])
+    check(not read_asset_metadata(metadata, rune.asset).problems and found['reissuable'] == 0, 'its metadata breaks the specification')
+    world.send_asset(ben, ann, rune.asset, Decimal(1))
+    world.mine()
+    refused('not in your wallet', rune_wharf.bring_in, land, ben.user, rune.asset)
+    world.post(ann, 'frontier_rune_in', {'asset': rune.asset}, (land.pk,), expect='is on its way into town')
+    towns.block()
+    rune.refresh_from_db()
+    check(rune.status == Rune.HERE and rune.settler.user_id == ann.user.pk, f'the rune is {rune.status} at {rune.settler}')
+    check(node.asset(ann.address, rune.asset) == 0, 'the asset is still there')
+    towns.fee(towns.last('frontier_rune_in'))
+
+    # She sells it to him for coins, and his quib uses it and leaves without it.
+    offer = towns.ask(ann, land, 'board_offer', what='rune', rune=rune.pk, price='1', money='coin')['result']['offer']
+    bring(towns, ben, land, 'coin', 5)
+    towns.ask(ben, land, 'board_buy', offer=offer, price='1')
+    towns.ask(ben, land, 'rune_on', rune=rune.pk, resident=home.pk)
+    wharf.leave_town(land, ben.user, home.pk)
+    towns.block()
+    rune.refresh_from_db()
+    check(rune.on_id is None and node.asset(ben.address, quib.asset) == 1, 'the quib left with its rune')
 
 
 def troubles_of_quibs(towns, land, ben, quib):
@@ -662,16 +728,18 @@ def everything_adds_up(towns, supplies):
             found = sum(towns.node.rpc('listaddressesbyasset', ware.asset).values())
             check(found == supplies.get(ware.asset, Decimal(ware.amount_sats) / SATS), f'there are {found} {ware.asset} now')
         for shipment in land.shipments.filter(action__status='confirmed'):
-            pays_for_itself(towns, shipment.action, land.pot.address)
+            pays_for_itself(towns, shipment, land.pot.address)
     return mine.filter(status='confirmed').count()
 
 
-def pays_for_itself(towns, action, pot):
-    """No EVR in a payment comes from the pot or goes there."""
+def pays_for_itself(towns, shipment, pot):
+    """The pot gives and gets what the shipment says, and never EVR for a fee."""
+    action = shipment.action
     transaction = towns.node.rpc('getrawtransaction', action.txid, True)
     sources = [towns.node.rpc('getrawtransaction', one['txid'], True)['vout'][one['vout']] for one in transaction['vin']]
-    for output in (*sources, *transaction['vout']):
-        check(not output['value'] or output['scriptPubKey']['addresses'] != [pot], f'{action} moved EVR of the pot')
+    came = sum(sign * one['value'] for sign, outputs in ((1, transaction['vout']), (-1, sources)) for one in outputs if one['scriptPubKey']['addresses'] == [pot])
+    should = 0 if shipment.unit != 'evr' else Decimal(shipment.sats) / SATS * (1 if shipment.kind == 'in' else -1)
+    check(came == should, f'{action} moved {came} EVR of the pot, not {should}')
 
 
 def run(world):
