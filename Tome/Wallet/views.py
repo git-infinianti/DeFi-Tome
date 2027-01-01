@@ -43,7 +43,9 @@ from .replacement import (
 )
 from .rpc import (
     BroadcastUncertain,
+    InsufficientSpendableBalance,
     RPC,
+    TransactionRejected,
     create_and_send_asset_transfer_transaction,
     create_and_send_evr_transaction,
     tolls_work,
@@ -69,7 +71,7 @@ from API.unified_workflow_policy import (
 from hdwallet.entropies import BIP39Entropy
 from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
-from Tome.rpc_client import get_current_network_mode
+from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode
 from Welcome.gifts import pay_soon
 from Welcome.recovery_words import are_locked, opened_words_required
 from User.password_check import password_required
@@ -2210,8 +2212,9 @@ def send_funds(request):
 
         try:
             sender_wif = _derive_user_wif_for_address(request.user, from_address)
-        except Exception as e:
-            messages.error(request, f'Unable to derive sender signing key: {str(e)}')
+        except Exception:
+            logger.exception('The signing key of user %s could not be made for sending.', request.user.pk)
+            messages.error(request, 'Your wallet could not sign this payment, so nothing was sent. Tell the site staff.')
             return redirect('send_funds')
 
         # Create and send transaction via createrawtransaction
@@ -2234,8 +2237,21 @@ def send_funds(request):
 
             txid = tx_result['txid']
             messages.success(request, f'Successfully sent {amount_decimal} to {recipient_address}. Transaction ID: {txid}')
-        except Exception as e:
-            messages.error(request, f'Error sending funds: {str(e)}')
+        except (InsufficientSpendableBalance, BroadcastBlockedError, ValueError) as exc:
+            # Written for people: not enough coins, sending paused, or a wrong amount or address.
+            messages.error(request, str(exc))
+        except BroadcastUncertain as exc:
+            logger.warning('The outcome of a payment of user %s is unknown.', request.user.pk, exc_info=True)
+            messages.warning(request, (
+                f'The network did not answer after the payment {exc.txid} was sent, so it may have gone through. '
+                'Check your history before you send again.'
+            ))
+        except TransactionRejected:
+            logger.warning('The network refused a payment of user %s.', request.user.pk, exc_info=True)
+            messages.error(request, 'The network refused this payment, so nothing was sent. Try again in a few minutes.')
+        except Exception:
+            logger.exception('Sending for user %s failed.', request.user.pk)
+            messages.error(request, 'The payment could not be made. Check your history before you try again, and tell the site staff if it keeps happening.')
         
         return redirect('send_funds')
     

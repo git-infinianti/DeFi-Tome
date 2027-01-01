@@ -57,7 +57,7 @@ compromised staff account, dishonest operator.
 | 11 | A node returns false balances or confirmations | Only the operator's own nodes are used | Nothing compares them with a second node, so evidence checks trust the same node that settles | Low |
 | 12 | Unauthenticated API reads flood the node | Each address may make 60 requests a minute to the open API views and 300 to the keyed one (settings `API_PUBLIC_REQUESTS_PER_MINUTE`, `API_KEYED_REQUESTS_PER_MINUTE`); pages hold at most 100 results and names 100 characters | Counted per server process, and lost on restart | Low |
 | 13 | Hostile metadata or uploads | Templates escape output, schema checks, 2 MB preview cap. The upload page says that files are public | Uploads stay on IPFS for good once others have copied them | Low |
-| 14 | Internal details in error messages shown to users | The API, order, upload, file deletion and balance sync pages log what went wrong and show a plain message. Other pages show the text of errors the code raises on purpose for people | Two messages on the send page still show the raw error (`Wallet/views.py`, signing key and sending) | Low |
+| 14 | Internal details in error messages shown to users | The API, send, order, upload, file deletion and balance sync pages log what went wrong and show a plain message. Other pages show the text of errors the code raises on purpose for people | Pages not yet checked one by one may still show an unexpected error's text | Low |
 | 15 | Taken-over Google or Discord account opens a DeFi Tome account | Spending and the recovery phrase still need the DeFi Tome password. Connecting or removing a provider needs it too, and a matching email never joins accounts. Two-step sign-in, when on, asks for its code here too | Without two-step sign-in, the thief can see balances and history. Staff always need their two-step code as well | Medium |
 | 16 | The site holds bitcoin from sales until sellers move it | Each balance is worked out from finished sales minus payouts. A payout goes only to the seller's own wallet address, is signed and saved before it is sent, and only that transaction is ever repeated, so it cannot be paid twice | Whoever controls the server can use the payout key to empty the node's coins outside channels. Sellers rely on the operator to keep enough there | High, because it is real bitcoin on Mainnet |
 | 17 | Pools, loans, savings and games hold people's coins at addresses whose keys the site has | The keys are encrypted, each part has its own address, and what is there is always read from the network | The site alone enforces loan limits and dates, so a taken-over server could empty them all. See [PRACTICE_AREA.md](PRACTICE_AREA.md) | Critical |
@@ -65,7 +65,7 @@ compromised staff account, dishonest operator.
 
 ## Review of the open items, 2027-01-01
 
-Done by Claude against the code on `main` after pull requests 122 to 127, as part of milestone 4. It checks each
+Done by Claude against the code on `main` after pull requests 122 to 134, as part of milestone 4. It checks each
 remaining gap above; it is not the independent audit that milestone 4 also asks for.
 
 | # | Status | What was checked, and what is left |
@@ -73,7 +73,7 @@ remaining gap above; it is not the independent audit that milestone 4 also asks 
 | 1, 17 | Open, needs a decision | Keys are decrypted in the app and passed to the node for signing, and also imported into the node's wallet. The write-up "Moving DeFi Tome's wallet keys off the web server" recommends a separate signing service. Nothing changes until the owner chooses |
 | 2 | Open, owner's task | Old wallets can only be fixed by their owners; the notice and runbook steps are in place |
 | 3 | Accepted | The operator can read seeds of open hands. Inherent while the server deals |
-| 4 | Reduced | Two-step codes for sending coins and API keys are being added in a separate change. No spending limit yet |
+| 4 | Reduced | Accounts with two-step sign-in now enter a code for sending coins, API keys and linking Discord (pull request 131). No spending limit yet |
 | 5, 18 | Reduced once pull request 129 lands | It adds a minimum number of price sources, a wait before a loan can be paid off, and an alert when loans lose their price |
 | 6 | Open, needs a drill | The recovery commands exist and the regtest scenarios pass. A failure drill on the live testnet is the owner's to run, because it sends transactions |
 | 7, 9 | Reduced | Per-address sign-in limit and required staff two-step are on `main` (pull request 127) |
@@ -82,7 +82,7 @@ remaining gap above; it is not the independent audit that milestone 4 also asks 
 | 11 | Open | One node per network. A second node to compare with is a setup choice for the owner |
 | 12 | Done | Rate limits and caps on the API (pull request 122) |
 | 13 | Done | People are told that uploads are public |
-| 14 | Mostly done | Raw errors replaced on the order, upload, file and balance pages. Two on the send page are left to the change that is adding two-step codes there |
+| 14 | Mostly done | Raw errors replaced on the send, order, upload, file and balance pages. The send page keeps the plain reasons people need: not enough coins, sending paused, a payment whose outcome is unknown |
 | 15 | Accepted | Spending still needs the DeFi Tome password |
 | 16 | Accepted | Inherent while the site's Lightning node receives the bitcoin |
 
