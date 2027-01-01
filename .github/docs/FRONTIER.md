@@ -47,7 +47,7 @@ quib that is rented to somebody else then, because its time would never be up. T
 
 ## What is on the network and what is not
 
-- **On the network:** the coin, the goods, the quibs, and every shipment between a wallet and the town.
+- **On the network:** the coin, the goods, the EVR for artisans, the quibs, and every shipment between a wallet and the town.
 - **Counted by the site:** everything inside the town. That makes it quick and free, and it means that players trust the site while
   something is in town. The page "How this town works" (`/arcade/frontier/<town>/how/`) says so.
 
@@ -211,9 +211,32 @@ See `guilds.py`.
 - **Fixed savings** (`certificates.py`): 30, 90, 180 or 365 days at a fixed interest that is chosen when the town opens. The chest
   puts all the interest beside the coins on the first day, and never promises more than a chosen part of itself. The certificate can
   be given away and sold, and whoever has it at the end is paid. Before the end only the coins come back.
-- **The notice board** (`board.py`, in the market): players give each other coins, goods, savings, stall shares and certificates, or
-  sell them for coins at their own price. They know each other by their number in the town. What is offered stays with its owner. An
+- **The notice board** (`board.py`, in the market): players give each other coins, goods, savings, stall shares, certificates and runes,
+  or sell them for coins at their own price. They know each other by their number in the town. What is offered stays with its owner. An
   offer that the owner can't keep any more is not shown. What a seller gets pays their loans first.
+
+## Artisans and runes
+
+A player funds one of their own quibs with EVR, like an angel investor (`runes.py`). The artisan offers that EVR to everybody who brings
+the berries, timber and crystal it needs. Once it has all of them it works for 2, 4 or 8 hours, and its owner gets a rune that makes a
+quib better at one job. The town and the site keep nothing of the EVR.
+
+- **Six kinds:** Harvest, Haste, Shelter, Guard, Voyage and Craft. Five rarity levels give 6, 10, 15, 22 or 30%. The rarest do two things.
+- **The chances** go by the size and the skill of the artisan, never by the EVR, and are shown before anybody pays. The level, the kind and
+  the result of a repair come from the hash of a block that nobody has mined when the work starts. Players can check each of them.
+- **Runes wear out** while the quib does that job, after 240 to 720 hours. A quib has one to three places for them, by its rarity.
+- **Repairs** take goods. The artisan that made the rune always does it well, and by accident it can come out better. Any other artisan can
+  fail, more often with a rare rune and less skill. Those of other players work at a price that their owner sets. A repaired rune holds
+  a little less each time, so none lasts forever.
+- **Two free runes of one level** can be joined into one of the next.
+- **Selling:** on the notice board for coins or EVR. Whoever has a loan sells for coins only, because those pay it back first.
+- **On the market of the site:** a rune that was never used can go to a wallet at the wharf (`rune_wharf.py`). It becomes an asset of its
+  own, for the 5 EVR that Evrmore takes and the network fee. Whoever brings it into the town gives up that asset and gets the rune.
+
+EVR lies at the address of the town like its goods, and is counted in the same way. The sites that guard a town check that a payment of EVR
+takes nothing else from it, and that a rune that comes back was really given up on the network.
+
+Runes have no effect in games with bets.
 
 ## The public record
 
