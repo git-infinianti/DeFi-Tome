@@ -489,11 +489,13 @@ def growth_theft():
 
 def _theft(a_day):
     with World(6) as w:
-        w.people(40, 'h', 0, [D(2500)] * 40)
+        holders = w.people(40, 'h', 0, [D(2500)] * 40)
         honest = w.people(2, 'honest', 500, [D(500)] * 2)
-        a, b, c = cheats = w.people(3, 'cheat', 20, [D(5)] * 3)
+        a, b, c = cheats = w.people(3, 'cheat', 300, [D(5)] * 3)
         company = w.start()
-        companies.vote(a, company, '100', None)
+        # The honest holders want the company to buy its coin back.
+        for one in holders:
+            companies.vote(one, company, '100', None)
 
         def daily(day):
             # Honest people trade at 1 EVR, twice a day, 40 EVR in all, and leave no orders behind.
@@ -504,11 +506,14 @@ def _theft(a_day):
         before = sum(w.held(one.username, EVR) for one in cheats)
 
         def before_end(_term):
-            honest_trades = OrderExecution.objects.count()
-            for number in range(honest_trades + 1):
+            # Trades under 1 EVR say nothing about the price (PR 120), so the ring trades whole coins at 100, three times what everybody else traded and more.
+            honest = sum(D(one.price) * D(one.quantity) for one in OrderExecution.objects.all())
+            number = 0
+            while number * 100 < 3 * honest + 100:
                 seller, buyer = ((a, b), (b, c), (c, a))[number % 3]
-                w.swap(seller, buyer, D(100), D('0.0001'))
-            world['usual'], world['trades'] = earnings.usual_price(company), honest_trades + 1
+                w.swap(seller, buyer, D(100), D(1))
+                number += 1
+            world['usual'], world['trades'] = earnings.usual_price(company), number
             world['cost'] = before - sum(w.held(one.username, EVR) for one in cheats)
             w.offer(b, 'sell', D('104.99'), D('1'))
         world = {}
@@ -520,11 +525,11 @@ def _theft(a_day):
             w.moment += 5 * MINUTE
         bought = Purchase.objects.first()
         coins = w.held(company.vault.address, APPLES)
-        print(f'  Real price 1 EVR. {world["trades"]} trades of 0.01 EVR among the three cost {f(world["cost"], 3)} EVR and move the usual price to {f(world["usual"])}.')
+        print(f'  Real price 1 EVR. {world["trades"]} trades of 100 EVR among the three cost {f(world["cost"], 3)} EVR and move the usual price to {f(world["usual"] or 0)}.')
         print(f'  {a_day} EVR/day of trades for a week: the vault paid {f(to_amount(bought.evr_sats) if bought else 0)} EVR for {f(coins, 4)} coins worth {f(coins)} EVR. '
               f'The cheat made {f(sum(w.held(one.username, EVR) for one in cheats) - before)} EVR in one week.')
-        most = 251 * to_amount(w.fee_of(TRADE_SIZE))
-        print(f'  However busy the market: usual_price reads the 500 newest trades, so 251 tiny ones decide it. That costs {f(most)} EVR.')
+        theirs = sum(int(company.company_terms.exclude(ended_at=None).first().held.get(one.username, 0)) for one in cheats)
+        print(f'  They had {theirs * 100 / max(1, sum(int(x) for x in company.company_terms.exclude(ended_at=None).first().held.values())):.3f}% of the coins, so that is all of the growth money they may sell for (earnings.fair_shares).')
 
 
 def seasons():

@@ -43,6 +43,7 @@ from Wallet.rpc import tolls_work
 
 from . import earnings, rules
 from .models import Company
+from .notices import tell
 
 KIND = 'exchange_found'
 AGREEMENT = 'company coin'
@@ -135,11 +136,28 @@ def _company(user, coin, units, title, about, trade, terms):
     if Company.objects.here().filter(coin=coin).exclude(status=Company.CLOSED).exists():
         raise ChainError(f'{coin} has a company already.')
     company = Company(coin=coin, units=units, title=title, about=about, trade=trade, founder=user, manager=user, vault=new_vault())
+    _take_over_control(company)
     terms = {key: terms.get(key, '') for key in (one.key for one in rules.TERMS)}
     if not str(terms['lunch']).strip():
         terms['lunch'] = rules.suggested_lunch(earnings.last_price(company), units)
     company.terms = rules.read_terms(terms, units)
     return company, earnings.new_term(company, timezone.now(), 1)
+
+
+def _take_over_control(company):
+    """Who runs a company from its first day: whoever has more than half of the coins already, as on any earnings day.
+
+    So a founder who closed a company that was taken over, or any creator whose coin is mostly in somebody else's hands, does not
+    get it back by starting again. Nothing for a new coin, which is all the founder's.
+    """
+    if not call('getassetdata', company.coin):
+        return
+    held, everything = earnings._holders(company)
+    top = earnings.largest(earnings.people(held), everything)
+    company.largest = top
+    boss = top.get('user') if top.get('has_most') else None
+    if boss and boss != company.founder_id:
+        company.manager_id = boss
 
 
 def _payer(user):
@@ -159,6 +177,19 @@ def company_details(company):
         'vault': company.vault.address,
         'terms': company.terms,
         'shares': 'There is no share asset. Whoever holds this coin is a shareholder, and it trades in the market of the site.',
+        'control': (
+            'Whoever has more than half of the coins in people\'s hands, and at least 20% of all there are, runs the company. '
+            'The founder can close it only while nobody else does. Growth buys from each holder at most their part of the coins.'
+        ),
+        **({'town': town_details(company.town)} if company.town_id else {}),
+    }
+
+
+def town_details(land):
+    """The town whose coin it is, as its own coin's metadata names it: so anybody can check that the company and the town agree."""
+    return {
+        'name': land.title, 'pot': land.pot.address, 'rules_hash': land.rules_hash,
+        'why': 'The coin of this town of Quib Frontier. What lies in the town counts for no dividend and no vote: only coins in people\'s hands do.',
     }
 
 
@@ -190,10 +221,11 @@ def found_new(user, name, supply, units, title, about, trade, terms):
     return _send(user, company, first, build, f'Started {company.title} with the new coin {coin}', cid, '')
 
 
-def found_existing(user, coin, title, about, trade, terms, may_found):
+def found_existing(user, coin, title, about, trade, terms, may_found, town_of=lambda coin: None):
     """Start a company with a coin that exists, and write its details into the coin's metadata. Returns the Company.
 
-    may_found: whether user may start one for this coin (companies.may_found).
+    may_found: whether user may start one for this coin (companies.may_found). town_of: the open town whose coin it is, or None
+    (companies.town_of). The company of a town has the town in its metadata, with the hash of its rules.
     """
     coin = normalize_coin(coin)
     if coin == EVR:
@@ -204,6 +236,7 @@ def found_existing(user, coin, title, about, trade, terms, may_found):
         raise ChainError(why)
     data = coin_data(coin)
     company, first = _company(user, coin, int(data.get('units') or 0), title, about, trade, terms)
+    company.town = town_of(coin)
     payer = _payer(user)
     owner = _owner(payer, coin)
     before = data.get('ipfs_hash') or ''
@@ -274,6 +307,10 @@ def _send(user, company, first, build, summary, cid, before):
         first.company = company
         first.save()
         _open_market(user, company)
+        if company.manager_id != company.founder_id:
+            tell(company, [company.manager_id], 'control-1', (
+                f'You run {company.title} from its first day, because you have more than half of the coins of {company.coin}. You set its terms from the next earnings day on.'
+            ), urgent=True)
         Garden.objects.filter(network_mode=company.network_mode, coin=company.coin).exclude(metadata_cid='').update(metadata_cid=cid)
         action.details = {**action.details, 'company': company.pk}
         ChainAction.objects.filter(pk=action.pk).update(details=action.details)

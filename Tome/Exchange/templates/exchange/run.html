@@ -58,7 +58,8 @@
 
     {% if is_open %}<section class="exchange-card"><h2>Close the company</h2>
         <p>On the next earnings day everything is paid out and the company ends. The coin and its market stay.</p>
-        <form method="post" action="{% url 'exchange_decide' company.pk 'close' %}">{% csrf_token %}<div class="exchange-actions"><button type="submit" class="btn-danger">Close the company</button></div></form></section>{% endif %}
+        {% if why_not_close %}<p class="exchange-note">{{ why_not_close }}</p>
+        {% else %}<form method="post" action="{% url 'exchange_decide' company.pk 'close' %}">{% csrf_token %}<div class="exchange-actions"><button type="submit" class="btn-danger">Close the company</button></div></form>{% endif %}</section>{% endif %}
     {% endif %}
 </div>
 {% endblock %}

@@ -46,6 +46,14 @@ def is_of_this_site(coin):
     return WalletAddress.objects.filter(address__in=holders, wallet__user__username='system', network_mode=get_current_network_mode()).exists()
 
 
+def town_of(coin, network=None):
+    """The open town of Quib Frontier whose own coin this is, or None. A town's goods are not its coin."""
+    from Frontier.models import COIN, Land
+    return Land.objects.filter(
+        network_mode=network or get_current_network_mode(), status=Land.STATUS_OPEN, ware__unit=COIN, ware__asset=coin,
+    ).select_related('pot').first()
+
+
 def may_found(user, coin):
     return owns_coin(user, coin) or (_can_manage_dec_admin(user) and is_of_this_site(coin))
 
@@ -68,6 +76,14 @@ def coins_to_found_split(user):
     coins = coins_to_found(user)
     fixed = [coin for coin in coins if not founding.is_remintable(coin)]
     return [coin for coin in coins if coin not in fixed], fixed
+
+
+def towns_to_list(coins):
+    """coin -> title of its town, for those of coins that are the coin of an open town."""
+    from Frontier.models import COIN, Ware
+    return dict(Ware.objects.filter(
+        unit=COIN, asset__in=list(coins), land__network_mode=get_current_network_mode(), land__status='open',
+    ).values_list('asset', 'land__title'))
 
 
 def _game_coins():
@@ -98,8 +114,9 @@ def used_in(company):
 # ---------- Founding ----------
 
 def found(user, coin, title, about, trade, terms):
-    """Start a company around a coin that somebody made before, for the founding fee. Only its creator can. See founding.py."""
-    return founding.found_existing(user, coin, title, about, trade, terms, may_found)
+    """Start a company around a coin that somebody made before, for the founding fee. Only its creator can, or an admin for a coin of
+    the site's games. The coin of a town of Quib Frontier becomes the company of that town. See founding.py."""
+    return founding.found_existing(user, coin, title, about, trade, terms, may_found, town_of)
 
 
 def found_new(user, name, supply, units, title, about, trade, terms):
@@ -124,10 +141,30 @@ def change(user, company, about, terms):
     Company.objects.filter(pk=company.pk).update(about=about, next_terms=terms if terms != company.terms else {})
 
 
-def close_down(user, company):
-    """Only the founder. Everything earned until then is paid out on the next earnings day."""
+def why_not_close(user, company):
+    """Why somebody can't close a company, or ''.
+
+    Only the founder, and only while they run it themselves and nobody else has more than half of the coins. A company that was taken
+    over belongs to its shareholders: its founder can't close it to start again without them, as a company can't be wound up against
+    the will of whoever has most of it.
+    """
     if user.pk != company.founder_id:
-        raise ChainError('Only the founder can close the company.')
+        return 'Only the founder can close the company.'
+    if company.manager_id != company.founder_id:
+        return 'Somebody else runs this company now, because they have more than half of the coins. Only they could give it back.'
+    top = company.largest
+    if top.get('has_most') and top.get('user') != company.founder_id:
+        return (
+            'Somebody else has more than half of the coins in people\'s hands, so the company is not yours alone to close. '
+            'It can close once nobody else has more than half.'
+        )
+    return ''
+
+
+def close_down(user, company):
+    """Everything earned until then is paid out on the next earnings day. See why_not_close."""
+    if why := why_not_close(user, company):
+        raise ChainError(why)
     if not Company.objects.filter(pk=company.pk, status=Company.OPEN).update(status=Company.CLOSING):
         raise ChainError('This company is closing already.')
 
