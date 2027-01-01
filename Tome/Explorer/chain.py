@@ -227,6 +227,17 @@ def transaction(txid, fresh=False):
     return load() if fresh else cached(f'tx:{txid}', keep, load)
 
 
+def confirmations_of(raw):
+    """How many blocks hold a transaction and lie on top of it: 0 while it waits for a block."""
+    confirmations = int(raw.get('confirmations') or 0)
+    height = raw.get('height')
+    if confirmations and height is not None and height >= 0:
+        # A remembered answer keeps counting.
+        tip = quietly(status, default={}).get('height')
+        confirmations = max(confirmations, tip - height + 1) if tip else confirmations
+    return confirmations
+
+
 def waiting():
     """Transactions that no block holds yet, newest first: [(txid, details)]."""
     def load():
