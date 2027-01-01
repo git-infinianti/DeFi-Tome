@@ -190,6 +190,7 @@ func _draw_mine(guilds: Dictionary, mine: Dictionary) -> void:
 	if mine.is_leader:
 		column.add_child(UiTheme.wide_button("Open to all. Tap to let people in yourself" if mine.is_open else "People have to ask. Tap to open to all", "Quiet",
 			_do.bind("guild_open", {"open": not mine.is_open}, "People have to ask now." if mine.is_open else "Anybody can join now.")))
+	column.add_child(UiTheme.wide_button("Badge of the guild", "Quiet", func() -> void: Town.site.go("guild")))
 	_add(UiTheme.panel(column, GuildLook.colour(mine)))
 	if mine.requests.size():
 		_add(GuildLook.heading("They want to join"))
