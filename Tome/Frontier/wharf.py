@@ -24,9 +24,9 @@ from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, guards, play, rentals, residents
+from . import build as building, deeds, guards, play, rentals, residents, runes
 from .clock import DAY
-from .models import COIN, UNITS, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
+from .models import CARGO, COIN, EVR as EVR_UNIT, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
 from .open import require_open, require_ready
 from .turn import plain, take_turn
@@ -131,9 +131,9 @@ def _settler(land, user):
 
 
 def _ware(land, unit):
-    ware = land.wares.get(unit) if isinstance(unit, str) else None
+    ware = land.cargo.get(unit) if isinstance(unit, str) else None
     if ware is None:
-        raise PracticeError('Choose the coin or one of the goods of this town.')
+        raise PracticeError('Choose the coin, EVR or one of the goods of this town.')
     return ware
 
 
@@ -180,6 +180,8 @@ def settle(land=None, user=None):
         _settle(shipment)
     for passage in passages:
         _settle_passage(passage)
+    from . import rune_wharf
+    rune_wharf.settle(land, user)
 
 
 def _settle(shipment):
@@ -194,6 +196,8 @@ def _settle(shipment):
 def _come_in(turn, data):
     """A payment to the pot is in a block. Without a settler it is a gift of the admins to the town."""
     unit = data['unit']
+    if unit == EVR_UNIT and not turn.settler:
+        raise PracticeError('Only players bring EVR.')
     turn.arrive(turn.me if turn.settler else 'chest' if unit == COIN else 'wild', unit, data['sats'])
     turn.note('shipment_in' if turn.settler else 'supplied', shipment=data['shipment'])
 
@@ -242,7 +246,8 @@ def _take(land, settler, user, ware, typed):
             'Try again later.'
         ) from exc
     build = AtomicTransaction(payer)
-    build.move(pot, to_address, ware.asset, to_amount(sats), message=cid)
+    # A transfer of EVR can't carry it. The statement of the next one that can names this one, so it is fixed then.
+    build.move(pot, to_address, ware.asset, to_amount(sats), message='' if ware.unit == EVR_UNIT else cid)
 
     def record(action, raw=''):
         same_pot(land)
@@ -328,7 +333,7 @@ def _balances(turn):
 
 def _who(owner, unit):
     """The other side of a line. No statement says which other player that was."""
-    return 'a player' if owner.startswith('settler:') else owner or ('the network' if unit in UNITS else 'the share book')
+    return 'a player' if owner.startswith('settler:') else owner or ('the network' if unit in CARGO else 'the share book')
 
 
 def _statement(turn, ware, sats, to_address):
@@ -347,7 +352,7 @@ def _statement(turn, ware, sats, to_address):
     previous = settler.shipments.filter(kind=Shipment.OUT).exclude(action__status=ChainAction.STATUS_FAILED).first()
     return {
         'town_statement': VERSION, 'town': land.title, 'network': land.network_mode, 'rules_hash': land.rules_hash,
-        'coins': {unit: one.asset for unit, one in land.wares.items()},
+        'coins': {unit: one.asset for unit, one in land.cargo.items()},
         # The statement whose end this one starts from.
         'previous': previous.statement_cid if previous else '',
         'start': {unit: plain(held) for unit, held in settler.carried.items() if held},
@@ -400,7 +405,7 @@ def _findings(document):
     yield 'Sent', f'{plain(amount)} left, out of {plain(max(held.get(sent, 0), 0))}.', is_covered
     held[sent] = held.get(sent, 0) - amount
     end = {unit: _exact(value) for unit, value in document['end'].items()}
-    for unit in sorted({*held, *end}, key=lambda one: (UNITS.index(one) if one in UNITS else len(UNITS), one)):
+    for unit in sorted({*held, *end}, key=lambda one: (CARGO.index(one) if one in CARGO else len(CARGO), one)):
         first = _exact(document['start'].get(unit, 0))
         yield unit, (
             f'{plain(first)} at first, {plain(came.get(unit, 0))} came, {plain(went.get(unit, 0))} went'
@@ -508,8 +513,11 @@ def _quib_moves(turn, data):
         problem = 'That quib is not yours.' if turn.settler is None or resident.settler_id != turn.settler.pk else why_not_out(resident)
         if problem:
             raise PracticeError(problem)
-    if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']) and note:
-        turn.note(note, resident=data['resident'])
+    if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']):
+        if data['is'] == Resident.LEAVING:
+            runes.take_all_off(turn, data['resident'])
+        if note:
+            turn.note(note, resident=data['resident'])
         if data['is'] == Resident.GONE:
             rentals.withdraw(data['resident'])
 
@@ -536,8 +544,11 @@ def quibs_of(settler):
     """[(Resident, why it can't leave now or '')]: all that live with a player, and those that work for somebody else."""
     here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).select_related('quib')
     lent = settler.lent.filter(status=Lease.RUNNING).select_related('resident__quib').order_by('ends', 'id')
-    return [(one, why_not_out(one)) for one in here] + [
-        (one.resident, 'You rented this quib out. It comes back to you when its time is up, and can leave after that.') for one in lent]
+    why = '' if settler.land.status == Land.STATUS_PAUSED else LENT
+    return [(one, why_not_out(one)) for one in here] + [(one.resident, why) for one in lent]
+
+
+LENT = 'You rented this quib out. It comes back to you when its time is up, and can leave after that.'
 
 
 def why_not_out(resident):
@@ -565,10 +576,16 @@ def leave_town(land, user, resident):
     """
     require_ready(land)
     settler = _settler(land, user)
-    number = int(resident) if isinstance(resident, int) or str(resident).isdecimal() and len(str(resident)) < 18 else 0
+    number = int(resident) if str(resident).isdecimal() and len(str(resident)) < 18 else 0
+    if land.status == Land.STATUS_PAUSED and (lease := settler.lent.filter(resident=number, status=Lease.RUNNING).first()):
+        # Time stands still, so it would never come back by itself.
+        _payer(user)
+        data = {'lease': lease.pk}
+        with take_turn(land, settler, deed=('rent_release', data)) as turn:
+            rentals.release(turn, data)
     found = settler.residents.filter(pk=number).select_related('quib__vault').first()
     if found is None or found.status == Resident.GONE:
-        raise PracticeError('That quib is not in your town.')
+        raise PracticeError(LENT if settler.lent.filter(resident=number, status=Lease.RUNNING).exists() else 'That quib is not in your town.')
     problem = why_not_out(found)
     if problem:
         raise PracticeError(problem)
@@ -629,7 +646,7 @@ def fees(land, user):
     bring_quib = about(3, 260)
     return {
         'bring': about(3, 260), 'take': about(3, 300), 'settle': bring_quib, 'reserve': QUIB_RESERVE, 'settle_total': bring_quib + QUIB_RESERVE,
-        'leave': about(2, 175), 'wallet_evr': balance(addresses, EVR), 'wallet': {unit: balance(addresses, ware.asset) for unit, ware in land.wares.items()},
+        'leave': about(2, 175), 'wallet_evr': balance(addresses, EVR), 'wallet': {unit: balance(addresses, ware.asset) for unit, ware in land.cargo.items()},
     }
 
 

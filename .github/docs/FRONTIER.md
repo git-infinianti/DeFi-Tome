@@ -42,7 +42,8 @@ The town opens once all four are in a block. While a payment has no answer from 
 
 ### Pausing
 
-In a paused town time stands still. Nobody can do anything there, and everybody can still move everything to a wallet.
+In a paused town time stands still. Nobody can do anything there, and everybody can still move everything to a wallet. An owner can take out a
+quib that is rented to somebody else then, because its time would never be up. The renter gets no coins back for the days that are left.
 
 ## What is on the network and what is not
 
@@ -82,7 +83,7 @@ Quibloom, with 0.04 EVR for its way back. When it leaves, that EVR pays the fee,
 it can have been sold at the lodge. If fees rose above that, the wallet pays instead.
 
 - A player needs a free place in their cabin.
-- A quib can't leave while it works, or while it is security for a loan.
+- A quib can't leave while it works, while it is security for a loan, or while it is rented to somebody.
 - While it lives in a town it can't play in Quibloom, be burned or be exchanged. Its stats stay as they are, and go with it to the wallet.
 
 ## Work and weather
@@ -101,6 +102,31 @@ All numbers are defaults. An admin can change them when opening a town, and they
   level costs 200 timber, 50 crystals and 20 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
 
 See `work.py` and `build.py`.
+
+## Food and wear
+
+Goods are used up all the time, so gatherers always have buyers (`upkeep.py`). **Only towns opened since this came have it.** Older towns keep their rules.
+
+- **Food.** A quib eats berries: 12% of what an average quib finds in a day. Players feed all of their quibs or some of them for 1, 3 or 7 days ahead.
+  A hungry quib still works, at 50% of its strength, and is never hurt or lost. It can't keep watch or go to sea. On guard, at sea and while scouting it is fed there, and its
+  own food waits. The first day in town is free, once for each quib. The helper eats nothing.
+- **Tools** are a building like the cart. Each level brings 6% more timber and crystals.
+- **Wear.** The cart, the tools and the cabin lose their effect bit by bit over 1000 hours of trips, and the shutters with storms. A worn cabin still holds
+  all of its quibs, but they eat up to half more. A repair makes a building as new and costs timber and crystals: up to 25% of what the building brought.
+
+What is used up goes back to the wild, where it can be found again. So nothing disappears, and the supply stays what it was.
+
+## Renting quibs
+
+A player can offer a grown quib for up to 14 days, for coins a day, for a share of up to 90% of what it brings home, or for both (`rentals.py`). All towns have it.
+
+- The renter pays for all days at once. 5% goes to the chest. The renter needs a free place in their cabin and feeds the quib.
+- A rented quib only gathers and salvages. The renter can't sell, pledge, lend or take it out, and no loan of theirs can reach it. The place of the owner in their cabin stays free for it.
+- Runes that it has stay on it, and wear out with the work. Nobody can change them, or use it as an artisan, until it is back.
+- It goes back by itself when the time is up. A trip has to end before that.
+- The renter can give it back earlier, without getting coins back. An owner who asked only for a share can call it back when it did nothing for 2 days.
+
+Players who trust each other can avoid the fee by paying with a gift. That is known, and left as it is.
 
 ## Market
 
@@ -223,10 +249,24 @@ What people still trust the site of the town with, also then:
 - what a quib is and how strong it is, and the quibs themselves, which lie at addresses of that site alone,
 - to choose guards that belong to different people. More than half of them together could take everything.
 
-All sites need the same version of DeFi-Tome, because a guard does everything again and has to come out the same. A guard that stopped
+**Update the guards before the site of the town.** All sites need the same version of DeFi-Tome, because a guard does everything again and has to come out the same. A guard that stopped
 because of an older version goes on after an update with **Check again** on its page **Arcade admin → Towns**.
 
 What is missing: a guard can't be exchanged, and if half of the sites or more are gone for good, nothing leaves the town any more.
+
+## Guild badges
+
+A guild can have a badge on Evrmore (`badges.py`, `/arcade/frontier/<town>/guild/`). It is optional, and nothing in the town depends on it.
+The badge shows on the network itself who belongs to the guild, other sites and wallets can check it, and a
+[members-only coin](CLUBS_AND_BADGES.md) can ask for it.
+
+- The leader makes one for 1000 EVR, which Evrmore destroys, or uses one that they have. Guilds in several towns can share one.
+- Members get it themselves for 0.1 EVR and the network fee. The leader is not asked each time, and pays nothing.
+- It goes to an address, so anybody can see which address belongs to the guild. That of a guest goes to their address at home.
+- Whoever leaves the guild keeps it until the leader takes it back. Nobody else pays for that, so the site can't do it by itself.
+- It belongs to whoever made it. If somebody else leads the guild later, they choose another one.
+
+Which badge a guild uses is not in the record of the town, because it changes nothing there.
 
 ## Other copies of DeFi Tome
 

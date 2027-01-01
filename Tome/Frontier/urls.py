@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, caravans, guarding, manage, views
+from . import api, badges, caravans, guarding, manage, views
 
 urlpatterns = [
     path('manage/', manage.manage, name='frontier_manage'),
@@ -17,12 +17,15 @@ urlpatterns = [
     path('<int:land_id>/record/', guarding.record, name='frontier_record'),
     path('<int:land_id>/record/file/', guarding.record_file, name='frontier_record_file'),
     path('<int:land_id>/game/', views.frame, name='frontier_frame'),
+    path('<int:land_id>/guild/', badges.page, name='frontier_guild'),
     path('<int:land_id>/how/', views.how, name='frontier_how'),
     path('<int:land_id>/wharf/', views.wharf_page, name='frontier_wharf'),
     path('<int:land_id>/wharf/bring/', views.bring, name='frontier_bring'),
     path('<int:land_id>/wharf/take/', views.take, name='frontier_take'),
     path('<int:land_id>/wharf/quib-in/', views.settle, name='frontier_settle'),
     path('<int:land_id>/wharf/quib-out/', views.leave, name='frontier_leave'),
+    path('<int:land_id>/wharf/rune-out/', views.rune_out, name='frontier_rune_out'),
+    path('<int:land_id>/wharf/rune-in/', views.rune_in, name='frontier_rune_in'),
     path('<int:land_id>/caravan/', caravans.page, name='frontier_caravan'),
     path('<int:land_id>/caravan/load/', caravans.load, name='frontier_caravan_load'),
     path('<int:land_id>/caravan/offer/', caravans.offer, name='frontier_caravan_offer'),

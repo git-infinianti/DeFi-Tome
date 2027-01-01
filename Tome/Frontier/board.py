@@ -1,13 +1,13 @@
-"""The notice board: players hand things to each other, or sell them for coins at a price of their own.
+"""The notice board: players hand things to each other, or sell them for coins at a price of their own. Runes also for EVR.
 
-What can change hands: coins, goods, savings in the Granary, a share of a stall, and certificates. Players know each other by
+What can change hands: coins, goods, savings in the Granary, a share of a stall, certificates and runes. Players know each other by
 their number in the town. What is offered stays with its owner, and an offer that they can't keep any more is not shown.
 """
-from . import certificates, granary, market
-from .models import COIN, GOODS, UNITS, BoardOffer, Certificate, GuildMember, Settler
+from . import certificates, granary, market, runes
+from .models import COIN, EVR, GOODS, UNITS, BoardOffer, Certificate, GuildMember, Loan, Rune, Settler
 from .turn import TownError, plain, read_number, read_sats
 
-SAVINGS, CERTIFICATE = 'savings', 'certificate'
+SAVINGS, CERTIFICATE, RUNE = 'savings', 'certificate', 'rune'
 MOST_OFFERS, SHOWN = 10, 60
 OPTIONS = ()
 
@@ -23,10 +23,13 @@ def _player(turn, data):
 
 
 def _wanted(turn, data):
-    """(unit, sats, certificate) of what somebody hands on, checked."""
+    """(unit, sats, Certificate or Rune) of what somebody hands on, checked."""
     what = data.get('what')
     if what == CERTIFICATE:
         return '', 0, certificates.mine(turn, data.get('certificate'))
+    if what == RUNE:
+        rune = runes.free_rune(turn, data)
+        return '', rune.left, rune
     if what in UNITS:
         unit, sats = what, read_sats(data.get('amount'))
     elif what == SAVINGS:
@@ -49,8 +52,11 @@ def _wanted(turn, data):
     return unit, sats, None
 
 
-def _hand(turn, source, target, unit, sats, certificate):
-    if certificate:
+def _hand(turn, source, target, unit, sats, thing):
+    if isinstance(thing, Rune):
+        runes.hand_on(turn, thing, target)
+    elif thing:
+        certificate = thing
         if certificate.holder_id != source.pk:
             raise TownError('They don\'t have that any more.')
         if target.certificates.filter(status=Certificate.OPEN).count() >= certificates.MOST_CERTIFICATES:
@@ -76,20 +82,27 @@ def look_up_player(turn, data):
 
 
 def give(turn, data):
-    other, (unit, sats, certificate) = _player(turn, data), _wanted(turn, data)
-    _hand(turn, turn.settler, other, unit, sats, certificate)
-    turn.note('give', player=other.pk, certificate=certificate.pk if certificate else None)
+    other, (unit, sats, thing) = _player(turn, data), _wanted(turn, data)
+    _hand(turn, turn.settler, other, unit, sats, thing)
+    is_rune = isinstance(thing, Rune)
+    turn.note('give', player=other.pk, certificate=thing.pk if thing and not is_rune else None, **({'rune': thing.pk} if is_rune else {}))
     return {'player': other.pk}
 
 
 def offer(turn, data):
-    unit, sats, certificate = _wanted(turn, data)
+    unit, sats, thing = _wanted(turn, data)
+    rune, certificate = (thing, None) if isinstance(thing, Rune) else (None, thing)
+    money = data.get('money', COIN)
+    if money not in ((COIN, EVR) if rune else (COIN,)):
+        raise TownError('Only runes can be sold for EVR here. Everything else is sold for coins.')
+    if money == EVR and _owes(turn.settler):
+        raise TownError('You have a loan, so what you sell here has to pay it back first. Sell it for coins.')
     if unit == COIN:
         raise TownError('Coins can\'t be sold for coins.')
     price = read_sats(data.get('price'), 'The price')
     open_now = BoardOffer.objects.filter(land=turn.land, settler=turn.settler, status=BoardOffer.OPEN)
     # Those that can't be kept any more make room.
-    for one in open_now.select_related('certificate', 'settler'):
+    for one in open_now.select_related('certificate', 'rune', 'settler'):
         if not _holds(turn, one):
             one.status = BoardOffer.ENDED
             one.save(update_fields=['status'])
@@ -97,15 +110,17 @@ def offer(turn, data):
         raise TownError(f'You have {MOST_OFFERS} offers on the board already. Take one down first.')
     if certificate and open_now.filter(certificate=certificate).exists():
         raise TownError('This certificate is on the board already.')
+    if rune and open_now.filter(rune=rune).exists():
+        raise TownError('This rune is on the board already.')
     made = BoardOffer.objects.create(
-        land=turn.land, settler=turn.settler, unit=unit, sats=sats, certificate=certificate, price=price, began=turn.now)
+        land=turn.land, settler=turn.settler, unit=unit, sats=sats, certificate=certificate, rune=rune, price=price, money=money, began=turn.now)
     turn.note('board_offer', offer=made.pk)
     return {'offer': made.pk}
 
 
 def _open_offer(turn, data):
     number = read_number(data.get('offer'), 'Choose an offer.')
-    found = BoardOffer.objects.select_related('certificate', 'settler__user').filter(land=turn.land, pk=number, status=BoardOffer.OPEN).first()
+    found = BoardOffer.objects.select_related('certificate', 'rune', 'settler__user').filter(land=turn.land, pk=number, status=BoardOffer.OPEN).first()
     if found is None:
         raise TownError('Somebody was faster, or it was taken down.')
     return found
@@ -126,20 +141,31 @@ def buy(turn, data):
         raise TownError('That is your own offer.')
     if not _holds(turn, one):
         raise TownError('The seller doesn\'t have that any more.')
-    turn.move(turn.me, one.settler.owner, COIN, one.price)
-    _hand(turn, one.settler, turn.settler, one.unit, one.sats, one.certificate)
-    # What somebody gets for something pays their debts first, as everywhere in town.
-    turn.earn(one.settler, one.price)
+    if one.money == EVR and _owes(one.settler):
+        raise TownError('The seller has a loan now, and can only sell for coins until it is paid.')
+    turn.move(turn.me, one.settler.owner, one.money, one.price)
+    _hand(turn, one.settler, turn.settler, one.unit, one.sats, one.certificate or one.rune)
+    if one.money == COIN:
+        # What somebody gets for something pays their debts first, as everywhere in town.
+        turn.earn(one.settler, one.price)
     one.status = BoardOffer.SOLD
     one.save(update_fields=['status'])
     turn.note('board_buy', offer=one.pk, player=one.settler_id)
-    return {'paid': plain(one.price)}
+    return {'paid': plain(one.price), 'money': one.money}
+
+
+def _owes(settler):
+    return Loan.objects.filter(settler=settler, status__in=Loan.RUNNING).exists()
 
 
 ACTIONS = {'look_up_player': look_up_player, 'give': give, 'board_offer': offer, 'board_end': take_down, 'board_buy': buy}
 
 
 def _holds(turn, one):
+    if one.rune:
+        # As it was offered: not on a quib, and not used or repaired since.
+        rune = one.rune
+        return rune.settler_id == one.settler_id and rune.status == Rune.HERE and rune.on_id is None and rune.left == one.sats
     if one.certificate:
         return one.certificate.status == Certificate.OPEN and one.certificate.holder_id == one.settler_id
     return turn.balance(one.settler.owner, one.unit) >= one.sats
@@ -149,18 +175,20 @@ def _show(turn, one, worth):
     unit, more = one.unit, {}
     if one.certificate:
         what, more = CERTIFICATE, {'certificate': certificates.show(turn, one.certificate)}
+    elif one.rune:
+        what, more = RUNE, {'rune': runes.show_rune(turn, one.rune)}
     elif unit == granary.SHARE:
         what, more = SAVINGS, {'worth': plain(worth[unit](one.sats)[COIN])}
     elif unit.startswith('~'):
         what, more = unit[1:], {'worth': {name: plain(sats) for name, sats in worth[unit](one.sats).items()}}
     else:
         what, more = unit, {'amount': plain(one.sats)}
-    return {'id': one.pk, 'player': one.settler_id, 'is_mine': bool(turn.settler) and one.settler_id == turn.settler.pk, 'what': what, 'price': plain(one.price), **more}
+    return {'id': one.pk, 'player': one.settler_id, 'is_mine': bool(turn.settler) and one.settler_id == turn.settler.pk, 'what': what, 'price': plain(one.price), 'money': one.money, **more}
 
 
 def state(turn):
     found = [
-        one for one in BoardOffer.objects.filter(land=turn.land, status=BoardOffer.OPEN).select_related('certificate', 'settler')[:SHOWN * 3]
+        one for one in BoardOffer.objects.filter(land=turn.land, status=BoardOffer.OPEN).select_related('certificate', 'rune', 'settler')[:SHOWN * 3]
         if _holds(turn, one)
     ][:SHOWN]
     worth = {}

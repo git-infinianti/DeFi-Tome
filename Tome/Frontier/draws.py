@@ -35,10 +35,11 @@ NONE = Draws()
 
 def waiting(land):
     """The heights that something in the town waits for."""
-    from .models import Voyage, Weather
+    from .models import Craft, Repair, Voyage, Weather
     ships = Voyage.objects.filter(land=land, status=Voyage.SAILING, secret='', draw_height__isnull=False)
     days = Weather.objects.filter(land=land, secret='', draw_height__isnull=False)
-    return sorted({*ships.values_list('draw_height', flat=True), *days.values_list('draw_height', flat=True)})
+    crafts = [model.objects.filter(land=land, status=model.WORKING, secret='', draw_height__isnull=False) for model in (Craft, Repair)]
+    return sorted({height for found in (ships, days, *crafts) for height in found.values_list('draw_height', flat=True)})
 
 
 @on_its_network

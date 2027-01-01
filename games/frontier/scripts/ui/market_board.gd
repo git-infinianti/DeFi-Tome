@@ -7,6 +7,13 @@ signal sheet_wanted(sheet: UiSheet)
 const SPRITES := {"savings": "granary", "certificate": "scroll"}
 
 
+var _runes := RuneSheet.new()
+
+
+func _init() -> void:
+	_runes.sheet_wanted.connect(func(sheet: UiSheet) -> void: sheet_wanted.emit(sheet))
+
+
 func draw(into: Control) -> void:
 	var board: Dictionary = Town.state.get("board", {})
 	var offers: Array = board.get("offers", [])
@@ -27,9 +34,9 @@ func draw(into: Control) -> void:
 func _draw_offer(into: Control, one: Dictionary) -> void:
 	var column := UiTheme.column(8)
 	var head := UiTheme.row(8)
-	head.add_child(UiTheme.sprite(_sprite(one.what), 34))
+	head.add_child(UiTheme.sprite(RuneWords.sprite(one.rune) if one.what == "rune" else _sprite(one.what), 34))
 	head.add_child(LodgeWords.two_lines(what_it_is(one), "Yours" if one.is_mine else "From player %d" % int(one.player)))
-	head.add_child(UiTheme.word(LodgeWords.coins(one.price), 17, UiTheme.GOLD, true))
+	head.add_child(UiTheme.word(_price(one), 17, UiTheme.GOLD, true))
 	column.add_child(head)
 	var note := _note(one)
 	if note != "":
@@ -38,7 +45,7 @@ func _draw_offer(into: Control, one: Dictionary) -> void:
 		column.add_child(UiTheme.wide_button("Take it down", "Quiet", take_down.bind(one)))
 	elif not Town.me().is_empty():
 		var buy_it := UiTheme.wide_button("Buy", "Primary", ask_buy.bind(one))
-		buy_it.disabled = Town.has("coin") < Money.to_sats(one.price)
+		buy_it.disabled = Town.has(one.get("money", "coin")) < Money.to_sats(one.price)
 		column.add_child(buy_it)
 	into.add_child(UiTheme.panel(column))
 
@@ -47,7 +54,13 @@ static func _sprite(what: String) -> String:
 	return "stall_" + what.trim_prefix("stall:") if what.begins_with("stall:") else SPRITES.get(what, what)
 
 
+static func _price(one: Dictionary) -> String:
+	return RuneWords.money(one.price, one.get("money", "coin"))
+
+
 static func what_it_is(one: Dictionary) -> String:
+	if one.what == "rune":
+		return one.rune.name
 	if one.what == "certificate":
 		return "Certificate for %s" % LodgeWords.coins(one.certificate.saved)
 	if one.what == "savings":
@@ -61,6 +74,8 @@ static func what_it_is(one: Dictionary) -> String:
 static func _note(one: Dictionary) -> String:
 	if one.what == "certificate":
 		return LodgeFixed.promise(one.certificate)
+	if one.what == "rune":
+		return "%s %s." % [" ".join(one.rune.does), RuneWords.hours(one.rune)]
 	if one.what.begins_with("stall:"):
 		var good: String = one.what.trim_prefix("stall:")
 		return "It holds %s and %s %s right now. That changes with the price." % [LodgeWords.about(one.worth.coin), Money.text(LodgeWords.whole(one.worth[good])), Town.name_of(good)]
@@ -72,12 +87,12 @@ static func _note(one: Dictionary) -> String:
 
 
 func ask_buy(one: Dictionary) -> void:
-	var sheet := UiSheet.new("Buy this?", "%s for %s. It is yours at once, and it can't be undone." % [what_it_is(one), LodgeWords.coins(one.price)])
-	sheet.add_button("Buy for %s" % LodgeWords.coins(one.price), "Primary", func() -> void:
+	var sheet := UiSheet.new("Buy this?", "%s for %s. It is yours at once, and it can't be undone." % [what_it_is(one), _price(one)])
+	sheet.add_button("Buy for %s" % _price(one), "Primary", func() -> void:
 		var got: Dictionary = await Town.do("board_buy", {"offer": int(one.id)})
 		if got.has("paid"):
 			Sfx.play("chip")
-			Town.told.emit("It is yours. You paid %s." % LodgeWords.coins(got.paid), true))
+			Town.told.emit("It is yours. You paid %s." % RuneWords.money(got.paid, got.get("money", "coin")), true))
 	sheet_wanted.emit(sheet)
 
 
@@ -111,6 +126,11 @@ func ask_what(is_gift: bool) -> void:
 		count += 1
 		sheet.add_button("Certificate for %s, %s" % [LodgeWords.coins(one.saved), LodgeFixed.when(one)], "Button",
 			_go_on.bind(is_gift, {"what": "certificate", "certificate": int(one.id)}, "the certificate for %s" % LodgeWords.coins(one.saved)))
+	for rune: Dictionary in RuneWords.all(true):
+		if rune.offer == null or is_gift:
+			count += 1
+			sheet.add_button("%s, %s" % [rune.name, RuneWords.hours(rune).to_lower()], "Button",
+				_go_on.bind(true, {"what": "rune", "rune": int(rune.id)}, "the %s" % rune.name) if is_gift else _runes.ask_sell.bind(rune))
 	if count == 0:
 		sheet.body.add_child(LodgeWords.small("You have nothing yet that you could hand on."))
 	sheet_wanted.emit(sheet)

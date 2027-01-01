@@ -20,6 +20,7 @@ Owners:
     guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
     dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour
     wrecks       what expeditions lost, from which later treasures come
+    craft:ID     the EVR and the goods for a Craft of an artisan
 
 Shares start with '~' and only exist here: '~stall:GOOD' and '~granary'. They can be made and unmade.
 """
@@ -31,7 +32,7 @@ from django.utils import timezone
 
 from . import clock, deeds
 from .draws import NONE
-from .models import COIN, UNITS, Account, Event, Land, Line, Settler
+from .models import CARGO, COIN, Account, Event, Land, Line, Settler
 
 SATS = 100_000_000
 MOST = 21_000_000_000 * SATS
@@ -167,14 +168,14 @@ class Turn:
     def _check(self, unit, sats):
         if type(sats) is not int or sats < 0:
             raise AssertionError(f'{sats!r} is not an amount in satoshis.')
-        if unit not in UNITS and not unit.startswith('~'):
+        if unit not in CARGO and not unit.startswith('~'):
             raise AssertionError(f'{unit!r} is not a unit.')
 
     def _add(self, owner, unit, sats):
         account, _is_new = Account.objects.get_or_create(land=self.land, owner=owner, unit=unit)
         if account.sats + sats < 0:
             whose = 'You have' if self.settler and owner == self.settler.owner else 'There is'
-            name = self.land.wares[unit].name if unit in self.land.wares else 'shares'
+            name = self.land.cargo[unit].name if unit in self.land.cargo else 'shares'
             raise TownError(f'{whose} only {plain(account.sats)} {name} here, and this takes {plain(-sats)}.')
         account.sats += sats
         account.save(update_fields=['sats'])
@@ -182,7 +183,7 @@ class Turn:
 
 def totals(land):
     """unit -> all that the owners in a town have together: what should lie in its pot."""
-    found = dict.fromkeys(UNITS, 0)
-    for unit, sats in Account.objects.filter(land=land, unit__in=UNITS).values_list('unit', 'sats'):
+    found = dict.fromkeys(CARGO, 0)
+    for unit, sats in Account.objects.filter(land=land, unit__in=CARGO).values_list('unit', 'sats'):
         found[unit] += sats
     return found

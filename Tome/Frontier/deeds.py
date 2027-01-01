@@ -26,7 +26,7 @@ from django.db import connection
 VERSION = 1
 START = 'start'
 # Of this site alone. They change nothing in the town, or are written while it is recorded.
-NOT_THE_TOWN = {'deed', 'guard', 'keeping', 'keptpayment', 'shipment', 'passage', 'event', 'line'}
+NOT_THE_TOWN = {'deed', 'guard', 'keeping', 'keptpayment', 'shipment', 'passage', 'runepassage', 'event', 'line', 'guildbadge'}
 NOT_RECORDED = {
     'created_at', 'updated_at', 'seen_at', 'last_key', 'last_result', 'carried', 'carried_line', 'user', 'created_by', 'pot', 'action',
     'paused_at', 'paused_seconds', 'pot_script',
@@ -248,7 +248,8 @@ class Replay:
 
     def __init__(self, first=None):
         """first: the body of the first deed, for an empty database."""
-        import_module('Frontier.wharf')  # it registers what comes and goes
+        import_module('Frontier.rune_wharf')  # with wharf.py, it registers what comes and goes
+        import_module('Frontier.rentals')
         from .models import Land
         if first is not None:
             self._load(first)

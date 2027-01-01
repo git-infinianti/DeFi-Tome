@@ -21,6 +21,8 @@ func _init(one: Dictionary) -> void:
 	facts.add_child(UiTheme.title("Free helper" if one.is_helper else str(one.rarity), UiTheme.SMALL, UiTheme.GOLD))
 	facts.add_child(UiTheme.label("%s: %s%% of an average quib" % [strength(float(one.power)), String.num(float(one.power), 0)], UiTheme.BODY))
 	facts.add_child(UiTheme.label("Best at finding %s." % FINDS.get(one.talent, one.talent), UiTheme.SMALL, UiTheme.MUTED))
+	for rune: Dictionary in RuneWords.worn_by(int(one.id)):
+		body.add_child(RuneWords.row(rune, "%s %s." % [" ".join(rune.does), RuneWords.hours(rune)], null, 34.0))
 	var is_away: bool = one.job in ["gather", "salvage"]
 	var is_back: bool = is_away and one.left != null and Town.left(one.left) <= 0.0
 	body.add_child(_doing(one, is_away, is_back))
@@ -42,11 +44,11 @@ func _init(one: Dictionary) -> void:
 	elif one.job == "":
 		_action("Send it to work", "Primary", "work", {"resident": int(one.id)})
 		if one.is_helper:
-			body.add_child(UiTheme.label("A helper only gathers. Guards, scouts and sailors are quibs of your own.", UiTheme.SMALL, UiTheme.MUTED))
+			body.add_child(UiTheme.label("A helper only gathers. Guards, scouts, sailors and artisans are quibs of your own.", UiTheme.SMALL, UiTheme.MUTED))
 		elif not is_rented(one):
 			var row := UiTheme.row(8)
 			body.add_child(row)
-			for where: Array in [["Guard or scout", "watch"], ["Set sail", "harbour"]]:
+			for where: Array in [["Guard or scout", "watch"], ["Set sail", "harbour"], ["Make a rune", "runes"]]:
 				row.add_child(UiTheme.wide_button(where[0], "Button", func() -> void:
 					close()
 					wanted.emit("place", {"place": where[1]})))
@@ -58,6 +60,8 @@ func _init(one: Dictionary) -> void:
 		_action("Go to the tower", "Button", "place", {"place": "watch"})
 	elif one.job == "voyage":
 		_action("Go to the harbour", "Button", "place", {"place": "harbour"})
+	elif one.job in ["craft", "repair"]:
+		_action("Go to the runes", "Button", "place", {"place": "runes"})
 
 
 static func is_rented(one: Dictionary) -> bool:
@@ -94,7 +98,7 @@ func _action(text: String, kind: String, what: String, data := {}) -> void:
 
 func _doing(one: Dictionary, is_away: bool, is_back: bool) -> Control:
 	var column := UiTheme.column(6)
-	var icon: String = {"": "lodge", "guard": "shield", "standing_down": "shield", "scout": "spyglass", "voyage": "ship"}.get(one.job, "map")
+	var icon: String = {"": "lodge", "guard": "shield", "standing_down": "shield", "scout": "spyglass", "voyage": "ship", "craft": "workshop", "repair": "hammer"}.get(one.job, "map")
 	if one.job == "":
 		icon = "sun"
 	var name_of_job := str(one.job_name)

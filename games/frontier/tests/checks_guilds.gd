@@ -144,3 +144,8 @@ func check_a_visitor_and_a_new_town() -> void:
 	site.state.guilds = {}
 	await Town.fetch()
 	need("no guilds in this town" in texts(), "a town without guilds")
+
+
+func check_the_badge() -> void:
+	await _open("guild")
+	need(await press("Badge of the guild") and site.went == ["guild"], "opens the page of the badge")

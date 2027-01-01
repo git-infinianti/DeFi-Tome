@@ -1,0 +1,45 @@
+{% extends "site/base.html" %}
+{% load static site_tags market_tags quibloom_tags %}
+{% block title %}Bet on a fall{% endblock %}
+{% block head %}{% include "exchange/_head.html" %}{% endblock %}
+{% block content %}
+<div class="container exchange is-narrow">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'exchange_company' company.pk %}">← {{ company.title }}</a>
+        <h1>Bet on a fall</h1>
+        <p class="lead">You borrow {{ company.coin|market_symbol }}, sell it at today's price, and buy it back later. What is left of the {% evr %} is yours.</p>
+    </div></div>
+    <p class="exchange-note is-warning"><strong>This is the riskiest thing here.</strong> If the price doubles, you lose more than you got. If the loan becomes unsafe, others may pay it off and take the {% evr %} you locked up.</p>
+    {% if node_problem %}<p class="exchange-note is-warning" role="alert">{{ node_problem }}</p>{% endif %}
+    {% if not market %}<p>Nobody lends {{ company.coin|market_symbol }} on this site yet.</p>
+    {% else %}
+    <section class="exchange-card">
+        <h2>1. What you want to borrow</h2>
+        <form method="get">
+            <label for="amount">{{ company.coin|market_symbol }} to borrow</label>
+            <input type="number" inputmode="decimal" id="amount" name="amount" step="any" min="0" value="{{ amount }}" required aria-describedby="left">
+            <small id="left">{{ left|default:0|amount }} can be borrowed now.</small>
+            <label for="locked">{% evr %} to lock up</label>
+            <input type="number" inputmode="decimal" id="locked" name="locked" step="any" min="0" value="{{ locked }}" required aria-describedby="have">
+            <small id="have">You have {{ evr_held|default:0|amount }}. You get it back when you return the coins.</small>
+            <div class="exchange-actions"><button type="submit" class="btn-secondary">See the terms</button></div>
+        </form>
+    </section>
+    {% if terms %}
+    <section class="exchange-card">
+        <h2>2. The terms</h2>
+        <dl class="quib-facts">
+            <div><dt>You borrow</dt><dd>{{ terms.amount|amount }} {{ company.coin|market_symbol }}</dd></div>
+            <div><dt>You lock up</dt><dd>{{ terms.collateral_amount|amount }} {% evr %}</dd></div>
+            <div><dt>Interest</dt><dd>{{ terms.rate }}% a year, in the coin</dd></div>
+            <div><dt>Price now</dt><dd>{% if price %}{{ price|amount }} {% evr %}{% else %}Not known{% endif %}</dd></div>
+        </dl>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="amount" value="{{ amount }}"><input type="hidden" name="locked" value="{{ locked }}"><input type="hidden" name="most_rate" value="{{ terms.rate }}">
+            <div class="exchange-actions"><button type="submit" class="btn-primary">Borrow the coins</button></div>
+        </form>
+        <p class="exchange-note">About a minute later you sell them on the page of the company. You choose when to buy back.</p>
+    </section>
+    {% endif %}{% endif %}
+</div>
+{% endblock %}

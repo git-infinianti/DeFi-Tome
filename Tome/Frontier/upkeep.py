@@ -5,17 +5,17 @@ same part of what people earn, however many play and however much is left.
 
 A quib of a player eats once a day. A day's meal is food_percent of the berries that it would gather in 24 hours. Players feed ahead for up to
 7 days. A hungry quib is never harmed: it brings less, and does not start to guard, scout or sail. The free helper never eats. On guard,
-at sea and while scouting it is fed there, so nothing happens to it if its time runs out meanwhile.
+at sea and while scouting it is fed there, and the food that it has lasts that much longer.
 
 The cart, the tools and the cabin wear with every second of a trip, and the shutters with every trip that a storm hits. The further the use
 gets to wear_hours, the less a building helps. A worn cabin makes quibs eat more, up to half. Nothing breaks: a repair makes it as new.
 """
 from fractions import Fraction
 
-from django.db.models import Q
+from django.db.models import F, Max, Q
 
 from .clock import DAY, HOUR
-from .models import BERRY, CRYSTAL, TIMBER, Pantry, Resident, Wear
+from .models import BERRY, CRYSTAL, TIMBER, Lease, Pantry, Resident, Wear
 from .options import PERCENT, WHOLE, Option
 from .turn import TownError, plain, read_number
 
@@ -38,7 +38,7 @@ FEED_DAYS, FEED_AHEAD = (1, 3, 7), 7
 WORN_CABIN_EATS = 50
 MOST_FED = 200
 NEEDS_FOOD = (Resident.GUARD, Resident.SCOUT, Resident.VOYAGE)
-# There a quib is fed, so it does not matter when its own food runs out.
+# There a quib is fed, and its own food waits.
 FED_THERE = (Resident.GUARD, Resident.STANDING_DOWN, Resident.SCOUT, Resident.VOYAGE)
 REPAIRED_WITH = (TIMBER, CRYSTAL)
 
@@ -51,8 +51,21 @@ def before_job(turn, resident, job):
         return
     if job in NEEDS_FOOD and _is_hungry(turn, resident):
         raise TownError('This quib is hungry. Feed it first.')
-    if _known(turn, resident) is None:
-        _feed(turn, resident, turn.now + DAY)
+    if not Pantry.objects.filter(resident=resident).exists():
+        _feed(turn, resident, _fed_until(turn, resident))
+
+
+def _there(resident, now):
+    """Seconds that a quib has been where it is fed."""
+    until = now if resident.job_ends is None else min(now, resident.job_ends)
+    return max(0, until - resident.job_began) if resident.job in FED_THERE else 0
+
+
+def comes_back(resident, now):
+    """A job ends. The food of a quib that was fed there lasts that much longer."""
+    there = _there(resident, now)
+    if there and not resident.is_helper and resident.land.rules['food_percent']:
+        Pantry.objects.filter(resident=resident).update(fed_until=F('fed_until') + there)
 
 
 def strength(turn, resident):
@@ -63,7 +76,7 @@ def strength(turn, resident):
 
 def is_hungry(turn, resident):
     """The same for the quib of anybody, read with its pantry."""
-    pantry = getattr(resident, 'pantry', None) if _eats(turn, resident) else None
+    pantry = getattr(resident, 'pantry', None) if _eats(turn, resident) else None  # only asked of quibs at rest
     return pantry is not None and pantry.fed_until <= turn.now
 
 
@@ -108,7 +121,12 @@ def _known(turn, resident):
     found = turn.__dict__.setdefault('fed', {})
     if resident.pk not in found:
         same = Q(pk=resident.pk) | Q(settler=resident.settler_id, status=Resident.HERE)
-        found.update(Resident.objects.filter(same).order_by('pk').values_list('pk', 'pantry__fed_until'))
+        for one in Resident.objects.filter(same).select_related('pantry').order_by('pk'):
+            until = one.pantry.fed_until + _there(one, turn.now) if hasattr(one, 'pantry') else None
+            if until is None and one.quib_id:
+                # It may have been in this town before, and only the first time is on the house.
+                until = Pantry.objects.filter(resident__land=turn.land, resident__quib=one.quib_id).aggregate(until=Max('fed_until'))['until']
+            found[one.pk] = until
     return found[resident.pk]
 
 
@@ -122,7 +140,7 @@ def _is_hungry(turn, resident):
 
 
 def _feed(turn, resident, until):
-    Pantry.objects.update_or_create(resident_id=resident.pk, defaults={'fed_until': until})
+    Pantry.objects.update_or_create(resident_id=resident.pk, defaults={'fed_until': until - _there(resident, turn.now)})
     turn.__dict__.setdefault('fed', {})[resident.pk] = until
 
 
@@ -138,7 +156,18 @@ def _meals(turn, eaters):
 
 def _missing(turn, resident, days):
     """Seconds until so many days from now for which it has no food yet."""
-    return max(0, turn.now + days * DAY - max(turn.now, _fed_until(turn, resident)))
+    return max(0, _ahead(turn, resident, days) - max(turn.now, _fed_until(turn, resident)))
+
+
+def _ahead(turn, resident, days):
+    """Until when so many days last. Nobody feeds a rented quib for longer than they have it."""
+    until = turn.now + days * DAY
+    if resident.hold != Resident.RENTED:
+        return until
+    ends = turn.__dict__.setdefault('leases', {})
+    if resident.pk not in ends:
+        ends[resident.pk] = Lease.objects.values_list('ends', flat=True).get(resident=resident, status=Lease.RUNNING)
+    return min(until, ends[resident.pk])
 
 
 def _cost(turn, resident, meal, days):
@@ -183,7 +212,7 @@ def feed(turn, data):
     cost = sum(_cost(turn, one, meals[one.pk], days) for one in chosen)
     turn.move(turn.me, 'wild', BERRY, cost)
     for one in chosen:
-        _feed(turn, one, turn.now + days * DAY)
+        _feed(turn, one, _ahead(turn, one, days))
     turn.note('feed', residents=[one.pk for one in chosen], days=days)
     return {'fed': len(chosen), 'cost': plain(cost)}
 
@@ -283,6 +312,7 @@ def state(turn):
              all: {price, missing}}: what it costs to repair everything
            condition: percent, 100 for as new, one decimal place. missing: what the player needs and doesn't have
     """
+    turn.__dict__.pop('fed', None)  # what happened in this turn can have changed it
     eaters = [] if turn.settler is None or not turn.rules['food_percent'] else _eaters(turn)
     quibs = _quibs(turn, eaters)
     at_home = [quibs[one.pk] for one in eaters if one.job not in FED_THERE]

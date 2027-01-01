@@ -24,10 +24,11 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import play, wharf
+from . import play, rune_wharf, runes, wharf
 from .api import _land
+from .clock import HOUR
 from .forms import described
-from .models import COIN, UNITS, Account, Land, Resident, Settler, Shipment
+from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment
 from .residents import is_grown, name_of
 from .turn import plain
 
@@ -42,6 +43,8 @@ KIND_NAMES = {
     'save': 'Saved in the Granary', 'take_savings': 'Took out savings', 'borrow': 'Borrowed', 'repay': 'Paid back a loan',
     'add_security': 'Gave more security', 'take_security': 'Took security back', 'pay_off': 'Paid a part of a loan', 'buy_quib': 'Bought or sold a quib',
     'fix_savings': 'Fixed savings', 'cash_certificate': 'A certificate was paid out', 'give': 'Given to or by another player', 'board_buy': 'Bought or sold on the notice board',
+    'rune_fund': 'Funded an artisan', 'rune_add': 'Funded an artisan', 'rune_deliver': 'Goods for an artisan', 'rune_off': 'Funds of an artisan came back',
+    'rune_repair': 'Repaired a rune', 'rune_merge': 'Joined two runes',
     'collect_wages': 'Wages of guards', 'scout': 'Put behind a price report', 'scouted': 'Price reports', 'scout_back': 'Price reports',
     'voyage_open': 'Put into a ship', 'voyage_join': 'Put into a ship', 'voyage_leave': 'Left a ship', 'voyage_home': 'A ship came home',
     'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
@@ -63,6 +66,7 @@ PLACES = (
     ('pledge', 'Security for loans', 'Goods of borrowers. They come back when the loan is paid.'),
     ('bond', 'Behind price reports', 'Scouts put them down, and lose half when their report is far off.'),
     ('voyage', 'On expeditions', 'Put in by the crew of a ship.'),
+    ('craft', 'With artisans', 'What players gave them to make runes, and the goods for that.'),
     ('wrecks', 'In the wrecks', 'Lost by ships that failed. Later ships can find it.'),
     ('guild', 'With guilds', 'Their treasuries.'),
     ('banner', 'Under banners', 'Locked for the regions, and returned after the round.'),
@@ -89,7 +93,8 @@ def frame(request, land_id):
     urls = {name: reverse(f'frontier_{name}', args=[land.pk]) for name in ('state', 'act')}
     # Other pages of the site that the game can open. site.go('wharf').
     pages = {
-        'wharf': reverse('frontier_wharf', args=[land.pk]), 'caravan': reverse('frontier_caravan', args=[land.pk]), 'how': reverse('frontier_how', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
+        'wharf': reverse('frontier_wharf', args=[land.pk]), 'caravan': reverse('frontier_caravan', args=[land.pk]), 'how': reverse('frontier_how', args=[land.pk]),
+        'guild': reverse('frontier_guild', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
         'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}',
     }
     return render(request, 'frontier/frame.html', {'land': land, 'site': {'urls': urls, 'pages': pages}})
@@ -116,7 +121,7 @@ def _catch_up(land, user=None):
 def _purse(land, settler):
     if settler is None:
         return {}
-    return dict(Account.objects.filter(land=land, owner=settler.owner, unit__in=UNITS).values_list('unit', 'sats'))
+    return dict(Account.objects.filter(land=land, owner=settler.owner, unit__in=CARGO).values_list('unit', 'sats'))
 
 
 def _wares(land, settler, fees):
@@ -125,12 +130,12 @@ def _wares(land, settler, fees):
         'unit': unit, 'ware': ware, 'town': to_amount(purse.get(unit, 0)), 'out': plain(wharf.most_out(purse.get(unit, 0), ware.units)),
         'wallet': None if fees is None else fees['wallet'][unit], 'most_in': None if fees is None else f'{fees["wallet"][unit].normalize():f}',
         'step': f'{Decimal(1).scaleb(-ware.units):f}',
-    } for unit, ware in land.wares.items()]
+    } for unit, ware in land.cargo.items()]
 
 
 def _payment(shipment, land):
     return {
-        'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.wares[shipment.unit].name,
+        'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.cargo[shipment.unit].name,
         'failed': shipment.action.status == ChainAction.STATUS_FAILED and not shipment.raw, 'is_signed': bool(shipment.action.signed_tx),
         'is_out': shipment.kind == Shipment.OUT,
     }
@@ -149,8 +154,9 @@ def wharf_page(request, land_id):
     land = _land(land_id)
     _catch_up(land, request.user)
     settler = Settler.objects.filter(land=land, user=request.user).first()
-    fees, arriving, problem = None, [], ''
+    fees, arriving, problem, rune_cost, rune_wallet = None, [], '', None, []
     try:
+        rune_cost, rune_wallet = rune_wharf.cost(land), rune_wharf.wallet_runes(land, request.user)
         fees = wharf.fees(land, request.user)
         arriving = wharf.wallet_quibs(land, request.user)
     except PracticeError as exc:
@@ -163,16 +169,27 @@ def wharf_page(request, land_id):
         'arriving': [{'quib': quib, 'name': art.title(quib.traits), 'why_not': why} for quib, why in arriving],
         'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': why} for one, why in here],
         'room': wharf.room_left(settler) if settler else None,
+        'runes': [_rune(one, rune_wharf.why_not_out(one)) for one in settler.runes.filter(status=Rune.HERE).order_by('-level', 'id')] if settler else (),
+        'rune_wallet': [_rune(one) for one in rune_wallet], 'rune_cost': rune_cost,
+        'rune_ways': [{'way': one, 'name': runes.name_of(one.rune), 'failed': one.action.status == ChainAction.STATUS_FAILED}
+                      for one in rune_wharf.on_the_way(land, settler)] if settler else (),
         'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
         'can_manage': _can_manage_dec_admin(request.user),
     })
 
 
+def _rune(rune, why_not=''):
+    return {
+        'rune': rune, 'name': runes.name_of(rune), 'picture': f'images/frontier/rune_{rune.kind}_{rune.level}.png', 'why_not': why_not,
+        'does': [runes.kind_text(kind, rune.level) for kind in (rune.kind, rune.second) if kind], 'hours': round(rune.left / HOUR),
+    }
+
+
 def _about(request):
     """The town and the thing that a form talks about, for the password prompt. Nothing here is checked yet."""
     land = _land(request.resolver_match.kwargs['land_id'])
-    ware = land.wares.get(request.POST.get('unit'))
+    ware = land.cargo.get(request.POST.get('unit'))
     typed = request.POST.get('amount', '').strip()[:30]
     try:
         typed = shown_amount(Decimal(typed)) if typed else 'All'
@@ -205,6 +222,19 @@ def _leaving(request):
     return f'Your quib leaves {land.title} for your wallet. The {evr_name(land.network_mode)} that came with it pays the fee, and you get the rest.'
 
 
+def _rune_leaving(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    price = rune_wharf.cost(land)
+    return (f'Your rune leaves {land.title} for your wallet as an asset of its own. It costs up to {price["total"]:f} {evr_name(land.network_mode)}: '
+            f'{price["issue"]:f} for the new asset, and the network fee.')
+
+
+def _rune_coming(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    asset = request.POST.get('asset', '')[:40]
+    return f'{asset} from your wallet into {land.title}. The asset is destroyed, and the rune is in your bag in town. You pay a small network fee.'
+
+
 def _go(request, land, function, *args, say):
     done = attempt(request, function, land, request.user, *args)
     if done and done.action.status == ChainAction.STATUS_SENDING and not done.action.signed_tx:
@@ -223,7 +253,7 @@ def _go(request, land, function, *args, say):
 def bring(request, land_id):
     land = _land(land_id)
     return _go(request, land, wharf.bring, request.POST.get('unit'), request.POST.get('amount'), say=lambda one: (
-        f'{shown_amount(to_amount(one.sats))} {land.wares[one.unit].name} is on its way into town.'
+        f'{shown_amount(to_amount(one.sats))} {land.cargo[one.unit].name} is on its way into town.'
     ))
 
 
@@ -233,7 +263,7 @@ def bring(request, land_id):
 def take(request, land_id):
     land = _land(land_id)
     return _go(request, land, wharf.take, request.POST.get('unit'), request.POST.get('amount'), say=lambda one: (
-        f'{shown_amount(to_amount(one.sats))} {land.wares[one.unit].name} is on its way to your wallet.'
+        f'{shown_amount(to_amount(one.sats))} {land.cargo[one.unit].name} is on its way to your wallet.'
     ))
 
 
@@ -255,18 +285,35 @@ def leave(request, land_id):
     return _go(request, land, wharf.leave_town, request.POST.get('resident'), say=lambda one: f'{name_of(one.resident)} is on its way to your wallet.')
 
 
+@login_required
+@require_POST
+@password_required('move this rune to your wallet', recent_ok=True, summarize=_rune_leaving)
+def rune_out(request, land_id):
+    land = _land(land_id)
+    _catch_up(land)
+    return _go(request, land, rune_wharf.take_out, request.POST.get('rune'), say=lambda one: f'{runes.name_of(one.rune)} is on its way to your wallet.')
+
+
+@login_required
+@require_POST
+@password_required('move this rune into town', recent_ok=True, summarize=_rune_coming)
+def rune_in(request, land_id):
+    land = _land(land_id)
+    return _go(request, land, rune_wharf.bring_in, request.POST.get('asset'), say=lambda one: f'{runes.name_of(one.rune)} is on its way into town.')
+
+
 # ---------- For anybody ----------
 
 def _where_it_is(land):
     """[(name, explanation, [(ware, amount)])] of all that the town holds."""
     found = {}
-    for owner, unit, sats in Account.objects.filter(land=land, unit__in=UNITS, sats__gt=0).values_list('owner', 'unit', 'sats').iterator():
-        place = found.setdefault(owner.partition(':')[0], dict.fromkeys(UNITS, 0))
+    for owner, unit, sats in Account.objects.filter(land=land, unit__in=CARGO, sats__gt=0).values_list('owner', 'unit', 'sats').iterator():
+        place = found.setdefault(owner.partition(':')[0], dict.fromkeys(CARGO, 0))
         place[unit] += sats
     names = {key: (name, text) for key, name, text in PLACES}
     order = [*names, *(key for key in found if key not in names)]
     return [
-        (*names.get(key, (key.capitalize(), '')), [(land.wares[unit], to_amount(sats)) for unit, sats in found[key].items() if sats])
+        (*names.get(key, (key.capitalize(), '')), [(land.cargo[unit], to_amount(sats)) for unit, sats in found[key].items() if sats])
         for key in order if key in found
     ]
 
@@ -324,7 +371,7 @@ def statement(request, shipment_id):
     is_right, findings = cache.get_or_set(
         f'frontier-statement-{shipment.pk}-{shipment.statement_cid}', lambda: wharf.check_statement(document), CHECK_KEPT_SECONDS,
     )
-    names = {unit: ware.name for unit, ware in land.wares.items()}
+    names = {unit: ware.name for unit, ware in land.cargo.items()}
     if is_right:
         same = document['rules_hash'] == land.rules_hash and document['network'] == land.network_mode
         findings = [*findings, ('Rules', 'The rules are those that the town opened with.' if same else 'The rules are not those of this town.', same)]

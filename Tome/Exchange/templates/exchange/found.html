@@ -1,0 +1,31 @@
+{% extends "site/base.html" %}
+{% load static site_tags market_tags quibloom_tags %}
+{% block title %}Start a company{% endblock %}
+{% block head %}{% include "exchange/_head.html" %}{% endblock %}
+{% block content %}
+<div class="container exchange is-narrow">
+    <div class="page-head"><div><a class="back-link" href="{% url 'exchange' %}">← Quib Exchange</a>
+        <h1>Start a company</h1>
+        <p class="lead">For a coin that you made. The coin stays what it is, and trades in the same market as before. It costs nothing to start.</p></div></div>
+    {% if node_problem %}<p class="exchange-note is-warning" role="alert">{{ node_problem }}</p>
+    {% elif not coins %}
+    <section class="exchange-card"><h2>You have no coin for this yet</h2>
+        <p>Only the creator of a coin can start its company. That is whoever has its administrator token, the coin's name with an exclamation mark, in their wallet.</p>
+        <div class="exchange-actions"><a class="btn btn-primary" href="{% url 'asset_creation_wizard' %}">Create a coin</a></div></section>
+    {% else %}
+    <form method="post" class="exchange-card">{% csrf_token %}
+        <label for="coin">Coin</label>
+        <select id="coin" name="coin" required><option value="">Choose a coin</option>{% for name in coins %}<option value="{{ name }}" title="{{ name }}"{% if name == chosen %} selected{% endif %}>{{ name|market_symbol }}</option>{% endfor %}</select>
+        <label for="title">Name of the company</label>
+        <input id="title" name="title" minlength="3" maxlength="60" value="{{ typed.title }}" required>
+        <label for="about">What is the coin for?</label>
+        <textarea id="about" name="about" maxlength="280" rows="3">{{ typed.about }}</textarea>
+        <label for="trade">What do its quibs do?</label>
+        <select id="trade" name="trade">{% for key, label in trades %}<option value="{{ key }}"{% if typed.trade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <small>Quibs that are best at this get more done here.</small>
+        {% include "exchange/_fields.html" %}
+        <p class="exchange-note is-warning">If somebody gets more than half of the coins that people have, they run the company from the next earnings day on. The coin itself stays yours.</p>
+        <div class="exchange-actions"><button type="submit" class="btn-primary">Start the company</button></div>
+    </form>{% endif %}
+</div>
+{% endblock %}

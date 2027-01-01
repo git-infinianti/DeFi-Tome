@@ -439,8 +439,10 @@ def supply(land, user, unit, amount):
 
 @on_its_network
 def check_money(land):
-    """For each unit what should lie in the pot, and what does. Shipments on their way can make a short difference."""
+    """For each unit what should lie in the pot, and what does. Shipments on their way can make a short difference.
+
+    There can be more EVR than that: anybody can send some to an address, and it becomes nobody's."""
     should = totals(land)
     return [
-        {'ware': ware, 'should': to_amount(should[unit]), 'pot': balance(land.pot.address, ware.asset)} for unit, ware in land.wares.items()
+        {'ware': ware, 'should': to_amount(should[unit]), 'pot': balance(land.pot.address, ware.asset)} for unit, ware in land.cargo.items()
     ]

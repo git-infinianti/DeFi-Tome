@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 from django.db.models import Count, Q, Sum
 
-from . import work
+from . import runes, work
 from .clock import HOUR
 from .models import COIN, GOODS, Resident, Voyage, VoyageCrew
 from .options import COIN as COIN_OPTION, PERCENT, WHOLE, Option, OptionError
@@ -171,8 +171,8 @@ def _can_sail(resident):
     return resident.status == Resident.HERE and resident.hold != Resident.FOR_SALE
 
 
-def _power(quibs):
-    return sum(one.power for one in quibs if _can_sail(one))
+def _power(turn, quibs):
+    return sum(runes.power(turn, one) for one in quibs if _can_sail(one))
 
 
 def _most_coins(turn, voyage, crew, settler):
@@ -230,7 +230,7 @@ def _check_join(turn, voyage, sats, ids):
         raise TownError(
             f'You can put {plain(most)} more {turn.land.wares[COIN].name} into this ship, not {plain(sats)}.' if most
             else 'You can\'t put more into this ship. No player can fill most of a ship alone, and none takes more than it needs.')
-    quibs, power, most_power = [], _power(aboard), 2 * need_of(turn, voyage.route)
+    quibs, power, most_power = [], _power(turn, aboard), 2 * need_of(turn, voyage.route)
     for number in ids:
         quib = mine_idle(turn, {'resident': number})
         if quib.is_helper:
@@ -239,7 +239,7 @@ def _check_join(turn, voyage, sats, ids):
             raise TownError('This quib is rented. It can only gather and salvage.')
         if power >= most_power:
             raise TownError('This ship has all the crew that it can use. Take fewer quibs.')
-        power += quib.power
+        power += runes.power(turn, quib)
         quibs.append(quib)
     return quibs, crew, aboard
 
@@ -279,7 +279,7 @@ def join(turn, data):
     for quib in quibs:
         give_job(turn, quib, Resident.VOYAGE, voyage=voyage.pk, place=ROUTES[voyage.route].name)
     turn.note('voyage_join', voyage=voyage.pk, route=voyage.route, residents=[quib.pk for quib in quibs])
-    is_full = turn.balance(voyage.owner) >= goal_of(turn, voyage.route) and _power(aboard + quibs) >= need_of(turn, voyage.route)
+    is_full = turn.balance(voyage.owner) >= goal_of(turn, voyage.route) and _power(turn, aboard + quibs) >= need_of(turn, voyage.route)
     if is_full:
         if turn.draws.tip is None and not voyage.secret:
             raise TownError('The Evrmore network can\'t be reached right now, and it draws what the ship will find. Try again in a moment.')
@@ -297,7 +297,7 @@ def leave(turn, data):
         _give_back(turn, voyage, mine)
         for quib in _aboard(turn, voyage):
             if quib.settler_id == turn.settler.pk:
-                end_job(quib)
+                end_job(quib, turn.now)
         mine.delete()
     turn.note('voyage_leave', voyage=voyage.pk, route=voyage.route)
     if not voyage.crew.exists():
@@ -311,7 +311,7 @@ def quote(turn, data):
     quibs, crew, aboard = _check_join(turn, voyage, sats, ids)
     me = turn.settler.pk
     coins, all_coins = sats + sum(one.coins for one in crew if one.settler_id == me), sats + sum(one.coins for one in crew)
-    power, all_power = _power(quibs) + _power(one for one in aboard if one.settler_id == me), _power(quibs) + _power(aboard)
+    power, all_power = _power(turn, quibs) + _power(turn, (one for one in aboard if one.settler_id == me)), _power(turn, [*quibs, *aboard])
     danger = danger_of(turn, voyage.route, all_power)
     all_coins = all_coins or goal_of(turn, voyage.route)  # only quibs so far: what they would get once it has its coins
     largest = largest_find(turn, _sea(turn), voyage.route, all_coins, all_power, danger)
@@ -342,7 +342,7 @@ def tick(turn):
     # A quib that is for sale can't sail any more. One that is at sea comes home first, whoever owns it by then.
     for quib in Resident.objects.filter(
             land=turn.land, job=Resident.VOYAGE, job_ends=None, hold=Resident.FOR_SALE):
-        end_job(quib)
+        end_job(quib, turn.now)
     later = []  # these wait for the network
     while True:
         due = Voyage.objects.filter(
@@ -355,12 +355,12 @@ def tick(turn):
         elif due.status == Voyage.SAILING:
             _come_home(turn, due)
         else:
-            coins, power = turn.balance(due.owner), _power(_aboard(turn, due))
+            coins, power = turn.balance(due.owner), _power(turn, _aboard(turn, due))
             is_enough = 2 * coins >= goal_of(turn, due.route) and 2 * power >= need_of(turn, due.route)
             (_sail if is_enough else _call_off)(turn, due, due.due)
     # Rested. A quib whose ship is still at sea has the same end as the ship, so it is never found here.
     for quib in Resident.objects.filter(land=turn.land, job=Resident.VOYAGE, job_ends__lte=turn.now):
-        end_job(quib)
+        end_job(quib, turn.now)
 
 
 def _give_back(turn, voyage, member):
@@ -373,7 +373,7 @@ def _call_off(turn, voyage, when):
         _give_back(turn, voyage, member)
         turn.note('voyage_refund', settler=member.settler, voyage=voyage.pk, route=voyage.route)
     for quib in _aboard(turn, voyage):
-        end_job(quib)
+        end_job(quib, turn.now)
     voyage.status, voyage.due = Voyage.OFF, when
     voyage.save(update_fields=['status', 'due'])
     turn.note('voyage_off', settler=None, voyage=voyage.pk, route=voyage.route)
@@ -387,9 +387,10 @@ def _sail(turn, voyage, when):
     for quib in _aboard(turn, voyage):
         member = crew.get(quib.settler_id)
         if member is None or not _can_sail(quib):
-            end_job(quib)
+            end_job(quib, turn.now)
             continue
-        member.power += quib.power
+        member.power += runes.power(turn, quib)
+        runes.wear(turn, quib, runes.VOYAGE, voyage.due - when)
         member.quibs += 1
         quib.job_began, quib.job_ends = when, voyage.due
         quib.save(update_fields=['job_began', 'job_ends'])
@@ -422,7 +423,7 @@ def _come_home(turn, voyage):
             quib.job_began, quib.job_ends, quib.job_data = voyage.due, ends, {**quib.job_data, 'tired': True}
             quib.save(update_fields=['job_began', 'job_ends', 'job_data'])
         else:
-            end_job(quib)
+            end_job(quib, turn.now)
     result = {'voyage': voyage.pk, 'route': voyage.route}
     if is_lost:
         voyage.status = Voyage.LOST
@@ -529,7 +530,7 @@ def _show(turn, voyage):
 
 def _show_waiting(turn, sea, voyage, quibs):
     crew, me = list(voyage.crew.all()), turn.settler
-    goal, need, power = goal_of(turn, voyage.route), need_of(turn, voyage.route), _power(quibs)
+    goal, need, power = goal_of(turn, voyage.route), need_of(turn, voyage.route), _power(turn, quibs)
     mine = next((one for one in crew if me and one.settler_id == me.pk), None)
     return {
         **_show(turn, voyage), 'goal': plain(goal), 'power': power / 100, 'need': need / 100, 'quibs': len(quibs),

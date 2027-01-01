@@ -1635,6 +1635,9 @@ def create_raw_atomic_asset_evr_swap_transaction(
     fee_estimate_mode=DEFAULT_FEE_ESTIMATE_MODE,
     locktime=0,
     replaceable=False,
+    cut_address=None,
+    cut_evr=0,
+    seller_pays_cut=False,
 ):
     """Create a single Evrmore transaction that exchanges an asset for EVR."""
     if not seller_address or not buyer_address:
@@ -1663,6 +1666,11 @@ def create_raw_atomic_asset_evr_swap_transaction(
     )
     asset_change_quantity = selected_asset_quantity - asset_quantity_decimal
     payment_satoshis = _to_satoshis(payment_decimal)
+    # Someone else's part of the trade, which has an output of its own.
+    cut_satoshis = _to_satoshis(Decimal(str(cut_evr))) if cut_address else 0
+    if cut_satoshis and (cut_satoshis < DUST_THRESHOLD_SATS or cut_satoshis >= payment_satoshis):
+        raise Exception('The fee does not fit this trade.')
+    buyer_pays_satoshis = payment_satoshis + (0 if seller_pays_cut else cut_satoshis)
     provisional_fee_satoshis = _resolve_fee_satoshis(
         explicit_fee_evr=fee_evr,
         input_count=len(seller_inputs) + 1,
@@ -1681,7 +1689,7 @@ def create_raw_atomic_asset_evr_swap_transaction(
         asset_output_count = 2 if asset_change_quantity > 0 else 1
         asset_output_satoshis = DUST_THRESHOLD_SATS * asset_output_count
         buyer_required_satoshis = (
-            payment_satoshis
+            buyer_pays_satoshis
             + toll_satoshis
             + final_fee_satoshis
             + max(0, asset_output_satoshis - seller_input_satoshis)
@@ -1718,9 +1726,12 @@ def create_raw_atomic_asset_evr_swap_transaction(
                 }
             )
 
-        seller_payout_satoshis = payment_satoshis + seller_native_change
+        seller_payout_satoshis = buyer_pays_satoshis - cut_satoshis + seller_native_change
         outputs.append({seller_address: _evr_output_value(_satoshis_to_evr(seller_payout_satoshis))})
         outputs += tolls
+
+        if cut_satoshis:
+            outputs.append({cut_address: _evr_output_value(_satoshis_to_evr(cut_satoshis))})
 
         if buyer_native_change >= DUST_THRESHOLD_SATS:
             outputs.append({buyer_address: _evr_output_value(_satoshis_to_evr(buyer_native_change))})
@@ -1838,8 +1849,9 @@ def create_and_send_atomic_asset_evr_swap_transaction(
     locktime=0,
     replaceable=False,
     wif_keys=None,
+    **cut,
 ):
-    """Create, sign with both parties, and broadcast an atomic asset-for-EVR swap."""
+    """Create, sign with both parties, and broadcast an atomic asset-for-EVR swap. cut: see create_raw_atomic_asset_evr_swap_transaction."""
     tx_data = create_raw_atomic_asset_evr_swap_transaction(
         seller_address=seller_address,
         buyer_address=buyer_address,
@@ -1851,6 +1863,7 @@ def create_and_send_atomic_asset_evr_swap_transaction(
         fee_estimate_mode=fee_estimate_mode,
         locktime=locktime,
         replaceable=replaceable,
+        **cut,
     )
     txid = sign_and_broadcast_raw_transaction(tx_data['raw_tx'], wif_keys=wif_keys)
 

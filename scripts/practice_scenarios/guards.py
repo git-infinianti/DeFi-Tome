@@ -91,6 +91,16 @@ class Guarded:
         check(towns.purse(ann, land) >= 1, 'what came to the shared address was not counted')
         self.catch_up()
 
+        # ---------- EVR for artisans: in, and out again with both signatures ----------
+        towns.world.post(ann, 'frontier_bring', {'unit': 'evr', 'amount': '3'}, (land.pk,), expect='is on its way into town')
+        towns.block()
+        check(towns.purse(ann, land, 'evr') == 3 == self.node.evr(land.pot.address), 'the EVR was not counted')
+        before = self.node.evr(ann.address)
+        evr_fee, _shipment = self.take(ann, 'evr', '1.25')
+        check(self.node.evr(ann.address) == before + Decimal('1.25') - evr_fee, 'the fee came from somewhere else')
+        check(self.node.evr(land.pot.address) == Decimal('1.75'), 'the town paid for something')
+        self.catch_up()
+
         # ---------- One guard is off, then both ----------
         self.sites[0].ask('guard_listen', False)
         self.take(ann, 'coin', '0.25')
@@ -138,13 +148,14 @@ class Guarded:
         return Shipment.objects.select_related('action').filter(kind='out', settler__user=account.user).first()
 
     def take(self, account, unit, amount=''):
-        ware, had = self.land.wares[unit], self.node.asset(account.address, self.land.wares[unit].asset)
+        ware = self.land.cargo[unit]
+        had = self.node.asset(account.address, ware.asset)
         with self.later():
             self.world.post(account, 'frontier_take', {'unit': unit, 'amount': amount}, (self.land.pk,), expect='is on its way to your wallet')
         shipment = self.last_out(account)
         check(shipment.action.status == 'sent', f'the payment is {shipment.action.status}: {shipment.action.error}; guards {list(self.land.guards.values_list("number", "problem"))}')
         self.towns.block()
-        check(self.node.asset(account.address, ware.asset) == had + Decimal(shipment.sats) / SATS, 'something else arrived')
+        check(unit == 'evr' or self.node.asset(account.address, ware.asset) == had + Decimal(shipment.sats) / SATS, 'something else arrived')
         fee = self.towns.fee(self.towns.last('frontier_take'))
         # Its own site can't move anything alone.
         return fee, shipment
@@ -190,7 +201,7 @@ class Guarded:
 
         # Count a payment that really came in a second time, for somebody else, and let them take it out.
         self.towns.see(ben, land)
-        settler, real = Settler.objects.get(land=land, user=ben.user), Shipment.objects.get(land=land, kind='in', settler__user=ann.user)
+        settler, real = Settler.objects.get(land=land, user=ben.user), Shipment.objects.get(land=land, kind='in', unit='coin', settler__user=ann.user)
         data = {'unit': 'coin', 'sats': real.sats, 'txid': real.action.txid, 'shipment': real.pk}
         with take_turn(land, settler, deed=('come_in', data)) as turn:
             wharf._come_in(turn, data)
