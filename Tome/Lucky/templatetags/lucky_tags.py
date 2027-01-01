@@ -50,12 +50,13 @@ def guest_wallets(user):
 
 @register.inclusion_tag('lucky/_lobby.html')
 def lucky_lobby(can_manage=False):
-    """The open casinos, for the arcade lobby. Admins also see which machines ran empty."""
+    """The casinos of this site, for admins in the arcade lobby. Players find a casino in the night district of its town, so the
+    lobby has no door to one. Admins see which town each one is in, and which machines ran empty."""
+    if not can_manage:
+        return {}
+    houses = House.objects.here().filter(status__in=(House.STATUS_OPEN, House.STATUS_PAUSED)).select_related('district__land').order_by('title')
     casinos = []
-    for house in open_casinos():
-        slots, others = _names(house)
-        casinos.append({'house': house, 'slots': slots, 'others': others, 'jackpot': coins(play.jackpot(house)), 'least': coins(play.JACKPOT_LEAST)})
-    return {
-        'casinos': casinos, 'can_manage': can_manage,
-        'empty': ran_empty(House.objects.here().filter(status__in=(House.STATUS_OPEN, House.STATUS_PAUSED))) if can_manage else (),
-    }
+    for house in houses:
+        joined = getattr(house, 'district', None)
+        casinos.append({'house': house, 'land': joined.land if joined and joined.is_open else None, 'is_open': house.status == House.STATUS_OPEN})
+    return {'casinos': casinos, 'can_manage': True, 'empty': ran_empty(houses)}

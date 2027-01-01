@@ -87,9 +87,8 @@ def used_in(company):
     here = {'network_mode': company.network_mode}
     return [
         *((one.title, 'quibloom', one.pk) for one in Garden.objects.filter(coin=company.coin, status=Garden.STATUS_OPEN, **here)),
-        *((one.title, 'lucky', one.pk) for one in House.objects.filter(coin=company.coin, status=House.STATUS_OPEN, **here)),
         *((one.title, 'frontier', one.pk) for one in Land.objects.filter(ware__asset=company.coin, status=Land.STATUS_OPEN, **here).distinct()),
-        # A casino that is the night district of a town, where chips of this coin move straight between the two.
+        # A casino only opens as the night district of a town, where chips of this coin move straight between the two.
         *((f'the night district of {one.land.title}', 'district', one.house_id) for one in District.objects.filter(
             house__coin=company.coin, house__status=House.STATUS_OPEN, is_open=True, house__network_mode=company.network_mode,
         ).select_related('land')),

@@ -127,8 +127,8 @@ Prices move, and loans and expeditions can go wrong.
 [Quib Exchange](.github/docs/EXCHANGE.md) is a stock market game on top of the ordinary market: quib companies around coins that already have a use,
 paid from a small fee on trades. Prices can fall.
 
-[The casino](.github/docs/CASINO.md) is in the arcade too: slot machines, mini games and card games with a coin of its own.
-Bets can be lost.
+[The casino](.github/docs/CASINO.md) is the night district of a town in Quib Frontier: slot machines, mini games and card games, with the
+coin of the town as chips. Bets can be lost.
 
 ## Architecture
 

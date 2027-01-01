@@ -18,7 +18,7 @@
     <header class="marquee">
         <div class="marquee-body">
             <h1>Arcade</h1>
-            <p class="lead">Raise a pet{% if towns %}{% if casinos %},{% else %} and{% endif %} run a town with grown ones{% endif %}{% if casinos %}, or play slot machines and cards in the casino. There you bet chips, and most people lose some over time{% endif %}.{% if companies %} Or own a part of companies that quibs run.{% endif %}</p>
+            <p class="lead">Raise a pet{% if towns %} and run a town with grown ones{% endif %}.{% if casinos %} Some towns have a casino in their night district, with slot machines and cards. There you bet chips, and most people lose some over time.{% endif %}{% if companies %} Or own a part of companies that quibs run.{% endif %}</p>
             <div class="page-actions">{% include "casino/_links.html" %}{% if show_admin_link %}<a class="btn" href="{% url 'dec_poker_admin' %}">Arcade admin</a>{% endif %}</div>
         </div>
     </header>
@@ -26,14 +26,8 @@
     {% casino_notice %}
 
     {% open_pet_games as pet_games %}
-    {% if casinos or pet_games or towns or companies %}
+    {% if pet_games or towns or companies %}
     <ul class="cabinets" aria-label="Games">
-        {% if casinos %}
-        <li><a class="cabinet cabinet-lucky" href="#lucky-games">
-            <span class="cabinet-screen" aria-hidden="true"><span><img src="{% static 'lucky/sprites/seven.png' %}" alt="" width="48" height="48"></span><span><img src="{% static 'lucky/sprites/crown.png' %}" alt="" width="48" height="48"></span><span><img src="{% static 'lucky/sprites/lantern.png' %}" alt="" width="48" height="48"></span></span>
-            <span class="cabinet-text"><strong>Casino</strong><span>Slot machines, small games, card games and Hold'em with friends, all with one balance of chips.</span><span class="cabinet-cost">You bet chips and can lose them</span></span>
-        </a></li>
-        {% endif %}
         {% if pet_games %}
         <li><a class="cabinet cabinet-pet" href="#quibloom-games">
             <span class="cabinet-screen" aria-hidden="true"></span>
@@ -43,7 +37,7 @@
         {% if towns %}
         <li><a class="cabinet cabinet-town" href="#frontier-games">
             <span class="cabinet-screen" aria-hidden="true"></span>
-            <span class="cabinet-text"><strong>Quib Frontier</strong><span>Run a trading town with grown quibs: gather, trade, save, lend and explore.</span><span class="cabinet-cost">Free to start. Loans and trips have risks</span></span>
+            <span class="cabinet-text"><strong>Quib Frontier</strong><span>Run a trading town with grown quibs: gather, trade, save, lend and explore.{% if casinos %} Some towns have a casino in their night district.{% endif %}</span><span class="cabinet-cost">Free to start. Loans and trips have risks</span></span>
         </a></li>
         {% endif %}
         {% if companies %}
@@ -57,12 +51,13 @@
     <p class="empty-state">No game is open yet.</p>
     {% endif %}
 
-    {% lucky_lobby show_admin_link %}
-    {% include "lucky/_elsewhere.html" %}
+    {% if show_admin_link %}{% lucky_lobby show_admin_link %}{% endif %}
 
     {% quibloom_lobby show_admin_link %}
 
     {% frontier_lobby towns show_admin_link %}
+
+    {% include "lucky/_elsewhere.html" %}
 
     {% exchange_lobby companies %}
 

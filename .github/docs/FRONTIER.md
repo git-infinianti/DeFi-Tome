@@ -239,6 +239,8 @@ the same coin on the same network, and a town has at most one. Then:
 - Grown quibs can work a **night shift** of 4 or 8 hours. Quibs on shift share the tip jar hour by hour by power, the way guards share their
   wages. It shows in the game as a Night tab in the market.
 - Slot machines that pay a good of the town take their rate from the town's market where no pool of this site trades that good.
+- This is the only place a casino is open. The town's card in the arcade has a Night district button, and a casino that leaves its town is
+  paused until it joins one again (CASINO.md, "A night district").
 
 The Night Market joins the war for regions in the round after the district opens. Whether a town has a district is written down by a deed of
 its own, so a copy that does the deeds again gets the same result without a casino. See `night.py` and `Lucky/district.py`.

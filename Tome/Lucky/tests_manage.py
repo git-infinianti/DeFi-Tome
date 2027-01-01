@@ -241,7 +241,8 @@ class HouseTests(ManageMixin, MachineCase):
         self.send('lucky_pause', self.house.pk, paused='yes', said='is paused')
         self.assertContains(self.page('lucky_manage_house', self.house.pk), 'This bank can\'t be taken out')
         self.send('lucky_withdraw', self.house.pk, amount='5', said='be taken out')
-        self.send('lucky_pause', self.house.pk, paused='no', said='is open')
+        # Only a town opens it again (tests_district).
+        self.send('lucky_pause', self.house.pk, paused='no', said='Join it to a town')
         self.add('staff', CHIP, to_sats(50))
         self.house.refresh_from_db()
         before = self.house.bank_sats
@@ -486,7 +487,8 @@ class JobTests(ManageMixin, MachineCase):
         self.assertEqual(seen, [self.house.pk, other.pk])
         self.assertIn('1 problems', said)
         other.refresh_from_db()
-        self.assertEqual(other.status, 'open')
+        # Ready, and waiting for a town.
+        self.assertEqual(other.status, 'paused')
 
     def test_a_problem_is_shown_until_it_is_gone(self):
         machine = self.open()
@@ -507,20 +509,27 @@ class JobTests(ManageMixin, MachineCase):
 
 
 class LobbyTests(ManageMixin, MachineCase):
-    def test_the_casino_in_the_arcade(self):
+    def test_the_arcade_has_no_door_to_the_casino(self):
+        """Players go in from the night district of a town. tests_district has the town's card."""
         self.sign_in(self.anna)
         page = self.page('dec_poker_lobby')
-        self.assertContains(page, 'You bet chips and can lose them')
-        self.assertContains(page, 'Jackpot now')
-        self.assertContains(page, '8 test EVR')
-        self.assertNotContains(page, reverse('lucky_manage'))
-        text = page.content.decode()
-        self.assertLess(text.index('cabinet-lucky'), text.index('cabinet-people'))
+        for gone in ('cabinet-lucky', 'You bet chips and can lose them', reverse('lucky', args=[self.house.pk]), reverse('lucky_manage')):
+            self.assertNotContains(page, gone)
         self.sign_in(self.staff)
-        self.assertContains(self.page('dec_poker_lobby'), reverse('lucky_manage_house', args=[self.house.pk]))
-        House.objects.update(status='paused', till_sats=F('till_sats'))
+        page = self.page('dec_poker_lobby')
+        self.assertNotContains(page, 'cabinet-lucky')
+        self.assertContains(page, 'Only admins see this')
+        self.assertContains(page, 'In no town, so it is paused')
+        self.assertContains(page, reverse('lucky_manage_district', args=[self.house.pk]))
+
+    def test_the_old_address_leads_to_the_towns(self):
+        for method in ('get', 'post'):
+            response = getattr(self.client, method)('/arcade/lucky/?from=saved')
+            self.assertEqual(response.status_code, 308)
+            self.assertEqual(response['Location'], f"{reverse('dec_poker_lobby')}#frontier-games")
+        # Each casino keeps its own address.
         self.sign_in(self.anna)
-        self.assertNotContains(self.page('dec_poker_lobby'), 'cabinet-lucky')
+        self.assertEqual(self.client.get(reverse('lucky', args=[self.house.pk])).status_code, 200)
 
 
 class AdminTests(BankTestCase):

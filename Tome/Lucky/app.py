@@ -30,7 +30,7 @@ from Poker.models import PokerTable
 from Chain.page import chain_view
 from Quibloom.network import evr_name
 
-from . import bank, daily, daily_pages, guests, holdem, play, quib_link
+from . import bank, daily, daily_pages, district, guests, holdem, play, quib_link
 from .api import _problem, json_object
 from .floor import HANDS, SCREENS, _bar, _house, _jackpot, _picture_rules, _purses, _seat, _short, about
 from .games import BY_SLUG
@@ -125,13 +125,19 @@ def floor(request, house, _data):
     }
 
 
+def _way_out(house):
+    """Where a player goes back to: the town whose night district this is, else the arcade."""
+    joined = district.of_house(house)
+    return reverse('frontier', args=[joined.land_id]) if joined else reverse('dec_poker_lobby')
+
+
 def _links(house):
     """Pages of the site that the game can send a player to."""
     here = reverse('lucky', args=[house.pk])
     urls = {name: reverse(f'lucky_{name}', args=[house.pk]) for name in ('cashier', 'odds', 'rounds', 'trophies', 'coin')}
     return {
         **urls, 'login': f'{settings.LOGIN_URL}?{urlencode({"next": here})}', 'daily': reverse('lucky_daily', args=[house.pk]),
-        'round': reverse('lucky_round', args=[0]), 'limits': reverse('casino_stats'), 'arcade': reverse('dec_poker_lobby'),
+        'round': reverse('lucky_round', args=[0]), 'limits': reverse('casino_stats'), 'arcade': _way_out(house),
         **({'quib': reverse('quibloom', args=[house.garden_id])} if house.garden_id else {}),
     }
 

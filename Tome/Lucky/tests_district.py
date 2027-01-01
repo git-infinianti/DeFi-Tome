@@ -25,7 +25,10 @@ from .tests_bank import BankTestCase
 
 
 class DistrictCase(BankTestCase, NetworkCase):
-    """Harbour Town pays in apples, and so does the casino Night Garden, whose bank staff filled from a wallet."""
+    """Harbour Town pays in apples, and so does the casino Night Garden, whose bank staff filled from a wallet. It waits, paused,
+    until it joins the town."""
+
+    opens_as_if_in_town = False
 
     def setUp(self):
         super().setUp()
@@ -84,6 +87,57 @@ class JoiningTests(DistrictCase):
             district.to_seat(self.house, self.anna, '1')
         again = self.join('2')
         self.assertEqual((again.pk, again.rent_percent, again.is_open), (joined.pk, Decimal('2'), True))
+
+
+    def test_only_a_town_opens_a_casino(self):
+        self.assertEqual(self.house.status, House.STATUS_PAUSED)
+        with self.assertRaisesMessage(ChainError, 'in none'):
+            bank.buy(self.house, self.anna, 10)
+        with self.assertRaisesMessage(ChainError, 'Join it to a town'):
+            bank.set_paused(self.house, False)
+        self.join()
+        self.house.refresh_from_db()
+        self.assertEqual(self.house.status, House.STATUS_OPEN)
+        self.give(self.house, 100)
+        # Paused in its town, it says only that it is paused, and opens again.
+        bank.set_paused(self.house, True)
+        with self.assertRaisesMessage(play.LuckyError, 'This casino is paused'):
+            self.spin(self.house)
+        bank.set_paused(self.house, False)
+        self.spin(self.house, bet=1)
+
+    def test_a_casino_that_leaves_its_town_finishes_what_runs_and_pays_out(self):
+        joined = self.join()
+        self.give(self.house, 100)
+        while True:
+            open_round, _result = self.spin(self.house, 1, 'blackjack')
+            if not open_round.is_done:
+                break
+        district.leave(joined)
+        self.house.refresh_from_db()
+        self.assertEqual(self.house.status, House.STATUS_PAUSED)
+        with self.assertRaisesMessage(play.LuckyError, 'in none'):
+            self.spin(self.house, bet=1)
+        with self.assertRaisesMessage(ChainError, 'in none'):
+            bank.buy(self.house, self.anna, 10)
+        # The open round goes on to its end, and everything comes out.
+        play.move(self.house, self.seat(self.house), open_round.pk, 1, 'double')
+        open_round.refresh_from_db()
+        self.assertTrue(open_round.is_done)
+        bank.cash_out(self.house, self.anna)
+        self.confirm()
+        self.assertEqual(self.chips(), 0)
+        self.check_books(self.house)
+
+
+    def test_the_update_pauses_each_open_casino_in_no_town(self):
+        from importlib import import_module
+
+        from django.apps import apps
+        self.join()
+        self.as_if_in_town(self.open_house(title='Chip Palace'))
+        import_module('Lucky.migrations.0007_casinos_in_towns').pause_those_without_a_town(apps, None)
+        self.assertEqual(dict(House.objects.values_list('title', 'status')), {'Night Garden': 'open', 'Chip Palace': 'paused'})
 
 
 class MovingTests(DistrictCase):
@@ -302,6 +356,20 @@ class PageTests(DistrictCase):
         # The town shows the way there, and the casino the way back.
         self.assertContains(self.client.get(reverse('frontier_wharf', args=[self.land.pk])), 'Night district: Night Garden')
         self.assertContains(self.client.get(reverse('lucky_cashier', args=[self.house.pk])), reverse('lucky_district', args=[self.house.pk]))
+
+    def test_the_town_in_the_arcade_leads_to_its_night_district(self):
+        self.client.force_login(self.anna)
+        self.assertNotContains(self.client.get(reverse('dec_poker_lobby')), reverse('lucky_district', args=[self.house.pk]))
+        self.join()
+        page = self.client.get(reverse('dec_poker_lobby'))
+        self.assertContains(page, 'Night Garden is its night district')
+        self.assertContains(page, reverse('lucky_district', args=[self.house.pk]))
+        self.assertNotContains(page, 'cabinet-lucky')
+        # From the casino, the way back leads to the town.
+        page = self.client.get(reverse('lucky', args=[self.house.pk]))
+        self.assertContains(page, f'href="{reverse("frontier", args=[self.land.pk])}">← Harbour Town')
+        district.leave(district.of_house(self.house))
+        self.assertContains(self.client.get(reverse('lucky', args=[self.house.pk])), 'only opens as the night district of a town')
 
     def test_without_a_district_the_page_sends_players_back(self):
         self.client.force_login(self.anna)

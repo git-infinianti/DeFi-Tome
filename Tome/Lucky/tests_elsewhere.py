@@ -395,7 +395,7 @@ class NoteTests(ElsewhereCase):
         elsewhere.remember([self.note(jackpot='12.5')])
         self.assertEqual(self.shown(), [('Night Garden', 'https://there.example')])
         page = self.home.get(reverse('dec_poker_lobby'))
-        self.assertContains(page, 'Casinos on other sites')
+        self.assertContains(page, 'Night districts on other sites')
         self.assertContains(page, 'https://there.example')
         casino = SharedCasino.objects.get()
         page = self.home.get(reverse('casino_elsewhere', args=[casino.pk]))

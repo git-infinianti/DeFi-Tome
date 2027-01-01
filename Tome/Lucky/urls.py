@@ -1,10 +1,18 @@
-from django.urls import path
+from django.http import HttpResponsePermanentRedirect
+from django.urls import path, reverse
 
 from Chain.page import chain_view
 
 from . import api, app, cashier, daily_pages, district_pages, floor, guests, manage, quib_link, trophy_pages
 
+
+def to_the_towns(request):
+    """The casino had a door of its own in the arcade. Now players go in from the night district of a town."""
+    return HttpResponsePermanentRedirect(f'{reverse("dec_poker_lobby")}#frontier-games', preserve_request=True)
+
+
 urlpatterns = [
+    path('', to_the_towns, name='lucky_lobby'),
     path('manage/', manage.manage, name='lucky_manage'),
     path('manage/new/', manage.create, name='lucky_create'),
     path('manage/<int:house_id>/', manage.manage_house, name='lucky_manage_house'),

@@ -1,7 +1,7 @@
 # The casino
 
-Slot machines, mini games and card games in the arcade, all played with one coin, the chips of the casino. The app is
-`Tome/Lucky`. It runs on the network that the site is on. On the test network nothing in it has money value. **On the main
+Slot machines, mini games and card games in the night district of a town of Quib Frontier, all played with one coin, the chips of
+the casino. The app is `Tome/Lucky`. It runs on the network that the site is on. On the test network nothing in it has money value. **On the main
 network everything is paid in real EVR and coins**, and works the same.
 
 Players have to be signed in. The daily limit and the breaks of the arcade count here too. There is no free play.
@@ -93,9 +93,16 @@ By default all players together have 200 spins and 1 quib a day, and ultra rare 
 
 ## A night district
 
-A casino that uses the coin of a town of Quib Frontier can be its night district: players move chips straight between their seat and their purse
-in town, whoever has a loan running there can't bet, and the bank pays the town a daily rent of a part of the bets. See "The night district"
-in FRONTIER.md and `district.py`.
+A casino only opens as the night district of a town of Quib Frontier that uses the same coin. The arcade has no door of its own to it:
+players go in from the town, from its card in the arcade (Night district) or from the Night Market in the town itself. There they move
+chips straight between their seat and their purse in town, whoever has a loan running there can't bet, and the bank pays the town a
+daily rent of a part of the bets. See "The night district" in FRONTIER.md and `district.py`.
+
+A new casino is ready, paused, once its coins are in a block. Join it to a town (Manage, Night district) and it opens. Take it out of
+its town and it is paused again. Paused, nobody can bet, buy chips, spin the wheel or open a table, but open rounds and tables finish
+and pay, and players take out what they have at the cashier, guests from other sites too. An admin can't open a casino that is in no
+town. The migration `0007_casinos_in_towns` paused every open casino that was in no town, so nothing that anybody has changes.
+The old address `/arcade/lucky/` leads to the towns in the arcade (308). Each casino's own addresses stay as they are.
 
 ## Texas Hold'em
 
