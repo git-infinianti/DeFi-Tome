@@ -9,9 +9,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from Practice.actions import fail_action
-from Practice.chain import NodeUnavailable, Party, PracticeError, to_amount
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import NodeUnavailable, Party, ChainError, to_amount
+from Chain.models import ChainAction
 from Settings.networks import set_site_network
 from Tome.rpc_client import using_network_mode
 from User.models import EmailVerification
@@ -153,7 +153,7 @@ class PayTests(WelcomeTestCase):
         self.person('anna')
         chosen = gifts._next(5)
         gifts.pay()
-        with patch('Welcome.gifts._next', return_value=chosen), self.assertRaisesMessage(PracticeError, 'being paid already'):
+        with patch('Welcome.gifts._next', return_value=chosen), self.assertRaisesMessage(ChainError, 'being paid already'):
             gifts.pay()
 
 
@@ -341,7 +341,7 @@ class RecoveryWordsTests(WelcomeTestCase):
     def test_test_evr_does_not_open_a_wallet_with_real_evr(self):
         WelcomeGift.objects.filter(user=self.anna).update(network_mode='mainnet')
         self.payments = [('a', 5, [{'address': 'stranger'}])]
-        with self.assertRaisesMessage(PracticeError, 'Mainnet'):
+        with self.assertRaisesMessage(ChainError, 'Mainnet'):
             self.is_locked()
         WalletAddress.objects.filter(address='annas').update(network_mode='mainnet')
         with using_network_mode('mainnet'):

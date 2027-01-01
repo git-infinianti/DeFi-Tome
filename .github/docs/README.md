@@ -40,6 +40,7 @@ than adding standalone Markdown files at the repository root.
 - [Quibloom, the pet game, and proof of game](QUIBLOOM.md)
 - [Clubs, badges, members-only coins and creator earnings](CLUBS_AND_BADGES.md)
 - [Quib Frontier, the trading town](FRONTIER.md)
+- [The Counting House of Quib Frontier: pools, lending, savings and prices on the network](COUNTING_HOUSE.md)
 - [Quib Exchange, companies around coins](EXCHANGE.md)
 - [The casino: slot machines, cards and the daily wheel](CASINO.md)
 

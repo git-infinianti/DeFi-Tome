@@ -15,9 +15,9 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
-from Practice.chain import PracticeError, to_amount
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import ChainError, to_amount
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom import art
 from Quibloom.models import Quib
 from Quibloom.network import evr_name
@@ -81,7 +81,7 @@ PLACES = (
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def page(request, land_id):
     land = _land(land_id)
     return render(request, 'frontier/play.html', {'land': land, 'can_manage': _can_manage_dec_admin(request.user)})
@@ -154,7 +154,7 @@ def _travel(passage):
 @login_required
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def wharf_page(request, land_id):
     """Between a wallet and the town. Also while the town is paused: what somebody has here, they can always take out."""
     land = _land(land_id)
@@ -165,7 +165,7 @@ def wharf_page(request, land_id):
         rune_cost, rune_wallet = rune_wharf.cost(land), rune_wharf.wallet_runes(land, request.user)
         fees = wharf.fees(land, request.user)
         arriving = wharf.wallet_quibs(land, request.user)
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     shipments, passages = wharf.on_the_way(land, settler) if settler else ((), ())
     here = wharf.quibs_of(settler) if settler else ()
@@ -385,7 +385,7 @@ def _where_it_is(land):
 
 
 @require_GET
-@practice_view
+@chain_view
 def how(request, land_id):
     """How a town works, and what somebody can lose in it. Open to everybody."""
     land = _land(land_id)

@@ -15,9 +15,9 @@ from Wallet.models import UserWallet, WalletAddress
 
 from Frontier.house import savings
 from Frontier.house.models import LendingMarket, SavingsBond, SavingsDesk
-from Practice.actions import fail_action
-from Practice.chain import NodeUnavailable, Party, PracticeError
-from Practice.models import ChainAction, PracticeIssuer
+from Chain.actions import fail_action
+from Chain.chain import NodeUnavailable, Party, ChainError
+from Chain.models import ChainAction, MainAsset
 
 UNITS = {'APPLES': 2, 'EVR': 8}
 
@@ -25,7 +25,7 @@ UNITS = {'APPLES': 2, 'EVR': 8}
 def _where(target):
     """The full name of what a test replaces: the Counting House, or the transactions that every game shares."""
     module = target.partition('.')[0]
-    return f'Frontier.house.{target}' if module in ('savings', 'savings_views', 'lending', 'pools', 'prices') else f'Practice.{target}'
+    return f'Frontier.house.{target}' if module in ('savings', 'savings_views', 'lending', 'pools', 'prices') else f'Chain.{target}'
 
 
 class SavingsTestCase(TestCase):
@@ -33,7 +33,7 @@ class SavingsTestCase(TestCase):
         self.user = User.objects.create_user('anna', password='pw')
         self.staff = User.objects.create_user('staff', password='pw', is_staff=True)
         self.site = UserWallet.objects.create(user=User.objects.create_user('site'), name='site', entropy='00' * 16)
-        self.issuer = PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.address('treasury'))
+        self.issuer = MainAsset.objects.create(root_name='PRACTICE', treasury=self.address('treasury'))
         self.vault = self.address('vault')
         self.desk = SavingsDesk.objects.create(
             coin='APPLES', vault=self.vault, rates=dict(savings.DEFAULT_RATES), opened_by=self.staff,
@@ -96,7 +96,7 @@ class SavingsTestCase(TestCase):
         fail_action(action, 'refused')
 
     def refuses(self, text, function, *args, **kwargs):
-        with self.assertRaisesMessage(PracticeError, text):
+        with self.assertRaisesMessage(ChainError, text):
             function(*args, **kwargs)
 
 
@@ -264,8 +264,8 @@ class PageTests(SavingsTestCase):
         self.assertContains(response, 'what borrowers pay')
 
     def test_one_part_that_cannot_be_read(self):
-        with patch('Frontier.house.savings.desk_funds', side_effect=PracticeError('No answer about the desk.')), \
-                patch('Frontier.house.lending.list_markets', side_effect=PracticeError('No answer about lending.')):
+        with patch('Frontier.house.savings.desk_funds', side_effect=ChainError('No answer about the desk.')), \
+                patch('Frontier.house.lending.list_markets', side_effect=ChainError('No answer about lending.')):
             response = self.client.get(reverse('rates_marketplace'))
         self.assertContains(response, 'No answer about the desk.')
         self.assertContains(response, 'No answer about lending.')

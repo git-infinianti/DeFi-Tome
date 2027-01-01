@@ -16,7 +16,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from Lightning.models import Payout, WorkerState
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 
 from . import alerts
 from .models import Alert
@@ -68,7 +68,7 @@ class StuckItemTests(TestCase):
         self.chain_action('d' * 64, minutes_ago=70)
         [problem] = alerts.stuck_items(self.now)
         self.assertEqual(problem.key, 'stuck:practice')
-        self.assertIn('2 practice-area transactions', problem.message)
+        self.assertIn('2 transactions of the Counting House or the games', problem.message)
         # The oldest comes first, so staff know where to start.
         self.assertIn(f'#{old.pk} on {old.network_mode}', problem.message.split(';')[0])
 
@@ -143,7 +143,7 @@ class LendingPriceTests(TestCase):
         self.assertIn('1 open loan uses coins on testnet that have fewer than 1 current price report: PEARS.', problem.message)
         self.report('PEARS')
         self.assertEqual(alerts.lending_prices(), [])
-        with self.settings(PRACTICE_MIN_PRICE_SOURCES=2):
+        with self.settings(COUNTING_HOUSE_MIN_PRICE_SOURCES=2):
             [problem] = alerts.lending_prices()
             self.assertIn('fewer than 2 current price reports: APPLES, PEARS', problem.message)
 

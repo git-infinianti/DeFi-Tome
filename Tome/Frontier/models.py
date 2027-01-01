@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 
 COIN, BERRY, TIMBER, CRYSTAL = 'coin', 'berry', 'timber', 'crystal'
 GOODS = (BERRY, TIMBER, CRYSTAL)

@@ -14,9 +14,9 @@ from Frontier.models import COIN, Loan, Settler, Shipment
 from Frontier.tests.network import NetworkCase
 from Frontier.tests.test_open import MIXED
 from Frontier.turn import take_turn
-from Practice.actions import fail_action
-from Practice.chain import EVR, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, ChainError, to_sats
+from Chain.models import ChainAction
 from Quibloom.test_coin import APPLES
 
 from . import bank, district, play
@@ -60,19 +60,19 @@ class JoiningTests(DistrictCase):
     def test_the_coin_has_to_be_the_same(self):
         other = self.open_house(title='Chip Palace')
         self.assertIn('A night district uses the coin of its town', district.why_not(other, self.land))
-        with self.assertRaisesMessage(PracticeError, 'coin of its town'):
+        with self.assertRaisesMessage(ChainError, 'coin of its town'):
             district.join(self.staff, other, self.land, '1')
 
     def test_one_district_a_town(self):
         self.join()
         self.give_wallet(self.staff, self.land, COIN, 500)
         second = self.open_house(House.FROM_WALLET, title='Second Garden', coin=APPLES, deposit='500')
-        with self.assertRaisesMessage(PracticeError, 'already has a night district'):
+        with self.assertRaisesMessage(ChainError, 'already has a night district'):
             district.join(self.staff, second, self.land, '1')
 
     def test_the_rent_has_limits(self):
         for typed in ('-1', '6', 'x', '0.001'):
-            with self.assertRaises(PracticeError):
+            with self.assertRaises(ChainError):
                 self.join(typed)
 
     def test_leaving_and_coming_back(self):
@@ -80,7 +80,7 @@ class JoiningTests(DistrictCase):
         district.leave(joined)
         self.assertIsNone(district.of_house(self.house))
         self.assertFalse(night.is_open(self.land))
-        with self.assertRaisesMessage(PracticeError, 'not the night district'):
+        with self.assertRaisesMessage(ChainError, 'not the night district'):
             district.to_seat(self.house, self.anna, '1')
         again = self.join('2')
         self.assertEqual((again.pk, again.rent_percent, again.is_open), (joined.pk, Decimal('2'), True))
@@ -139,11 +139,11 @@ class MovingTests(DistrictCase):
 
     def test_a_guarded_town_sends_only_to_the_player(self):
         type(self.land).objects.filter(pk=self.land.pk).update(pot_script='00')
-        with self.assertRaisesMessage(PracticeError, 'guarded town'):
+        with self.assertRaisesMessage(ChainError, 'guarded town'):
             district.to_seat(self.house, self.anna, '5')
 
     def test_only_chips_and_town_goods_go_into_town(self):
-        with self.assertRaisesMessage(PracticeError, 'Only chips and the goods of the town'):
+        with self.assertRaisesMessage(ChainError, 'Only chips and the goods of the town'):
             district.to_town(self.house, self.anna, '1', coin=EVR)
 
     def check_books_town(self):
@@ -181,10 +181,10 @@ class LoanTests(DistrictCase):
         loan = self.borrow()
         with self.assertRaisesMessage(play.LuckyError, 'loan running in Harbour Town'):
             self.spin(self.house, bet=1)
-        with self.assertRaisesMessage(PracticeError, 'loan running'):
+        with self.assertRaisesMessage(ChainError, 'loan running'):
             district.to_seat(self.house, self.anna, '5')
         self.give_wallet(self.anna, self.land, COIN, 5)
-        with self.assertRaisesMessage(PracticeError, 'loan running'):
+        with self.assertRaisesMessage(ChainError, 'loan running'):
             bank.bring(self.house, self.anna, '5')
         # What is at the seat can always go home, to pay the loan.
         district.to_town(self.house, self.anna, '5')

@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from django.core.cache import cache
 
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 from Quibloom.network import evr_name
 from Welcome.recovery_words import from_outside
 
@@ -31,7 +31,7 @@ def why_not(house, user):
     if amount is None:
         try:
             amount = from_outside(user, NEEDED)
-        except PracticeError:
+        except ChainError:
             return f'The site can\'t check right now whether your wallet received {NEEDED} {coin}. Try again in a moment.'
         if amount >= NEEDED:
             WheelDeposit.objects.get_or_create(user=user, network_mode=house.network_mode)

@@ -12,7 +12,7 @@ from django.db import OperationalError, connection, transaction
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Wallet.models import UserWallet, WalletAddress
 
 from . import art, draw, game, options, proof, rules

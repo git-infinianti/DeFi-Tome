@@ -4,8 +4,8 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
 
-from Practice.chain import EVR, NodeUnavailable, balance, user_addresses
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import EVR, NodeUnavailable, balance, user_addresses
+from Chain.page import announce, attempt, chain_view
 from User.password_check import password_required
 
 from . import gifts
@@ -19,7 +19,7 @@ def plain(number):
 @login_required
 @user_passes_test(lambda user: user.is_staff)
 @password_required('change the pool for new accounts', recent_ok=True)
-@practice_view
+@chain_view
 def welcome_pool(request):
     if request.method == 'POST':
         step = request.POST.get('step')

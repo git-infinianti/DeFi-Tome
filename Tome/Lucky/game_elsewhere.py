@@ -19,10 +19,10 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from Casino import shared_games
 from Casino.models import SharedGame
-from Practice.actions import perform
-from Practice.chain import EVR, AtomicTransaction, PracticeError, balance, user_addresses, user_party
-from Practice.models import ChainAction
-from Practice.page import practice_view
+from Chain.actions import perform
+from Chain.chain import EVR, AtomicTransaction, ChainError, balance, user_addresses, user_party
+from Chain.models import ChainAction
+from Chain.page import chain_view
 from Quibloom import coin as quibloom
 from Quibloom.network import evr_name
 from Tome.rpc_client import get_current_network_mode
@@ -63,7 +63,7 @@ def _go_page(request, url, title, target, **more):
     if guests.guest_of(request.user) is None:
         try:
             pass_ = _pass(request, url, title, target)
-        except PracticeError as exc:
+        except ChainError as exc:
             problem = str(exc)
     return render(request, 'lucky/game_elsewhere.html', {
         'url': url, 'door': letters.door(url), 'title': title, 'pass': pass_, 'problem': problem, 'sent': _sent(request.user).filter(details__url=url)[:10], **more,
@@ -73,7 +73,7 @@ def _go_page(request, url, title, target, **more):
 @require_GET
 @login_required
 @never_cache
-@practice_view
+@chain_view
 def visit(request, site, kind, number):
     """What there is to know before somebody goes to play there."""
     # By name and not by row: each new note of a site replaces its rows.
@@ -98,7 +98,7 @@ def places(user):
 @require_GET
 @login_required
 @never_cache
-@practice_view
+@chain_view
 def back(request, action_id):
     """The way to a guest wallet, also when the game there is no longer listed."""
     action = get_object_or_404(_sent(request.user), pk=action_id)
@@ -121,7 +121,7 @@ def _read(request):
         raise letters.LetterError('This request makes no sense. Nothing was sent.')
     try:
         address = user_party(request.user).change
-    except PracticeError as exc:
+    except ChainError as exc:
         raise letters.LetterError(str(exc)) from exc
     if content['address'] != address:
         raise letters.LetterError('This request is for another wallet. Open the game again from the arcade here. Nothing was sent.')
@@ -138,7 +138,7 @@ def _words(content):
 def _filling(request):
     try:
         content, url, _title = _read(request)
-    except (letters.LetterError, PracticeError) as exc:
+    except (letters.LetterError, ChainError) as exc:
         return str(exc)
     return f'{_words(content)} from your wallet to your guest wallet at {letters.place_name(url)}, plus a small network fee.'
 
@@ -151,7 +151,7 @@ def _return_to(url, action):
 @require_http_methods(['GET', 'POST'])
 @never_cache
 @password_required('send this', summarize=_filling)
-@practice_view
+@chain_view
 def fill(request):
     """A request from a site where the player is a guest. Nothing is sent before they agree here, with their password."""
     try:
@@ -164,12 +164,12 @@ def fill(request):
     if request.method == 'POST':
         try:
             return redirect(_return_to(url, _send(request.user, content, url, title)))
-        except PracticeError as exc:
+        except ChainError as exc:
             messages.error(request, str(exc))
     try:
         addresses = user_addresses(request.user)
         wallet = {'evr': balance(addresses, EVR), 'fee': quibloom.fee_for(600)}
-    except PracticeError as exc:
+    except ChainError as exc:
         wallet = {'node_problem': str(exc)}
     return render(request, 'lucky/fill.html', {
         **wallet, 'url': url, 'title': title, 'words': _words(content), 'letter': request.POST.get('letter') or request.GET.get('letter'),
@@ -184,7 +184,7 @@ def _send(user, content, url, title):
 
     def record(action):
         if _sent(user).filter(details__token=content['token']).exclude(pk=action.pk).exists():
-            raise PracticeError('This was sent already.')
+            raise ChainError('This was sent already.')
     return perform(
         user, KIND, f'Sent {_words(content)} to your guest wallet at {letters.place_name(url)}', build,
         details={'url': url, 'title': title, 'token': content['token'], 'to': content['to']}, record=record,

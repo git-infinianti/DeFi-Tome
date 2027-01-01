@@ -28,7 +28,7 @@
 
 {% if certificates or my_markets %}
 <h2>Your savings</h2>
-<div class="practice-grid savings-mine">
+<div class="onchain-grid savings-mine">
     {% for item in certificates %}
     {% with bond=item.bond coin=item.bond.desk.coin %}
     <section class="panel" aria-label="Savings certificate {{ bond.certificate_asset|market_symbol }}">
@@ -85,7 +85,7 @@
 {% endif %}
 
 {% if not node_problem %}
-<div class="practice-grid">
+<div class="onchain-grid">
     <section class="panel">
         <h2>Fixed rate</h2>
         <p>Pick how long. The rate stays the same until the end date.</p>

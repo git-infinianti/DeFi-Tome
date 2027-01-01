@@ -16,9 +16,9 @@ from User.testing import confirm_password_recently
 from Frontier.house import prices
 from Frontier.house.models import PriceReport, PriceSource, TokenPool
 from Frontier.house.price_views import price_chart
-from Practice.actions import fail_action
-from Practice.chain import NodeUnavailable, Party, PracticeError
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import NodeUnavailable, Party, ChainError
+from Chain.models import ChainAction
 
 HOME = 'nHome'
 SECOND = 'nSecond'
@@ -94,17 +94,17 @@ class SourceTests(PriceTestCase):
 
     def test_one_active_source_for_each_person(self):
         source = self.source(self.anna)
-        with self.assertRaisesMessage(PracticeError, 'only have one'):
+        with self.assertRaisesMessage(ChainError, 'only have one'):
             self.source(self.anna, 'Another')
         prices.set_source_active(source, False)
         self.source(self.anna, 'Another')
-        with self.assertRaisesMessage(PracticeError, 'only have one'):
+        with self.assertRaisesMessage(ChainError, 'only have one'):
             prices.set_source_active(source, True)
 
     def test_names_are_not_reused(self):
         self.source(self.anna, 'Coin desk')
         for name in ('coin DESK', '', 'x' * 61):
-            with self.assertRaises(PracticeError):
+            with self.assertRaises(ChainError):
                 prices.register_source(self.ben, name)
 
     def test_undo_deletes_the_source(self):
@@ -129,19 +129,19 @@ class ReportTests(PriceTestCase):
         )
 
     def test_refusals(self):
-        with self.assertRaisesMessage(PracticeError, 'Register a price source'):
+        with self.assertRaisesMessage(ChainError, 'Register a price source'):
             self.report(self.anna, '1')
         self.source(self.anna)
         for price in ('0', '-1', 'abc', 'NaN', '0.000000001'):
-            with self.assertRaises(PracticeError):
+            with self.assertRaises(ChainError):
                 self.report(self.anna, price)
-        with self.assertRaisesMessage(PracticeError, 'always costs 1'):
+        with self.assertRaisesMessage(ChainError, 'always costs 1'):
             self.report(self.anna, '2', coin='EVR')
         with patch.object(prices, 'spendable_outputs', return_value=[]):
-            with self.assertRaisesMessage(PracticeError, 'no longer holds'):
+            with self.assertRaisesMessage(ChainError, 'no longer holds'):
                 self.report(self.anna, '2')
         with patch.object(prices, 'call', return_value=None):
-            with self.assertRaisesMessage(PracticeError, 'not in a block yet'):
+            with self.assertRaisesMessage(ChainError, 'not in a block yet'):
                 self.report(self.anna, '2')
         self.assertFalse(PriceReport.objects.exists())
 
@@ -185,7 +185,7 @@ class TrustedPriceTests(PriceTestCase):
 
     def test_evr_is_one_and_an_unknown_coin_has_no_price(self):
         self.assertEqual(prices.trusted_price('EVR'), 1)
-        with self.assertRaisesMessage(PracticeError, 'Nobody has reported'):
+        with self.assertRaisesMessage(ChainError, 'Nobody has reported'):
             prices.trusted_price('GOLD')
 
     def test_expired_failed_and_inactive_reports_do_not_count(self):
@@ -193,7 +193,7 @@ class TrustedPriceTests(PriceTestCase):
         PriceReport.objects.filter(pk=old.pk).update(expires_at=timezone.now())
         ChainAction.objects.filter(pk=failed.action_id).update(status='failed')
         prices.set_source_active(off.source, False)
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             prices.trusted_price('GOLD')
 
     def test_confidence_in_words(self):
@@ -219,9 +219,9 @@ class TrustedPriceTests(PriceTestCase):
         self.assertEqual(prices.trusted_price('GOLD'), Decimal('2.5'))
         self.assertEqual(prices.price_range('GOLD'), (Decimal(2), Decimal(3)))
         self.assertEqual(prices.price_range('EVR'), (1, 1))
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             prices.price_range('SILVER')
-        with using_network_mode('mainnet'), self.assertRaises(PracticeError):
+        with using_network_mode('mainnet'), self.assertRaises(ChainError):
             prices.price_range('GOLD')
 
     def test_paying_off_counts_every_price_since_the_start_of_the_wait(self):
@@ -252,10 +252,10 @@ class TrustedPriceTests(PriceTestCase):
 
     def test_lending_can_need_several_sources(self):
         self.report(self.anna, '2')
-        with self.settings(PRACTICE_MIN_PRICE_SOURCES=2):
-            with self.assertRaisesMessage(PracticeError, 'Only 1 of the 2 price sources'):
+        with self.settings(COUNTING_HOUSE_MIN_PRICE_SOURCES=2):
+            with self.assertRaisesMessage(ChainError, 'Only 1 of the 2 price sources'):
                 prices.trusted_price('GOLD')
-            with self.assertRaisesMessage(PracticeError, 'Only 1 of the 2'):
+            with self.assertRaisesMessage(ChainError, 'Only 1 of the 2'):
                 prices.price_range('GOLD')
             self.assertEqual(prices.trusted_price('EVR'), 1)
             self.report(self.ben, '4')
@@ -263,7 +263,7 @@ class TrustedPriceTests(PriceTestCase):
             # Two reports of one source count once.
             prices.set_source_active(self.sources[1], False)
             self.report(self.anna, '3')
-            with self.assertRaisesMessage(PracticeError, 'Only 1 of the 2'):
+            with self.assertRaisesMessage(ChainError, 'Only 1 of the 2'):
                 prices.trusted_price('GOLD')
         self.assertEqual(prices.trusted_price('GOLD'), Decimal(3))
 
@@ -337,7 +337,7 @@ class VerifyTests(PriceTestCase):
         self.assertEqual(self.wrong(), ['Transaction'])
         self.found = 'found'
         with patch.object(prices, 'fetch_metadata_json', side_effect=ValueError('gone')):
-            with self.assertRaisesMessage(PracticeError, 'could not be loaded'):
+            with self.assertRaisesMessage(ChainError, 'could not be loaded'):
                 prices.verify_report(self.saved)
 
     def test_page_shows_the_result_to_anyone(self):

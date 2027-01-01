@@ -28,10 +28,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
-from Practice.actions import undo_for
-from Practice.chain import EVR, Party, PracticeError, call, parse_amount, spendable_outputs, to_sats
-from Practice.models import ChainAction
-from Practice.page import practice_view
+from Chain.actions import undo_for
+from Chain.chain import EVR, Party, ChainError, call, parse_amount, spendable_outputs, to_sats
+from Chain.models import ChainAction
+from Chain.page import chain_view
 from Quibloom import coin as quibloom
 from Quibloom.network import evr_name
 from Tome.rpc_client import get_current_network_mode
@@ -67,7 +67,7 @@ def require_here(user):
     """A guest whose address is on the network in use. The whole site can move to the other one while they are signed in."""
     guest = guest_of(user)
     if guest and guest.network_mode != get_current_network_mode():
-        raise PracticeError('This site is on the other network now. Come in again from your own site.')
+        raise ChainError('This site is on the other network now. Come in again from your own site.')
     return guest
 
 
@@ -201,11 +201,11 @@ def write_bill(house, user, kind, amount=None):
     require_here(user)
     bank._require_open(house)
     if house.till_id is None:
-        raise PracticeError('This casino can\'t take payments from other sites.')
+        raise ChainError('This casino can\'t take payments from other sites.')
     bank._check_may_bet(user)
     seat = play.seat_of(house, user)
     if seat.bills.filter(transfer=None, expires_at__gt=timezone.now()).count() >= MAX_OPEN_BILLS:
-        raise PracticeError('You have several payments that you did not make yet. Make one of them, or wait an hour.')
+        raise ChainError('You have several payments that you did not make yet. Make one of them, or wait an hour.')
     evr, shares, fees = Decimal(0), {}, _missing_fees(seat)
     outputs = {}
 
@@ -218,10 +218,10 @@ def write_bill(house, user, kind, amount=None):
         amount = parse_amount(amount, house.coin)
     if kind == Transfer.KIND_BUY:
         if not house.sells_chips:
-            raise PracticeError('This casino doesn\'t sell chips.')
+            raise ChainError('This casino doesn\'t sell chips.')
         most = quibloom._round_down(coins(max(house.bank_sats - play.at_risk(house), 0)) / PART_OF_BANK, house.units)
         if amount > most:
-            raise PracticeError(f'Players from other sites can buy at most {plain(most)} {house.coin_name} at once here.')
+            raise ChainError(f'Players from other sites can buy at most {plain(most)} {house.coin_name} at once here.')
         evr = bank.evr_for(house, amount)
         shares = bank.split_sale(evr)
         for address, share in shares.items():
@@ -263,14 +263,14 @@ def claim(bill, txid):
         return None
     raw = call('getrawtransaction', txid)
     if not _pays(bill, call('decoderawtransaction', raw)):
-        raise PracticeError('This payment is not for this bill, so it was not counted.')
+        raise ChainError('This payment is not for this bill, so it was not counted.')
     with transaction.atomic():
         house = play.lock(bill.seat.house)
         bill = Bill.objects.select_related('seat__user', 'transfer').get(pk=bill.pk)
         if bill.transfer_id:
             return bill.transfer
         if ChainAction.objects.filter(txid=txid).exists():
-            raise PracticeError('This payment was counted already.')
+            raise ChainError('This payment was counted already.')
         action = ChainAction.objects.create(
             user=bill.seat.user, kind='lucky_guest', summary=f'Paid into {house.title} from another site'[:255], txid=txid, signed_tx=raw,
             status=ChainAction.STATUS_SENT,
@@ -336,7 +336,7 @@ def settle(house, seat, transfer):
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def paid(request, token):
     """The guest's own site sends them back here with the transaction. The payment proves itself, so it can be anyone's browser."""
     if not letters.TOKEN.fullmatch(token):
@@ -347,7 +347,7 @@ def paid(request, token):
         raise Http404
     try:
         transfer, problem = claim(bill, request.GET.get('txid', '')), ''
-    except PracticeError as exc:
+    except ChainError as exc:
         transfer, problem = None, str(exc)
     if transfer and request.user == bill.seat.user:
         messages.success(request, 'Your payment is on its way. It counts here once it is in a block, in about a minute.')
@@ -357,14 +357,14 @@ def paid(request, token):
 
 @login_required
 @require_POST
-@practice_view
+@chain_view
 def add_fees(request, house_id):
     house = _house_for_guests(house_id)
     if guest_of(request.user) is None:
         raise Http404
     try:
         return redirect(send_to_pay(house, request.user, Transfer.KIND_FEES))
-    except PracticeError as exc:
+    except ChainError as exc:
         messages.error(request, str(exc))
         return redirect('lucky_cashier', house.pk)
 
@@ -386,7 +386,7 @@ def charge(seat, fee):
     """Take a network fee out of what a locked guest has set aside."""
     purse = seat.purses.filter(coin=EVR).first()
     if purse is None or purse.balance_sats < to_sats(fee):
-        raise PracticeError(
+        raise ChainError(
             f'Taking this out costs a network fee of {shown_amount(fee)} {evr_name(seat.house.network_mode)}, and you have less set aside for it here. '
             'Add some at the cashier first.'
         )

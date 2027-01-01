@@ -26,13 +26,13 @@ from Casino.models import SharedGame
 from Frontier.models import Land, Ware
 from Listings.dec_service import _ensure_external_address, _ensure_wallet
 from Poker.models import PokerTable
-from Practice.actions import perform
-from Practice.chain import (
+from Chain.actions import perform
+from Chain.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     balance,
     call,
     parse_amount,
@@ -41,7 +41,7 @@ from Practice.chain import (
     user_addresses,
     user_party,
 )
-from Practice.page import announce, attempt, practice_view
+from Chain.page import announce, attempt, chain_view
 from Quibloom import coin as quibloom
 from Quibloom.models import Garden, Quib
 from Quibloom.network import evr_name
@@ -141,12 +141,12 @@ def _for_guests(view):
             raise Http404
         try:
             guests.require_here(request.user)
-        except PracticeError as exc:
+        except ChainError as exc:
             messages.error(request, str(exc))
             return redirect('dec_poker_lobby')
         ensure_wallet(guest)
         return view(request, guest)
-    return never_cache(login_required(practice_view(wrapped)))
+    return never_cache(login_required(chain_view(wrapped)))
 
 
 def _coins_at(addresses):
@@ -194,7 +194,7 @@ def wallet(request, guest):
             evr=balance(addresses, EVR), here=_describe(_coins_at(addresses)),
             at_home=_describe({name: amount for name, amount in at_home.items() if name in useful}),
         )
-    except PracticeError as exc:
+    except ChainError as exc:
         context['problem'] = str(exc)
     place = request.session.get(guests.SESSION_KEY)
     return render(request, 'lucky/guest_wallet.html', {
@@ -234,7 +234,7 @@ def send_home(request, guest):
         player = user_party(request.user)
         most = _all_evr(player.addresses) if name == EVR else balance(player.addresses, name)
         if most <= 0:
-            raise PracticeError(f'There is no {evr_name() if name == EVR else name} here that could be sent.')
+            raise ChainError(f'There is no {evr_name() if name == EVR else name} here that could be sent.')
         amount = parse_amount(typed, name) if typed else most
         if name == EVR and amount == most:
             # What the fee leaves over goes home too, instead of staying here as change.

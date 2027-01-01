@@ -194,8 +194,8 @@ def configure_django(node, workdir):
         )},
         'MAINNET_BROADCAST_ENABLED': str(MODE == 'mainnet'),
         'RPC_TIMEOUT_SECONDS': '60',
-        # The scenarios report a price and pay off a loan with it at once. Practice/tests_lending.py checks the wait.
-        'PRACTICE_LIQUIDATION_WAIT_MINUTES': '0',
+        # The scenarios report a price and pay off a loan with it at once. Frontier/tests/test_house_lending.py checks the wait.
+        'COUNTING_HOUSE_LIQUIDATION_WAIT_MINUTES': '0',
         # Never a public relay in a test.
         'EVRLIGHT_RELAYS': 'off',
         'IPFS_PUBLIC_GATEWAY_URLS': 'http://127.0.0.1:1/ipfs/',
@@ -720,7 +720,7 @@ def dealer_table(world):
     """A funded table of the retired dealer game, as an admin left it when the game ended."""
     from Listings.dec_service import _active_dec_policy
     from Listings.models import DecPokerGameInstance
-    from Practice.chain import new_vault
+    from Chain.chain import new_vault
     from Wallet.models import AssetCreationRequest, WalletProfile
 
     record = new_vault()
@@ -743,7 +743,7 @@ def scenario_dealer_fees(world):
     from Listings import dec_closing, dec_hands, dec_rules
     from Listings.models import DecPokerGameInstance, DecPokerHand
     from Listings.testing import deal_hand
-    from Practice.chain import PracticeError
+    from Chain.chain import ChainError
 
     instance = dealer_table(world)
     player = world.make_user('player')
@@ -816,7 +816,7 @@ def scenario_dealer_fees(world):
     try:
         dec_closing.send_back(payer.user, instance)
         raise CheckFailed('an empty vault was sent back again')
-    except PracticeError:
+    except ChainError:
         pass
     return f'the player paid {fees} EVR in fees for a won hand, sending the rest back cost {action.fee_evr} EVR'
 

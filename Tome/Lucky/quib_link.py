@@ -21,7 +21,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from Casino.limits import SpendingLimitReached, check_break, check_player
-from Practice.chain import EVR
+from Chain.chain import EVR
 from Quibloom import art, game, rules, upkeep, uptime
 from Quibloom.care import EGG
 from Quibloom.models import Garden, Quib

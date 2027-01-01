@@ -14,12 +14,12 @@ from django.utils import timezone
 from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address
 
-from Practice import elsewhere
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain import elsewhere
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
-    PracticeError,
+    ChainError,
     call,
     coin_units,
     confirmations,
@@ -34,8 +34,8 @@ from Practice.chain import (
     vault_party,
 )
 from Frontier.house.models import SavingsBond, SavingsDesk
-from Practice.issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
+from Chain.models import ChainAction
 
 # Days -> yearly rate in percent that a new desk starts with.
 DEFAULT_RATES = {'30': '4.5', '90': '5.2', '180': '6.0', '365': '7.5'}
@@ -56,9 +56,9 @@ def read_rates(values):
         try:
             rate = Decimal(str(values.get(days) or '').strip())
         except InvalidOperation as exc:
-            raise PracticeError(f'The rate for {term_label(days)} must be a number.') from exc
+            raise ChainError(f'The rate for {term_label(days)} must be a number.') from exc
         if not rate.is_finite() or not 0 < rate <= MAX_RATE or round(rate, 2) != rate:
-            raise PracticeError(
+            raise ChainError(
                 f'The rate for {term_label(days)} must be more than 0 and at most {MAX_RATE}, with at most 2 decimal places.'
             )
         rates[days] = f'{rate:f}'
@@ -71,11 +71,11 @@ def open_desk(user, coin, rates):
     coin = normalize_coin(coin)
     rates = read_rates(rates)
     if SavingsDesk.objects.here().filter(coin=coin).exists():
-        raise PracticeError(f'There is already a savings desk for {coin}.')
+        raise ChainError(f'There is already a savings desk for {coin}.')
     try:
         return SavingsDesk.objects.create(coin=coin, vault=new_vault(), rates=rates, opened_by=user)
     except IntegrityError as exc:
-        raise PracticeError(f'There is already a savings desk for {coin}.') from exc
+        raise ChainError(f'There is already a savings desk for {coin}.') from exc
 
 
 def change_desk(desk, rates, is_open):
@@ -131,7 +131,7 @@ def desk_state(desk):
             desk, interest_left=max(desk_funds(desk) - due, Decimal(0)), promised=due,
             step=f'{Decimal(1).scaleb(-coin_units(desk.coin)):f}',
         )
-    except PracticeError as exc:
+    except ChainError as exc:
         return DeskState(desk, problem=str(exc))
 
 
@@ -150,7 +150,7 @@ def get_desk(ref):
         return elsewhere.desk_of(elsewhere.find(elsewhere.SharedItem.DESK, ref, 'This is not there any more, or its site has gone offline.'))
     desk = own_desks().filter(pk=ref if str(ref).isdecimal() else None).first()
     if desk is None:
-        raise PracticeError('Choose a coin.')
+        raise ChainError('Choose a coin.')
     return desk
 
 
@@ -164,7 +164,7 @@ def get_bond(ref):
             pk=ref if str(ref).isdecimal() else None, desk__network_mode=get_current_network_mode(),
         ).first()
     if bond is None:
-        raise PracticeError('Choose a certificate.')
+        raise ChainError('Choose a certificate.')
     return bond
 
 
@@ -206,20 +206,20 @@ def interest_for(principal, rate, days, coin):
 def quote_bond(desk, amount, days):
     """What saving this much for this long pays, if the desk can promise it today."""
     if not desk.is_open:
-        raise PracticeError(f'New {desk.coin} certificates are not on sale at the moment.')
+        raise ChainError(f'New {desk.coin} certificates are not on sale at the moment.')
     if str(days) not in desk.rates:
-        raise PracticeError('Choose one of the lengths of time on the list.')
+        raise ChainError('Choose one of the lengths of time on the list.')
     days, rate = int(days), Decimal(desk.rates[str(days)])
     principal = parse_amount(amount, desk.coin)
     interest = interest_for(principal, rate, days, desk.coin)
     if interest <= 0:
-        raise PracticeError(f'That is too little {desk.coin} to earn any interest. Save more, or for longer.')
+        raise ChainError(f'That is too little {desk.coin} to earn any interest. Save more, or for longer.')
     # Promises first: a payout made in between then only makes this too careful.
     due = promised(desk)
     funds = desk_funds(desk)
     # The savings themselves are handed over in full, so only the interest has to be there.
     if due + interest > funds:
-        raise PracticeError(
+        raise ChainError(
             f'The {desk.coin} interest fund is too small to promise you that. '
             'Interest is only promised when it is already there. Save less, choose a shorter time, or try again later.'
         )
@@ -233,7 +233,7 @@ def buy_bond(user, desk, amount, days, min_rate=0):
     """Hand over savings and get a certificate for them and the interest, in one step."""
     quote = quote_bond(desk, amount, days)
     if quote.rate < Decimal(min_rate):
-        raise PracticeError(f'The rate has dropped to {quote.rate:f}% a year. Look at the new numbers first.')
+        raise ChainError(f'The rate has dropped to {quote.rate:f}% a year. Look at the new numbers first.')
     summary = f'Saved {quote.principal:f} {desk.coin} for {term_label(quote.days)}'
     if desk.elsewhere:
         return elsewhere.ask(
@@ -271,7 +271,7 @@ def buy_bond(user, desk, amount, days, min_rate=0):
 
     def record(action):
         if promised(desk) + quote.interest > quote.funds:
-            raise PracticeError('Someone else was just ahead of you, so the numbers changed. Look again and retry.')
+            raise ChainError('Someone else was just ahead of you, so the numbers changed. Look again and retry.')
         SavingsBond.objects.create(
             desk=desk, buyer=user, certificate_asset=certificate, principal=quote.principal, interest=quote.interest,
             rate=quote.rate, term_days=quote.days, matures_at=quote.matures_at, metadata_cid=cid, open_action=action,
@@ -303,12 +303,12 @@ def certificates_of(user):
 def redeem_bond(user, bond):
     """Swap a certificate that is due for the savings and the interest."""
     if bond.status != SavingsBond.STATUS_ACTIVE:
-        raise PracticeError('This certificate has already been paid out.' if bond.status == SavingsBond.STATUS_REDEEMED
+        raise ChainError('This certificate has already been paid out.' if bond.status == SavingsBond.STATUS_REDEEMED
                             else 'This certificate was never issued, so there is nothing to pay out.')
     if not holds(user_addresses(user), bond.certificate_asset):
-        raise PracticeError('This certificate is not in your wallet. Only the person who holds it can be paid.')
+        raise ChainError('This certificate is not in your wallet. Only the person who holds it can be paid.')
     if timezone.now() < bond.matures_at:
-        raise PracticeError(
+        raise ChainError(
             f'This certificate pays out from {bond.matures_at:%B %d, %Y %H:%M} UTC. '
             'If you need the money sooner, you can sell or swap the certificate.'
         )
@@ -329,7 +329,7 @@ def redeem_bond(user, bond):
             status=SavingsBond.STATUS_REDEEMED, close_action=action,
         )
         if not changed:
-            raise PracticeError('This certificate has already been paid out.')
+            raise ChainError('This certificate has already been paid out.')
     return perform(user, 'savings_redeem', summary, build, record=record)
 
 

@@ -23,8 +23,8 @@ from Listings.models import LimitOrder, TradingPair
 from Lucky import letters, over
 from Lucky.models import Guest
 from Lucky.tests_elsewhere import HOME, HOST, Signer
-from Practice.chain import EVR, Party, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.chain import EVR, Party, ChainError, to_sats
+from Chain.models import ChainAction
 from Quibloom.models import Quib
 from Quibloom.test_coin import APPLES
 
@@ -225,7 +225,7 @@ class GuestTests(ElsewhereCase):
 
     def test_a_quib_of_another_copy_stays_out(self):
         self.ledger[self.guest().username, 'OTHER#QUIB-00000001'] = to_sats(1)
-        with self.assertRaisesMessage(PracticeError, 'not a quib that can move into this town'):
+        with self.assertRaisesMessage(ChainError, 'not a quib that can move into this town'):
             wharf.settle_quib(self.land, self.guest(), 'OTHER#QUIB-00000001')
 
     def test_not_on_the_other_network(self):
@@ -233,7 +233,7 @@ class GuestTests(ElsewhereCase):
         Guest.objects.update(network_mode='mainnet')
         guest = get_user_model().objects.get(pk=guest.pk)
         for try_it in (lambda: wharf.bring(self.land, guest, COIN, 1), lambda: wharf._to_address(guest)):
-            with self.assertRaisesMessage(PracticeError, 'other network now'):
+            with self.assertRaisesMessage(ChainError, 'other network now'):
                 try_it()
         self.there.force_login(guest)
         told = self.there.post(reverse('frontier_act', args=[self.land.pk]), {'do': 'gather'}, content_type='application/json').json()

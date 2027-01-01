@@ -21,8 +21,8 @@ from hdwallet.derivations import CHANGES, BIP44Derivation
 from hdwallet.entropies import BIP39Entropy
 from hdwallet.libs.base58 import check_encode
 
-from Practice.chain import DUST, SATOSHIS, AtomicTransaction, PracticeError, call, coin_data
-from Practice.chain import balance, to_amount, to_sats, user_party, vault_party
+from Chain.chain import DUST, SATOSHIS, AtomicTransaction, ChainError, call, coin_data
+from Chain.chain import balance, to_amount, to_sats, user_party, vault_party
 from Tome.rpc_client import NETWORK_MAINNET, RPC, BroadcastBlockedError, get_current_network_mode
 from Wallet.asset_names import normalize_asset_name
 from Wallet.rpc import (
@@ -59,10 +59,10 @@ _LOCK = re.compile(
 
 @contextmanager
 def _network():
-    """Pass on the Practice code's explanations as our own. The network is the one in use."""
+    """Pass on the explanations of Chain as our own. The network is the one in use."""
     try:
         yield
-    except PracticeError as exc:
+    except ChainError as exc:
         raise LightningError(str(exc)) from exc
 
 
@@ -466,7 +466,7 @@ def _building():
     with _network():
         try:
             yield
-        except (LightningError, PracticeError, BroadcastBlockedError):
+        except (LightningError, ChainError, BroadcastBlockedError):
             raise
         except Exception as exc:
             raise LightningError('The transaction could not be made, so nothing was sent. Try again soon.') from exc

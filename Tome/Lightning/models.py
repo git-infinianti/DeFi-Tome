@@ -13,7 +13,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 from Wallet.encryption import EncryptedTextField
 
 ASSET_FIELD = {'max_length': 32}

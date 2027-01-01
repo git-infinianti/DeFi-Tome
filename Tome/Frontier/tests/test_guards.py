@@ -1,4 +1,4 @@
-"""Towns that several sites guard, without a network. scripts/practice_scenarios/guards.py does it with real ones."""
+"""Towns that several sites guard, without a network. scripts/chain_scenarios/guards.py does it with real ones."""
 import json
 import sqlite3
 import tempfile

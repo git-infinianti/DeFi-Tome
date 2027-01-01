@@ -9,8 +9,8 @@ from django.core.cache import cache
 from django.template import Context, Template
 from django.urls import reverse
 
-from Practice.actions import fail_action
-from Practice.chain import EVR, NodeUnavailable, Party, PracticeError, to_sats
+from Chain.actions import fail_action
+from Chain.chain import EVR, NodeUnavailable, Party, ChainError, to_sats
 from Quibloom.test_coin import AHEAD, FEE
 from User.testing import confirm_password_recently
 
@@ -41,7 +41,7 @@ class TrophyTestCase(BankTestCase):
             'Lucky.trophies.store_asset_metadata': self.store_file,
             'Lucky.trophies.KuboAPIUploader.upload_bytes': self.upload,
             'Lucky.trophies.KuboAPIUploader.download_json': lambda _kubo, cid: self.files[cid],
-            'Practice.page.refresh_actions': lambda user: None,
+            'Chain.page.refresh_actions': lambda user: None,
         }.items():
             patcher = patch(target, stand_in)
             patcher.start()
@@ -126,7 +126,7 @@ class MakingTests(TrophyTestCase):
         trophies.settle()
         made.refresh_from_db()
         self.assertEqual(made.status, 'made')
-        with self.assertRaisesMessage(PracticeError, 'made already'):
+        with self.assertRaisesMessage(ChainError, 'made already'):
             self.mint(made)
 
     def test_the_record_can_be_checked_by_anyone(self):
@@ -169,13 +169,13 @@ class MakingTests(TrophyTestCase):
 
     def test_refusals(self):
         trophy = self.win()
-        with self.assertRaisesMessage(PracticeError, 'Only the player who won'):
+        with self.assertRaisesMessage(ChainError, 'Only the player who won'):
             self.mint(trophy, self.ben)
         with patch('Lucky.trophies.KuboAPIUploader.upload_bytes', side_effect=httpx.ConnectError('off')), \
-                self.assertRaisesMessage(PracticeError, 'Nothing was paid'):
+                self.assertRaisesMessage(ChainError, 'Nothing was paid'):
             self.mint(trophy)
         self.ledger['anna', EVR] = to_sats(1)
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             self.mint(trophy)
         trophy.refresh_from_db()
         self.assertEqual(trophy.status, 'won')
@@ -183,7 +183,7 @@ class MakingTests(TrophyTestCase):
     def test_not_while_a_round_is_open_in_the_same_book(self):
         trophy = self.win()
         play.start(self.house, self.seat(self.house), 'high-low', to_sats(10), '', '')
-        with self.assertRaisesMessage(PracticeError, 'Finish your open round first'):
+        with self.assertRaisesMessage(ChainError, 'Finish your open round first'):
             self.mint(trophy)
         trophy.round.book.refresh_from_db()
         self.assertIsNone(trophy.round.book.revealed_at)

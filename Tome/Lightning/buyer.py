@@ -11,7 +11,7 @@ from hashlib import sha256
 
 from django.utils import timezone
 
-from Practice.chain import PracticeError, user_party
+from Chain.chain import ChainError, user_party
 from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed, get_current_network_mode
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
@@ -36,7 +36,7 @@ def _new_purchase(user, content, quantity):
     """A purchase with fresh keys and a fresh secret, not saved yet."""
     try:
         destination = user_party(user).change
-    except PracticeError as exc:
+    except ChainError as exc:
         raise LightningError(str(exc)) from exc
     assert_broadcast_allowed('sendrawtransaction', get_current_network_mode())
     chain.asset_units(content['asset_name'])

@@ -9,9 +9,9 @@ from django.utils import timezone
 from Listings.models import MarketFillSettlement
 from Listings.views import MarketExecutionError, _check_stop_loss_triggers, _execute_market_order, _opposite_orders
 from Frontier.house import lending
-from Practice.chain import (
+from Chain.chain import (
     EVR,
-    PracticeError,
+    ChainError,
     balance,
     coin_units,
     parse_amount,
@@ -19,7 +19,7 @@ from Practice.chain import (
     user_addresses,
 )
 from Frontier.house.models import LendingMarket, Loan
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 
 from . import fees
 from .earnings import market_of
@@ -36,7 +36,7 @@ def _run(user, pair, side, quantity):
     try:
         done = _execute_market_order(user, pair, side, quantity)
     except (MarketExecutionError, ValueError) as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     _check_stop_loss_triggers(pair)
     return done
 
@@ -49,10 +49,10 @@ def _fees_of(done):
 def trade(user, company, side, quantity):
     """Take the best orders on the market. Returns the MarketExecution, with fees."""
     if side not in ('buy', 'sell'):
-        raise PracticeError('Choose whether to buy or to sell.')
+        raise ChainError('Choose whether to buy or to sell.')
     pair = market_of(company)
     if pair is None:
-        raise PracticeError(f'There is no market for {company.coin} yet.')
+        raise ChainError(f'There is no market for {company.coin} yet.')
     done = _run(user, pair, side, parse_amount(quantity, company.coin))
     done.fees = _fees_of(done)
     return done
@@ -98,10 +98,10 @@ def basket(user, evr):
     evr = parse_amount(evr, EVR, 'The amount of EVR')
     companies = list(Company.objects.here().filter(status=Company.OPEN))
     if not companies:
-        raise PracticeError('There is no company yet.')
+        raise ChainError('There is no company yet.')
     each = (evr / len(companies)).quantize(Decimal('0.00000001'), ROUND_DOWN)
     if each < LEAST_EACH:
-        raise PracticeError(f'Put in at least {LEAST_EACH * len(companies)} EVR, so that each company gets {LEAST_EACH}.')
+        raise ChainError(f'Put in at least {LEAST_EACH * len(companies)} EVR, so that each company gets {LEAST_EACH}.')
     found = Basket(each)
     for company in companies:
         pair = market_of(company)
@@ -116,15 +116,15 @@ def buy_basket(user, evr):
     found = basket(user, evr)
     todo = [one for one in found.slices if one.quantity]
     if not todo:
-        raise PracticeError('Nobody sells any of these coins right now.')
+        raise ChainError('Nobody sells any of these coins right now.')
     need = found.cost + KEPT_FOR_FEES * len(todo)
     if balance(user_addresses(user), EVR) < need:
-        raise PracticeError(f'You need about {need.normalize():f} EVR for this, network fees included.')
+        raise ChainError(f'You need about {need.normalize():f} EVR for this, network fees included.')
     for one in todo:
         try:
             done = trade(user, one.company, 'buy', one.quantity)
             one.got, one.paid, one.problem = done.filled_quantity, done.filled_quantity * done.average_price + done.fees, done.problem
-        except PracticeError as exc:
+        except ChainError as exc:
             one.problem = str(exc)
         except Exception:  # what was bought before stays, and has to be shown
             one.problem = 'The market could not do this. Look at your orders before you try again.'
@@ -139,19 +139,19 @@ def lending_market(company):
 
 
 def quote_bet(company, amount, locked):
-    """The loan behind a bet: what is borrowed, with EVR locked up. Raises PracticeError with the reason when it can't be."""
+    """The loan behind a bet: what is borrowed, with EVR locked up. Raises ChainError with the reason when it can't be."""
     market = lending_market(company)
     if market is None:
-        raise PracticeError(f'Nobody lends {company.coin} on this site yet.')
+        raise ChainError(f'Nobody lends {company.coin} on this site yet.')
     return lending.quote_borrow(market, amount, EVR, locked)
 
 
 def start_bet(user, company, amount, locked, most_rate):
     """Borrow the coins. They can be sold once the loan is in a block."""
     if company.status != Company.OPEN:
-        raise PracticeError('This company is closing.')
+        raise ChainError('This company is closing.')
     if market_of(company) is None:
-        raise PracticeError('This coin has no market, so it could not be sold.')
+        raise ChainError('This coin has no market, so it could not be sold.')
     terms = quote_bet(company, amount, locked)
     action = lending.borrow(user, terms.market, terms.amount, EVR, terms.collateral_amount, most_rate)
     return Bet.objects.create(company=company, user=user, loan=Loan.objects.get(open_action=action))
@@ -212,7 +212,7 @@ def _my_bet(user, bet_id):
     bet = Bet.objects.filter(user=user, pk=bet_id if str(bet_id).isdecimal() else None).select_related(
         'company', 'loan__market', 'loan__open_action', 'user').first()
     if bet is None:
-        raise PracticeError('This bet is not there.')
+        raise ChainError('This bet is not there.')
     return bet
 
 
@@ -221,12 +221,12 @@ def next_step(user, bet_id, step):
     bet = _my_bet(user, bet_id)
     state = bet_state(bet)
     if step != state.step and not (step == 'sell' and state.can_sell_rest):
-        raise PracticeError('This bet has moved on. Look at it again.')
+        raise ChainError('This bet has moved on. Look at it again.')
     company, coin = bet.company, bet.company.coin
     if step == 'sell':
         left = bet.loan.principal - bet.sold
         if left <= 0:
-            raise PracticeError('Everything you borrowed is sold.')
+            raise ChainError('Everything you borrowed is sold.')
         done = trade(user, company, 'sell', left)
         got = done.filled_quantity * done.average_price - done.fees
         Bet.objects.filter(pk=bet.pk).update(sold=F('sold') + done.filled_quantity, got_evr=F('got_evr') + got)
@@ -239,4 +239,4 @@ def next_step(user, bet_id, step):
     if step == 'repay':
         lending.repay(user, bet.loan, everything=True)
         return 'You paid the loan back, and your locked EVR is on its way to your wallet.'
-    raise PracticeError('There is nothing to do right now.')
+    raise ChainError('There is nothing to do right now.')

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from django.core.management.base import BaseCommand, CommandError
 
 from Frontier import deeds, guards
-from Practice.chain import PracticeError, to_amount
+from Chain.chain import ChainError, to_amount
 
 AT_ONCE = 2000
 
@@ -31,7 +31,7 @@ class Command(BaseCommand):
             while town.number < len(rows):
                 try:
                     done = guards.replay(town, rows[town.number:town.number + AT_ONCE], Path(folder))
-                except PracticeError as exc:
+                except ChainError as exc:
                     raise CommandError(str(exc)) from exc
                 if done['problem']:
                     raise CommandError(f'This record is WRONG. {done["problem"]} The {done["number"]} entries before that are right.')

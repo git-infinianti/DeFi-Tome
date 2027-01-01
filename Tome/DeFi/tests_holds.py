@@ -15,8 +15,8 @@ from DeFi.models import OfferHold, SwapOffer
 from Lightning import chain, nostr
 from Lightning.models import LightningListing, LightningSale
 from Listings.models import BalanceLock, Listing, ListingItem
-from Practice.chain import Output, Party, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.chain import Output, Party, ChainError, to_sats
+from Chain.models import ChainAction
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
@@ -119,9 +119,9 @@ class DepositTests(HoldCase):
             holds.new_hold(self.ann, ITEM, Decimal(1))
 
     def test_a_refused_move_is_over(self):
-        self.refusals = [PracticeError('No.')]
+        self.refusals = [ChainError('No.')]
         hold = holds.new_hold(self.ann, ITEM, Decimal(1))
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             holds.deposit(hold)
         self.assert_status(hold, 'closed')
 
@@ -159,10 +159,10 @@ class DepositTests(HoldCase):
         self.assert_status(offer.hold, 'closed')
 
     def test_what_is_missing_is_said_before_anything_happens(self):
-        with self.assertRaisesMessage(PracticeError, 'You have 0 ART#One'):
+        with self.assertRaisesMessage(ChainError, 'You have 0 ART#One'):
             holds.check(self.ann, ITEM, 1)
         self.coins['home of ann'] = {ITEM: Decimal(1), 'EVR': Decimal(1)}
-        with self.assertRaisesMessage(PracticeError, 'You need 1.1 EVR for this and have 1 EVR'):
+        with self.assertRaisesMessage(ChainError, 'You need 1.1 EVR for this and have 1 EVR'):
             holds.check(self.ann, ITEM, 1)
         self.coins['home of ann']['EVR'] = Decimal('1.1')
         holds.check(self.ann, ITEM, 1)
@@ -170,11 +170,11 @@ class DepositTests(HoldCase):
     def test_what_market_orders_promise_stays_for_them(self):
         self.coins['home of ann'] = {'GOLD': Decimal(10), 'EVR': Decimal(5)}
         lock = BalanceLock.objects.create(user=self.ann, asset_symbol='GOLD', amount=8)
-        with self.assertRaisesMessage(PracticeError, 'You have 2 GOLD ready to offer'):
+        with self.assertRaisesMessage(ChainError, 'You have 2 GOLD ready to offer'):
             holds.check(self.ann, 'GOLD', 3)
         holds.check(self.ann, 'GOLD', 2)
         BalanceLock.objects.filter(pk=lock.pk).update(asset_symbol='EVR', amount=4)
-        with self.assertRaisesMessage(PracticeError, 'You need 1.1 EVR for this and have 1 EVR'):
+        with self.assertRaisesMessage(ChainError, 'You need 1.1 EVR for this and have 1 EVR'):
             holds.check(self.ann, 'GOLD', 3)
 
 
@@ -224,14 +224,14 @@ class ReturnTests(HoldCase):
 
     def test_the_wallet_pays_when_the_held_evr_is_used_up(self):
         offer = self.offer(status='cancelled')
-        self.refusals = [PracticeError('You need 0.01 EVR.'), None]
+        self.refusals = [ChainError('You need 0.01 EVR.'), None]
         self.work()
         self.assertEqual(self.sent[-1][1].addresses, ['home of ann'])
         self.assert_status(offer.hold, 'closing')
 
     def test_a_refused_return_is_tried_again(self):
         offer = self.offer(status='cancelled')
-        self.refusals = [PracticeError('No.'), PracticeError('Still no.')]
+        self.refusals = [ChainError('No.'), ChainError('Still no.')]
         self.work()
         self.assert_status(offer.hold, 'closing')
         self.assertEqual(offer.hold.error, 'Still no.')
@@ -240,7 +240,7 @@ class ReturnTests(HoldCase):
     def test_evr_alone_is_never_given_up_after_a_refusal(self):
         offer = self.offer(status='completed')
         self.coins[offer.hold.vault.address] = {'EVR': Decimal('0.9')}
-        self.refusals = [PracticeError('Busy.')]
+        self.refusals = [ChainError('Busy.')]
         self.work()
         self.assert_status(offer.hold, 'closing')
         self.work()
@@ -273,7 +273,7 @@ class ReturnTests(HoldCase):
     def test_each_network_looks_after_its_own(self):
         offer = self.offer(status='cancelled')
         with patch('Tome.rpc_client.get_current_network_mode', return_value='mainnet'), \
-                patch('Practice.models.get_current_network_mode', return_value='mainnet'):
+                patch('Chain.models.get_current_network_mode', return_value='mainnet'):
             self.work()
         self.assert_status(offer.hold, 'open')
 

@@ -9,9 +9,9 @@ from Frontier.models import EVR as EVR_UNIT, Deed, Rune, RunePassage
 from Frontier.turn import take_turn
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action
-from Practice.chain import EVR, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, ChainError, to_sats
+from Chain.models import ChainAction
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from .network import NetworkCase
@@ -62,7 +62,7 @@ class RuneWharfTests(Runes, NetworkCase):
         self.set_up_rune()
 
     def refuses(self, text, do, *args):
-        with self.assertRaisesMessage(PracticeError, text):
+        with self.assertRaisesMessage(ChainError, text):
             do(*args)
 
     def test_evr_comes_and_goes(self):
@@ -108,7 +108,7 @@ class RuneWharfTests(Runes, NetworkCase):
         rune = self.rune()
         self.refuses('not in your bag', rune_wharf.take_out, self.land, self.ben, rune.pk)
         for wrong in (None, 'x', -1, 1.5, [], '9' * 40, 10 ** 30):
-            with self.subTest(wrong), self.assertRaises(PracticeError):
+            with self.subTest(wrong), self.assertRaises(ChainError):
                 rune_wharf.take_out(self.land, self.anna, wrong)
         Rune.objects.filter(pk=rune.pk).update(left=rune.full - HOUR)
         self.refuses('never used', rune_wharf.take_out, self.land, self.anna, rune.pk)

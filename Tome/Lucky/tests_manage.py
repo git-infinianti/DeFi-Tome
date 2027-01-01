@@ -14,8 +14,8 @@ from django.template import Context, Template
 from django.test import RequestFactory
 from django.urls import reverse
 
-from Practice.actions import fail_action
-from Practice.chain import EVR, NodeUnavailable, PracticeError, to_sats
+from Chain.actions import fail_action
+from Chain.chain import EVR, NodeUnavailable, ChainError, to_sats
 from Quibloom import coin as quibloom
 from User.testing import confirm_password_recently
 
@@ -38,7 +38,7 @@ class ManageMixin:
             return sorted(((coin, Decimal(sats) / 10 ** 8) for coin, sats in found.items()), key=lambda one: (one[0] != EVR, one[0]))
         for target, stand_in in {
             'Lucky.manage.held_coins': held, 'Lucky.forms.held_coins': held, 'Lucky.manage.storage_is_ready': lambda: True,
-            'Practice.page.refresh_actions': lambda *args: None, 'Lucky.manage.refresh_actions': lambda *args: None,
+            'Chain.page.refresh_actions': lambda *args: None, 'Lucky.manage.refresh_actions': lambda *args: None,
         }.items():
             patcher = patch(target, stand_in)
             patcher.start()
@@ -406,7 +406,7 @@ class MachinePageTests(ManageMixin, MachineCase):
 
     def test_what_could_not_go_back_yet(self):
         machine = self.open()
-        with patch('Lucky.machines.perform', side_effect=PracticeError('The node is off.')):
+        with patch('Lucky.machines.perform', side_effect=ChainError('The node is off.')):
             self.send('lucky_close_machine', machine.pk, said='The node is off.')
         self.assertContains(self.page('lucky_manage_machine', machine.pk), 'What is left')
         self.send('lucky_return_rest', machine.pk, said='600 APPLES goes back')
@@ -478,7 +478,7 @@ class JobTests(ManageMixin, MachineCase):
 
     def test_a_problem_is_shown_until_it_is_gone(self):
         machine = self.open()
-        with patch('Lucky.refill.look_after', side_effect=PracticeError('You have no EVR.')), self.assertLogs('Lucky.management.commands.refresh_lucky', 'WARNING'):
+        with patch('Lucky.refill.look_after', side_effect=ChainError('You have no EVR.')), self.assertLogs('Lucky.management.commands.refresh_lucky', 'WARNING'):
             self.run_job()
         page = self.page('lucky_manage_machine', machine.pk)
         self.assertContains(page, 'You have no EVR.')

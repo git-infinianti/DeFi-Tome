@@ -94,7 +94,7 @@ a restart stop everything that sends real coins; offers can then only be looked 
 
 ## Pools, lending and savings elsewhere
 
-The copy that has a pool, pot or desk holds its keys. So both copies take part in each transaction (`Tome/Practice/elsewhere.py`):
+The copy that has a pool, pot or desk holds its keys. So both copies take part in each transaction (`Tome/Chain/elsewhere.py`):
 
 1. The visitor's copy asks, in a private message, and names the addresses of the person. It sends no username.
 2. The other copy works it out as for its own people, and answers with the transaction, unsigned.
@@ -153,5 +153,5 @@ put both copies on Mainnet, still on that private network with worthless coins.
 For pools, lending and savings, two copies use each other's over the relay that is part of the site:
 
 ```bash
-python scripts/e2e_practice.py --evrmored PATH --only others
+python scripts/e2e_chain.py --evrmored PATH --only others
 ```

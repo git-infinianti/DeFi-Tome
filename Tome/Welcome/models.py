@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
-from Practice.models import AMOUNT_FIELD, ChainAction, NetworkQuerySet, network_field
+from Chain.models import AMOUNT_FIELD, ChainAction, NetworkQuerySet, network_field
 from Tome.rpc_client import NETWORK_MAINNET
 
 USUAL_AMOUNT = Decimal(10)

@@ -7,9 +7,9 @@ from Frontier.models import BERRY, COIN, CRYSTAL, TIMBER, UNITS, Event, Land, Sh
 from Frontier.open import EXISTING, PlanError
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action
-from Practice.chain import EVR, AtomicTransaction, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, AtomicTransaction, ChainError, to_sats
+from Chain.models import ChainAction
 from Quibloom.models import Outage
 from Quibloom.test_coin import APPLES, FEE
 from Tome.rpc_client import using_network_mode
@@ -129,10 +129,10 @@ class OpeningTests(NetworkCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 opening.continue_opening(Land.objects.get(pk=land.pk))
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow):
+        with patch('Chain.chain.AtomicTransaction.build', slow):
             self.refuses('already sent', opening.continue_opening, land)
         self.confirm()
         self.assertEqual((opening.refresh_land(land).status, self.held('staff', EVR)), ('open', 1000 - 4 * (100 + FEE)))
@@ -239,7 +239,7 @@ class RunningTests(NetworkCase):
         self.assertEqual((self.in_town(self.land, 'chest') - chest, self.in_town(self.land, 'wild', CRYSTAL) - wild), (to_sats('20.5') / 10 ** 8, 7))
         self.check_books(self.land)
         for wrong in ((COIN, 100), (COIN, '0.001'), (CRYSTAL, '0.5'), ('gold', 5), (COIN, 'x')):
-            with self.subTest(wrong), self.assertRaises(PracticeError):
+            with self.subTest(wrong), self.assertRaises(ChainError):
                 opening.supply(self.land, self.staff, *wrong)
         self.answers = [BroadcastUncertain('lost')]
         opening.supply(self.land, self.staff, COIN, 1)

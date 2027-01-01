@@ -15,7 +15,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from Lucky.api import _problem, json_object
 from Lucky.guests import require_here
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 
 from . import play
 from .models import Land
@@ -57,5 +57,5 @@ def act(request, land_id):
     try:
         require_here(request.user)
         return JsonResponse({'ok': True, **play.act(_land(land_id), request.user, data['do'], data)})
-    except (TownError, PracticeError) as exc:
+    except (TownError, ChainError) as exc:
         return JsonResponse({'ok': False, 'problem': str(exc)})

@@ -5,7 +5,7 @@ from django.core.management.base import BaseCommand
 
 from Frontier import guards, open as opening, play, wharf
 from Frontier.models import Land
-from Practice.actions import refresh_actions
+from Chain.actions import refresh_actions
 from Settings.networks import site_network
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, using_network_mode
 

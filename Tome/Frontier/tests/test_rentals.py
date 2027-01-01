@@ -6,7 +6,7 @@ from Frontier.clock import DAY, HOUR
 from Frontier.models import Event, Lease, Resident
 from Frontier.testing import SATS, TownCase
 from Frontier.turn import TownError, plain, take_turn
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 
 
 class RentCase(TownCase):
@@ -300,7 +300,7 @@ class EndTests(RentCase):
         self.rent()
         data = {'resident': self.number, 'was': Resident.HERE, 'is': Resident.LEAVING}
         for who in (self.ann, self.ben, None):
-            with self.assertRaises(PracticeError), take_turn(self.land, who) as turn:
+            with self.assertRaises(ChainError), take_turn(self.land, who) as turn:
                 wharf._quib_moves(turn, data)
         self.assertEqual(self.now().status, Resident.HERE)
 

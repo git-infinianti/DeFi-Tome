@@ -14,8 +14,8 @@ A player keeps what was earned, whatever happens to the quib, until coin.collect
 from django.db import transaction
 from django.db.models import F, Sum
 
-from Practice.chain import EVR, ISSUE_COSTS, balance, to_sats
-from Practice.models import ChainAction
+from Chain.chain import EVR, ISSUE_COSTS, balance, to_sats
+from Chain.models import ChainAction
 
 from . import fund, rewards
 from .care import DAY

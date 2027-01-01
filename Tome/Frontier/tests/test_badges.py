@@ -1,4 +1,4 @@
-"""Badges of guilds. The network is a dictionary of badges here. The real one is in scripts/practice_scenarios/frontier.py."""
+"""Badges of guilds. The network is a dictionary of badges here. The real one is in scripts/chain_scenarios/frontier.py."""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -8,7 +8,7 @@ from Clubs.models import Club
 from Frontier import badges, deeds
 from Frontier.models import GuildBadge, GuildMember
 from Frontier.testing import TownCase
-from Practice.chain import NodeUnavailable, PracticeError
+from Chain.chain import NodeUnavailable, ChainError
 from User.testing import confirm_password_recently
 from Wallet.models import WalletAddress
 
@@ -43,7 +43,7 @@ class BadgeCase(TownCase):
         return Club.objects.create(network_mode='testnet', badge=badge, owner=owner, vault=vault, title='Owls', joining=Club.CLOSED)
 
     def refuse_it(self, text, do, *args):
-        with self.assertRaisesMessage(PracticeError, text):
+        with self.assertRaisesMessage(ChainError, text):
             do(*args)
 
 

@@ -6,14 +6,14 @@ from django.shortcuts import redirect
 from User.password_check import password_required
 
 from Frontier.house.models import LendingMarket, PriceSource, SavingsDesk
-from Practice import elsewhere
-from Practice import issuer as issuers
-from Practice.models import ChainAction, OutsideRequest
-from Practice.page import attempt, practice_page, practice_view
+from Chain import elsewhere
+from Chain import issuer as issuers
+from Chain.models import ChainAction, OutsideRequest
+from Chain.page import attempt, chain_page, chain_view
 
 
-@practice_view
-def testnet_home(request):
+@chain_view
+def home(request):
     def load():
         from .pools import list_pools
         return {
@@ -22,25 +22,25 @@ def testnet_home(request):
             'desk_count': SavingsDesk.objects.here().count() + len(elsewhere.desks()),
             'source_count': PriceSource.objects.here().filter(is_active=True).count(),
         }
-    return practice_page(request, 'frontier/house/home.html', load)
+    return chain_page(request, 'frontier/house/home.html', load)
 
 
 @login_required
 @user_passes_test(lambda user: user.is_staff)
 @password_required('set up the Counting House', recent_ok=True)
-@practice_view
-def practice_setup(request):
+@chain_view
+def setup(request):
     if request.method == 'POST':
         if attempt(request, issuers.set_up, request.user, request.POST.get('root_name')):
             messages.success(request, 'The Counting House is being set up. It is ready after the next block.')
-        return redirect('practice_setup')
-    return practice_page(request, 'frontier/house/setup.html', dict)
+        return redirect('house_setup')
+    return chain_page(request, 'frontier/house/setup.html', dict)
 
 
 @login_required
-@practice_view
+@chain_view
 def transactions(request):
-    return practice_page(request, 'frontier/house/transactions.html', lambda: {
+    return chain_page(request, 'frontier/house/transactions.html', lambda: {
         'actions': ChainAction.objects.here().filter(user=request.user)[:200],
         'requests': OutsideRequest.objects.here().filter(user=request.user).exclude(status=OutsideRequest.STATUS_DONE)[:50],
         'is_waiting': OutsideRequest.objects.filter(user=request.user, status__in=OutsideRequest.OPEN_STATUSES).exists(),

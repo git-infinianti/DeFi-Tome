@@ -5,9 +5,9 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.urls import reverse
 
-from Practice.actions import fail_action
-from Practice.chain import EVR, NodeUnavailable, to_amount, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, NodeUnavailable, to_amount, to_sats
+from Chain.models import ChainAction
 from Wallet.models import UserWallet, WalletAddress
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 

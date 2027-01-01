@@ -1,13 +1,13 @@
 {% extends "site/base.html" %}
 {% load site_tags static %}
 {# Every page of the Counting House of Quib Frontier extends this. Fill in: title, heading, lead and house. #}
-{% block head %}<link rel="stylesheet" href="{% static 'css/practice.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/onchain.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
 {% block content %}
-<div class="container town practice house">
+<div class="container town onchain house">
     <div class="town-game-head house-head">
         <a href="{% url 'dec_poker_lobby' %}#frontier-games">← Quib Frontier</a>
         <nav aria-label="Counting House">
-            <a href="{% url 'testnet_home' %}">Counting House</a>
+            <a href="{% url 'counting_house' %}">Counting House</a>
             <a href="{% url 'swap' %}">Pools</a>
             <a href="{% url 'lending_home' %}">Lending</a>
             <a href="{% url 'rates_marketplace' %}">Savings</a>
@@ -22,22 +22,22 @@
             <p class="lead">{% block lead %}{% endblock %}</p>
         </div>
     </div>
-    <p class="practice-note">{% if user_network_mode == 'testnet' %}Everything here is a real transaction on the Evrmore test network. Test coins have no value.{% else %}Everything here uses real coins on the Evrmore main network, and you can lose them. A transaction can't be undone.{% endif %}</p>
+    <p class="onchain-note">{% if user_network_mode == 'testnet' %}Everything here is a real transaction on the Evrmore test network. Test coins have no value.{% else %}Everything here uses real coins on the Evrmore main network, and you can lose them. A transaction can't be undone.{% endif %}</p>
     {% if node_problem %}
     <div class="warning-box" role="alert"><h3>The {% if user_network_mode == 'testnet' %}test {% endif %}network can't be reached</h3><p>{{ node_problem }}</p></div>
     {% elif has_others and not is_set_up %}
-    <p class="practice-note">What you see here is on other DeFi Tome sites, and you can use it from this one.{% if user.is_staff and not issuer %} To open pools here too, <a href="{% url 'practice_setup' %}">set up the Counting House</a>.{% endif %}</p>
+    <p class="onchain-note">What you see here is on other DeFi Tome sites, and you can use it from this one.{% if user.is_staff and not issuer %} To open pools here too, <a href="{% url 'house_setup' %}">set up the Counting House</a>.{% endif %}</p>
     {% elif not issuer %}
     <div class="warning-box">
         <h3>Not set up yet</h3>
         <p>The Counting House needs its own asset on the network before anyone can use it.
-        {% if user.is_staff %}<a href="{% url 'practice_setup' %}">Set it up now</a>.{% else %}Ask the person who runs this site to set it up.{% endif %}</p>
+        {% if user.is_staff %}<a href="{% url 'house_setup' %}">Set it up now</a>.{% else %}Ask the person who runs this site to set it up.{% endif %}</p>
     </div>
     {% elif not is_ready %}
     <div class="warning-box"><h3>Being set up</h3><p>This page is ready after the next block, in about a minute.</p></div>
     {% endif %}
     {% if open_actions %}
-    <section class="panel practice-waiting" aria-label="Waiting for the network">
+    <section class="panel onchain-waiting" aria-label="Waiting for the network">
         <h2>Waiting for the next block</h2>
         <ul>{% for action in open_actions %}
             <li>{{ action.summary|shorten }} <a href="{% url 'transaction_detail' action.txid %}">View on the network</a></li>
@@ -45,7 +45,7 @@
     </section>
     {% endif %}
     {% if outside_requests %}
-    <section class="panel practice-waiting" aria-label="On another site">
+    <section class="panel onchain-waiting" aria-label="On another site">
         <h2>On another DeFi Tome site</h2>
         <ul>{% for item in outside_requests %}
             <li>{{ item.summary|shorten }} <strong>{{ item.get_status_display }}.</strong>{% if item.error %} {{ item.error }}{% endif %}</li>
@@ -54,6 +54,6 @@
     </section>
     {% endif %}
     {% block house %}{% endblock %}
-    {% block back %}<a href="{% url 'testnet_home' %}" class="back-link">← Back to the Counting House</a>{% endblock %}
+    {% block back %}<a href="{% url 'counting_house' %}" class="back-link">← Back to the Counting House</a>{% endblock %}
 </div>
 {% endblock %}

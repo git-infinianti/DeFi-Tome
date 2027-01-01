@@ -12,12 +12,12 @@ from django.db import IntegrityError, transaction
 
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
-    EVR, ISSUE_COSTS, MAX_INPUTS_PER_COIN, AtomicTransaction, PracticeError, call, spendable_outputs, to_amount, user_addresses, user_party,
+from Chain.actions import perform, undo_for
+from Chain.chain import (
+    EVR, ISSUE_COSTS, MAX_INPUTS_PER_COIN, AtomicTransaction, ChainError, call, spendable_outputs, to_amount, user_addresses, user_party,
 )
-from Practice.issuer import require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.issuer import require_issuer, treasury_party
+from Chain.models import ChainAction
 from Quibloom import coin as quibloom
 from Quibloom.quibs import MAKING_BYTES, _in_turn
 
@@ -84,15 +84,15 @@ def why_not_now(trophy):
 def mint(house, trophy, user):
     """Make a trophy into an asset, paid by the player who won it. Returns the Trophy."""
     if trophy.seat.user_id != user.pk:
-        raise PracticeError('Only the player who won this trophy can have it made.')
+        raise ChainError('Only the player who won this trophy can have it made.')
     if trophy.status != Trophy.STATUS_WON:
-        raise PracticeError('This trophy was made already.')
+        raise ChainError('This trophy was made already.')
     issuer = require_issuer()
     _reveal(house, trophy)
     record = record_of(trophy)
     is_right, _findings = check_win(record, None)
     if not is_right:
-        raise PracticeError('This round doesn\'t come out the same when it is played again, so nothing was sent. Please tell the site admin.')
+        raise ChainError('This round doesn\'t come out the same when it is played again, so nothing was sent. Please tell the site admin.')
     _name(trophy, issuer)
     _publish(trophy, record)
     player = user_party(user)
@@ -100,7 +100,7 @@ def mint(house, trophy, user):
     def save(action):
         # Whoever changes the row first is the one who pays.
         if not Trophy.objects.filter(pk=trophy.pk, status=Trophy.STATUS_WON).update(status=Trophy.STATUS_MAKING, action=action):
-            raise PracticeError('This trophy is already being made.')
+            raise ChainError('This trophy is already being made.')
 
     def send():
         build = AtomicTransaction(player)
@@ -125,7 +125,7 @@ def _reveal(house, trophy):
             if Book.objects.filter(pk=trophy.round.book_id, revealed_at=None).exists():
                 play.end_book(play.fresh(trophy.seat))
     except play.LuckyError as exc:
-        raise PracticeError(why_not_now(trophy) or str(exc)) from exc
+        raise ChainError(why_not_now(trophy) or str(exc)) from exc
     trophy.round.book.refresh_from_db()
 
 
@@ -150,7 +150,7 @@ def _name(trophy, issuer):
         # Two clicks at once give the same name.
         trophy.refresh_from_db(fields=['asset'])
         return
-    raise PracticeError('No free name was found for this trophy. Try again later.')
+    raise ChainError('No free name was found for this trophy. Try again later.')
 
 
 def _publish(trophy, record):
@@ -177,9 +177,9 @@ def _publish(trophy, record):
         })
         cid = store_asset_metadata({**metadata, 'casino_win': record})
     except ValueError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     except (OSError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL) as exc:
-        raise PracticeError(
+        raise ChainError(
             'Your trophy could not be drawn, because file storage (IPFS) is off. Nothing was paid. Try again later.'
         ) from exc
     Trophy.objects.filter(pk=trophy.pk).update(image_cid=image, metadata_cid=cid)
