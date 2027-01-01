@@ -165,10 +165,10 @@ def hire_helper(land, user):
     settler = Settler.objects.filter(land=land, user=user).first()
     problem = hire.why_not_rent(land, settler)
     if problem:
-        raise PracticeError(problem)
+        raise ChainError(problem)
     if settler.shipments.filter(kind=Shipment.HIRE, action__status__in=ChainAction.OPEN_STATUSES).exists() or settler.shipments.filter(
             kind=Shipment.HIRE, action__status=ChainAction.STATUS_CONFIRMED, settled_at=None).exists():
-        raise PracticeError('Your last rent of the helper is still on its way. Wait until it is through.')
+        raise ChainError('Your last rent of the helper is still on its way. Wait until it is through.')
     sats = hire.price(land.rules)
     amount = to_amount(sats)
     payer = _payer(user, EVR, amount)

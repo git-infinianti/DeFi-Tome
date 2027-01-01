@@ -6,7 +6,7 @@ from Frontier.clock import DAY, HOUR
 from Frontier.models import EVR, Resident, Settler, Shipment
 from Frontier.testing import SATS, TownCase
 from Frontier.turn import TownError, take_turn
-from Practice.chain import EVR as EVR_ASSET, to_sats
+from Chain.chain import EVR as EVR_ASSET, to_sats
 
 from .network import NetworkCase
 from .test_open import MIXED
@@ -130,8 +130,8 @@ class RentOnTheNetworkTests(NetworkCase):
         self.land = self.open_town(wares=MIXED, start_grown=True)
 
     def refuses(self, text, do, *args):
-        from Practice.chain import PracticeError
-        with self.assertRaisesMessage(PracticeError, text):
+        from Chain.chain import ChainError
+        with self.assertRaisesMessage(ChainError, text):
             do(*args)
 
     def test_rent_is_a_payment_to_the_pot(self):
