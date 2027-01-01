@@ -97,7 +97,8 @@ class FoodTests(UpkeepCase):
         shield = watch.shield(self.land)
         self.wait(3 * DAY)
         seen = self.see(ann)
-        self.assertEqual([seen['upkeep']['quibs'][one.pk]['is_hungry'] for one in (hungry, fed)], [True, False])
+        self.assertEqual([seen['upkeep']['quibs'][one.pk]['is_hungry'] for one in (hungry, fed)], [False, False])
+        self.assertEqual((seen['upkeep']['food']['hungry'], seen['upkeep']['food']['ahead'][7]), (0, '0'))  # both eat there
         first, second = seen['watch']['guards']['mine']
         self.assertEqual((first['due'], first['a_day']), (second['due'], second['a_day']))
         self.assertNotEqual(first['due'], '0')
@@ -105,6 +106,8 @@ class FoodTests(UpkeepCase):
         self.do(ann, 'stand_down', resident=hungry.pk)
         hungry.refresh_from_db()
         self.assertEqual(hungry.job, Resident.STANDING_DOWN)
+        self.wait(DAY)
+        self.assertEqual(self.see(ann)['upkeep']['food']['hungry'], 1)
 
     def test_paying_only_for_what_is_missing(self):
         ann = self.player(berry=10_000)

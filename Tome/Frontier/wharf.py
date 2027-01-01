@@ -502,6 +502,12 @@ def _quib_moves(turn, data):
     note = steps[data['was'], data['is']]
     if data.get('asset') and turn.is_replay and Resident.objects.select_related('quib').get(pk=data['resident']).quib.asset != data['asset']:
         raise PracticeError('That is another quib.')
+    if data['is'] == Resident.LEAVING:
+        # Also for the sites that guard the town: nobody moves out a quib that is rented, or security, or not theirs.
+        resident = Resident.objects.get(land=turn.land, pk=data['resident'])
+        problem = 'That quib is not yours.' if turn.settler is None or resident.settler_id != turn.settler.pk else why_not_out(resident)
+        if problem:
+            raise PracticeError(problem)
     if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']) and note:
         turn.note(note, resident=data['resident'])
         if data['is'] == Resident.GONE:

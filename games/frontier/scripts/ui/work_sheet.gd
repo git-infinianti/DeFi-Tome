@@ -180,6 +180,12 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 		_hungry(one)
 	if choice.salvage != null:
 		_salvage(choice.salvage)
+	var most := _hours_left(one)
+	if most < HOURS[0]:
+		body.add_child(UiTheme.label("This quib is rented and goes back to its owner soon. There is no time left for a trip.", UiTheme.BODY))
+		return
+	if hours > most:
+		hours = HOURS.filter(func(each: int) -> bool: return each <= most).max()
 	var cards := UiTheme.row(6)
 	for each: String in Town.GOODS:
 		cards.add_child(_card(each, choice.trips[each][str(hours)]))
@@ -192,8 +198,11 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 			Town.remember("hours", each)
 			draw_state())
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
+		button.disabled = each > most
 		times.add_child(button)
 	body.add_child(times)
+	if most < HOURS[-1]:
+		body.add_child(UiTheme.label("It is rented, and has to be back before its time is up.", UiTheme.SMALL, UiTheme.MUTED, true))
 	var trip: Dictionary = choice.trips[good][str(hours)]
 	_lunch(trip)
 	var brings: String = trip.with_lunch if lunch else trip.haul
@@ -204,6 +213,12 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 	_foot.visible = true
 	body.add_child(UiTheme.label("This is fixed when it leaves. Only a storm can take some of it. Short trips bring a little more per hour.",
 		UiTheme.SMALL, UiTheme.MUTED, true))
+
+
+## The longest trip that a quib still has time for. Only a rented one has a limit.
+func _hours_left(one: Dictionary) -> float:
+	var lease := MarketRentals.rented(int(one.id))
+	return 1000.0 if lease.is_empty() else float(Town.left(lease.left)) / 3600.0
 
 
 ## It can go as it is, but a meal first is mostly worth it.

@@ -6,6 +6,7 @@ from Frontier.clock import DAY, HOUR
 from Frontier.models import Event, Lease, Resident
 from Frontier.testing import SATS, TownCase
 from Frontier.turn import TownError, plain, take_turn
+from Practice.chain import PracticeError
 
 
 class RentCase(TownCase):
@@ -265,7 +266,7 @@ class EndTests(RentCase):
         self.wait(DAY)
         self.go()
         self.wait(2 * DAY - 1)
-        self.refused('did nothing', self.ann, 'rent_call_back', lease=lease)  # its haul waits
+        self.refused('did nothing', self.ann, 'rent_call_back', lease=lease)
         self.do(self.ben, 'collect', resident=self.number)
         self.assertFalse(self.rentals(self.ann)['lent'][0]['can_call_back'])
         self.wait(1)
@@ -273,6 +274,25 @@ class EndTests(RentCase):
         self.refused('not rented any more', self.ben, 'rent_call_back', lease=lease)
         self.do(self.ann, 'rent_call_back', lease=lease)
         self.assertEqual((self.now().settler, self.now().hold), (self.ann, ''))
+
+    def test_a_haul_that_nobody_collects_keeps_nothing(self):
+        lease = self.rent('0', 50, 14)
+        sats = self.go()
+        self.wait(HOUR + 2 * DAY - 1)
+        self.refused('did nothing', self.ann, 'rent_call_back', lease=lease)
+        self.wait(1)
+        self.do(self.ann, 'rent_call_back', lease=lease)
+        self.assertEqual((self.now().settler, self.now().job), (self.ann, ''))
+        self.assertEqual((self.has(self.ann, 'timber'), self.has(self.ben, 'timber')), (sats // 2, sats - sats // 2))
+
+    def test_other_sites_refuse_to_move_it_out(self):
+        """A dishonest site can't write down that a rented quib left."""
+        self.rent()
+        data = {'resident': self.number, 'was': Resident.HERE, 'is': Resident.LEAVING}
+        for who in (self.ann, self.ben, None):
+            with self.assertRaises(PracticeError), take_turn(self.land, who) as turn:
+                wharf._quib_moves(turn, data)
+        self.assertEqual(self.now().status, Resident.HERE)
 
     def test_not_when_it_was_paid_for(self):
         lease = self.rent('0.00000001', 50, 14)
@@ -431,3 +451,16 @@ class HungryTests(RentCase):
         self.assertGreater(float(self.see(self.ben)['work']['idle'][self.number]['trips']['timber'][1]['haul']), float(weak) * 1.5)
         self.wait(13 * DAY)
         self.assertEqual(self.now().settler, self.ann)
+
+
+class HungryOfferTests(RentCase):
+    CHOSEN = {}
+
+    def test_it_says_so(self):
+        self.offer()
+        self.assertFalse(self.rentals(self.ben)['offers'][0]['is_hungry'])
+        self.go(self.ann)
+        self.wait(2 * DAY)
+        self.do(self.ann, 'collect', resident=self.number)
+        self.assertTrue(self.rentals(self.ben)['offers'][0]['is_hungry'])
+        self.assertTrue(self.rentals()['offers'][0]['is_hungry'])

@@ -161,6 +161,8 @@ func _draw_offer(into: Control, one: Dictionary) -> void:
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	words.add_child(UiTheme.label(terms(one), UiTheme.SMALL, UiTheme.GOLD))
 	words.add_child(LodgeWords.small("From player %d, for up to %s" % [int(one.player), _days(int(one.days))]))
+	if one.get("is_hungry", false):
+		words.add_child(LodgeWords.small("It is hungry. Feed it first, or it brings less.", UiTheme.WARN))
 	row.add_child(words)
 	if not Town.me().is_empty():
 		var rent := UiTheme.button("Rent", "Primary", ask_rent.bind(one))
@@ -192,7 +194,7 @@ func _draw_rent(sheet: FootSheet, one: Dictionary, chosen: int) -> void:
 	sheet.body.add_child(LodgeWords.fact("Its owner gets", "%d%% of what it brings" % int(one.share) if int(one.share) else "Nothing of what it brings"))
 	var rules := "It can gather and salvage for you, but not guard, scout or sail."
 	if Town.state.get("upkeep", {}).get("food"):
-		rules += " You feed it yourself."
+		rules += " You feed it yourself%s." % (", and it is hungry now" if one.get("is_hungry", false) else "")
 	sheet.body.add_child(LodgeWords.small(rules))
 	sheet.body.add_child(LodgeWords.small("Its trips must end before the time is up. Then it goes back to its owner by itself."))
 	var build: Dictionary = Town.state.get("build", {})

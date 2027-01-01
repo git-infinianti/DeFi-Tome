@@ -23,7 +23,7 @@ FOOD = 'Food and repairs'
 OPTIONS = (
     Option('food_percent', FOOD, 'What a quib eats in a day, compared with the berries that it could gather in that day', PERCENT, 12, 0, 100, missing=0,
            help='The berries go back to the wild. With 0 nobody has to eat. The free helper never eats.'),
-    Option('hungry_percent', FOOD, 'What a hungry quib brings from a trip', PERCENT, 50, 0, 100,
+    Option('hungry_percent', FOOD, 'What a hungry quib brings from a trip', PERCENT, 50, 1, 100,
            help='Compared with one that ate. It also can not guard, scout or sail until it ate.'),
     Option('tool_percent', FOOD, 'More timber and crystal with each level of the tools', PERCENT, 6, 0, 50, missing=0,
            help='Tools are a building like the cart. With 0 there are none.'),
@@ -38,6 +38,8 @@ FEED_DAYS, FEED_AHEAD = (1, 3, 7), 7
 WORN_CABIN_EATS = 50
 MOST_FED = 200
 NEEDS_FOOD = (Resident.GUARD, Resident.SCOUT, Resident.VOYAGE)
+# There a quib is fed, so it does not matter when its own food runs out.
+FED_THERE = (Resident.GUARD, Resident.STANDING_DOWN, Resident.SCOUT, Resident.VOYAGE)
 REPAIRED_WITH = (TIMBER, CRYSTAL)
 
 
@@ -57,6 +59,12 @@ def strength(turn, resident):
     """The part of a usual haul that a quib brings, as a Fraction: 1, or less when it is hungry."""
     is_weak = _eats(turn, resident) and _is_hungry(turn, resident)
     return Fraction(turn.rules['hungry_percent'], 100) if is_weak else Fraction(1)
+
+
+def is_hungry(turn, resident):
+    """The same for the quib of anybody, read with its pantry."""
+    pantry = getattr(resident, 'pantry', None) if _eats(turn, resident) else None
+    return pantry is not None and pantry.fed_until <= turn.now
 
 
 def kept(settler, what):
@@ -147,7 +155,7 @@ def _chosen(turn, wanted):
     """The quibs that a player wants to feed, each once."""
     eaters = _eaters(turn)
     if wanted == 'all':
-        return eaters
+        return [one for one in eaters if one.job not in FED_THERE]
     if type(wanted) is not list or not wanted:
         raise TownError('Choose who to feed.')
     if len(wanted) > MOST_FED:
@@ -267,7 +275,8 @@ ACTIONS = {'feed': feed, 'repair': repair}
 def state(turn):
     """
     food   null when nobody has to eat, or {percent, hungry_percent, hungry, ahead: {days: cost}}
-           hungry: how many quibs of the player are. ahead: berries to feed all of them until so many days from now, for 1, 3 and 7
+           hungry: how many quibs of the player are. ahead: berries to feed all of them until so many days from now, for 1, 3 and 7.
+           Both without those that are fed where they work
     quibs  id -> {left, is_hungry, a_day, ahead: {days: cost}}. left: seconds until it is hungry. Not the helper
     wear   null when nothing wears out, or {
              buildings: what -> {condition, price: {timber, crystal}, missing: {good: sats}}, only those that were built,
@@ -276,8 +285,9 @@ def state(turn):
     """
     eaters = [] if turn.settler is None or not turn.rules['food_percent'] else _eaters(turn)
     quibs = _quibs(turn, eaters)
+    at_home = [quibs[one.pk] for one in eaters if one.job not in FED_THERE]
     return {
-        'food': _food(turn, quibs) if turn.rules['food_percent'] else None,
+        'food': _food(turn, at_home) if turn.rules['food_percent'] else None,
         'quibs': {pk: {**one, 'ahead': {days: plain(sats) for days, sats in one['ahead'].items()}} for pk, one in quibs.items()},
         'wear': _wear(turn) if turn.rules['wear_hours'] else None,
     }
@@ -286,16 +296,16 @@ def state(turn):
 def _quibs(turn, eaters):
     meals = _meals(turn, eaters)
     return {one.pk: {
-        'left': max(0, _fed_until(turn, one) - turn.now), 'is_hungry': _is_hungry(turn, one), 'a_day': plain(meals[one.pk]),
+        'left': max(0, _fed_until(turn, one) - turn.now), 'is_hungry': _is_hungry(turn, one) and one.job not in FED_THERE, 'a_day': plain(meals[one.pk]),
         'ahead': {days: _cost(turn, one, meals[one.pk], days) for days in FEED_DAYS},
     } for one in eaters}
 
 
-def _food(turn, quibs):
+def _food(turn, at_home):
     return {
         'percent': turn.rules['food_percent'], 'hungry_percent': turn.rules['hungry_percent'],
-        'hungry': sum(one['is_hungry'] for one in quibs.values()),
-        'ahead': {days: plain(sum(one['ahead'][days] for one in quibs.values())) for days in FEED_DAYS},
+        'hungry': sum(one['is_hungry'] for one in at_home),
+        'ahead': {days: plain(sum(one['ahead'][days] for one in at_home)) for days in FEED_DAYS},
     }
 
 

@@ -7,7 +7,7 @@ import re
 
 from django.db.models import F, Q
 
-from . import residents
+from . import residents, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import COIN, Lease, Resident
 from .options import PERCENT, Option
@@ -198,7 +198,10 @@ def call_back(turn, data):
 
 
 def _can_call_back(turn, lease):
-    return not lease.price and lease.resident.job == Resident.IDLE and turn.now - lease.worked_at >= IDLE_DAYS * DAY
+    """A haul that nobody collects doesn't keep a quib: it did nothing since it came back."""
+    resident = lease.resident
+    since = resident.job_ends if resident.job in JOBS else lease.worked_at
+    return not lease.price and turn.now - since >= IDLE_DAYS * DAY
 
 
 ACTIONS = {'rent_offer': offer, 'rent_end': take_down, 'rent_take': take, 'rent_return': give_back, 'rent_call_back': call_back}
@@ -217,14 +220,14 @@ def tick(turn):
 def state(turn):
     """
     fee, most_days, most_share, idle_days
-    offers     [{id, player, is_mine, price, share, days, is_ready, resident}], newest first. price: coins a day. days: the most.
+    offers     [{id, player, is_mine, price, share, days, is_ready, is_hungry, resident}], newest first. price: coins a day. days: the most.
                player: the number of the owner. resident: as residents.show(). is_ready: false for an own offer that nobody sees now,
                because the quib is busy or is security. Those of others are always ready
     rented     [{id, resident, player, price, share, days, left, lasts}]: quibs that work for this player. resident: its id in me.residents.
                player: the owner. left, lasts: seconds
     lent       [{id, resident, player, price, share, days, left, lasts, brought: {good: sats}, can_call_back}]: quibs of this player that work for
-               others. resident: as residents.show(), because it is not in me.residents. player: the renter
-    can_offer  ids of quibs that this player could offer now
+               others. brought: amounts as text. resident: as residents.show(), because it is not in me.residents. player: the renter
+    can_offer  ids of quibs that this player could offer now, also busy ones and those that are offered already
     """
     return {
         'fee': turn.rules['rent_fee'], 'most_days': MOST_DAYS, 'most_share': MOST_SHARE, 'idle_days': IDLE_DAYS,
@@ -237,14 +240,14 @@ def state(turn):
 def _offers(turn):
     """All of this player, and as many others as fit."""
     valid = Lease.objects.filter(land=turn.land, status=Lease.OFFERED, resident__status=Resident.HERE, resident__settler=F('owner'))
-    valid = valid.select_related('resident__quib').order_by('-id')
+    valid = valid.select_related('resident__quib', 'resident__pantry').order_by('-id')
     mine = [] if turn.settler is None else list(valid.filter(owner=turn.settler)[:MOST_SHOWN])
     others = valid.filter(resident__hold=Resident.FREE, resident__job=Resident.IDLE).exclude(pk__in=[one.pk for one in mine])
     found = sorted((*mine, *others[:MOST_SHOWN - len(mine)]), key=lambda one: -one.pk)
     return [{
         'id': one.pk, 'player': one.owner_id, 'is_mine': turn.settler is not None and one.owner_id == turn.settler.pk,
         'price': plain(one.price), 'share': one.share, 'days': one.most_days, 'is_ready': _is_ready(one),
-        'resident': residents.show(one.resident, turn.now),
+        'is_hungry': upkeep.is_hungry(turn, one.resident), 'resident': residents.show(one.resident, turn.now),
     } for one in found]
 
 

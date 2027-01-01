@@ -175,3 +175,25 @@ func check_the_sheet_of_a_quib() -> void:
 	main.go("market")
 	await frames()
 	need(main.screen.tab == "stalls" and not is_instance_valid(main.sheet), "only once")
+
+
+func check_trips_that_still_fit() -> void:
+	site.state.rentals.rented = [{"id": 30, "resident": 4, "player": 31, "price": "0", "share": 30, "days": 1, "left": 5 * 3600, "lasts": 86400}]
+	site.state.me.residents[3].hold = "rented"
+	await Town.fetch()
+	main.show_sheet(WorkSheet.new("timber", 4))
+	await frames()
+	main.sheet.hours = 8
+	main.sheet.draw_state()
+	await frames()
+	need(main.sheet.hours == 4 and not await press("8 hours", main.sheet) and "has to be back" in texts(main.sheet), "no trip that is too long")
+	site.state.rentals.rented[0].left = 1800
+	await Town.fetch()
+	need("no time left" in texts(main.sheet) and not "Send for" in texts(main.sheet), "no time for any trip")
+
+
+func check_a_hungry_offer() -> void:
+	site.state.rentals.offers[0].is_hungry = true
+	await Town.fetch()
+	await _open()
+	need("It is hungry. Feed it first" in texts(), "a hungry quib for rent")

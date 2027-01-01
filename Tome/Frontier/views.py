@@ -47,7 +47,7 @@ KIND_NAMES = {
     'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
     'banner_back': 'A banner came back', 'council': 'Shared out by the council', 'guild_collect': 'Fees of a region',
     'rent_take': 'Rented a quib, or rented one out', 'rent_over': 'A rented quib went back', 'rent_return': 'A rented quib went back',
-    'rent_call_back': 'A rented quib went back',
+    'rent_call_back': 'A rented quib went back', 'feed': 'Food for quibs', 'repair': 'Repaired buildings',
 }
 # Owners of an Account, by what stands before the colon: what players read about each. In the order of the page.
 PLACES = (
