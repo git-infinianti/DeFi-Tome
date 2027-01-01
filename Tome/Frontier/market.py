@@ -10,7 +10,7 @@ from decimal import Decimal
 from fractions import Fraction
 from math import ceil, isqrt
 
-from . import clock
+from . import clock, runes
 from .models import COIN, GOODS, Account, Stall, StallShare
 from .options import COIN as COIN_AMOUNT, PERCENT, Option
 from .turn import SATS, TownError, plain, read_sats
@@ -63,8 +63,9 @@ def moves(before, after):
     return ceil(abs(Fraction(after[0] * before[1], after[1] * before[0]) - 1) * 10_000)
 
 
-def fee_parts(turn):
-    return int(turn.rules['stall_fee'] * 100)
+def fee_parts(turn, quib=None):
+    """quib: one whose rune lowers the fee, see runes.haggler()."""
+    return ceil(int(turn.rules['stall_fee'] * 100) * runes.fee_part(turn, quib))
 
 
 # ---------- What a stall holds and what it costs ----------
@@ -222,7 +223,7 @@ def _worked_out(turn, stall, data):
         raise TownError('Choose whether you want to buy or to sell.')
     amount = read_sats(data.get('amount'))
     before = _holds(turn.land, stall.good)
-    found = work_out(*before, side, amount, fee_parts(turn))
+    found = work_out(*before, side, amount, fee_parts(turn, runes.haggler(turn)))
     if found['get'] <= 0:
         raise TownError('That is too little. You would get nothing for it.')
     return side, amount, found, {
@@ -242,10 +243,13 @@ def trade(turn, data):
     good, place = stall.good, f'stall:{stall.good}'
     side, amount, found, shown = _worked_out(turn, stall, data)
     gives, gets = (COIN, good) if side == 'buy' else (good, COIN)
+    quib, holds = runes.haggler(turn), _holds(turn.land, good)[0]
     if found['get'] < read_sats(data.get('least'), 'The least that you want to get'):
         raise TownError(f'The price just changed. You would get {plain(found["get"])} {turn.land.wares[gets].name} now. Look at it again.')
     turn.move(turn.me, place, gives, amount)
     turn.move(place, turn.me, gets, found['get'])
+    if quib:
+        runes.has_haggled(turn, quib, amount if side == 'buy' else found['get'] + found['fee'], holds)
     if side == 'sell':
         turn.earn(turn.settler, found['get'])
     to_chest = found['leaves'] // 2
@@ -398,7 +402,7 @@ def worth_of(turn, good, some):
 
 def state(turn):
     return {
-        'fee': f'{turn.rules["stall_fee"]:f}', 'fee_parts': fee_parts(turn),
+        'fee': f'{turn.rules["stall_fee"]:f}', 'fee_parts': fee_parts(turn, runes.haggler(turn)), 'full_fee_parts': fee_parts(turn),
         'stalls': {stall.good: _show(turn, stall) for stall in Stall.objects.filter(land=turn.land)},
     }
 

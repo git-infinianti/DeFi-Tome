@@ -59,6 +59,16 @@
     "Makes better runes: 22% of the chance of each level goes to the next one.",
     "Makes better runes: 30% of the chance of each level goes to the next one."
    ]
+  },
+  "trade": {
+   "name": "Trade",
+   "does": [
+    "You pay 18% less in fees at the stalls while it rests.",
+    "You pay 30% less in fees at the stalls while it rests.",
+    "You pay 45% less in fees at the stalls while it rests.",
+    "You pay 66% less in fees at the stalls while it rests.",
+    "You pay 90% less in fees at the stalls while it rests."
+   ]
   }
  },
  "levels": [

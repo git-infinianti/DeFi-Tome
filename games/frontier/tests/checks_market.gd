@@ -103,3 +103,11 @@ func check_without_much() -> void:
 	await Town.fetch()
 	await frames()
 	need("not open yet" in texts(), "no stalls")
+
+
+func check_a_rune_of_trade() -> void:
+	var screen := await _open()
+	Town.state.market.fee_parts = 55
+	screen._set_amount(1000000000)
+	await frames()
+	need("lowers the fee from 1% to 0.55%" in texts(), "what the rune saves")

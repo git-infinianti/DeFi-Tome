@@ -101,7 +101,8 @@ def act(land, user, name, data):
         raise TownError('This town is paused. What you have here is safe.')
     # What time did stays, also when the thing itself is refused.
     turn = pass_time(land)
-    asked = deeds.as_read({**{field: value for field, value in data.items() if field != 'key'}, 'do': name})
+    adds = next((part.ADDS.get(name, {}) for _name, part in parts() if hasattr(part, 'ADDS')), {})
+    asked = deeds.as_read({**{field: value for field, value in data.items() if field != 'key'}, **adds, 'do': name})
     with take_turn(land, settler, turn.now, draws=turn.draws, deed=('act', asked)) as turn:
         key = str(data.get('key') or '')[:40]
         if not key or key != turn.settler.last_key:

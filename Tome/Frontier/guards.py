@@ -365,7 +365,13 @@ def finish(shipment, patience=None):
         if not is_complete:
             logger.info('%s waits for signatures: it has those of %s guards.', shipment, len(halves) - 1)
             return False
-        if ChainAction.objects.filter(pk=action.pk, signed_tx='').update(signed_tx=signed, txid=signed_transaction_id(signed)):
+        txid = signed_transaction_id(signed)
+        with transaction.atomic():
+            # Made once more with the same coins, a payment is the very same one. What was refused gives its name to the one that is sent now.
+            for old in ChainAction.objects.filter(txid=txid, status=ChainAction.STATUS_FAILED).exclude(pk=action.pk):
+                ChainAction.objects.filter(pk=old.pk).update(txid=f'refused-{uuid.uuid4().hex}')
+            is_mine = ChainAction.objects.filter(pk=action.pk, signed_tx='').update(signed_tx=signed, txid=txid)
+        if is_mine:
             action.refresh_from_db()
             _send(action)
     return True

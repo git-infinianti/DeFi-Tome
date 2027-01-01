@@ -53,7 +53,7 @@ class Guarded:
         return found
 
     def everything(self):
-        from Frontier import guards
+        from Frontier import guards, wharf
         world, towns = self.world, self.towns
         world.post(world.operator, 'frontier_create', {**form_of(world, 'Guarded Bay'), 'coin-from': 'new', 'step': 'confirm'}, expect='is being set up')
         towns.block()
@@ -99,6 +99,27 @@ class Guarded:
         evr_fee, _shipment = self.take(ann, 'evr', '1.25')
         check(self.node.evr(ann.address) == before + Decimal('1.25') - evr_fee, 'the fee came from somewhere else')
         check(self.node.evr(land.pot.address) == Decimal('1.75'), 'the town paid for something')
+        self.catch_up()
+
+        # ---------- The network refuses a payment, and the town sends it again ----------
+        from Wallet.rpc import TransactionRejected
+        ware, had, held = land.wares['coin'], self.node.asset(ann.address, land.wares['coin'].asset), towns.purse(ann, land)
+        with patch('Frontier.guards.submit_signed_transaction', side_effect=TransactionRejected('64: bad-txns-nonstandard-inputs')), self.later():
+            world.post(ann, 'frontier_take', {'unit': 'coin', 'amount': '0.1'}, (land.pk,))
+        refused_one = self.last_out(ann)
+        check(refused_one.action.status == 'failed' and refused_one.raw, f'it is {refused_one.action.status}')
+        check(towns.purse(ann, land) == held - Decimal('0.1'), 'it is not taken off in town')
+        refused('still on its way', wharf.take, land, ann.user, 'coin', '0.1')
+        # What the regular job of the site does.
+        check(guards.work() == 0, 'something went wrong')
+        refused_one = self.last_out(ann)
+        check(refused_one.action.status == 'sent', f'it was not sent again: {refused_one.action.status} {refused_one.action.error}')
+        first = guards.places(refused_one.raw)[0]
+        check(not guards._is_ours(land, first), 'the coins of the town come first in the payment')
+        towns.block()
+        check(self.node.asset(ann.address, ware.asset) == had + Decimal('0.1'), 'it did not arrive once')
+        check(towns.purse(ann, land) == held - Decimal('0.1'), 'it was taken off twice')
+        check(guards.work() == 0 and self.last_out(ann).pk == refused_one.pk, 'it was made a third time')
         self.catch_up()
 
         # ---------- One guard is off, then both ----------

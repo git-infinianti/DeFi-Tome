@@ -546,7 +546,9 @@ class AtomicTransaction:
             funding = self._pick(self.payer, EVR, payer_evr + fee)
             change = sum(output.sats for output in funding) - payer_evr - fee
             final = [*transfers, (self.payer.change, EVR, change, '', 0)] if change >= DUST else transfers
-            spent = [*inputs, *funding]
+            # Evrmore 1.1 reads a value that was never set when the first thing a payment spends is an asset at a Lock, and then refuses it
+            # now and then ("bad-txns-nonstandard-inputs"). Behind an ordinary output of the payer it never does.
+            spent = [*funding, *inputs] if locks else [*inputs, *funding]
             raw = create_raw_transaction(
                 [{'txid': output.txid, 'vout': output.index} for output in spent], self._outputs(final),
             )
