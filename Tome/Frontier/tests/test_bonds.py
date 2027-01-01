@@ -27,7 +27,7 @@ def _reserve(turn, data):
 
 
 class BondCase(TownCase):
-    CHOSEN = {'bond_limit_weeks': 26, 'bond_base_rate': 4, 'bond_spread': 1, 'bond_term_premium': '0.5', 'bond_risk': 4, 'quibery_band': '0.5',
+    CHOSEN = {'taxes': True, 'bond_limit_weeks': 26, 'bond_base_rate': 4, 'bond_spread': 1, 'bond_term_premium': '0.5', 'bond_risk': 4, 'quibery_band': '0.5',
               'quibery_daily': 20}
 
     def setUp(self):
@@ -73,10 +73,23 @@ class SellingTests(BondCase):
         before = self.has(self.ann)
         self.wait(WEEK)
         self.assertEqual(self.has(self.ann), before + bond.coupon)
-        self.wait(3 * WEEK)
+        # Taxes go on. When a round of the budget ends, the treasury keeps the next coupons and a growing part of the face.
+        for _week in range(3):
+            self.tax(1000)
+            self.wait(WEEK)
         self.assertEqual(self.has(self.ann), before + 4 * bond.coupon + 1000 * SATS)
         bond.refresh_from_db()
         self.assertEqual(bond.status, TownBond.PAID)
+
+    def test_the_budget_shares_out_only_what_bonds_do_not_need(self):
+        self.weeks_of_taxes(1000)
+        self.lend(self.ann, 2000, weeks=4)
+        self.wait(WEEK)
+        # A round ended: the next coupon and half of the face (two of four weeks by the next round) stayed.
+        with take_turn(self.land) as turn:
+            kept = bonds.keep_back(turn, self.time + WEEK)
+        self.assertEqual(self.has(TREASURY), kept)
+        self.assertGreater(kept, 1000 * SATS)
 
     def test_the_town_can_owe_only_so_many_weeks_of_taxes(self):
         self.weeks_of_taxes(100)
@@ -120,7 +133,7 @@ class SellingTests(BondCase):
         self.assertEqual((shown['reference'], shown['source']), ('6.5', 'quibery'))
 
     def test_old_towns_have_no_bonds(self):
-        land = self.open_land(bond_limit_weeks=0)
+        land = self.open_land(taxes=False)
         self.assertEqual(play_state(self, land), {'is_on': False})
 
 
@@ -235,7 +248,7 @@ class QuiberyTests(BondCase):
             self.do(self.ben, 'sell_bond', bond=self.number)
 
     def test_no_band_no_trades(self):
-        land = self.open_land(bond_limit_weeks=26, quibery_band=0)
+        land = self.open_land(quibery_band=0)
         settler = self.player('cy', land=land, coin=10)
         with self.assertRaisesMessage(TownError, 'does not trade bonds'):
             self.do(settler, 'sell_bond', bond=1)
@@ -265,7 +278,7 @@ class BondWharfTests(NetworkCase):
 
     def setUp(self):
         super().setUp()
-        self.land = self.open_town(wares=MIXED, bond_limit_weeks=26)
+        self.land = self.open_town(wares=MIXED, bond_limit_weeks=26, taxes=True)
         self.stored = []
 
         def keep(document):

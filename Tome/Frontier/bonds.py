@@ -9,7 +9,9 @@ This is how real governments and central banks do it:
 - **The most that a town may owe** on all of its bonds, coupons included, is a number of weeks of its taxes (the average of the last
   4 weeks). A young town, or one whose taxes fall, can't borrow much. Like a fiscal rule, it keeps a town from promising what its
   taxes can't pay.
-- **Bonds are paid first.** What falls due comes out of the treasury before anything that players voted for. When the treasury has
+- **Bonds are paid first.** What falls due comes out of the treasury before anything that players voted for: when a round of the
+  budget ends, the coupons that fall due before the next one ends stay in the treasury, and a part of each face that grows with
+  the time that has passed of its term, so that it is all there at the end (keep_back). When the treasury has
   too little, the rest is owed: it is paid as soon as taxes come in, oldest first, and the town sells no new bonds until it is
   paid. No coins are ever made for it.
 - **The Quibery** holds a reserve in each town that admins fund. It never buys a bond from the town itself, only from players,
@@ -66,7 +68,9 @@ OPTIONS = (
 
 
 def is_on(rules):
-    return rules['bond_limit_weeks'] > 0
+    return rules['bond_limit_weeks'] > 0 and bool(rules['taxes'])
+
+
 
 
 def _bp(percent):
@@ -255,6 +259,22 @@ def _pay(turn, bond, sats):
             bond.status = TownBond.PAID
     bond.save(update_fields=['owed', 'late_since', 'status'])
     turn.note('bond_paid', settler=settler, bond=bond.pk, sats=sats, late=bond.owed)
+
+
+def keep_back(turn, until):
+    """What the treasury keeps for bonds when a round of the budget ends (taxes.py), and shares out only the rest: what is owed now, the
+    coupons that fall due until `until`, and a sinking fund for each face that grows with the time that has passed of its term, so that
+    the whole face is there when it falls due. What the town borrowed can still be spent, a little less each round."""
+    found = 0
+    for bond in TownBond.objects.filter(land=turn.land, status__in=RUNNING):
+        found += bond.owed
+        for number in range(bond.due_count + 1, bond.weeks + 1):
+            if bond.began + number * WEEK > until:
+                break
+            found += bond.coupon
+        if bond.due_count < bond.weeks:
+            found += bond.face * min(until - bond.began, bond.ends - bond.began) // (bond.ends - bond.began)
+    return found
 
 
 def pay_owed(turn):

@@ -1,10 +1,10 @@
-"""A year of town bonds, with the game's own rules (bonds.py), taxes that come in each day, and a budget that spends them.
+"""A year of town bonds, with the game's own rules (bonds.py and taxes.py), and taxes that come in each day.
 
     python scripts/quib_economy/bonds.py
-    python scripts/quib_economy/bonds.py --weeks 52 --taxes 1000 --spend 90 --shock 26 --shock-percent 40
+    python scripts/quib_economy/bonds.py --weeks 52 --taxes 1000 --shock 26 --shock-percent 40
 
-Taxes are made up here: the budget of the town (taxes and votes) is its own part of the game. Each week the budget spends
---spend percent of what the treasury holds after bonds were paid. Lenders lend what they have spare when a bond pays more than
+Taxes are made up here, as a steady stream into the treasury, because nobody trades in this run. The budget of the town (taxes.py)
+shares out the treasury at the end of each round by its first split, and keeps back what bonds need. Lenders lend what they have spare when a bond pays more than
 the Quibery sells its own for. From week --shock on, taxes fall to --shock-percent of what they were, to see what happens when a
 town can't pay. A trader buys from the Quibery and sells back every day, to see whether that gains anything.
 
@@ -30,7 +30,7 @@ from Frontier.turn import take_turn  # noqa: E402
 
 
 def run(args):
-    options = {'bond_limit_weeks': args.limit, 'bond_base_rate': args.rate, 'quibery_band': args.band, 'quibery_daily': args.daily}
+    options = {'taxes': True, 'start_grown': False, 'bond_limit_weeks': args.limit, 'bond_base_rate': args.rate, 'quibery_band': args.band, 'quibery_daily': args.daily}
     taxes_paid, trades = [], []  # (time, sats)
 
     def weekly(turn):
@@ -57,10 +57,6 @@ def run(args):
                 turn.note('tax')
             taxes_paid.append((world.time, sats))
             world.wait(DAY)
-            if day % 7 == 6:
-                with take_turn(world.land, deed=('budget', {})) as turn:
-                    turn.move(bonds.TREASURY, 'chest', COIN, turn.balance(bonds.TREASURY) * args.spend // 100)
-                    turn.note('budget')
             with world.reading() as turn:
                 sells_at, behind = bonds._sells_at(turn), sum(bond.owed for bond in TownBond.objects.filter(land=world.land, owed__gt=0))
             behind_at_most = max(behind_at_most, behind)
@@ -98,14 +94,16 @@ def run(args):
                           f'of {bonds.plain(bonds.most(turn)):>10}, behind {bonds.plain(behind):>8}, rate {bonds._percent(bonds.reference(turn))}%, '
                           f'Quibery {bonds.plain(turn.balance(bonds.QUIBERY)):>9} + bonds {bonds.plain(held_face):>8}')
         # Let the last bonds run out, with taxes as they are.
-        for _day in range(53 * 7):
+        while TownBond.objects.filter(land=world.land, status__in=bonds.RUNNING).exists() and world.day < args.weeks * 7 + 60 * 7:
             with take_turn(world.land, taxpayer, world.time, deed=('tax', {})) as turn:
-                turn.move(turn.me, bonds.TREASURY, COIN, min(turn.balance(turn.me), int(args.taxes * SATS * share / 7)))
+                turn.move(turn.me, bonds.TREASURY, COIN, min(turn.balance(turn.me), int(args.taxes * SATS * share)))
                 turn.note('tax')
-            world.wait(DAY)
+            taxes_paid.append((world.time, int(args.taxes * SATS * share)))
+            world.wait(7 * DAY)
         world.check()
         sold = TownBond.objects.filter(land=world.land)
         unpaid = [bond for bond in sold if bond.owed or bond.due_count < bond.weeks]
+        in_holders = sum(bond.face for bond in sold)
         gained = defaultdict(int)
         for one in lenders:
             gained['lenders'] += world.has(one) - start[one.pk]
@@ -124,7 +122,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--weeks', type=int, default=52)
     parser.add_argument('--taxes', type=int, default=1000, help='coins of taxes a week')
-    parser.add_argument('--spend', type=int, default=90, help='percent of the treasury that the budget spends each week')
     parser.add_argument('--shock', type=int, default=26, help='the week from which taxes fall, 0 for never')
     parser.add_argument('--shock-percent', type=int, default=40)
     parser.add_argument('--lenders', type=int, default=20)
