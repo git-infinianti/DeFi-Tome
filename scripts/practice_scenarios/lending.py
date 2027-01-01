@@ -6,6 +6,9 @@ from unittest.mock import patch
 
 from e2e_regtest import BURN_ADDRESS, check
 
+# Nobody can make more of this one, so it can be locked up.
+FIXED = 'QUINCES'
+
 
 class Clock:
     """Time for interest. It only moves when told to, so interest is exact."""
@@ -19,7 +22,7 @@ class Clock:
 
 
 def run(world):
-    prices, clock = {'EVR': Decimal(1), 'APPLES': Decimal(2), 'TICKETS': Decimal(10)}, Clock()
+    prices, clock = {'EVR': Decimal(1), 'APPLES': Decimal(2), 'TICKETS': Decimal(10), FIXED: Decimal(2)}, Clock()
     with (
         patch('Practice.lending._price', side_effect=lambda coin, market=None: prices[coin]),
         patch('Practice.lending._price_range', side_effect=lambda coin, market=None: (prices[coin], prices[coin])),
@@ -237,19 +240,22 @@ def _take_out_everything(world, market):
 def _lend_evr(world):
     """The network's own coin is stored differently from assets, so it gets its own loan."""
     from Practice.models import Loan
+    from Wallet.models import AssetCreationRequest
     node, seller, buyer = world.node, world.seller, world.buyer
     market = _open(world, 'EVR')
     _deposit(world, seller, market, '100', '100')
     world.confirm('lend')
-    world.post(buyer, 'borrow_funds', {
-        'market': market.pk, 'amount': '30', 'collateral_coin': 'APPLES', 'collateral_amount': '25.01',
-        'step': 'confirm', 'max_rate': '3.5',
-    }, expect='Borrowed 30 EVR')
+    world.issue(AssetCreationRequest.KIND_MAIN, FIXED, quantity='100', units=2, reissuable=False)
+    world.send_asset(world.operator, buyer, FIXED, Decimal(50))
+    world.mine()
+    form = {'market': market.pk, 'amount': '30', 'collateral_amount': '25.01', 'step': 'confirm', 'max_rate': '3.5'}
+    world.post(buyer, 'borrow_funds', {**form, 'collateral_coin': 'APPLES'}, expect='can make more of it')
+    world.post(buyer, 'borrow_funds', {**form, 'collateral_coin': FIXED}, expect='Borrowed 30 EVR')
     world.confirm('borrow')
     loan = Loan.objects.get(market=market, status='active')
-    check(node.asset(loan.escrow.address, 'APPLES') == Decimal('25.01'), 'the collateral is not locked up')
+    check(node.asset(loan.escrow.address, FIXED) == Decimal('25.01'), 'the collateral is not locked up')
     world.post(buyer, 'repay_loan', {'loan': loan.pk, 'amount': '10.5'}, expect='Paid back 10.5 EVR')
-    world.post(buyer, 'repay_loan', {'loan': loan.pk, 'everything': '1'}, expect='got 25.01 APPLES back')
+    world.post(buyer, 'repay_loan', {'loan': loan.pk, 'everything': '1'}, expect=f'got 25.01 {FIXED} back')
     world.confirm('repay')
     check(node.evr(market.vault.address) == 100, 'the pot is wrong')
     evr = node.evr(seller.address)

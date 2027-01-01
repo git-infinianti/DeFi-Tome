@@ -1,7 +1,7 @@
 {% for one in fields %}
 <div class="quib-field">
     <label for="term-{{ one.setting.key }}">{{ one.setting.label }}</label>
-    <input type="number" inputmode="decimal" id="term-{{ one.setting.key }}" name="{{ one.setting.key }}" value="{{ one.value }}"{% if one.setting.least is not None %} min="{{ one.setting.least }}"{% endif %} max="{{ one.setting.most }}" step="{% if one.setting.places %}any{% else %}1{% endif %}" required{% if one.setting.help %} aria-describedby="term-{{ one.setting.key }}-help"{% endif %}>
+    <input type="number" inputmode="decimal" id="term-{{ one.setting.key }}" name="{{ one.setting.key }}" value="{{ one.value }}"{% if one.setting.least is not None %} min="{{ one.setting.least }}"{% endif %} max="{{ one.setting.most }}" step="{% if one.setting.places %}any{% else %}1{% endif %}"{% if not one.can_be_empty %} required{% endif %}{% if one.setting.help %} aria-describedby="term-{{ one.setting.key }}-help"{% endif %}>
     {% if one.setting.help %}<small id="term-{{ one.setting.key }}-help">{{ one.setting.help }}</small>{% endif %}
 </div>
 {% endfor %}

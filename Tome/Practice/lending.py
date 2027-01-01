@@ -24,11 +24,13 @@ from Wallet.rpc import _resolve_burn_address
 from . import elsewhere
 from .actions import perform, refresh_actions, undo_for
 from .chain import (
+    EVR,
     AtomicTransaction,
     NodeUnavailable,
     PracticeError,
     balance,
     call,
+    coin_data,
     coin_units,
     new_vault,
     normalize_coin,
@@ -467,6 +469,18 @@ class BorrowTerms:
     unsafe_below: Decimal
 
 
+def _require_no_more_of(coin):
+    """A coin that somebody can make more of is no security: they could make a pile for a few EVR and borrow the whole pot with it.
+
+    Coins whose administrator token lies with this site are fine.
+    """
+    if coin == EVR or not int(coin_data(coin).get('reissuable') or 0):
+        return
+    holders = [address for address, amount in (call('listaddressesbyasset', f'{coin}!') or {}).items() if amount]
+    if not WalletAddress.objects.filter(address__in=holders, wallet__user__username='system', network_mode=get_current_network_mode()).exists():
+        raise PracticeError(f'{market_symbol(coin)} can\'t be locked up, because its creator can make more of it at any time. Use EVR or a coin with a fixed supply.')
+
+
 def quote_borrow(market, amount, collateral_coin, collateral_amount):
     """Check a loan against the pot, the prices and the limit. Returns its BorrowTerms."""
     _require_open(market)
@@ -476,6 +490,8 @@ def quote_borrow(market, amount, collateral_coin, collateral_amount):
         raise PracticeError('Lock up a different coin from the one you borrow.')
     collateral_amount = parse_amount(collateral_amount, collateral_coin, 'The amount to lock up')
     loan_price, collateral_price = _price(market.coin, market), _price(collateral_coin, market)
+    if not market.elsewhere:  # the other site checks that itself
+        _require_no_more_of(collateral_coin)
     value = collateral_amount * collateral_price
     # The least favourable prices of the last day decide how much can be borrowed.
     highest, lowest = _price_range(market.coin, market)[1], _price_range(collateral_coin, market)[0]

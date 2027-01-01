@@ -108,7 +108,7 @@
             <select id="chief" name="chief"><option value="">Whoever works the most</option>{% for one in candidates %}<option value="{{ one.quib.pk }}"{% if ballot.chief_id == one.quib.pk %} selected{% endif %}>{{ one.name }}, {{ one.quib.asset|asset_label }}</option>{% endfor %}</select>{% endif %}
             <div class="exchange-actions"><button type="submit" class="btn-primary">{% if ballot %}Change my vote{% else %}Vote{% endif %}</button></div>
         </form>
-        <p class="exchange-note">Growth means that the company buys its own coin on the market and shares it out. Your vote counts by the coins you have.</p>
+        <p class="exchange-note">Growth means that the company buys its own coin on the market and shares it out. Your vote counts by the coins you have, and the coins of people who don't vote count for the dividend.</p>
         {% else %}<p>Shareholders vote on dividends or growth, and on the quib that leads. Buy some {{ company.coin|market_symbol }} to take part.</p>{% endif %}
     </section>
     {% endif %}
@@ -129,7 +129,7 @@
             {% if company.manager_id != company.founder_id %}<div><dt>Founder</dt><dd class="hash-value">{{ founder_address }}</dd></div>{% endif %}
             {% if top_percent %}<div><dt>Has the most coins</dt><dd class="hash-value">{{ top_address }}, {{ top_percent }}%</dd></div>{% endif %}
         </dl>
-        <p>Whoever has more than half of the coins in people's hands on an earnings day runs the company. They set its terms. The coin itself always stays with its creator, unless the creator hands it over.</p>
+        <p>Whoever has more than half of the coins in people's hands on an earnings day, and at least 20% of all there are, runs the company. They set its terms. The coin itself always stays with its creator, unless the creator hands it over.</p>
         {% for one in handovers %}<p class="exchange-note">The coin was handed to a new owner on {{ one.action.created_at|date:"j F Y" }}.</p>{% endfor %}
     </section>
     <p class="exchange-note">{% if company.network_mode == 'mainnet' %}This is the Evrmore main network. Coins are real, and you can lose money.{% else %}This is the Evrmore test network. Nothing here has any money value.{% endif %}</p>

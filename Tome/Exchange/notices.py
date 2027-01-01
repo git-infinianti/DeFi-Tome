@@ -8,6 +8,7 @@ from django.utils import timezone
 from User.models import EmailVerification
 
 from .models import Company, Notice
+from .rules import LEAST_OF_ALL
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,7 @@ def tell_about_control(company, term):
     owner = f'Somebody ({top["address"][:8]}…) has'
     if not top['has_most']:
         tell(company, to, f'close-{term.number}', (
-            f'{owner} {percent.normalize():f}% of the coins of {company.title} that are in people\'s hands. With more than half they would run the company.'
+            f'{owner} {percent.normalize():f}% of the coins of {company.title} that are in people\'s hands. With more than half, and at least {LEAST_OF_ALL}% of all there are, they would run the company.'
         ), urgent=True)
     elif who and who != company.stepped_down_id:
         tell(company, to, f'most-{term.number}', (

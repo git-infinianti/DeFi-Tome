@@ -6,6 +6,7 @@ from collections import namedtuple
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
+from statistics import median
 
 from django.conf import settings
 
@@ -21,6 +22,12 @@ SEASON_CHANGE, SEASON_DAYS, SEASON_POINTS = Decimal('0.05'), 7, 10
 BEAR_LUNCH = 50
 # Between two looks at who has the coin.
 LOOK_HOURS = (3, 15)
+# What all coins in people's hands count for together at one look. So coins that were just made can't outweigh the looks before.
+LOOK = 10 ** 12
+# Percent of all coins there are that somebody needs, besides more than half of those in people's hands, to run the company.
+LEAST_OF_ALL = 20
+# What a lunch is worth when nobody chose a price, in EVR.
+LUNCH_WORTH = Decimal('0.05')
 # How far a clue can be off, in percent of the truth, by how long an average quib has looked into it.
 CLUES = ((4 * 3600, 60), (24 * 3600, 30), (72 * 3600, 10))
 
@@ -29,7 +36,7 @@ TERMS = (
     Setting('fee', 'Fee on trades (%)', 'Whoever takes an order for the coin in the market of this site pays this, in EVR: a buyer on top of the price, a seller out of what they get. It is what the company earns.',
             Decimal('1'), Decimal('0'), Decimal('2'), 2),
     Setting('workers', 'Part for the quibs that work (%)', 'Of everything the company earns. The rest is for the shareholders.', Decimal(40), Decimal(20), Decimal(80), 0),
-    Setting('lunch', 'Price of a lunch', 'In the coin. A quib that had lunch gets half as much more done until the earnings day.', Decimal(10), None, Decimal(1_000_000), 8),
+    Setting('lunch', 'Price of a lunch', 'In the coin. A quib that had lunch gets half as much more done until the earnings day, which is worth little in a quiet week, so keep it cheap. Leave it empty when you start a company to get a price worth about 0.05 EVR.', Decimal(1), None, Decimal(1_000_000), 8),
     Setting('days', 'Days between two earnings days', '', Decimal(7), Decimal(3), Decimal(30), 0),
 )
 
@@ -50,6 +57,15 @@ def read_terms(values, units):
             raise PracticeError(f'{one.label}: use at most {places} decimal places.' if places else f'{one.label}: use a whole number.')
         found[one.key] = f'{number.normalize():f}'
     return found
+
+
+def suggested_lunch(price, units):
+    """A cheap lunch in coins of which one costs so much EVR, or None when nobody knows, as text."""
+    step = Decimal(1).scaleb(-units)
+    coins = LUNCH_WORTH / price if price else next(one.default for one in TERMS if one.key == 'lunch')
+    coins = min(Decimal(1_000_000), max(step, coins))
+    rounded = coins.quantize(Decimal(1).scaleb(max(coins.adjusted(), -units)))  # one digit that counts
+    return f'{max(step, rounded).normalize():f}'
 
 
 def term_value(company, key):
@@ -83,11 +99,12 @@ def points(job, company, term, seconds, has_lunch):
 
 
 def season(changes):
-    """changes: for each company with a price now and before, the one divided by the other."""
+    """changes: for each company with a usual price this week and the week before, the one divided by the other."""
     if not changes:
         return Term.CALM
-    average = sum(changes) / len(changes) - 1
-    return Term.BULL if average >= SEASON_CHANGE else Term.BEAR if average <= -SEASON_CHANGE else Term.CALM
+    # The middle one, so that a single company can't turn the season of all.
+    middle = median(changes) - 1
+    return Term.BULL if middle >= SEASON_CHANGE else Term.BEAR if middle <= -SEASON_CHANGE else Term.CALM
 
 
 def wanted(block):

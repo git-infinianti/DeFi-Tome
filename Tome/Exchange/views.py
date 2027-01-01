@@ -293,8 +293,12 @@ def bet_step(request, bet_id):
 
 # ---------- Founding and running ----------
 
-def _values(request, terms):
-    return [{'setting': one, 'value': terms.get(one.key, f'{one.default}')} for one in rules.TERMS]
+def _values(request, terms, is_new=False):
+    """A new company can leave the price of lunch to the site."""
+    return [
+        {'setting': one, 'value': terms.get(one.key, '' if is_new and one.key == 'lunch' else f'{one.default}'), 'can_be_empty': is_new and one.key == 'lunch'}
+        for one in rules.TERMS
+    ]
 
 
 @login_required
@@ -309,7 +313,7 @@ def found(request):
         if one:
             messages.success(request, f'{one.title} is open. Its coin trades in the same market as before, and the company earns {one.terms["fee"]}% of each trade there.')
             return redirect(one_url(one))
-    context = {'trades': Company.TRADES, 'typed': request.POST, 'fields': _values(request, request.POST), 'chosen': request.POST.get('coin') or request.GET.get('coin', '')}
+    context = {'trades': Company.TRADES, 'typed': request.POST, 'fields': _values(request, request.POST, is_new=True), 'chosen': request.POST.get('coin') or request.GET.get('coin', '')}
     try:
         context['coins'] = companies.coins_to_found(request.user)
     except NodeUnavailable as exc:
