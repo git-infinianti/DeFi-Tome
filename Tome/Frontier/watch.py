@@ -265,7 +265,7 @@ def _end_round(turn, found):
         report.save(update_fields=['result', 'back_sats', 'earned_sats'])
         turn.note('scout_back', settler=report.settler, report=report.pk, result=report.result)
         if report.resident.job == Resident.SCOUT and report.resident.job_ends == found.ends_at:
-            residents.end_job(report.resident)
+            residents.end_job(report.resident, turn.now)
     found.save(update_fields=['status', 'middle', 'settlers'])
     turn.note('scouted', settler=None, status=found.status, settlers=found.settlers,
               prices={good: plain(sats) for good, sats in found.middle.items()})
@@ -330,7 +330,7 @@ def tick(turn):
     if _watch(turn).paid_until < hour:
         _set_aside(turn, hour)
     for resident in Resident.objects.filter(land=turn.land, job=Resident.STANDING_DOWN, job_ends__lte=turn.now):
-        residents.end_job(resident)
+        residents.end_job(resident, turn.now)
     for found in ScoutRound.objects.filter(land=turn.land, status=ScoutRound.OPEN, ends_at__lte=turn.now).order_by('ends_at'):
         _end_round(turn, found)
 

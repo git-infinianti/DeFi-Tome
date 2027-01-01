@@ -1,5 +1,5 @@
 class_name WorkSheet
-extends UiSheet
+extends FootSheet
 ## Sends quibs out to gather or to salvage, and brings them back. The site says what each choice would bring; nothing is counted here.
 
 const HOURS: Array[int] = [1, 4, 8]
@@ -10,8 +10,6 @@ var resident := 0
 var hours := 4
 var lunch := false
 var _waited := 0.0
-## Below what can be scrolled, so that the button to send a quib is always there.
-var _foot := UiTheme.column(0)
 
 
 ## good: chosen from the start, or "" for what the quib is best at. resident: which quib, or 0 for the best one that is free.
@@ -22,23 +20,12 @@ func _init(good_wanted := "", quib_wanted := 0) -> void:
 	hours = int(Town.recall("hours", 4))
 	if hours not in HOURS:
 		hours = 4
-	_scroll.get_parent().add_child(_foot)
 	draw_state()
 
 
 func _ready() -> void:
 	super()
 	Town.changed.connect(draw_state)
-
-
-func _fit() -> void:
-	super()
-	var room := size.y - 110.0 - (_foot.get_combined_minimum_size().y + 10.0)
-	if _scroll.custom_minimum_size.y > room:
-		_scroll.custom_minimum_size.y = room
-		var high := _panel.get_combined_minimum_size().y
-		_panel.position.y = size.y - high - 8.0
-		_panel.size = Vector2(_panel.size.x, high)
 
 
 ## What a trip brings changes with the weather and with how many others are out.
@@ -142,7 +129,7 @@ func _quibs(shown: Array, out: Dictionary) -> Control:
 		column.add_child(UiTheme.picture(Town.picture(one), 42))
 		var trip: Dictionary = out.get(_id(one), {})
 		if trip.is_empty():
-			column.add_child(_small("Free", UiTheme.TIDE))
+			column.add_child(_small("Hungry", UiTheme.WARN) if FeedSheet.is_hungry(one) else _small("Free", UiTheme.TIDE))
 		elif trip.is_back:
 			column.add_child(_small("Back", UiTheme.GOLD))
 		else:
@@ -189,8 +176,16 @@ func _trip(one: Dictionary, trip: Dictionary) -> void:
 func _choices(one: Dictionary, choice: Dictionary) -> void:
 	if good not in Town.GOODS:
 		good = one.talent
+	if FeedSheet.is_hungry(one):
+		_hungry(one)
 	if choice.salvage != null:
 		_salvage(choice.salvage)
+	var most := _hours_left(one)
+	if most < HOURS[0]:
+		body.add_child(UiTheme.label("This quib is rented and goes back to its owner soon. There is no time left for a trip.", UiTheme.BODY))
+		return
+	if hours > most:
+		hours = HOURS.filter(func(each: int) -> bool: return each <= most).max()
 	var cards := UiTheme.row(6)
 	for each: String in Town.GOODS:
 		cards.add_child(_card(each, choice.trips[each][str(hours)]))
@@ -203,8 +198,11 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 			Town.remember("hours", each)
 			draw_state())
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
+		button.disabled = each > most
 		times.add_child(button)
 	body.add_child(times)
+	if most < HOURS[-1]:
+		body.add_child(UiTheme.label("It is rented, and has to be back before its time is up.", UiTheme.SMALL, UiTheme.MUTED, true))
 	var trip: Dictionary = choice.trips[good][str(hours)]
 	if trip.has("lasts") and int(trip.lasts) < hours * 3600:
 		body.add_child(UiTheme.label("With its rune of Haste it is back in %s." % Town.duration(trip.lasts), UiTheme.SMALL, UiTheme.TIDE))
@@ -217,6 +215,34 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 	_foot.visible = true
 	body.add_child(UiTheme.label("This is fixed when it leaves. Only a storm can take some of it. Short trips bring a little more per hour.",
 		UiTheme.SMALL, UiTheme.MUTED, true))
+
+
+## The longest trip that a quib still has time for. Only a rented one has a limit.
+func _hours_left(one: Dictionary) -> float:
+	var lease := MarketRentals.rented(int(one.id))
+	return 1000.0 if lease.is_empty() else float(Town.left(lease.left)) / 3600.0
+
+
+## It can go as it is, but a meal first is mostly worth it.
+func _hungry(one: Dictionary) -> void:
+	var cost := Money.to_sats(FeedSheet.of(one).ahead["1"])
+	var can_pay := Town.has("berry") >= cost
+	var less := FeedSheet.brings()
+	var column := UiTheme.column(8)
+	var row := UiTheme.row(10)
+	row.add_child(UiTheme.sprite("lunch", 34))
+	var words := UiTheme.column(1)
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	words.size_flags_vertical = SIZE_SHRINK_CENTER
+	words.add_child(UiTheme.title("It is hungry" + (" and brings %s" % less if less else ""), UiTheme.BODY, UiTheme.WARN))
+	words.add_child(UiTheme.label("The amounts below count that." if can_pay and less else "It never comes to harm." if can_pay
+		else "You have too little %s to feed it. Your helper never eats and can gather some." % Town.name_of("berry"), UiTheme.SMALL, UiTheme.MUTED))
+	row.add_child(words)
+	column.add_child(row)
+	var button := UiTheme.wide_button("Feed it for 1 day: %s %s" % [Money.show(cost), Town.name_of("berry")], "Button", FeedSheet.feed.bind([int(one.id)], 1))
+	button.disabled = not can_pay
+	column.add_child(button)
+	body.add_child(UiTheme.panel(column, UiTheme.WARN, UiTheme.INPUT))
 
 
 func _card(each: String, trip: Dictionary) -> Control:
@@ -305,12 +331,6 @@ func _tile(is_chosen: bool, height: float, action: Callable) -> VBoxContainer:
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	_fill(button, column, 4)
 	return column
-
-
-func _fill(button: Button, content: Control, sides: int) -> void:
-	var margin := UiTheme.margin(content, sides, 4)
-	margin.set_anchors_preset(PRESET_FULL_RECT)
-	button.add_child(margin)
 
 
 func _small(text: String, color: Color, size_of := 12, is_bold := false) -> Label:

@@ -46,6 +46,20 @@
     "coin": "20"
    },
    "missing": {}
+  },
+  {
+   "what": "tools",
+   "name": "Tools",
+   "level": 0,
+   "most": 5,
+   "gives": 0,
+   "next": 6,
+   "price": {
+    "timber": "200",
+    "crystal": "50",
+    "coin": "20"
+   },
+   "missing": {}
   }
  ],
  "room": 4,

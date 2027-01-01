@@ -1,7 +1,9 @@
 """Towns that several sites guard, without a network. scripts/practice_scenarios/guards.py does it with real ones."""
 import json
+import sqlite3
 import tempfile
 import time
+from contextlib import closing
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,6 +75,20 @@ class ReplayTests(TownCase):
         found = self.replay(rows)
         self.assertEqual((found['number'], found['problem']), (len(rows), ''))
         self.assertEqual(found['held'], totals(self.land))
+
+    def test_a_site_that_followed_the_town_before_an_update(self):
+        """Its database of the town has neither the tables nor the columns that came since."""
+        ann = self.with_coins()
+        self.replay(self.rows())
+        with closing(sqlite3.connect(guards.folder() / f'{self.keeping.pk}.sqlite3')) as old:
+            for table in ('lease', 'pantry', 'wear'):
+                old.execute(f'DROP TABLE "Frontier_{table}"')
+            old.execute('ALTER TABLE "Frontier_settler" DROP COLUMN "next_home"')
+            old.commit()
+        play.act(self.land, ann.user, 'trade', {'good': 'berry', 'side': 'buy', 'amount': '20', 'least': '0.01', 'key': 'a'})
+        rows = self.rows()
+        found = self.replay(rows)
+        self.assertEqual((found['number'], found['problem'], found['held']), (len(rows), '', totals(self.land)))
 
     def test_what_was_held_is_told_again(self):
         """The payment behind a move may need a block more until it can be looked up."""
@@ -170,3 +186,53 @@ class LookingUpTests(SimpleTestCase):
             self.look('tick', {}, at=now, tip=900)
         with self.assertRaisesMessage(deeds.Broken, 'another one'):
             self.look('tick', {}, at=now, blocks={'900': 'other'})
+
+
+class EvrTests(SimpleTestCase):
+    """EVR is not an asset: it also pays for the network, and comes back to the wallet of the player."""
+
+    def setUp(self):
+        # Transaction -> its outputs as (who, asset or None, amount). 'pay' spends the first output of 'pot' and of 'wallet'.
+        self.sent = {'pot': [('pot', None, 10)], 'wallet': [('ann', None, 3)], 'goods': [('pot', 'TOWN/COIN', 50)], 'pay': [], 'rune': [('burn', 'ROOT#RUNE-1', 1)]}
+        self.spends = {'pay': ['pot', 'wallet']}
+        self.enterContext(patch('Frontier.guards.call', self.call))
+        self.enterContext(patch('Frontier.guards._resolve_burn_address', lambda _name: 'burn'))
+        self.keeping = SimpleNamespace(pot='pot', script='00', wares={'coin': 'TOWN/COIN'}, town=1)
+
+    def call(self, what, name, *_more):
+        return {
+            'confirmations': 1, 'vin': [{'txid': one, 'vout': 0} for one in self.spends.get(name, ())],
+            'vout': [{'value': 0 if asset else amount, 'scriptPubKey': {'addresses': [who], **({'asset': {'name': asset, 'amount': amount}} if asset else {})}}
+                     for who, asset, amount in self.sent[name]],
+        }
+
+    def check(self, *outputs, sats=4 * SATS):
+        self.sent['pay'] = outputs
+        return guards._check_payment(self.keeping, {'raw': 'pay', 'unit': 'evr', 'to': 'ann', 'sats': sats})
+
+    def test_the_player_pays_the_fee(self):
+        self.assertEqual(self.check(('ann', None, 4), ('pot', None, 6), ('ann', None, 2)), [('pot', 0)])
+
+    def test_the_town_never_does(self):
+        for outputs in (
+            [('ann', None, 4), ('pot', None, 5), ('ann', None, 3)],  # the fee from the town
+            [('ann', None, 4), ('pot', None, 5), ('site', None, 3)],  # something for its site
+            [('site', None, 4), ('pot', None, 6), ('ann', None, 2)],  # all of it for somebody else
+        ):
+            with self.subTest(outputs), self.assertRaisesMessage(deeds.Broken, 'not what the player had'):
+                self.check(*outputs)
+
+    def test_nothing_else_of_the_town_comes_along(self):
+        self.spends['pay'] = ['pot', 'goods']
+        with self.assertRaisesMessage(deeds.Broken, 'something else of the town'):
+            self.check(('ann', None, 4), ('pot', None, 6), ('site', 'TOWN/COIN', 50))
+
+    def test_what_comes_back_to_the_town_is_no_payment(self):
+        self.sent['pay'] = [('pot', None, 6), ('ann', None, 6)]
+        self.assertEqual(guards._paid('pay', 'pot')['EVR'], -4 * SATS)
+
+    def test_a_rune_that_comes_back_was_given_up(self):
+        data = {'was': 'coming', 'is': 'here', 'txid': 'rune', 'asset': 'ROOT#RUNE-1'}
+        guards._look_up(self.keeping, 7, {'what': 'rune_moves', 'data': data, 'at': 0}, None)
+        with self.assertRaisesMessage(deeds.Broken, 'not given up'):
+            guards._look_up(self.keeping, 7, {'what': 'rune_moves', 'data': {**data, 'asset': 'ROOT#RUNE-2'}, 'at': 0}, None)

@@ -111,6 +111,8 @@ func _place_it(walker: MapWalker, standing: Dictionary) -> bool:
 		where = HOMES.get(walker.sign_over, "meadow")
 	elif one.job != "":
 		return false
+	elif one.hold == "rented":
+		walker.sign_over = "key"
 	if where == "":
 		walker.stroll(plan, walkers.size())
 		return true

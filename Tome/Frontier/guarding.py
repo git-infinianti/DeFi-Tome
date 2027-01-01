@@ -149,7 +149,7 @@ NAMES = {
     'start': 'The town as it was at first', 'opened': 'The town opened', 'begin': 'The town got ready', 'status': 'Paused, or opened again', 'tick': 'Time passed',
     'join': 'Somebody came to town', 'come_in': 'Something came from a wallet', 'go_out': 'Something left for a wallet',
     'go_again': 'A payment was made once more', 'come_back': 'A payment did not go through', 'quib_coming': 'A quib set out for the town',
-    'quib_moves': 'A quib came or left', 'set_home': 'A player has a new address', 'guarded': 'The coins moved to a shared address',
+    'quib_moves': 'A quib came or left', 'rent_release': 'An owner took a rented quib back from a paused town', 'set_home': 'A player has a new address', 'guarded': 'The coins moved to a shared address',
 }
 
 

@@ -1,0 +1,15 @@
+{
+ "food": {"percent": 12, "hungry_percent": 50, "hungry": 1, "ahead": {"1": "150.25", "3": "480.75", "7": "1141.75"}},
+ "quibs": {
+  "2": {"left": 172800, "is_hungry": false, "a_day": "248.3", "ahead": {"1": "0", "3": "248.3", "7": "1241.5"}},
+  "3": {"left": 90000, "is_hungry": false, "a_day": "87.9", "ahead": {"1": "0", "3": "172.2", "7": "523.8"}},
+  "4": {"left": 0, "is_hungry": true, "a_day": "141.3", "ahead": {"1": "141.3", "3": "423.9", "7": "989.1"}}
+ },
+ "wear": {
+  "buildings": {
+   "cabin": {"condition": 88.5, "price": {"timber": "2.6", "crystal": "0.52"}, "missing": {}},
+   "cart": {"condition": 42.5, "price": {"timber": "46", "crystal": "120.2"}, "missing": {"crystal": "23.95"}}
+  },
+  "all": {"price": {"timber": "48.6", "crystal": "120.72"}, "missing": {"crystal": "24.47"}}
+ }
+}

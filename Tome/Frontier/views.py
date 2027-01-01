@@ -49,6 +49,8 @@ KIND_NAMES = {
     'voyage_open': 'Put into a ship', 'voyage_join': 'Put into a ship', 'voyage_leave': 'Left a ship', 'voyage_home': 'A ship came home',
     'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
     'banner_back': 'A banner came back', 'council': 'Shared out by the council', 'guild_collect': 'Fees of a region',
+    'rent_take': 'Rented a quib, or rented one out', 'rent_over': 'A rented quib went back', 'rent_return': 'A rented quib went back',
+    'rent_call_back': 'A rented quib went back', 'feed': 'Food for quibs', 'repair': 'Repaired buildings',
 }
 # Owners of an Account, by what stands before the colon: what players read about each. In the order of the page.
 PLACES = (
@@ -160,12 +162,12 @@ def wharf_page(request, land_id):
     except PracticeError as exc:
         problem = str(exc)
     shipments, passages = wharf.on_the_way(land, settler) if settler else ((), ())
-    here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).select_related('quib') if settler else ()
+    here = wharf.quibs_of(settler) if settler else ()
     done = [one for one in settler.shipments.select_related('action')[:LAST_SHOWN * 2] if one not in shipments][:LAST_SHOWN] if settler else ()
     return render(request, 'frontier/wharf.html', {
         'land': land, 'is_open': land.status == Land.STATUS_OPEN, 'fees': fees, 'problem': problem, 'wares': _wares(land, settler, fees),
         'arriving': [{'quib': quib, 'name': art.title(quib.traits), 'why_not': why} for quib, why in arriving],
-        'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': wharf.why_not_out(one)} for one in here],
+        'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': why} for one, why in here],
         'room': wharf.room_left(settler) if settler else None,
         'runes': [_rune(one, rune_wharf.why_not_out(one)) for one in settler.runes.filter(status=Rune.HERE).order_by('-level', 'id')] if settler else (),
         'rune_wallet': [_rune(one) for one in rune_wallet], 'rune_cost': rune_cost,
