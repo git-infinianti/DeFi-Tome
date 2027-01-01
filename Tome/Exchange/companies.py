@@ -8,6 +8,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from Listings.dec_views import _can_manage_dec_admin
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import (
     AtomicTransaction,
@@ -235,16 +236,22 @@ def make_more(user, company, amount, typed):
         raise ChainError('More are being made right now. Wait for the next block.')
     holders = {holder for _address, holder, _sats in earnings.people(earnings.shareholders(company))}
     payer = user_party(user)
-    cid = _with_new_supply(data, supply + amount, True)
+    cid = _with_new_supply(data, supply + amount, True, making=amount)
     build = AtomicTransaction(payer)
     build.reissue_asset(company.coin, payer.change, amount, owner=payer, metadata_cid=cid, reissuable=True)
+    plain = f'{amount.normalize():f}'
+    minted = ledger.prepare(
+        ledger.MINT, coin=company.coin, amount=amount, place=f'exchange:{company.pk}', by=payer.change,
+        what=f'Made {plain} more {company.coin} for the owner of {company.title}',
+        facts={'supply_after': f'{(supply + amount).normalize():f}', 'metadata': cid},
+    )
 
     def record(action):
         if _under_way(company.coin).exclude(pk=action.pk).exists():
             raise ChainError('Someone was just ahead of you. Look again and retry.')
         if cid:
             Garden.objects.here().filter(coin=company.coin).exclude(metadata_cid='').update(metadata_cid=cid)
-    plain = f'{amount.normalize():f}'
+        minted.write(action)
     action = perform(user, 'exchange_more', f'Made {plain} more {company.coin}', build, record=record, details={
         'coin': company.coin, 'amount': plain, 'metadata_cid': cid, 'metadata_before': data.get('ipfs_hash') or '',
     })

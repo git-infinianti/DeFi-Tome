@@ -1,0 +1,48 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Rules of {{ garden.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>Rules of {{ garden.title }}</h1>
+            <p class="lead">Change a rule the way a central bank changes its rates: it counts for everything earned from now on, and what players earned before keeps the rules it was earned under. Every change is written in the <a href="{% url 'money_record' %}">money record</a> before it takes effect, with why, so players can see it.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'quibloom_manage_garden' garden.pk %}">Back to the game</a></div>
+    </div>
+    <form method="post" class="panel">
+        {% csrf_token %}
+        <div class="quib-options">{% for group, fields in groups %}
+            <div>
+                <h3>{{ group }}</h3>
+                {% for option, name, value in fields %}
+                <div class="quib-field">
+                    {% if option.kind == 'yes_no' %}
+                    <label><input type="checkbox" name="{{ name }}"{% if value == True or value == 'on' %} checked{% endif %}> {{ option.label }}</label>
+                    {% else %}
+                    <label for="{{ name }}">{{ option.label }}</label>
+                    <div class="quib-with-unit"><input type="text" id="{{ name }}" name="{{ name }}" value="{{ value }}" inputmode="decimal" autocomplete="off"><span>{% if option.kind == 'coin' %}{{ garden.coin_name }}{% elif option.kind == 'evr' %}EVR{% elif option.kind == 'percent' %}%{% endif %}</span></div>
+                    {% endif %}
+                    {% if option.help %}<small>{{ option.help }}</small>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        {% endfor %}</div>
+        <div class="form-group">
+            <label for="reason">Why (shown to everyone in the money record)</label>
+            <input type="text" id="reason" name="reason" maxlength="200" value="{{ reason }}" autocomplete="off">
+        </div>
+        <button type="submit">Change the rules</button>
+    </form>
+    <section class="panel">
+        <h2>Changes so far</h2>
+        {% if history %}
+        <div class="table-wrap"><table>
+            <thead><tr><th>#</th><th>Rule</th><th>Before</th><th>After</th><th>Why</th></tr></thead>
+            <tbody>{% for row in history %}<tr><td>{{ row.n }}</td><td>{{ row.statement.what }}<br><span class="muted">{{ row.statement.time }}</span></td><td>{{ row.statement.before }}</td><td>{{ row.statement.after }}</td><td>{{ row.statement.reason|default:"" }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% else %}<p class="muted">The rules are as the game was opened with.</p>{% endif %}
+    </section>
+</div>
+{% endblock %}

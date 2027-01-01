@@ -27,8 +27,9 @@ coin can't be made. A picture is stored as soon as you choose it, everything els
 
 Rewards, limits, prices, the part of each purchase that is destroyed (0% unless you change it, with
 up to 2 decimal places), how much care a pet needs, how rare the special looks are, what each level earns and how rewards are damped all have defaults that can be changed. They are listed in `Tome/Quibloom/options.py`. The
-form checks everything and shows it once more before it sends anything. **The rules are fixed
-from then on**, so that nobody's rewards change halfway. The game opens after the next block.
+form checks everything and shows it once more before it sends anything. The game opens after the next block. An admin can
+change the rules later under **Change the rules**, like a central bank changes its rates: a change counts for what is earned from
+then on, each change is a line of the [money record](MONEY.md) first, and proofs check every reward with the rules it was earned under.
 
 The fund is only for rewards. **The game never pays a network fee**, also not in a game with EVR.
 Players pay their own, and see each fee before they pay it.
@@ -188,8 +189,10 @@ be above 0. A coin price of 0 means EVR only. Games opened before there was upke
   game is EVR, there is only the EVR price.
 - **Moving in:** a quib that comes from another game pays only EVR for its first time there, because nobody has the
   coin of a game before playing it.
-- **Older games:** the prices of a game never change once it is open. A game opened when upkeep was only in EVR, or
-  only in its own coin, keeps that. Open a new game to have both.
+- **Older games:** a game opened when upkeep was only in EVR, or only in its own coin, keeps that. Open a new game to have both.
+  Prices can change under **Change the rules**, from then on.
+- **Burning:** a part of the upkeep paid in the coin is destroyed (`upkeep_burn_percent`, 25% by default in new games), as is
+  `burn_percent` of each purchase. Each burn is a line of the [money record](MONEY.md).
 - **Paying:** players choose a time, 1 to 12 of it at once, up to 2 years ahead. They pay from their
   wallet. Where the coin of the game is EVR, or in an older game, they can also use what they earned and
   did not collect. Nothing is ever taken by itself.

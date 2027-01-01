@@ -1,0 +1,59 @@
+{% extends "site/base.html" %}
+{% load site_tags %}
+{% block title %}Money record{% endblock %}
+{% block content %}
+<div class="container">
+    <div class="page-head">
+        <div>
+            <h1>Money record</h1>
+            <p class="lead">Every coin this site made, every coin it destroyed and every rule its admins changed, in order. Like a central bank, the admins may make more coins and change the rules that can be changed. They can't do it quietly: each change is written here first.</p>
+        </div>
+        <div class="page-actions"><a class="btn" href="{% url 'money_record_json' %}">Download the record</a></div>
+    </div>
+
+    {% if broken_at %}
+    <div class="warning-box"><h3>The record does not add up from line {{ broken_at }}</h3><p>A line was changed or left out after it was written. Don't trust the lines from there on.</p></div>
+    {% endif %}
+
+    <section class="panel">
+        <h2>Coins made and destroyed</h2>
+        {% if coins %}
+        <div class="table-wrap"><table>
+            <thead><tr><th>Coin</th><th>Made</th><th>Destroyed</th></tr></thead>
+            <tbody>{% for row in coins %}<tr><td>{{ row.coin }}</td><td>{{ row.made|amount }}</td><td>{{ row.burned|amount }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% else %}<p class="muted">Nothing was made or destroyed yet.</p>{% endif %}
+        {% if town_burns %}
+        <h3>Destroyed inside Quib Frontier towns</h3>
+        <p class="muted">A share of the fees in these towns is destroyed. Those coins stay in the town's address under "burned", where no rule of the game can move them, and every town's record, which other sites replay, shows each one.</p>
+        <ul>{% for row in town_burns %}<li>{{ row.town }}: {{ row.amount|amount }}</li>{% endfor %}</ul>
+        {% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>The record</h2>
+        <p>{{ lines }} line{{ lines|pluralize }}, {{ rule_changes }} of them rule change{{ rule_changes|pluralize }}.{% if head %} The last line's fingerprint is <span class="hash-value">{{ head }}</span>.{% endif %}</p>
+        <nav class="tabs" aria-label="Show">
+            <a href="?"{% if not kind %} aria-current="page"{% endif %}>Everything</a>
+            {% for value, label in kinds %}<a href="?kind={{ value }}"{% if kind == value %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+        </nav>
+        {% if rows %}
+        <div class="table-wrap"><table>
+            <thead><tr><th>#</th><th>What</th><th>When</th><th>Check it</th></tr></thead>
+            <tbody>{% for row in rows %}<tr>
+                <td>{{ row.n }}</td>
+                <td>{{ row.statement.what }}{% if row.statement.rule %}<br><span class="muted">{{ row.statement.rule }}: {{ row.statement.before }} → {{ row.statement.after }}</span>{% endif %}{% if row.statement.reason %}<br><span class="muted">Why: {{ row.statement.reason }}</span>{% endif %}{% if row.status == 'failed' %}<br><span class="badge">Did not go through</span>{% endif %}</td>
+                <td>{{ row.statement.time }}</td>
+                <td>{% if row.txid %}<a class="hash-value" href="{% url 'transaction_detail' row.txid %}">Transaction</a><br>{% endif %}{% if row.cid %}<span class="hash-value" title="Statement on IPFS">{{ row.cid }}</span>{% else %}<span class="muted">Statement waits for file storage</span>{% endif %}</td>
+            </tr>{% endfor %}</tbody>
+        </table></div>
+        {% include "explorer/_pager.html" %}
+        {% else %}<p class="muted">Nothing here yet.</p>{% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>Check it without us</h2>
+        <p>Download the record. Each line has the SHA-256 of the line before it, the SHA-256 of its statement and, for coins made or destroyed, the transaction. Work the fingerprints out again and get the statements from IPFS by their CID. A burn carries its statement's CID in its own transfer, and when more of a coin is made, the coin's details on the network name the last line of the record.</p>
+    </section>
+</div>
+{% endblock %}

@@ -27,7 +27,9 @@ Run `months.py` after any change to a default of a town. Prices should stay with
 | 20 accounts won nearly all quibs of the daily wheel, with the same 100 EVR | A new wheel has 1 quib a day instead of 3, fewer good ones and no ultra rare ones |
 | Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
 
-Options are fixed when a town, game or wheel opens, so what is open already keeps its numbers.
+Options are set when a town, game or wheel opens. Admins can change those of a town or a Quibloom game later, like a central
+bank, and each change is a line of the [money record](MONEY.md). `python scripts/quib_economy/quibloom_casino.py --only burns`
+compares the coins an admin makes to keep a fund full with what burns take out again.
 
 ## Still open
 

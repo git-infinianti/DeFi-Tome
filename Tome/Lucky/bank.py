@@ -19,6 +19,7 @@ from django.utils import timezone
 from Casino.limits import SpendingLimitReached, check_player, check_spend, release_spend
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import (
     EVR,
@@ -110,6 +111,11 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
         build.move(payer, pot.address, coin, amount)
         summary = f'Opened {title} with {plain(amount)} {coin}'
 
+    minted = ledger.prepare(
+        ledger.MINT, coin=coin, amount=amount, place='lucky', what=f'Made the first {plain(amount)} {coin} for the casino {title}',
+        by=ledger.ADMIN, facts={'rules_hash': rules_hash, 'metadata': cid, 'to': 'the bank of the casino'},
+    ) if source == House.FROM_NEW else None
+
     def record(action):
         house = House.objects.create(
             title=title, coin=coin, coin_name=quibloom.coin_title(coin), units=units, source=source, garden=garden, options=values,
@@ -117,6 +123,9 @@ def create_house(user, *, title, source, coin='', garden=None, new_name='CHIP', 
             open_action=action,
         )
         machines.open_first(house)
+        if minted:
+            minted.place = f'lucky:{house.pk}'
+            minted.write(action)
     action = perform(user, 'lucky_open', summary, build, record=record)
     return House.objects.select_related('pot', 'till', 'garden', 'open_action').get(open_action=action)
 

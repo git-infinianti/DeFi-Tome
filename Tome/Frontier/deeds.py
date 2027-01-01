@@ -241,6 +241,31 @@ def set_status(turn, data):
     Land.objects.filter(pk=turn.land.pk).update(status=data['status'])
 
 
+@deed('rules')
+def change_rules(turn, data):
+    """An admin changed options of the town (open.change_rules). Done again by every guard, with the same checks: an option
+    that is fixed stays as it was, the new options must fit together, and the fingerprint must be theirs."""
+    from . import options
+    from .models import Land
+    from .open import rules_hash
+    before, after = turn.land.options, data['options']
+    if not isinstance(after, dict) or data.get('before') != turn.land.rules_hash:
+        raise ValueError('These are not changes of the rules that the town has.')
+    known = options.by_key()
+    if set(after) - set(known):
+        raise ValueError('There is an option that the town does not know.')
+    was, will = options.from_json(before), options.from_json(after)
+    if any(option.fixed and was[key] != will[key] for key, option in known.items()):
+        raise ValueError('An option that can\'t change has changed.')
+    options.check(will)
+    coins = {ware.unit: ware.asset for ware in turn.land.ware_set.all()}
+    if data['rules_hash'] != rules_hash(after, coins):
+        raise ValueError('The fingerprint is not that of these rules.')
+    Land.objects.filter(pk=turn.land.pk).update(options=after, rules_hash=data['rules_hash'])
+    turn.land.options, turn.land.rules_hash = after, data['rules_hash']
+    turn.land.__dict__.pop('rules', None)
+
+
 # ---------- Doing it again ----------
 
 class Replay:

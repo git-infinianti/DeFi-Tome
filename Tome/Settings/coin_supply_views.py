@@ -18,13 +18,18 @@ def _is_admin(user):
 @require_http_methods(['POST'])
 @password_required('change whether new coins can be added to later', recent_ok=True)
 def new_coin_supply(request):
+    from Chain.ledger import RecordUnavailable
     choice = request.POST.get('supply')
-    if choice == 'fixed':
-        coin_supply.set_fixed(True, request.user)
-        messages.success(request, 'Coins the site makes from now on have a fixed supply. Coins that exist already stay as they are.')
-    elif choice == 'reissuable':
-        coin_supply.set_fixed(False, request.user)
-        messages.success(request, 'Coins the site makes from now on can be added to later, and their details changed.')
-    else:
+    if choice not in ('fixed', 'reissuable'):
         messages.error(request, 'Choose reissuable or fixed.')
+        return redirect('settings')
+    try:
+        coin_supply.set_fixed(choice == 'fixed', request.user)
+    except RecordUnavailable as exc:
+        messages.error(request, str(exc))
+        return redirect('settings')
+    if choice == 'fixed':
+        messages.success(request, 'Coins the site makes from now on have a fixed supply. Coins that exist already stay as they are.')
+    else:
+        messages.success(request, 'Coins the site makes from now on can be added to later, and their details changed.')
     return redirect('settings')

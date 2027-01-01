@@ -22,6 +22,8 @@ from . import coin, draw, game, options, proof, quibs, upkeep
 from .care import DAY, EGG, GONE
 from .models import Keeper, Quib, QuibMove, Upkeep
 from .test_coin import AHEAD, CID, FEE, SPARK, CoinTestCase
+from Chain.models import LedgerEntry
+
 from .test_game import NOON, UPKEEP_IN_COIN
 
 COST = 5 + FEE + quibs.BURN_RESERVE
@@ -527,7 +529,12 @@ class UpkeepTests(QuibTestCase):
         price = Decimal('1.2')
         self.assertEqual((payment.amount, payment.coin_amount, payment.quib, payment.entry), (price, 120, self.quib, None))
         self.assertIsNotNone(payment.settled_at)
-        self.assertEqual((self.held('upkeep1', EVR), self.held('anna'), self.held('pot1')), (price, 880, fund + 120))
+        # A quarter of the coin is destroyed (upkeep_burn_percent), with its statement of the money record in the transfer.
+        self.assertEqual((self.held('upkeep1', EVR), self.held('anna'), self.held('pot1'), self.held('burn')), (price, 880, fund + 90, 30))
+        self.assertEqual(payment.coin_burned, 30)
+        line = LedgerEntry.objects.get(kind='burn')
+        self.assertEqual((line.coin, line.amount, line.action, line.place), (self.garden.coin, 30, payment.action, f'quibloom:{self.garden.pk}'))
+        self.assertIn('"rule":"upkeep_burn_percent"', line.statement)
         self.assertEqual((self.payers, evr - self.held('anna', EVR), self.days()), (['anna'], price + FEE, 17))
         self.assertEqual(self.quib.upkeep_log[-1][1:], ['paid', 14 * DAY, 'week', 2, '1.2', payment.action.txid, '120'])
         quibs.settle()

@@ -84,6 +84,8 @@ class TownCase(TestCase):
         'quib_worth_ultra': 5000, 'rune_berry': 200, 'rune_timber': 80, 'rune_crystal': 20, 'build_timber': 200, 'build_crystal': 50, 'build_coin': 20,
         # Players start at once, as in towns from before. test_hire.py has the other way.
         'start_grown': False,
+        # All fees go to the chest, as in towns from before. test_burning.py has the other way.
+        'fee_burn_percent': 0,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out

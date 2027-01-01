@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import (
     EVR,
@@ -134,11 +135,19 @@ def create_garden(
         build.move(payer, pot.address, coin, amount)
         summary = f'Opened {title} with {proof.plain(amount)} {coin}'
 
+    minted = ledger.prepare(
+        ledger.MINT, coin=coin, amount=amount, place='quibloom', what=f'Made the first {proof.plain(amount)} {coin} for {title}',
+        by=ledger.ADMIN, facts={'rules_hash': rules_hash, 'metadata': cid, 'to': 'the reward fund'},
+    ) if is_new else None
+
     def record(action):
-        Garden.objects.create(
+        garden = Garden.objects.create(
             title=title, coin=coin, coin_name=coin_title(coin), units=units, is_new_coin=is_new, options=values,
             rules_hash=rules_hash, metadata_cid=cid, pot=pot, upkeep_vault=upkeep_vault, created_by=user, open_action=action,
         )
+        if minted:
+            minted.place = f'quibloom:{garden.pk}'
+            minted.write(action)
     action = perform(user, 'quibloom_open', summary, build, record=record)
     return Garden.objects.select_related('pot', 'upkeep_vault', 'open_action').get(open_action=action)
 
@@ -225,16 +234,20 @@ def _store_metadata(metadata):
 
 def _economy(title, pot_address, upkeep_address, supply, values, rules_hash, reissuable):
     """The rules of a new coin, for its metadata."""
-    burned = values['burn_percent']
+    burned, upkeep_burned = values['burn_percent'], values['upkeep_burn_percent']
     burning = {'spending': 'Everything that players pay for items goes back to the fund.'}
     if Decimal(burned):
-        burning = {
-            'burn_address': _resolve_burn_address('global_burn_address'),
-            'spending': (
-                f'{burned} percent of every purchase goes to the burn address, where nobody can spend it.'
-                + ('' if Decimal(burned) == 100 else ' The rest goes back to the fund.')
-            ),
-        }
+        burning['spending'] = (
+            f'{burned} percent of every purchase goes to the burn address, where nobody can spend it.'
+            + ('' if Decimal(burned) == 100 else ' The rest goes back to the fund.')
+        )
+    if Decimal(upkeep_burned):
+        burning['upkeep_burned'] = (
+            f'{upkeep_burned} percent of the upkeep paid in this coin goes to the burn address too.'
+        )
+    if Decimal(burned) or Decimal(upkeep_burned):
+        burning['burn_address'] = _resolve_burn_address('global_burn_address')
+        burning['burn_record'] = 'Every burn carries its statement of the money record (see money) in its transfer.'
     return {
         'agreement': 'game coin',
         'game': title,
@@ -265,6 +278,12 @@ def _economy(title, pot_address, upkeep_address, supply, values, rules_hash, rei
         'upkeep_address': upkeep_address,
         'options': values,
         'rules_hash': rules_hash,
+        'money': ledger.policy_terms(None, making=supply),
+        'changing_rules': (
+            'The admins of the site can change the options later, like a central bank changes its rates. Each change is '
+            'a line of the money record before it takes effect, and every proof of game checks each reward with the '
+            'rules it was earned under.'
+        ),
     }
 
 
@@ -434,7 +453,12 @@ def make_more(user, garden, amount, final=False):
         )
     payer = user_party(user)
     _check_can_pay(payer)
-    cid = _with_new_supply(data, supply + amount, not final)
+    cid = _with_new_supply(data, supply + amount, not final, making=amount)
+    minted = ledger.prepare(
+        ledger.MINT, coin=garden.coin, amount=amount, place=f'quibloom:{garden.pk}',
+        what=f'Made {proof.plain(amount)} more {garden.coin} for the reward fund of {garden.title}', by=ledger.ADMIN,
+        facts={'supply_after': proof.plain(supply + amount), 'final': final, 'metadata': cid},
+    ) if amount else None
     build = AtomicTransaction(payer)
     build.reissue_asset(
         garden.coin, garden.pot.address, amount, owner=_owner_party(garden, user), metadata_cid=cid,
@@ -451,6 +475,8 @@ def make_more(user, garden, amount, final=False):
             raise ChainError('Someone was just ahead of you. Look again and retry.')
         if cid:
             games.update(metadata_cid=cid)
+        if minted:
+            minted.write(action)
     return perform(
         user, 'quibloom_reissue', made, build, record=record,
         details={
@@ -474,10 +500,12 @@ def _undo_make_more(action):
         ).update(metadata_cid=action.details['metadata_before'])
 
 
-def _with_new_supply(data, supply, reissuable):
+def _with_new_supply(data, supply, reissuable, making=Decimal(0)):
     """Publish the metadata of a coin that was made here again, with everything else as it was. Returns the CID.
 
-    That of any other coin says nothing about its supply that this site knows of, so it stays: ''.
+    It also says what the money record knows of the coin: all that was made and destroyed, and the record's last line.
+    making: what the reissue makes. That of any other coin says nothing about its supply that this site knows of, so it
+    stays: ''.
     """
     cid = data.get('ipfs_hash')
     if not cid or not Garden.objects.here().filter(coin=data['name'], is_new_coin=True).exists():
@@ -490,7 +518,10 @@ def _with_new_supply(data, supply, reissuable):
             'The details of the coin could not be read from file storage (IPFS). They say how many coins there are, '
             'so they have to change too. Nothing was sent. Try again later.'
         ) from exc
-    terms = {'first_supply': terms['supply'], **terms, **_supply_terms(supply, reissuable)}
+    terms = {
+        'first_supply': terms['supply'], **terms, **_supply_terms(supply, reissuable),
+        'money': ledger.policy_terms(data['name'], making=making),
+    }
     if terms.pop('dividends', None):
         # From before upkeep paid interest.
         terms['interest'] = INTEREST_TERMS
@@ -779,10 +810,11 @@ def _buy(garden, user, items):
     total = sum(garden.price(item) * count for item, count in items.items())
     burned = _round_down(total * garden.rules['burn_percent'] / 100, garden.units)
     player = _payer_of(garden, user, total)
+    burn = burn_statement(garden, player, burned, f'Destroyed {proof.plain(burned)} {garden.coin} of a purchase in {garden.title}', 'burn_percent')
 
     def prepare(build, pot):
         if burned:
-            build.move(player, _resolve_burn_address('global_burn_address'), garden.coin, burned)
+            build.move(player, _resolve_burn_address('global_burn_address'), garden.coin, burned, message=burn_message(garden, burn))
         if total > burned:
             build.move(player, pot.change, garden.coin, total - burned)
 
@@ -790,10 +822,31 @@ def _buy(garden, user, items):
         keeper = game.locked_keeper(garden, user)
         _check_room(keeper, items)
         Order.objects.create(keeper=keeper, items=items, total=total, burned=burned, action=action)
+        if burn:
+            burn.write(action)
     names = ', '.join(f'{count} {rules.ITEMS[item][0]}' for item, count in items.items())
     summary = f'Bought {names} for {proof.plain(total)} {garden.coin_name}'
     action = _send(garden, user, player, 'quibloom_buy', summary, prepare, record)
     return Order.objects.select_related('action').get(action=action)
+
+
+def burn_statement(garden, player, amount, what, rule):
+    """The statement of the money record for coins of a game that a payment destroys, or None for none.
+
+    rule: the option that says how much. The statement goes with the burn in its transfer, when file storage is on.
+    """
+    if not amount:
+        return None
+    return ledger.prepare(
+        ledger.BURN, coin=garden.coin, amount=amount, place=f'quibloom:{garden.pk}', what=what, by=player.change,
+        facts={'rule': rule, 'percent': proof.plain(garden.rules[rule]), 'rules_hash': garden.rules_hash},
+    )
+
+
+def burn_message(garden, statement):
+    """What a burn carries in its transfer: the CID of its statement. EVR can carry nothing, and neither can a burn whose
+    statement waits for file storage."""
+    return statement.cid if statement and garden.coin != EVR else ''
 
 
 def _payer_of(garden, user, total, coin=None, name=''):

@@ -465,11 +465,17 @@ def _pay_upkeep(garden, user, quib, period, count):
     player = coin._payer_of(garden, user, amount, upkeep.coin_of(garden), upkeep.coin_name(garden))
     if in_coin:
         coin._payer_of(garden, user, in_coin)
+    burned = coin._round_down(in_coin * garden.rules['upkeep_burn_percent'] / 100, garden.units) if in_coin else 0
+    burn = coin.burn_statement(
+        garden, player, burned, f'Destroyed {proof.plain(burned)} {garden.coin} of upkeep in {garden.title}', 'upkeep_burn_percent',
+    )
 
     def prepare(build, pot):
         build.move(player, _upkeep_address(garden), upkeep.coin_of(garden), amount)
-        if in_coin:
-            build.move(player, pot.change, garden.coin, in_coin)
+        if burned:
+            build.move(player, _resolve_burn_address('global_burn_address'), garden.coin, burned, message=coin.burn_message(garden, burn))
+        if in_coin > burned:
+            build.move(player, pot.change, garden.coin, in_coin - burned)
 
     def record(action):
         keeper = game.locked_keeper(garden, user)
@@ -478,8 +484,11 @@ def _pay_upkeep(garden, user, quib, period, count):
             raise ChainError('This quib is not in the game any more.')
         _quote(keeper, quib, period, count)
         Upkeep.objects.create(
-            quib=quib, keeper=keeper, period=period, count=count, amount=amount, coin_amount=in_coin, action=action,
+            quib=quib, keeper=keeper, period=period, count=count, amount=amount, coin_amount=in_coin, coin_burned=burned,
+            action=action,
         )
+        if burn:
+            burn.write(action)
     action = coin._send(
         garden, user, player, 'quibloom_upkeep',
         f'Paid {proof.plain(amount)} {upkeep.coin_name(garden)}{f" and {proof.plain(in_coin)} {garden.coin_name}" if in_coin else ""} to keep {quib.asset} in {garden.title}', prepare, record,

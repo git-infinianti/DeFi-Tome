@@ -25,6 +25,7 @@ from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
 from . import clock, hire, play, rune_wharf, runes, wharf
+from . import open as open_town
 from .api import _land
 from .clock import DAY, HOUR
 from .forms import described
@@ -74,6 +75,7 @@ PLACES = (
     ('dues', 'Fees of the regions', 'Waiting for the guilds that hold them.'),
     ('tips', 'In the tip jar', 'Rent of the night district, paid out hour by hour to quibs on a night shift.'),
     ('shift_pay', 'Tips', 'Earned by quibs on a night shift and not paid yet.'),
+    ('burned', 'Destroyed', 'A share of the fees, taken out of circulation for good. It stays in the town address, where no rule can move it.'),
 )
 
 
@@ -439,8 +441,12 @@ def statement(request, shipment_id):
     )
     names = {unit: ware.name for unit, ware in land.cargo.items()}
     if is_right:
-        same = document['rules_hash'] == land.rules_hash and document['network'] == land.network_mode
-        findings = [*findings, ('Rules', 'The rules are those that the town opened with.' if same else 'The rules are not those of this town.', same)]
+        hashes = open_town.rules_hashes(land)
+        same = document['rules_hash'] in hashes and document['network'] == land.network_mode
+        is_now = document['rules_hash'] == land.rules_hash
+        findings = [*findings, ('Rules', (
+            ('The rules are those that the town opened with.' if len(hashes) == 1 else 'The rules are those that the town has now.') if is_now else 'The rules are those that the town had then. An admin has changed them since, as the money record shows.'
+        ) if same else 'The rules are not those of this town.', same)]
         is_right = same
     text = json.dumps(document, indent=1, sort_keys=True)
     previous = Shipment.objects.filter(settler=shipment.settler_id, kind=Shipment.OUT, statement_cid=document.get('previous') or None).first()

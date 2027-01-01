@@ -203,7 +203,8 @@ class Life:
         return {
             'day': round(self.world.day), 'price': {good: round(self.prices[good], 5) for good in GOODS},
             'goods with people': {good: f'{goods[good] / (goods[good] + found["wild"].get(good, 0)):.0%}' for good in GOODS},
-            'chest': round(found['chest'].get(COIN, 0) / SATS), 'with players': round(sum(mine)),
+            'chest': round(found['chest'].get(COIN, 0) / SATS), 'burned': round(found.get('burned', {}).get(COIN, 0) / SATS),
+            'with players': round(sum(mine)),
             'taken home': round(sum(-sats for (_pk, kind, unit), sats in self.world.of_player.items() if kind == 'out' and unit == COIN) / SATS),
             'idle savings': round(found['granary'].get(COIN, 0) / SATS), 'loans': Loan.objects.filter(land=land, status__in=Loan.RUNNING).count(),
         }

@@ -13,7 +13,7 @@ from decimal import Decimal
 from fractions import Fraction
 from math import ceil, isqrt
 
-from . import clock, runes
+from . import burning, clock, runes
 from .models import COIN, GOODS, Account, Stall, StallShare
 from .options import COIN as COIN_AMOUNT, PERCENT, Option
 from .turn import SATS, TownError, plain, read_sats
@@ -33,9 +33,9 @@ MOST_TOGETHER = 48
 
 OPTIONS = (
     Option('stall_seed', 'Market', 'Part of the chest that goes into the three stalls at the start', PERCENT, 10, 1, 50,
-           help='Shared evenly, with goods of the same value from the wild. The town keeps these shares for good, so there is always something to trade with.'),
+           help='Shared evenly, with goods of the same value from the wild. The town keeps these shares for good, so there is always something to trade with.', fixed=True),
     *(Option(f'price_{good}', 'Market', f'First price of one {good}, in coins', COIN_AMOUNT, Decimal(price), Decimal('0.00000001'),
-             help='From then on trades decide the price.')
+             help='From then on trades decide the price.', fixed=True)
       for good, price in (('berry', '0.02'), ('timber', '0.05'), ('crystal', '0.25'))),
     Option('stall_fee', 'Market', 'Fee of a trade', PERCENT, Decimal(1), 0, 10, places=2,
            help='Four fifths stay in the stall for those who stock it. A tenth goes to the chest, and a tenth to the guild that holds the region.'),
@@ -260,7 +260,7 @@ def trade(turn, data):
     if side == 'sell':
         turn.earn(turn.settler, found['get'])
     to_chest = found['leaves'] // 2
-    turn.move(place, 'chest', COIN, to_chest)
+    burning.pay_fee(turn, place, to_chest)
     turn.move(place, f'dues:{good}', COIN, found['leaves'] - to_chest)
     stall.fees_each += (found['fee'] - found['leaves']) * SCALE // stall.shares
     _sample(stall, turn.now)
