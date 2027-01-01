@@ -96,7 +96,8 @@ class Both:
         return found[f'{kind} {key}'][0]
 
     def use_everything(self):
-        from Practice.models import ChainAction, LendingMarket, OutsidePerson, SavingsBond, SavingsDesk, TokenPool
+        from Practice.models import ChainAction, OutsidePerson
+        from Frontier.house.models import LendingMarket, SavingsBond, SavingsDesk, TokenPool
         world, other, operator = self.world, self.other, self.world.operator
         account = SimpleNamespace(address=other.address)
         world.send_evr(operator, account, Decimal('3000'))
@@ -282,5 +283,5 @@ class Both:
 
 
 def operator_has_source(operator):
-    from Practice.prices import active_source
+    from Frontier.house.prices import active_source
     return active_source(operator.user) is not None

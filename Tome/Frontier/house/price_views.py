@@ -12,10 +12,11 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.asset_names import normalize_asset_name
 
-from . import elsewhere, prices
-from .chain import EVR, PracticeError
-from .models import PriceReport, PriceSource
-from .page import announce, attempt, coin_choices, practice_page, practice_view
+from Practice import elsewhere
+from . import prices
+from Frontier.house.models import PriceReport, PriceSource
+from Practice.chain import EVR, PracticeError
+from Practice.page import announce, attempt, coin_choices, practice_page, practice_view
 
 CHART_WIDTH, CHART_HEIGHT, CHART_MARGIN = 640, 200, 10
 

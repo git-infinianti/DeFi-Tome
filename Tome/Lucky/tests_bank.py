@@ -10,10 +10,11 @@ from django.utils import timezone
 
 from Casino.limits import set_daily_cap, take_break
 from Media.kubo_api import StorageUnavailable
+from Frontier.house import pools
+from Frontier.house.models import TokenPool
 from Practice.actions import fail_action
 from Practice.chain import EVR, Party, PracticeError, to_sats
-from Practice import pools
-from Practice.models import ChainAction, TokenPool
+from Practice.models import ChainAction
 from Quibloom.test_coin import APPLES, CID, FEE, CoinTestCase
 
 from . import bank, counter, machines, options, play, proof, refill
@@ -527,7 +528,7 @@ class RefillTests(MachineCase):
         def state(pool, user=None):
             return pools.PoolState(pool=pool, reserve_a=Decimal(self.ledger['market', APPLES]) / 10**8, reserve_b=Decimal(self.ledger['market', CHIP]) / 10**8,
                                    units_a=2, units_b=0, shares_out=Decimal(1), is_ready=True)
-        patcher = patch('Practice.pools.load_state', state)
+        patcher = patch('Frontier.house.pools.load_state', state)
         patcher.start()
         self.addCleanup(patcher.stop)
         return pool

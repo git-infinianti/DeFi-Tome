@@ -6,8 +6,8 @@ pages these were. Its old addresses lead here (DeFi/urls.py).
 """
 from django.urls import path
 
-from Practice import lending_views, pool_views, price_views, savings_views
-from Practice import views as house_views
+from Frontier.house import lending_views, pool_views, price_views, savings_views
+from Frontier.house import views as house_views
 
 urlpatterns = [
     path('', house_views.testnet_home, name='testnet_home'),

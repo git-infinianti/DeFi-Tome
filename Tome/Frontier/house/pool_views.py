@@ -12,9 +12,9 @@ from User.templatetags.site_tags import amount as show_amount
 from Wallet.models import TrackedAsset
 
 from . import pools
-from .chain import EVR, PracticeError, balance, parse_amount, user_addresses
-from .models import ChainAction
-from .page import announce, attempt, practice_page, practice_view
+from Practice.chain import EVR, PracticeError, balance, parse_amount, user_addresses
+from Practice.models import ChainAction
+from Practice.page import announce, attempt, practice_page, practice_view
 
 # Shares have 8 decimal places, like EVR.
 SHARES = 'Shares'

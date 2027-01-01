@@ -61,19 +61,8 @@ from .chain import (
     user_addresses,
     user_party,
 )
-from .models import (
-    ChainAction,
-    LendingMarket,
-    Loan,
-    OutsideEntry,
-    OutsidePerson,
-    OutsideRequest,
-    PriceSource,
-    SavingsBond,
-    SavingsDesk,
-    SharedItem,
-    TokenPool,
-)
+from .models import ChainAction, OutsideEntry, OutsidePerson, OutsideRequest, SharedItem
+from Frontier.house.models import LendingMarket, Loan, PriceSource, SavingsBond, SavingsDesk, TokenPool
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +115,7 @@ def _vault_of(kind, record):
 
 def _own_items():
     """Everything on this copy that people elsewhere can use, on the network in use."""
-    from . import lending, prices, savings
+    from Frontier.house import lending, prices, savings
     items, confirmed = [], ChainAction.STATUS_CONFIRMED
     for pool in TokenPool.objects.here().filter(open_action__status=confirmed).select_related('vault')[:MAX_OWN]:
         items.append({
@@ -296,7 +285,7 @@ def _is_count(value):
 
 
 def _is_rates(value):
-    from .savings import DEFAULT_RATES
+    from Frontier.house.savings import DEFAULT_RATES
     return isinstance(value, dict) and set(value) <= set(DEFAULT_RATES) and all(map(_is_percent, value.values()))
 
 
@@ -891,7 +880,7 @@ def _amount(values, name, coin):
 
 @doer('swap')
 def _swap(user, key, values):
-    from . import pools as pools_
+    from Frontier.house import pools as pools_
     pool = _own(TokenPool, key)
     coin = values.get('coin')
     if coin not in (pool.coin_a, pool.coin_b):
@@ -902,7 +891,7 @@ def _swap(user, key, values):
 
 @doer('pool_deposit')
 def _pool_deposit(user, key, values):
-    from . import pools as pools_
+    from Frontier.house import pools as pools_
     pool = _own(TokenPool, key)
     return pools_.deposit(
         user, pool, _amount(values, 'a', pool.coin_a), _amount(values, 'b', pool.coin_b), _amount(values, 'least', EVR),
@@ -911,7 +900,7 @@ def _pool_deposit(user, key, values):
 
 @doer('pool_remove')
 def _pool_remove(user, key, values):
-    from . import pools as pools_
+    from Frontier.house import pools as pools_
     pool = _own(TokenPool, key)
     return pools_.remove(
         user, pool, _amount(values, 'shares', EVR), _amount(values, 'a', pool.coin_a), _amount(values, 'b', pool.coin_b),
@@ -920,19 +909,19 @@ def _pool_remove(user, key, values):
 
 @doer('lend')
 def _lend(user, key, values):
-    from . import lending
+    from Frontier.house import lending
     return lending.deposit(user, _own(LendingMarket, key), values.get('amount'), _amount(values, 'least', EVR))
 
 
 @doer('lend_withdraw')
 def _lend_withdraw(user, key, values):
-    from . import lending
+    from Frontier.house import lending
     return lending.withdraw(user, _own(LendingMarket, key), values.get('amount'), everything='amount' not in values)
 
 
 @doer('borrow', makes_item=True)
 def _borrow(user, key, values):
-    from . import lending
+    from Frontier.house import lending
     market = _own(LendingMarket, key)
     coin = values.get('coin')
     if balance(user_addresses(user), str(coin)) < parse_amount(values.get('locked'), coin):
@@ -943,7 +932,7 @@ def _borrow(user, key, values):
 
 
 def _own_loan(key):
-    from . import lending
+    from Frontier.house import lending
     loan = lending.active_loans().filter(ticket_asset=key).first()
     if loan is None:
         raise PracticeError('This loan has already ended.')
@@ -952,20 +941,20 @@ def _own_loan(key):
 
 @doer('repay')
 def _repay(user, key, values):
-    from . import lending
+    from Frontier.house import lending
     return lending.repay(user, _own_loan(key), values.get('amount'), everything='amount' not in values)
 
 
 @doer('liquidate')
 def _liquidate(user, key, values):
-    from . import lending
+    from Frontier.house import lending
     loan = _own_loan(key)
     return lending.liquidate(user, loan, _amount(values, 'least', loan.collateral_coin))
 
 
 @doer('savings_buy', makes_item=True)
 def _savings_buy(user, key, values):
-    from . import savings
+    from Frontier.house import savings
     desk = _own(SavingsDesk, key)
     if balance(user_addresses(user), desk.coin) < _amount(values, 'amount', desk.coin):
         raise PracticeError(f'Not enough {desk.coin} is ready to spend.')
@@ -974,7 +963,7 @@ def _savings_buy(user, key, values):
 
 @doer('savings_redeem')
 def _savings_redeem(user, key, _values):
-    from . import savings
+    from Frontier.house import savings
     bond = SavingsBond.objects.select_related('desk__vault').filter(
         certificate_asset=key, desk__network_mode=get_current_network_mode(),
     ).first()
@@ -985,7 +974,7 @@ def _savings_redeem(user, key, _values):
 
 @doer('savings_fund')
 def _savings_fund(user, key, values):
-    from . import savings
+    from Frontier.house import savings
     return savings.fund_desk(user, _own(SavingsDesk, key), values.get('amount'))
 
 

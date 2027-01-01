@@ -41,7 +41,7 @@ def _issue(world):
 
 
 def run(world):
-    from Practice.models import LendingMarket, Loan, PriceSource, SavingsBond, TokenPool
+    from Frontier.house.models import LendingMarket, Loan, PriceSource, SavingsBond, TokenPool
 
     node, operator, seller, buyer = world.node, world.operator, world.seller, world.buyer
     world.set_up_practice()

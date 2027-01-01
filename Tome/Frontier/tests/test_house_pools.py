@@ -12,11 +12,12 @@ from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
-from . import pools
-from .actions import fail_action
-from .chain import AtomicTransaction, NodeUnavailable, Party, PracticeError, vault_party
-from .models import ChainAction, PoolEntry, PracticeIssuer, TokenPool
-from .pools import PoolState, quote_deposit, quote_remove, quote_swap
+from Frontier.house import pools
+from Frontier.house.models import PoolEntry, TokenPool
+from Frontier.house.pools import PoolState, quote_deposit, quote_remove, quote_swap
+from Practice.actions import fail_action
+from Practice.chain import AtomicTransaction, NodeUnavailable, Party, PracticeError, vault_party
+from Practice.models import ChainAction, PracticeIssuer
 
 D = Decimal
 UNITS = {'EVR': 8, 'APPLES': 2, 'TICKETS': 0}
@@ -169,15 +170,15 @@ class PoolTestCase(TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         for target, replacement in {
-            'Practice.pools.balance': self.balance,
-            'Practice.pool_views.balance': self.balance,
-            'Practice.pools.outstanding': lambda asset, vault: pools.SHARE_SUPPLY - self.balance(vault, asset),
-            'Practice.pools.coin_units': lambda coin: UNITS[coin],
+            'Frontier.house.pools.balance': self.balance,
+            'Frontier.house.pool_views.balance': self.balance,
+            'Frontier.house.pools.outstanding': lambda asset, vault: pools.SHARE_SUPPLY - self.balance(vault, asset),
+            'Frontier.house.pools.coin_units': lambda coin: UNITS[coin],
             'Practice.chain.coin_units': lambda coin: UNITS[coin],
-            'Practice.pools.confirmations': lambda txid: None,
-            'Practice.pools.user_party': lambda user: Party(keys={user.username: 'k'}, change=user.username),
-            'Practice.pools.user_addresses': lambda user: [user.username],
-            'Practice.pool_views.user_addresses': lambda user: [user.username],
+            'Frontier.house.pools.confirmations': lambda txid: None,
+            'Frontier.house.pools.user_party': lambda user: Party(keys={user.username: 'k'}, change=user.username),
+            'Frontier.house.pools.user_addresses': lambda user: [user.username],
+            'Frontier.house.pool_views.user_addresses': lambda user: [user.username],
             'Practice.actions.confirmations': lambda txid: 0,
             'Practice.actions.submit_signed_transaction': self.submit,
         }.items():
@@ -361,12 +362,12 @@ class UndoTests(PoolTestCase):
 
     def test_a_pool_that_was_never_opened(self):
         with (
-            patch('Practice.pools.require_issuer', return_value=SimpleNamespace(root_name='ROOT')),
-            patch('Practice.pools.treasury_party', return_value=Party({'nVault': 'k'}, 'nVault')),
-            patch('Practice.pools.normalize_coin', side_effect=str),
-            patch('Practice.pools.new_name', return_value='ROOT/POOL_2'),
-            patch('Practice.pools.new_vault', return_value=self.vault),
-            patch('Practice.pools.publish_metadata', return_value='Qm') as metadata,
+            patch('Frontier.house.pools.require_issuer', return_value=SimpleNamespace(root_name='ROOT')),
+            patch('Frontier.house.pools.treasury_party', return_value=Party({'nVault': 'k'}, 'nVault')),
+            patch('Frontier.house.pools.normalize_coin', side_effect=str),
+            patch('Frontier.house.pools.new_name', return_value='ROOT/POOL_2'),
+            patch('Frontier.house.pools.new_vault', return_value=self.vault),
+            patch('Frontier.house.pools.publish_metadata', return_value='Qm') as metadata,
         ):
             with self.assertRaisesMessage(PracticeError, 'already is a pool'):
                 pools.open_pool(self.anna, 'APPLES', 'EVR')
@@ -431,7 +432,7 @@ class PageTests(PoolTestCase):
 
     def test_pages_without_a_node(self):
         problem = NodeUnavailable('The Evrmore test network did not answer (getblockcount).')
-        with patch('Practice.pools.balance', side_effect=problem):
+        with patch('Frontier.house.pools.balance', side_effect=problem):
             for name in ('testnet_home', 'swap', 'liquidity', 'claim_fees'):
                 self.assertContains(self.client.get(reverse(name)), "can't be reached")
             self.assertContains(self.post('swap', step='preview', coin='EVR', amount='1'), "can't be reached")

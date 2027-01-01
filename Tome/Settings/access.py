@@ -33,7 +33,7 @@ def user_has_feature_access(user, feature_code):
 
     if feature_code == FEATURE_PRICE_REPORTING:
         # Never part of a paid plan: whoever reports prices can move them.
-        return user.has_perm('Practice.add_pricereport') and user.has_perm('Practice.change_pricesource')
+        return user.has_perm('CountingHouse.add_pricereport') and user.has_perm('CountingHouse.change_pricesource')
 
     membership = getattr(user, 'membership', None)
     if not membership:

@@ -12,11 +12,12 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as plain
 
-from . import elsewhere, lending
-from .chain import EVR, PracticeError, balance, user_addresses
+from Practice import elsewhere
+from . import lending
+from Practice.chain import EVR, PracticeError, balance, user_addresses
 from .lending import money
-from .models import LendingMarket, Loan, PriceReport
-from .page import announce, attempt, coin_choices, practice_page, practice_view
+from Frontier.house.models import LendingMarket, Loan, PriceReport
+from Practice.page import announce, attempt, coin_choices, practice_page, practice_view
 
 # Receipts gain value every second, so a deposit gets slightly fewer of them a minute later.
 RECEIPT_TOLERANCE = Decimal('0.999')

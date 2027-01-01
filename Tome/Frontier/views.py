@@ -204,7 +204,7 @@ def _at_the_house(land):
     """What the Counting House has for the coin and goods of the town: pools, lending and savings on the network."""
     from django.db.models import Q
 
-    from Practice.models import LendingMarket, SavingsDesk, TokenPool
+    from Frontier.house.models import LendingMarket, SavingsDesk, TokenPool
 
     found = []
     for ware in land.ware_set.all():

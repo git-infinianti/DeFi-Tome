@@ -14,9 +14,9 @@ from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
 from . import savings
-from .chain import ISSUE_COSTS, PracticeError, call, to_amount
-from .models import SavingsDesk
-from .page import announce, attempt, practice_page, practice_view
+from Frontier.house.models import SavingsDesk
+from Practice.chain import ISSUE_COSTS, PracticeError, call, to_amount
+from Practice.page import announce, attempt, practice_page, practice_view
 from .pool_views import coins_held
 
 # A share of a lending market is worth a little more every minute, so the receipts for a

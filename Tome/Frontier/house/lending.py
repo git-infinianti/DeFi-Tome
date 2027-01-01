@@ -23,9 +23,9 @@ from User.templatetags.site_tags import amount as plain
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
 
-from . import elsewhere
-from .actions import perform, refresh_actions, undo_for
-from .chain import (
+from Practice import elsewhere
+from Practice.actions import perform, refresh_actions, undo_for
+from Practice.chain import (
     EVR,
     AtomicTransaction,
     NodeUnavailable,
@@ -45,8 +45,9 @@ from .chain import (
     user_party,
     vault_party,
 )
-from .issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
-from .models import ChainAction, LendingMarket, Loan, LoanPayment
+from Frontier.house.models import LendingMarket, Loan, LoanPayment
+from Practice.issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
+from Practice.models import ChainAction
 
 RECEIPT_SUPPLY = 1_000_000_000
 YEAR_SECONDS = 365 * 24 * 60 * 60

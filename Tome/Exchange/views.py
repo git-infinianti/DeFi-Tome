@@ -13,7 +13,7 @@ from Casino import shared_games
 from Casino.models import SharedGame
 from Listings import shared_markets
 from Listings.models import TradingPair
-from Practice import lending
+from Frontier.house import lending
 from Practice.chain import EVR, NodeUnavailable, balance, coin_data, to_amount, user_addresses
 from Practice.page import announce, attempt, practice_view
 from Quibloom.coin import fee_for

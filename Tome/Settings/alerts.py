@@ -277,8 +277,9 @@ def lending_prices(now=None):
     Only the site's own records are read, not the node.
     """
     from Practice.chain import EVR
-    from Practice.models import ChainAction, Loan
-    from Practice.prices import live_reports, sources_needed
+    from Practice.models import ChainAction
+    from Frontier.house.models import Loan
+    from Frontier.house.prices import live_reports, sources_needed
     from Tome.rpc_client import using_network_mode
 
     by_network = {}

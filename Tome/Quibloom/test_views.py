@@ -13,8 +13,9 @@ from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 
+from Frontier.house.models import LendingMarket, TokenPool
 from Practice.chain import NodeUnavailable, PracticeError
-from Practice.models import ChainAction, LendingMarket, PracticeIssuer, TokenPool
+from Practice.models import ChainAction, PracticeIssuer
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
