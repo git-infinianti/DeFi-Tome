@@ -1,0 +1,124 @@
+"""The numbers of the game, and the rules that need no network and no database."""
+import hashlib
+import hmac
+import random
+from collections import namedtuple
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+
+from django.conf import settings
+
+from Practice.chain import PracticeError
+
+from .models import Company, Term
+
+FULL = 100
+# Percent of what a quib gets done. They multiply.
+TALENT, WANTED, CHIEF, LUNCH = 125, 150, 150, 150
+# A bull or bear market is this change of all prices together over this time. It moves the part of the workers by so many points.
+SEASON_CHANGE, SEASON_DAYS, SEASON_POINTS = Decimal('0.05'), 7, 10
+BEAR_LUNCH = 50
+# Between two looks at who has the coin.
+LOOK_HOURS = (3, 15)
+# How far a clue can be off, in percent of the truth, by how long an average quib has looked into it.
+CLUES = ((4 * 3600, 60), (24 * 3600, 30), (72 * 3600, 10))
+
+Setting = namedtuple('Setting', 'key label help default least most places')
+TERMS = (
+    Setting('fee', 'Fee on trades (%)', 'Whoever takes an order for the coin in the market of this site pays this, in EVR: a buyer on top of the price, a seller out of what they get. It is what the company earns.',
+            Decimal('1'), Decimal('0'), Decimal('2'), 2),
+    Setting('workers', 'Part for the quibs that work (%)', 'Of everything the company earns. The rest is for the shareholders.', Decimal(40), Decimal(20), Decimal(80), 0),
+    Setting('lunch', 'Price of a lunch', 'In the coin. A quib that had lunch gets half as much more done until the earnings day.', Decimal(10), None, Decimal(1_000_000), 8),
+    Setting('days', 'Days between two earnings days', '', Decimal(7), Decimal(3), Decimal(30), 0),
+)
+
+
+def read_terms(values, units):
+    """The terms that somebody typed, checked, as text."""
+    found = {}
+    for one in TERMS:
+        try:
+            number = Decimal(str(values.get(one.key, '')).strip()[:40])
+        except InvalidOperation as exc:
+            raise PracticeError(f'{one.label}: type a number.') from exc
+        places = min(one.places, units) if one.key == 'lunch' else one.places
+        least = Decimal(1).scaleb(-units) if one.least is None else one.least
+        if not number.is_finite() or not least <= number <= one.most:
+            raise PracticeError(f'{one.label}: choose from {least:f} to {one.most:f}.')
+        if number != round(number, places):
+            raise PracticeError(f'{one.label}: use at most {places} decimal places.' if places else f'{one.label}: use a whole number.')
+        found[one.key] = f'{number.normalize():f}'
+    return found
+
+
+def term_value(company, key):
+    return Decimal(company.terms[key])
+
+
+def lunch_price(company, term):
+    """Half in a bear market, but never less than the smallest amount."""
+    price = term_value(company, 'lunch')
+    if term.season == Term.BEAR:
+        step = Decimal(1).scaleb(-company.units)
+        price = max(step, (price * BEAR_LUNCH / 100).quantize(step))
+    return price
+
+
+def workers_percent(company, term):
+    change = {Term.BULL: SEASON_POINTS, Term.BEAR: -SEASON_POINTS}.get(term.season, 0)
+    return min(90, max(10, int(term_value(company, 'workers')) + change))
+
+
+def points(job, company, term, seconds, has_lunch):
+    """What a quib gets done in so many seconds."""
+    value = Fraction(job.power * max(0, int(seconds)))
+    for applies, percent in (
+        (job.talent == company.trade, TALENT), (job.talent == term.wanted, WANTED),
+        (company.chief_id == job.quib_id, CHIEF), (has_lunch, LUNCH),
+    ):
+        if applies and job.kind == job.WORK:
+            value = value * percent / 100
+    return int(value)
+
+
+def season(changes):
+    """changes: for each company with a price now and before, the one divided by the other."""
+    if not changes:
+        return Term.CALM
+    average = sum(changes) / len(changes) - 1
+    return Term.BULL if average >= SEASON_CHANGE else Term.BEAR if average <= -SEASON_CHANGE else Term.CALM
+
+
+def wanted(block):
+    """Which kind of quib is in demand. Anybody can work it out from the block."""
+    trades = [key for key, _label in Company.TRADES]
+    return trades[int(hashlib.sha256(f'quib-exchange:{block}'.encode()).hexdigest(), 16) % len(trades)]
+
+
+def next_look(now, ends_at):
+    """Nobody knows the moment before, so having the coin only for the count does not work."""
+    hours = random.SystemRandom().uniform(*LOOK_HOURS)
+    return min(now + timedelta(hours=hours), max(now, ends_at))
+
+
+def share_out(sats, weights, step=1):
+    """key -> its part of sats, rounded down to whole steps. Together never more than sats."""
+    total = sum(weights.values())
+    if not total or sats <= 0:
+        return {}
+    parts = {key: sats * weight // total // step * step for key, weight in weights.items()}
+    return {key: part for key, part in parts.items() if part}
+
+
+def clue(term, user_id, researched, truth):
+    """(low, high) around what the company earned so far, or None as long as too little is known.
+
+    researched: seconds of an average quib. The same person always gets the same error, so asking again tells nothing new.
+    """
+    off = next((percent for need, percent in reversed(CLUES) if researched >= need), None)
+    if off is None:
+        return None
+    text = f'exchange-clue:{term.pk}:{user_id}:{off}'
+    place = int(hmac.new(settings.SECRET_KEY.encode(), text.encode(), 'sha256').hexdigest(), 16) % 101
+    return truth * (10_000 - off * place) // 10_000, truth * (10_000 + off * (100 - place)) // 10_000

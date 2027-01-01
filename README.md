@@ -123,6 +123,9 @@ their choice, and every payout carries a proof of game that anyone can replay.
 [Quib Frontier](.github/docs/FRONTIER.md) is a trading town for grown quibs: gathering, a market, savings, loans, expeditions and guilds.
 Prices move, and loans and expeditions can go wrong.
 
+[Quib Exchange](.github/docs/EXCHANGE.md) is a stock market game on top of the ordinary market: quib companies around coins that already have a use,
+paid from a small fee on trades. Prices can fall.
+
 [The casino](.github/docs/CASINO.md) is in the arcade too: slot machines, mini games and card games with a coin of its own.
 Bets can be lost.
 

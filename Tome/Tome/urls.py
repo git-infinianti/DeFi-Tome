@@ -50,6 +50,7 @@ urlpatterns = [
     path('arcade/quibloom/', include('Quibloom.urls')),
     path('clubs/', include('Clubs.urls')),
     path('arcade/frontier/', include('Frontier.urls')),
+    path('arcade/exchange/', include('Exchange.urls')),
     path('arcade/holdem/', include('Poker.urls')),
     path('arcade/', include('Casino.urls')),
     # Where these pages were before the arcade. People have saved and shared the links.

@@ -1,0 +1,7 @@
+{% for one in notices %}
+<form class="exchange-notice" method="post" action="{% url 'exchange_notice' one.pk %}" role="status">
+    {% csrf_token %}
+    <p>{{ one.text }}</p>
+    <button type="submit" class="btn-secondary">Got it, show me</button>
+</form>
+{% endfor %}
