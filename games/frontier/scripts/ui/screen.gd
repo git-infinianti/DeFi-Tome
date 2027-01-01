@@ -2,7 +2,7 @@ class_name UiScreen
 extends VBoxContainer
 ## Base for every screen: what is between the bar on top and the places below. main.gd answers the signals.
 
-## To another place: "town", "market", "lodge", "watch", "harbour" or "guilds".
+## To another place: "town", "market", "lodge", "watch", "harbour", "guilds" or "runes".
 signal go(place: String)
 signal sheet_wanted(sheet: UiSheet)
 

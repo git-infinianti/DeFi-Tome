@@ -10,7 +10,7 @@ signal told(text: String, is_good: bool)
 ## How much of what the last thing earned went to loans, for whoever tells about it.
 var to_loans := ""
 
-const UNITS: Array[String] = ["coin", "berry", "timber", "crystal"]
+const UNITS: Array[String] = ["coin", "berry", "timber", "crystal", "evr"]  # what a player can have
 const GOODS: Array[String] = ["berry", "timber", "crystal"]
 const LOOK_AGAIN := 20.0
 const TRIES := 3

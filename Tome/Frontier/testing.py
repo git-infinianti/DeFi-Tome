@@ -14,7 +14,7 @@ from Quibloom.models import Garden, Keeper, Quib
 from Wallet.models import UserWallet, WalletAddress
 
 from . import clock, deeds, draws, options, play, residents, turn as turns
-from .models import COIN, GOODS, Deed, Land, Line, Resident, Settler, Ware
+from .models import CARGO, COIN, GOODS, Deed, Land, Line, Resident, Settler, Ware
 
 SATS = turns.SATS
 START = 2_000_000_000
@@ -171,8 +171,8 @@ class TownCase(TestCase):
     def tearDown(self):
         """Whatever a test did, nothing appeared or vanished."""
         for land in Land.objects.all():
-            expected = dict.fromkeys(SUPPLY, 0)
-            for source, target, unit, sats in Line.objects.filter(land=land, unit__in=SUPPLY).values_list('source', 'target', 'unit', 'sats'):
+            expected = dict.fromkeys(CARGO, 0)
+            for source, target, unit, sats in Line.objects.filter(land=land, unit__in=CARGO).values_list('source', 'target', 'unit', 'sats'):
                 expected[unit] += sats * (not source) - sats * (not target)
             self.assertEqual(turns.totals(land), expected)
             if self.touched.sql or not self.is_real or Deed.objects.filter(land=land, body__contains='"what":"unnamed"').exists():

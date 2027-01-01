@@ -1,0 +1,545 @@
+{
+ "kinds": {
+  "harvest": {
+   "name": "Harvest",
+   "does": [
+    "Brings home 6% more from each trip.",
+    "Brings home 10% more from each trip.",
+    "Brings home 15% more from each trip.",
+    "Brings home 22% more from each trip.",
+    "Brings home 30% more from each trip."
+   ]
+  },
+  "haste": {
+   "name": "Haste",
+   "does": [
+    "Is 6% faster on each trip, with the same haul.",
+    "Is 10% faster on each trip, with the same haul.",
+    "Is 15% faster on each trip, with the same haul.",
+    "Is 22% faster on each trip, with the same haul.",
+    "Is 30% faster on each trip, with the same haul."
+   ]
+  },
+  "shelter": {
+   "name": "Shelter",
+   "does": [
+    "Loses 18% less of its haul in a storm.",
+    "Loses 30% less of its haul in a storm.",
+    "Loses 45% less of its haul in a storm.",
+    "Loses 66% less of its haul in a storm.",
+    "Loses 90% less of its haul in a storm."
+   ]
+  },
+  "guard": {
+   "name": "Guard",
+   "does": [
+    "Gets 6% more wages on guard.",
+    "Gets 10% more wages on guard.",
+    "Gets 15% more wages on guard.",
+    "Gets 22% more wages on guard.",
+    "Gets 30% more wages on guard."
+   ]
+  },
+  "voyage": {
+   "name": "Voyage",
+   "does": [
+    "Counts as 6% stronger on a ship, which makes the trip safer.",
+    "Counts as 10% stronger on a ship, which makes the trip safer.",
+    "Counts as 15% stronger on a ship, which makes the trip safer.",
+    "Counts as 22% stronger on a ship, which makes the trip safer.",
+    "Counts as 30% stronger on a ship, which makes the trip safer."
+   ]
+  },
+  "craft": {
+   "name": "Craft",
+   "does": [
+    "Makes better runes: 6% of the chance of each level goes to the next one.",
+    "Makes better runes: 10% of the chance of each level goes to the next one.",
+    "Makes better runes: 15% of the chance of each level goes to the next one.",
+    "Makes better runes: 22% of the chance of each level goes to the next one.",
+    "Makes better runes: 30% of the chance of each level goes to the next one."
+   ]
+  }
+ },
+ "levels": [
+  {
+   "name": "Common",
+   "boost": 6,
+   "hours": 240
+  },
+  {
+   "name": "Uncommon",
+   "boost": 10,
+   "hours": 300
+  },
+  {
+   "name": "Rare",
+   "boost": 15,
+   "hours": 400
+  },
+  {
+   "name": "Epic",
+   "boost": 22,
+   "hours": 540
+  },
+  {
+   "name": "Ultra rare",
+   "boost": 30,
+   "hours": 720
+  }
+ ],
+ "sizes": [
+  {
+   "key": "small",
+   "name": "Small rune",
+   "hours": 2,
+   "needs": {
+    "berry": "200",
+    "timber": "80",
+    "crystal": "20"
+   },
+   "least": "1",
+   "last": "6",
+   "odds": [
+    60.0,
+    28.0,
+    9.0,
+    2.5,
+    0.5
+   ]
+  },
+  {
+   "key": "good",
+   "name": "Good rune",
+   "hours": 4,
+   "needs": {
+    "berry": "400",
+    "timber": "160",
+    "crystal": "40"
+   },
+   "least": "2",
+   "last": null,
+   "odds": [
+    35.0,
+    38.0,
+    19.0,
+    6.5,
+    1.5
+   ]
+  },
+  {
+   "key": "grand",
+   "name": "Grand rune",
+   "hours": 8,
+   "needs": {
+    "berry": "800",
+    "timber": "320",
+    "crystal": "80"
+   },
+   "least": "4",
+   "last": null,
+   "odds": [
+    10.0,
+    34.0,
+    34.0,
+    17.0,
+    5.0
+   ]
+  }
+ ],
+ "wanted": [
+  {
+   "id": 5,
+   "resident": 3,
+   "name": "Moss Minquib with a Lollipop",
+   "form": "solquib",
+   "size": "small",
+   "size_name": "Small rune",
+   "status": "funded",
+   "player": 1,
+   "is_mine": true,
+   "wants": {
+    "berry": {
+     "missing": "200",
+     "evr": "1.84615384"
+    },
+    "timber": {
+     "missing": "80",
+     "evr": "1.84615384"
+    },
+    "crystal": {
+     "missing": "20",
+     "evr": "2.30769232"
+    }
+   },
+   "funded": "6",
+   "left": null,
+   "lasts": 7200
+  },
+  {
+   "id": 21,
+   "resident": 6,
+   "name": "Night Murkquib",
+   "form": "murkquib",
+   "size": "good",
+   "size_name": "Good rune",
+   "status": "funded",
+   "player": 31,
+   "is_mine": false,
+   "wants": {
+    "berry": {
+     "missing": "400",
+     "evr": "6.15384615"
+    },
+    "timber": {
+     "missing": "160",
+     "evr": "6.15384615"
+    },
+    "crystal": {
+     "missing": "40",
+     "evr": "7.6923077"
+    }
+   },
+   "funded": "20",
+   "left": null,
+   "lasts": 14400
+  }
+ ],
+ "mine": {
+  "runes": [
+   {
+    "id": 11,
+    "name": "Ultra rare Voyage and Guard rune",
+    "kind": "voyage",
+    "second": "guard",
+    "level": 4,
+    "rarity": "Ultra rare",
+    "does": [
+     "Counts as 30% stronger on a ship, which makes the trip safer.",
+     "Gets 30% more wages on guard."
+    ],
+    "left": 720.0,
+    "full": 720.0,
+    "new": 720.0,
+    "is_new": true,
+    "on": null,
+    "status": "here",
+    "repairs": 0,
+    "offer": null
+   },
+   {
+    "id": 12,
+    "name": "Rare Haste rune",
+    "kind": "haste",
+    "second": "",
+    "level": 2,
+    "rarity": "Rare",
+    "does": [
+     "Is 15% faster on each trip, with the same haul."
+    ],
+    "left": 160.0,
+    "full": 380.0,
+    "new": 400.0,
+    "is_new": false,
+    "on": 3,
+    "status": "here",
+    "repairs": 0,
+    "offer": null
+   },
+   {
+    "id": 13,
+    "name": "Common Harvest rune",
+    "kind": "harvest",
+    "second": "",
+    "level": 0,
+    "rarity": "Common",
+    "does": [
+     "Brings home 6% more from each trip."
+    ],
+    "left": 240.0,
+    "full": 240.0,
+    "new": 240.0,
+    "is_new": true,
+    "on": null,
+    "status": "here",
+    "repairs": 0,
+    "offer": {
+     "id": 5,
+     "price": "15",
+     "money": "evr"
+    }
+   },
+   {
+    "id": 14,
+    "name": "Common Shelter rune",
+    "kind": "shelter",
+    "second": "",
+    "level": 0,
+    "rarity": "Common",
+    "does": [
+     "Loses 18% less of its haul in a storm."
+    ],
+    "left": 0.0,
+    "full": 240.0,
+    "new": 240.0,
+    "is_new": false,
+    "on": null,
+    "status": "here",
+    "repairs": 0,
+    "offer": null
+   },
+   {
+    "id": 15,
+    "name": "Uncommon Craft rune",
+    "kind": "craft",
+    "second": "",
+    "level": 1,
+    "rarity": "Uncommon",
+    "does": [
+     "Makes better runes: 10% of the chance of each level goes to the next one."
+    ],
+    "left": 150.0,
+    "full": 300.0,
+    "new": 300.0,
+    "is_new": false,
+    "on": null,
+    "status": "here",
+    "repairs": 0,
+    "offer": null
+   }
+  ],
+  "artisans": [
+   {
+    "resident": 2,
+    "rank": "Artisan",
+    "experience": 17,
+    "next": 30,
+    "bonus": 2,
+    "places": 1,
+    "odds": {
+     "small": [
+      58.8,
+      28.64,
+      9.38,
+      2.63,
+      0.55
+     ],
+     "good": [
+      34.3,
+      37.94,
+      19.38,
+      6.75,
+      1.63
+     ],
+     "grand": [
+      9.8,
+      33.52,
+      34.0,
+      17.34,
+      5.34
+     ]
+    },
+    "price": "25"
+   },
+   {
+    "resident": 3,
+    "rank": "Apprentice",
+    "experience": 0,
+    "next": 5,
+    "bonus": 2,
+    "places": 1,
+    "odds": {
+     "small": [
+      58.8,
+      28.64,
+      9.38,
+      2.63,
+      0.55
+     ],
+     "good": [
+      34.3,
+      37.94,
+      19.38,
+      6.75,
+      1.63
+     ],
+     "grand": [
+      9.8,
+      33.52,
+      34.0,
+      17.34,
+      5.34
+     ]
+    },
+    "price": null
+   },
+   {
+    "resident": 4,
+    "rank": "Apprentice",
+    "experience": 3,
+    "next": 5,
+    "bonus": 2,
+    "places": 1,
+    "odds": {
+     "small": [
+      58.8,
+      28.64,
+      9.38,
+      2.63,
+      0.55
+     ],
+     "good": [
+      34.3,
+      37.94,
+      19.38,
+      6.75,
+      1.63
+     ],
+     "grand": [
+      9.8,
+      33.52,
+      34.0,
+      17.34,
+      5.34
+     ]
+    },
+    "price": null
+   }
+  ],
+  "crafts": [
+   {
+    "id": 6,
+    "resident": 7,
+    "name": "Pale Tidequib",
+    "form": "tidequib",
+    "size": "small",
+    "size_name": "Small rune",
+    "status": "working",
+    "player": 1,
+    "is_mine": true,
+    "wants": {},
+    "funded": "6",
+    "left": 3000,
+    "lasts": 7200
+   },
+   {
+    "id": 5,
+    "resident": 6,
+    "name": "Ember Solquib",
+    "form": "solquib",
+    "size": "small",
+    "size_name": "Small rune",
+    "status": "funded",
+    "player": 1,
+    "is_mine": true,
+    "wants": {
+     "berry": {
+      "missing": "200",
+      "evr": "1.84615384"
+     },
+     "timber": {
+      "missing": "80",
+      "evr": "1.84615384"
+     },
+     "crystal": {
+      "missing": "20",
+      "evr": "2.30769232"
+     }
+    },
+    "funded": "6",
+    "left": null,
+    "lasts": 7200
+   }
+  ],
+  "repairs": [],
+  "last": [
+   {
+    "id": 9,
+    "resident": 3,
+    "name": "Rose Peonquib",
+    "form": "peonquib",
+    "size": "small",
+    "size_name": "Small rune",
+    "status": "done",
+    "player": 1,
+    "is_mine": true,
+    "wants": {},
+    "funded": "6",
+    "left": 0,
+    "lasts": 7200,
+    "rune": {
+     "id": 11,
+     "name": "Ultra rare Voyage and Guard rune",
+     "kind": "voyage",
+     "second": "guard",
+     "level": 4,
+     "rarity": "Ultra rare",
+     "does": [
+      "Counts as 30% stronger on a ship, which makes the trip safer.",
+      "Gets 30% more wages on guard."
+     ],
+     "left": 720.0,
+     "full": 720.0,
+     "new": 720.0,
+     "is_new": true,
+     "on": null,
+     "status": "here",
+     "repairs": 0,
+     "offer": null
+    },
+    "ago": 600,
+    "odds": [
+     58.8,
+     28.64,
+     9.38,
+     2.63,
+     0.55
+    ],
+    "block": 33333583,
+    "secret": "59db34f7f918ac8354e5a939c1bca61713be91fb1938bd964528620dc6260d64",
+    "word": "8072e75c9d14d81d18976b30dea3117c723bea07653691c4a778dee6fcf2d46e",
+    "facts": "rune 4 by ROOT#QUIB-00000002, started at 2000014400\nsize small, experience 2\nchances 5880 2864 938 263 55\nkinds harvest haste shelter guard voyage craft"
+   }
+  ],
+  "last_repairs": [
+   {
+    "id": 1,
+    "rune": {
+     "id": 12,
+     "name": "Rare Haste rune",
+     "kind": "haste",
+     "second": "",
+     "level": 2,
+     "rarity": "Rare",
+     "does": [
+      "Is 15% faster on each trip, with the same haul."
+     ],
+     "left": 160.0,
+     "full": 380.0,
+     "new": 400.0,
+     "is_new": false,
+     "on": 3,
+     "status": "here",
+     "repairs": 0,
+     "offer": null
+    },
+    "name": "Moss Tidequib in a Wizard hat",
+    "form": "tidequib",
+    "status": "done",
+    "left": 0,
+    "lasts": 3600,
+    "ago": 82800,
+    "good": 100,
+    "better": 5,
+    "is_maker": true,
+    "result": "better",
+    "block": 33333703,
+    "secret": "e9fafebdc689d97b14ef56f9c7725a9f3b3bbba229e9f143b50fdc83ee40b836",
+    "word": "66843d71282da51027762d02a09f19c265d0d7a5e91b3388ae5bceffad79b716",
+    "facts": "repair 1 of rune 3 by ROOT#QUIB-00000002, started at 2000021600\nexperience 3\nchances better 3, good 100"
+   }
+  ],
+  "owes": false,
+  "break": ""
+ }
+}

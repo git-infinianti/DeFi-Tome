@@ -3,12 +3,12 @@
 {% block title %}Wharf of {{ land.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}"><script src="{% static 'js/frontier-wharf.js' %}" defer></script>{% endblock %}
 {% block content %}
-<div class="container town" data-wharf="{% if waiting or travelling %}waiting{% endif %}">
+<div class="container town" data-wharf="{% if waiting or travelling or rune_ways %}waiting{% endif %}">
     <div class="page-head">
         <div>
             <a class="back-link" href="{% url 'frontier' land.pk %}">← {{ land.title }}</a>
             <h1>Wharf</h1>
-            <p class="lead">Here you move coins, goods and quibs between your wallet and the town. In your wallet they are yours alone. In town you can use them.</p>
+            <p class="lead">Here you move coins, goods, quibs and runes between your wallet and the town. In your wallet they are yours alone. In town you can use them.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'frontier_caravan' land.pk %}">Send a caravan</a><a class="btn" href="{% url 'frontier_how' land.pk %}">How this town works</a>{% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}">Manage</a>{% endif %}</div>
     </div>
@@ -18,12 +18,13 @@
     {% if not is_open %}<p class="town-note is-warning">This town is paused, so nothing can move in right now. You can still move everything out.</p>{% endif %}
     {% if fees and fees.wallet_evr < fees.take %}<p class="town-note is-warning">Each move costs a small network fee in {% evr %}, about {{ fees.take|amount }}, and you have {{ fees.wallet_evr|amount }} in your wallet. <a href="{% url 'recieve_funds' %}">Receive some first</a>.</p>{% endif %}
 
-    {% if waiting or travelling %}
+    {% if waiting or travelling or rune_ways %}
     <section class="town-card is-sea" aria-labelledby="waiting-title">
         <h2 id="waiting-title">On the way</h2>
         <ul class="town-list">
             {% for one in waiting %}{% include "frontier/_payment.html" %}{% endfor %}
             {% for one in travelling %}<li><div><strong>{{ one.name }}</strong><small>{% if one.passage.kind == 'in' %}Moving into town{% else %}Moving to your wallet{% endif %}</small></div><a href="{% url 'transaction_detail' one.passage.action.txid %}?network={{ one.passage.action.network_mode }}">On the network</a></li>{% endfor %}
+            {% for one in rune_ways %}<li><div><strong>{{ one.name }}</strong><small>{% if one.way.kind == 'in' %}Moving into town{% else %}Moving to your wallet{% endif %}</small></div><a href="{% url 'transaction_detail' one.way.action.txid %}?network={{ one.way.action.network_mode }}">On the network</a></li>{% endfor %}
         </ul>
         <p class="town-note">The network adds a block about once a minute. This page looks again by itself.</p>
     </section>
@@ -35,7 +36,7 @@
         <section class="town-card{% if one.unit == 'coin' %} is-lamp{% endif %}" aria-labelledby="ware-{{ one.unit }}">
             <div class="town-ware-head">
                 <img class="town-icon" src="{% static 'images/frontier/' %}{{ one.unit }}.png" alt="" width="48" height="48">
-                <div><h2 id="ware-{{ one.unit }}">{{ one.ware.name }}</h2><small><a href="{% url 'explorer_asset_detail' one.ware.asset %}?network={{ land.network_mode }}">{{ one.ware.asset }}</a></small></div>
+                <div><h2 id="ware-{{ one.unit }}">{{ one.ware.name }}</h2><small>{% if one.unit == 'evr' %}Pays artisans, and for runes on the notice board{% else %}<a href="{% url 'explorer_asset_detail' one.ware.asset %}?network={{ land.network_mode }}">{{ one.ware.asset }}</a>{% endif %}</small></div>
             </div>
             <div class="town-sides">
                 <div class="town-side">
@@ -105,6 +106,34 @@
         <p class="town-note">{% if fees %}Moving a quib in costs about {{ fees.settle_total|amount }} {% evr %}. {{ fees.reserve|amount }} of it stays with the quib for its way back, and the rest is the network fee. {% endif %}While it lives here it can't play in Quibloom. It keeps its stats and does not get hungry.</p>
     </section>
     {% endif %}
+
+    <section class="town-card is-leaf" id="runes" aria-labelledby="runes-title">
+        <h2 id="runes-title">Runes</h2>
+        {% if runes %}
+        <ul class="town-quibs">{% for one in runes %}
+            <li>
+                <img src="{% static one.picture %}" alt="" width="72" height="72">
+                <strong>{{ one.name }}</strong>
+                <small>{{ one.does|join:" " }} {{ one.hours }} hours of work left.</small>
+                {% if one.why_not %}<p>{{ one.why_not }}</p>
+                {% else %}<form method="post" action="{% url 'frontier_rune_out' land.pk %}">{% csrf_token %}<input type="hidden" name="rune" value="{{ one.rune.pk }}"><button type="submit" class="btn-secondary" aria-label="Move {{ one.name }} to my wallet">To my wallet</button></form>{% endif %}
+            </li>
+        {% endfor %}</ul>
+        {% else %}<p>You have none in town. Fund one of your grown quibs there, and it makes one. Other players sell theirs on the notice board.</p>{% endif %}
+        {% if rune_wallet %}
+        <h3>In your wallet</h3>
+        <ul class="town-quibs">{% for one in rune_wallet %}
+            <li>
+                <img src="{% static one.picture %}" alt="" width="72" height="72">
+                <strong>{{ one.name }}</strong>
+                <small><a href="{% url 'explorer_asset_detail' one.rune.asset %}?network={{ land.network_mode }}">{{ one.rune.asset|asset_label }}</a>. {{ one.does|join:" " }}</small>
+                <form method="post" action="{% url 'frontier_rune_in' land.pk %}">{% csrf_token %}<input type="hidden" name="asset" value="{{ one.rune.asset }}"><button type="submit" class="btn-primary" aria-label="Move {{ one.name }} into town"{% if not is_open %} disabled{% endif %}>Into town</button></form>
+                <p><a class="btn" href="{% url 'create_listing' %}?asset={{ one.rune.asset|urlencode }}">Sell it on the market</a></p>
+            </li>
+        {% endfor %}</ul>
+        {% endif %}
+        <p class="town-note">In town you sell runes to other players on the notice board, without a fee. To sell one on the market of the site, where other copies see it too, move it to your wallet first. {% if rune_cost %}That makes it an asset of its own and costs about {{ rune_cost.total|amount }} {% evr %}: {{ rune_cost.issue|amount }} for the new asset, and the network fee. {% endif %}Only a rune that was never used can leave. When it comes into town again, its asset is destroyed.</p>
+    </section>
 
     <section class="town-card" aria-labelledby="last-title">
         <h2 id="last-title">Last shipments</h2>
