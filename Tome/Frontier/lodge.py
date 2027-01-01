@@ -22,7 +22,7 @@ from fractions import Fraction
 
 from django.db.models import Sum
 
-from . import build, market, residents, runes, watch, work
+from . import build, market, rentals, residents, runes, watch, work
 from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
@@ -150,6 +150,8 @@ def _read_quib(turn, data):
     found = residents.mine(turn, {'resident': _whole(data['resident'])})
     if found.is_helper:
         raise TownError('The town helper belongs to the town. It can\'t be security.')
+    if found.hold == Resident.RENTED:
+        raise TownError('This quib is rented. Only its owner can use it as security.')
     if found.hold:
         raise TownError('This quib is already security for a loan.')
     return found
@@ -265,7 +267,7 @@ def _end_work(turn, resident):
     watch.end_guard(turn, resident)
     runes.end_early(turn, resident)
     if resident.job == Resident.VOYAGE and resident.job_ends is None:
-        residents.end_job(resident)  # the ship is still in the harbour
+        residents.end_job(resident, turn.now)  # the ship is still in the harbour
     resident.refresh_from_db(fields=['job', 'job_ends', 'job_data'])
 
 
@@ -460,8 +462,7 @@ def pay_off(turn, data):
 
 
 def _room(turn):
-    most = build.room(turn.settler) if hasattr(build, 'room') else 8
-    return most - turn.settler.residents.filter(quib__isnull=False).exclude(status=Resident.GONE).count()
+    return build.room(turn.settler) - build.used(turn.settler)
 
 
 def _price(turn, books, loan):
@@ -491,6 +492,7 @@ def buy_quib(turn, data):
     runes.take_all_off(turn, resident)
     resident.settler = turn.settler
     resident.save(update_fields=['settler'])
+    rentals.withdraw(resident.pk)
     loan.status, loan.turns_at = Loan.OPEN, None
     loss = _finish(turn, books, loan)
     turn.note('buy_quib', loan=loan.pk, resident=resident.pk, price=plain(price))

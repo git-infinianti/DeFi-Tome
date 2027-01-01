@@ -277,6 +277,16 @@ def shutters():
     return sheet
 
 
+def tools():
+    """A pick and an axe, crossed."""
+    sheet = Sheet()
+    sheet.solid(sheet.polygon((8, 8), (11, 5.5), (30, 28), (26.5, 31)), 'wood', steps=(-.3, .1, .5))
+    sheet.solid(sheet.polygon((20.5, 4), (24, 6.5), (5.5, 31), (2, 28)), 'wood', steps=(-.3, .1, .5))
+    sheet.solid(sheet.polygon((20, 3), (12, .5), (5, 4), (1, 11), (2.5, 20), (6, 12.5), (9, 9), (13, 6)), 'stone', steps=(-.45, .05, .55))
+    sheet.solid(sheet.polygon((21, 9.5), (25, 4), (31.5, 5), (31, 13), (26, 19), (23.5, 13)), 'slate', steps=(-.45, .05, .55))
+    return sheet
+
+
 # ---------- Places ----------
 
 def _stall(good, ramp):
@@ -761,7 +771,7 @@ def workshop():
 
 
 THINGS = {
-    'berry': berry, 'timber': timber, 'crystal': crystal, 'cabin': cabin, 'cart': cart, 'shutters': shutters,
+    'berry': berry, 'timber': timber, 'crystal': crystal, 'cabin': cabin, 'cart': cart, 'shutters': shutters, 'tools': tools,
     'stall_berry': lambda: _stall('berry', 'berry'), 'stall_timber': lambda: _stall('timber', 'green'),
     'stall_crystal': lambda: _stall('crystal', 'violet'),
     'lodge': lodge, 'granary': granary, 'tower': tower, 'harbour': harbour, 'ship': ship, 'guildhall': guildhall, 'banner': banner,

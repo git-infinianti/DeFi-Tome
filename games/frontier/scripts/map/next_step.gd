@@ -6,6 +6,8 @@ extends PanelContainer
 signal wanted(what: String, data: Dictionary)
 
 const PLACE_OF := {"berry": "the meadow", "timber": "the wood", "crystal": "the caves"}
+## Percent of a new building below which its repair is the next step.
+const WORN_OUT := 30.0
 
 var _made_of := ""
 
@@ -69,8 +71,14 @@ static func work_out() -> Dictionary:
 	if not back.is_empty():
 		return _step("cart", _count(back, "is", "are") + " back with a full bag.", "Collect", "collect")
 	var idle := Town.quibs(true)
+	var meal := _hunger(idle, storm)
+	if not meal.is_empty():
+		return meal
 	if not idle.is_empty():
 		return _rest(idle, storm)
+	var worn := _worn()
+	if not worn.is_empty():
+		return worn
 	if _own().is_empty():
 		return _step("solquib", "Bring a grown quib from your wallet. It gathers far more than a helper.", "Bring one", "wharf")
 	if not out.is_empty():
@@ -120,6 +128,35 @@ static func _worst_loan() -> Dictionary:
 						found = _step("bell", "A loan of yours is close to trouble. Pay some back now.", "Look", "place", {"place": "lodge"})
 				_: found = _step("bell", "Your loan needs you. Pay some back or add to what secures it.", "Look", "place", {"place": "lodge"})
 	return found
+
+
+## Somebody is hungry. Without food for even one of them, somebody free should gather some.
+static func _hunger(idle: Array, storm: Dictionary) -> Dictionary:
+	var hungry := FeedSheet.hungry()
+	if hungry.is_empty():
+		return {}
+	var who := _count(hungry, "is hungry", "are hungry")
+	if hungry.any(func(one: Dictionary) -> bool: return Money.to_sats(FeedSheet.of(one).ahead["1"]) <= Town.has("berry")):
+		var less := FeedSheet.brings()
+		return _step("lunch", who + (" and %s %s." % ["brings" if hungry.size() == 1 else "bring", less] if less else "."), "Feed", "feed")
+	if idle.is_empty() or not storm.is_empty():
+		return {}
+	return _step("lunch", "%s, and you have too little %s. Send somebody to %s." % [who, Town.name_of("berry"), PLACE_OF.berry], "Send", "work", {"good": "berry"})
+
+
+## The building that needs a repair most, when it hardly helps any more.
+static func _worn() -> Dictionary:
+	var worst := ""
+	var lowest := WORN_OUT
+	for what: String in BuildSheet.wear().get("buildings", {}):
+		if BuildSheet.condition(what) < lowest and not (what == "cabin" and FeedSheet.food().is_empty()):
+			worst = what
+			lowest = BuildSheet.condition(what)
+	if worst == "":
+		return {}
+	var is_many := worst.ends_with("s")
+	return _step(worst, "Your %s %s worn out%s A repair makes %s as new." % [worst, "are" if is_many else "is",
+		", so your quibs eat more." if worst == "cabin" else " and hardly %s." % ("help" if is_many else "helps"), "them" if is_many else "it"], "Repair", "build")
 
 
 ## Somebody rests. Names the good with the best weather, or else what that quib is best at.

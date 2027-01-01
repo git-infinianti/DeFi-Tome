@@ -235,6 +235,8 @@ def _check_join(turn, voyage, sats, ids):
         quib = mine_idle(turn, {'resident': number})
         if quib.is_helper:
             raise TownError('Your town helper gets seasick. Only your own quibs can sail.')
+        if quib.hold == Resident.RENTED:
+            raise TownError('This quib is rented. It can only gather and salvage.')
         if power >= most_power:
             raise TownError('This ship has all the crew that it can use. Take fewer quibs.')
         power += runes.power(turn, quib)
@@ -295,7 +297,7 @@ def leave(turn, data):
         _give_back(turn, voyage, mine)
         for quib in _aboard(turn, voyage):
             if quib.settler_id == turn.settler.pk:
-                end_job(quib)
+                end_job(quib, turn.now)
         mine.delete()
     turn.note('voyage_leave', voyage=voyage.pk, route=voyage.route)
     if not voyage.crew.exists():
@@ -340,7 +342,7 @@ def tick(turn):
     # A quib that is for sale can't sail any more. One that is at sea comes home first, whoever owns it by then.
     for quib in Resident.objects.filter(
             land=turn.land, job=Resident.VOYAGE, job_ends=None, hold=Resident.FOR_SALE):
-        end_job(quib)
+        end_job(quib, turn.now)
     later = []  # these wait for the network
     while True:
         due = Voyage.objects.filter(
@@ -358,7 +360,7 @@ def tick(turn):
             (_sail if is_enough else _call_off)(turn, due, due.due)
     # Rested. A quib whose ship is still at sea has the same end as the ship, so it is never found here.
     for quib in Resident.objects.filter(land=turn.land, job=Resident.VOYAGE, job_ends__lte=turn.now):
-        end_job(quib)
+        end_job(quib, turn.now)
 
 
 def _give_back(turn, voyage, member):
@@ -371,7 +373,7 @@ def _call_off(turn, voyage, when):
         _give_back(turn, voyage, member)
         turn.note('voyage_refund', settler=member.settler, voyage=voyage.pk, route=voyage.route)
     for quib in _aboard(turn, voyage):
-        end_job(quib)
+        end_job(quib, turn.now)
     voyage.status, voyage.due = Voyage.OFF, when
     voyage.save(update_fields=['status', 'due'])
     turn.note('voyage_off', settler=None, voyage=voyage.pk, route=voyage.route)
@@ -385,7 +387,7 @@ def _sail(turn, voyage, when):
     for quib in _aboard(turn, voyage):
         member = crew.get(quib.settler_id)
         if member is None or not _can_sail(quib):
-            end_job(quib)
+            end_job(quib, turn.now)
             continue
         member.power += runes.power(turn, quib)
         runes.wear(turn, quib, runes.VOYAGE, voyage.due - when)
@@ -421,7 +423,7 @@ def _come_home(turn, voyage):
             quib.job_began, quib.job_ends, quib.job_data = voyage.due, ends, {**quib.job_data, 'tired': True}
             quib.save(update_fields=['job_began', 'job_ends', 'job_data'])
         else:
-            end_job(quib)
+            end_job(quib, turn.now)
     result = {'voyage': voyage.pk, 'route': voyage.route}
     if is_lost:
         voyage.status = Voyage.LOST

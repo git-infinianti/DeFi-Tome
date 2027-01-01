@@ -1,6 +1,7 @@
 class_name MarketScreen
 extends UiScreen
-## The three stalls: what things cost, buying and selling, and owning a share of a stall. And the notice board of the players.
+## The three stalls: what things cost, buying and selling, and owning a share of a stall. And the notice board of the players,
+## and quibs for rent.
 
 ## A trade that moves the price by more percent than this gets a warning.
 const BIG_MOVE := 5.0
@@ -11,6 +12,7 @@ var side := "buy"
 var amount := 0
 var tab := "stalls"
 var board := MarketBoard.new()
+var rentals := MarketRentals.new()
 var _list := UiScroll.new(10)
 
 
@@ -18,18 +20,24 @@ func _init() -> void:
 	super()
 	title = "Market"
 	add_child(_list)
-	board.sheet_wanted.connect(func(sheet: UiSheet) -> void: sheet_wanted.emit(sheet))
+	for part: RefCounted in [board, rentals]:
+		part.sheet_wanted.connect(func(sheet: UiSheet) -> void: sheet_wanted.emit(sheet))
+	if MarketRentals.opens_with:
+		tab = "rent"
 
 
 ## Called at first and whenever Town.state is new.
 func draw_state() -> void:
 	UiTheme.clear(_list.body)
 	var tabs := UiTheme.row(6)
-	for one: Array in [["stalls", "Stalls"], ["board", "Notice board"]]:
+	for one: Array in [["stalls", "Stalls"], ["board", "Notice board"], ["rent", "Rent a quib"]]:
 		tabs.add_child(UiTheme.wide_button(one[1], "Chosen" if tab == one[0] else "Quiet", show_tab.bind(one[0])))
 	_list.body.add_child(tabs)
 	if tab == "board":
 		board.draw(_list.body)
+		return
+	if tab == "rent":
+		rentals.draw(_list.body)
 		return
 	var stalls: Dictionary = Town.state.get("market", {}).get("stalls", {})
 	if stalls.is_empty():

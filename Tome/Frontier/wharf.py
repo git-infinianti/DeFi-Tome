@@ -24,9 +24,9 @@ from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, guards, play, residents, runes
+from . import build as building, deeds, guards, play, rentals, residents, runes
 from .clock import DAY
-from .models import CARGO, COIN, EVR as EVR_UNIT, Account, Land, Line, Passage, Resident, Settler, Shipment
+from .models import CARGO, COIN, EVR as EVR_UNIT, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
 from .open import require_open, require_ready
 from .turn import plain, take_turn
@@ -507,11 +507,19 @@ def _quib_moves(turn, data):
     note = steps[data['was'], data['is']]
     if data.get('asset') and turn.is_replay and Resident.objects.select_related('quib').get(pk=data['resident']).quib.asset != data['asset']:
         raise PracticeError('That is another quib.')
+    if data['is'] == Resident.LEAVING:
+        # Also for the sites that guard the town: nobody moves out a quib that is rented, or security, or not theirs.
+        resident = Resident.objects.get(land=turn.land, pk=data['resident'])
+        problem = 'That quib is not yours.' if turn.settler is None or resident.settler_id != turn.settler.pk else why_not_out(resident)
+        if problem:
+            raise PracticeError(problem)
     if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']):
         if data['is'] == Resident.LEAVING:
             runes.take_all_off(turn, data['resident'])
         if note:
             turn.note(note, resident=data['resident'])
+        if data['is'] == Resident.GONE:
+            rentals.withdraw(data['resident'])
 
 
 def _move_quib(resident, was, now, settler=None):
@@ -532,6 +540,17 @@ def _undo_settle(action):
         _move_quib(resident, Resident.ARRIVING, Resident.GONE)
 
 
+def quibs_of(settler):
+    """[(Resident, why it can't leave now or '')]: all that live with a player, and those that work for somebody else."""
+    here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).select_related('quib')
+    lent = settler.lent.filter(status=Lease.RUNNING).select_related('resident__quib').order_by('ends', 'id')
+    why = '' if settler.land.status == Land.STATUS_PAUSED else LENT
+    return [(one, why_not_out(one)) for one in here] + [(one.resident, why) for one in lent]
+
+
+LENT = 'You rented this quib out. It comes back to you when its time is up, and can leave after that.'
+
+
 def why_not_out(resident):
     """Why a quib can't leave town now, or ''."""
     if resident.is_helper:
@@ -540,6 +559,8 @@ def why_not_out(resident):
         return 'This quib is on its way. Try again in about a minute.'
     if resident.hold == Resident.PLEDGED:
         return 'This quib is security for a loan. Pay the loan back first.'
+    if resident.hold == Resident.RENTED:
+        return 'This quib is rented. It goes back to its owner when the time is up.'
     if resident.hold:
         return 'This quib is for sale until your loan is safe again. Pay some of it back first.'
     if resident.job:
@@ -555,10 +576,16 @@ def leave_town(land, user, resident):
     """
     require_ready(land)
     settler = _settler(land, user)
-    number = int(resident) if isinstance(resident, int) or str(resident).isdecimal() and len(str(resident)) < 18 else 0
+    number = int(resident) if str(resident).isdecimal() and len(str(resident)) < 18 else 0
+    if land.status == Land.STATUS_PAUSED and (lease := settler.lent.filter(resident=number, status=Lease.RUNNING).first()):
+        # Time stands still, so it would never come back by itself.
+        _payer(user)
+        data = {'lease': lease.pk}
+        with take_turn(land, settler, deed=('rent_release', data)) as turn:
+            rentals.release(turn, data)
     found = settler.residents.filter(pk=number).select_related('quib__vault').first()
     if found is None or found.status == Resident.GONE:
-        raise PracticeError('That quib is not in your town.')
+        raise PracticeError(LENT if settler.lent.filter(resident=number, status=Lease.RUNNING).exists() else 'That quib is not in your town.')
     problem = why_not_out(found)
     if problem:
         raise PracticeError(problem)

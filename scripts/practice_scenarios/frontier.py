@@ -547,6 +547,7 @@ def life_of_a_quib(towns, land, haven, ann, ben):
     towns.books()
     refused('not in your town', wharf.leave_town, land, ann.user, resident.pk)
 
+    rented_out(towns, land, ben, ann, resident)
     evr = node.evr(ann.address), node.evr(ben.address)
     world.post(ben, 'frontier_leave', {'resident': resident.pk}, (land.pk,), expect='is on its way to your wallet')
     refused('on its way', wharf.leave_town, land, ben.user, resident.pk)
@@ -633,6 +634,29 @@ def artisan(towns, land, ann, ben, quib):
     towns.block()
     rune.refresh_from_db()
     check(rune.on_id is None and node.asset(ben.address, quib.asset) == 1, 'the quib left with its rune')
+
+
+def rented_out(towns, land, owner, renter, resident):
+    """While somebody else uses a quib nobody can take it to a wallet. It goes back to its owner by itself."""
+    from Frontier import wharf
+    from Frontier.models import Lease
+    towns.ask(owner, land, 'rent_offer', resident=resident.pk, price='2', share=20, days=3)
+    offer = towns.see(renter, land)['rentals']['offers'][0]
+    had = towns.purse(owner, land), towns.purse(renter, land)
+    towns.ask(renter, land, 'rent_take', offer=offer['id'], days=1)
+    check((towns.purse(owner, land), towns.purse(renter, land)) == (had[0] + Decimal('1.9'), had[1] - 2), 'the rent is wrong')
+    refused('You rented this quib out', wharf.leave_town, land, owner.user, resident.pk)
+    refused('', wharf.leave_town, land, renter.user, resident.pk)
+    check('ok' not in towns.ask(renter, land, 'borrow', ok=False, amount='1', resident=resident.pk), 'somebody borrowed on a rented quib')
+    resident.refresh_from_db()
+    check((resident.hold, resident.status) == ('rented', 'here'), 'a rented quib moved')
+    towns.books()
+    towns.pass_time(days=1, minutes=1)
+    resident.refresh_from_db()
+    check((resident.hold, Lease.objects.get(pk=offer['id']).status) == ('', 'over'), 'a rented quib did not go back')
+    check(resident.settler.user_id == owner.user.pk, 'a rented quib went to somebody else')
+    refused('not in your town', wharf.leave_town, land, renter.user, resident.pk)
+    towns.books()
 
 
 def troubles_of_quibs(towns, land, ben, quib):
