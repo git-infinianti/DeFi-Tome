@@ -2,6 +2,9 @@ class_name WorkSheet
 extends FootSheet
 ## Sends quibs out to gather or to salvage, and brings them back. The site says what each choice would bring; nothing is counted here.
 
+## Something that another sheet does, such as the land of a region: ("land", {"good": "timber"}).
+signal wanted(what: String, data: Dictionary)
+
 const HOURS: Array[int] = [1, 4, 8]
 const LOOK_AGAIN := 20.0
 
@@ -192,6 +195,7 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 		cards.add_child(_card(each, choice.trips[each][str(hours)]))
 	body.add_child(cards)
 	body.add_child(_weather(good))
+	_land()
 	var times := UiTheme.row(6)
 	for each in HOURS:
 		var button := UiTheme.button("%d hour%s" % [each, "" if each == 1 else "s"], "Chosen" if each == hours else "Quiet", func() -> void:
@@ -277,6 +281,22 @@ func _weather(each: String) -> Control:
 	column.add_child(Countdown.new(float(now.get("left", 0)), "In %s: most likely " + after, "The weather is changing", 12))
 	row.add_child(column)
 	return row
+
+
+## The land of the region: what a plot there adds, and the way to the plots. Nothing where the town has no land.
+func _land() -> void:
+	var all := LandSheet.land()
+	if all.is_empty():
+		return
+	var text := ("Your plot in %s: your own quibs bring %d%% more here." if LandSheet.owns(good)
+		else "Own a plot in %s, and your own quibs bring %d%% more here.") % [LandSheet.region(good), int(all.percent)]
+	var row := UiTheme.row(8)
+	row.add_child(UiTheme.sprite("key" if LandSheet.owns(good) else "map", 28))
+	var label := UiTheme.label(text, UiTheme.SMALL, UiTheme.GOLD if LandSheet.owns(good) else UiTheme.MUTED)
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(label)
+	row.add_child(UiTheme.button("Land", "Quiet", func() -> void: wanted.emit("land", {"good": good})))
+	body.add_child(row)
 
 
 func _lunch(trip: Dictionary) -> void:
