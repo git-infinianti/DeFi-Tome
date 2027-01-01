@@ -1,6 +1,8 @@
-"""What a player builds for themselves: a cabin for more quibs, a cart for larger hauls, and shutters against storms.
+"""What a player builds for themselves: a cabin for more quibs, a cart for larger hauls, shutters against storms, and tools for
+more timber and crystal.
 
 It costs timber and crystal, which grow back in the wild, and coins, which go to the chest of the town. Nothing is destroyed.
+What was built wears out with use until its owner repairs it, see upkeep.py.
 """
 from decimal import Decimal
 
@@ -56,6 +58,14 @@ def storm_percent(settler):
     return STORM * level(settler, SHUTTERS) * upkeep.kept(settler, SHUTTERS)
 
 
+def offered(land):
+    """What can be built here: what -> (what it gives without any level, and more with each). Tools are an option of the town."""
+    found = {CABIN: (ROOM, 1), CART: (0, HAUL), SHUTTERS: (0, STORM)}
+    if land.rules['tool_percent']:
+        found[TOOLS] = (0, land.rules['tool_percent'])
+    return found
+
+
 def price(land, now_at):
     """What the level after `now_at` costs: unit -> sats, rounded up."""
     return {
@@ -65,8 +75,9 @@ def price(land, now_at):
 
 def build(turn, data):
     """data: what, and the `level` that the player wants to reach, so that a second tap never builds one more."""
+    from . import upkeep
     what = data.get('what')
-    if not isinstance(what, str) or what not in NAMES:
+    if not isinstance(what, str) or what not in offered(turn.land):
         raise TownError('Choose what to build.')
     at = level(turn.settler, what)
     if at >= MOST_LEVELS:
@@ -77,6 +88,7 @@ def build(turn, data):
         turn.move(turn.me, 'chest' if unit == COIN else 'wild', unit, sats)
     turn.settler.buildings = {**turn.settler.buildings, what: at + 1}
     turn.settler.save(update_fields=['buildings'])
+    upkeep.renew(turn.settler, what)
     turn.note('build', what=what, level=at + 1)
     return {'what': what, 'level': at + 1}
 
@@ -85,11 +97,14 @@ ACTIONS = {'build': build}
 
 
 def state(turn):
-    """buildings: with what each gives now and after the next level, and `missing`: what the player still needs for that."""
+    """buildings: with what each gives now and after the next level, and `missing`: what the player still needs for that.
+
+    `gives` is that of a building as new. How worn it is stands in upkeep.state().
+    """
     settler = turn.settler
     purse = {unit: 0 if settler is None else turn.balance(settler.owner, unit) for unit in (TIMBER, CRYSTAL, COIN)}
     shown = []
-    for what, first, step in ((CABIN, ROOM, 1), (CART, 0, HAUL), (SHUTTERS, 0, STORM)):
+    for what, (first, step) in offered(turn.land).items():
         at = 0 if settler is None else level(settler, what)
         costs = None if at >= MOST_LEVELS else price(turn.land, at)
         shown.append({

@@ -24,9 +24,9 @@ from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, guards, play, residents
+from . import build as building, deeds, guards, play, rentals, residents
 from .clock import DAY
-from .models import COIN, UNITS, Account, Land, Line, Passage, Resident, Settler, Shipment
+from .models import COIN, UNITS, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
 from .open import require_open, require_ready
 from .turn import plain, take_turn
@@ -504,6 +504,8 @@ def _quib_moves(turn, data):
         raise PracticeError('That is another quib.')
     if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']) and note:
         turn.note(note, resident=data['resident'])
+        if data['is'] == Resident.GONE:
+            rentals.withdraw(data['resident'])
 
 
 def _move_quib(resident, was, now, settler=None):
@@ -522,6 +524,14 @@ def _undo_settle(action):
     """It never came."""
     for resident in Resident.objects.filter(passages__action=action).select_related('land'):
         _move_quib(resident, Resident.ARRIVING, Resident.GONE)
+
+
+def quibs_of(settler):
+    """[(Resident, why it can't leave now or '')]: all that live with a player, and those that work for somebody else."""
+    here = settler.residents.exclude(status=Resident.GONE).filter(quib__isnull=False).select_related('quib')
+    lent = settler.lent.filter(status=Lease.RUNNING).select_related('resident__quib').order_by('ends', 'id')
+    return [(one, why_not_out(one)) for one in here] + [
+        (one.resident, 'You rented this quib out. It comes back to you when its time is up, and can leave after that.') for one in lent]
 
 
 def why_not_out(resident):

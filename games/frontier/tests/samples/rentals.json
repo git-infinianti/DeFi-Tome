@@ -4,7 +4,9 @@
   {"id": 21, "player": 31, "is_mine": false, "price": "0", "share": 30, "days": 7, "is_ready": true,
    "resident": {"id": 71, "name": "Pearl Lunquib", "form": "lunquib", "is_helper": false, "rarity": "Rare", "asset": "TOME#QUIB-AA11BB22", "picture": "", "power": 140.5, "talent": "crystal", "job": "", "job_name": "Resting", "hold": "", "left": null, "lasts": null, "doing": {}, "status": "here"}},
   {"id": 20, "player": 40, "is_mine": false, "price": "2.5", "share": 0, "days": 3, "is_ready": true,
-   "resident": {"id": 66, "name": "Amber Bramquib", "form": "bramquib", "is_helper": false, "rarity": "Common", "asset": "TOME#QUIB-CC33DD44", "picture": "", "power": 58, "talent": "timber", "job": "", "job_name": "Resting", "hold": "", "left": null, "lasts": null, "doing": {}, "status": "here"}}
+   "resident": {"id": 66, "name": "Amber Bramquib", "form": "bramquib", "is_helper": false, "rarity": "Common", "asset": "TOME#QUIB-CC33DD44", "picture": "", "power": 58, "talent": "timber", "job": "", "job_name": "Resting", "hold": "", "left": null, "lasts": null, "doing": {}, "status": "here"}},
+  {"id": 19, "player": 1, "is_mine": true, "price": "4", "share": 20, "days": 14, "is_ready": false,
+   "resident": {"id": 3, "name": "Rose Peonquib", "form": "peonquib", "is_helper": false, "rarity": "Common", "asset": "TOME#QUIB-5E6F7A8B", "picture": "", "power": 61, "talent": "berry", "job": "guard", "job_name": "On guard", "hold": "pledged", "left": null, "lasts": null, "doing": {}, "status": "here"}}
  ],
  "rented": [],
  "lent": [

@@ -22,7 +22,7 @@ from fractions import Fraction
 
 from django.db.models import Sum
 
-from . import build, market, residents, watch, work
+from . import build, market, rentals, residents, watch, work
 from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
@@ -490,6 +490,7 @@ def buy_quib(turn, data):
     _release(loan)
     resident.settler = turn.settler
     resident.save(update_fields=['settler'])
+    rentals.withdraw(resident.pk)
     loan.status, loan.turns_at = Loan.OPEN, None
     loss = _finish(turn, books, loan)
     turn.note('buy_quib', loan=loan.pk, resident=resident.pk, price=plain(price))

@@ -428,7 +428,8 @@ def tick(turn):
 def _people(turn, settler_ids):
     """settler id -> how others see them: by their strongest quib, never by the name of their account."""
     best, power = {}, defaultdict(int)
-    here = Resident.objects.filter(settler__in=settler_ids, status=Resident.HERE).select_related('quib').order_by('-power', 'id')
+    here = Resident.objects.filter(settler__in=settler_ids, status=Resident.HERE).exclude(hold=Resident.RENTED)
+    here = here.select_related('quib').order_by('-power', 'id')
     for one in here:
         best.setdefault(one.settler_id, one)
         power[one.settler_id] += one.power
@@ -497,7 +498,7 @@ def _show_guilds(turn, war, asked):
     """The strongest, and those that this player asked."""
     power = dict(Resident.objects.filter(
         land=turn.land, status=Resident.HERE, quib__isnull=False, settler__guild_member__isnull=False,
-    ).values_list('settler__guild_member__guild').annotate(Sum('power')).order_by())
+    ).exclude(hold=Resident.RENTED).values_list('settler__guild_member__guild').annotate(Sum('power')).order_by())
     guilds = Guild.objects.filter(land=turn.land, ended=None).annotate(size=Count('members'))
     found = sorted(guilds, key=lambda one: (one.pk not in asked, -power.get(one.pk, 0), one.pk))[:MOST_SHOWN]
     holds = defaultdict(list)
