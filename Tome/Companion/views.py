@@ -5,6 +5,8 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from User.password_check import password_required
+
 from .models import DiscordLink, DiscordLinkCode
 
 SESSION_CODE_KEY = 'companion_link_code'
@@ -25,6 +27,8 @@ def companion(request):
 
 @login_required
 @require_POST
+# The code lets a Discord account see this one. With two-step sign-in on, it takes a code from the app.
+@password_required('connect your Discord account', ask_password=False)
 def create_code(request):
     if settings.COMPANION_BOT_KEY:
         request.session[SESSION_CODE_KEY] = DiscordLinkCode.issue(request.user)

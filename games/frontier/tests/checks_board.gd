@@ -20,8 +20,9 @@ func _type(text: String) -> void:
 func check_what_is_offered() -> void:
 	await _open()
 	var all := texts()
-	need("You are player %d" % int(Town.me().id) in all, "the number of the player")
-	need("250 %s" % Town.name_of("berry") in all and "From player 31" in all and "for one. The stall says" in all, "goods, and what the stall says")
+	need("Your address" in all and "\n…" + "EMyOwnAddressQ4tYp1Rkz8NvW5mH2cX".right(12) + "\n" in all, "the end of the address of the player")
+	need("250 %s" % Town.name_of("berry") in all and "From …" + "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z".right(12) in all and "for one. The stall says" in all, "goods, and what the stall says")
+	need("From player 40" in all, "a player without an address goes by their number")
 	need("Savings worth 100.25" in all and "Take it down" in all, "an offer of their own")
 	need("It pays 1,074 " in all and "ends in 10 d" in all, "what a certificate pays")
 	site.answers["board_buy"] = func(_body: Dictionary) -> Dictionary: return {"paid": "5"}
@@ -33,18 +34,37 @@ func check_what_is_offered() -> void:
 
 func check_giving() -> void:
 	await _open()
-	site.answers["look_up_player"] = func(body: Dictionary) -> Dictionary: return {"player": body.player, "guild": "Moss", "quibs": 2}
-	site.answers["give"] = func(body: Dictionary) -> Dictionary: return {"player": body.player}
+	site.answers["look_up_player"] = func(_body: Dictionary) -> Dictionary: return {"player": 31, "address": "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z", "guild": "Moss", "quibs": 2}
+	site.answers["give"] = func(body: Dictionary) -> Dictionary: return {"player": 31, "address": body.player}
 	await press("Give something")
 	await press(Town.name_of("berry"), main.sheet)
 	_type("2.5")
 	await press("Done", main.sheet)
-	need(not await press("All:", main.sheet), "nobody is player All")
-	_type("31")
-	await press("Done", main.sheet)
-	need("player 31" in texts(main.sheet) and "guild Moss" in texts(main.sheet) and "2.5 " in texts(main.sheet), "who gets what")
+	var field: LineEdit = main.sheet.get_meta("field")
+	field.text = "R5s1Lb4u3c9"
+	field.text_changed.emit(field.text)
+	need(not await press("Find them", main.sheet), "12 characters at least")
+	field.text = "…PR5s1Lb4u3c9Z"
+	field.text_changed.emit(field.text)
+	await press("Find them", main.sheet)
+	need(_last().do == "look_up_player" and _last().player == "PR5s1Lb4u3c9Z", "looked up by the end of the address")
+	var sheet := texts(main.sheet)
+	need("Give it to …" in sheet and "guild Moss" in sheet and "2.5 " in sheet and "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z" in sheet, "who gets what")
 	await press("Give it away", main.sheet)
-	need(_last().do == "give" and _last().player == 31 and _last().what == "berry" and _last().amount == "2.5", "given")
+	need(_last().do == "give" and _last().player == "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z" and _last().what == "berry" and _last().amount == "2.5", "given")
+
+
+func check_the_whole_address() -> void:
+	await _open()
+	var button: Button
+	for one: Node in main.screen.find_children("*", "Button", true, false):
+		if one.text.begins_with("From …"):
+			button = one
+	need(button != null and button.tooltip_text == "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z", "pointing at it shows all of it")
+	button.pressed.emit()
+	await frames(4)
+	var field: LineEdit = main.sheet.find_children("*", "LineEdit", true, false)[0]
+	need(field.text == "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z" and not field.editable, "a tap shows all of it")
 
 
 func check_selling() -> void:

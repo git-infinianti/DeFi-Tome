@@ -80,15 +80,21 @@ class Guarded:
         check(all(one[2] == land.pot.address for one in found), 'the guards look at another address')
 
         # ---------- Play, bring and take ----------
+        # Two trips, so that selling the berries earns enough for what is taken out below (0.6 in all).
+        self.hours(9)
+        with self.later():
+            towns.ask(ann, land, 'collect', resident=helper)
+            towns.ask(ann, land, 'gather', resident=helper, good='berry', hours=8)
         self.hours(9)
         with self.later():
             towns.ask(ann, land, 'collect', resident=helper)
             towns.ask(ann, land, 'trade', good='berry', side='sell', amount=str(towns.purse(ann, land, 'berry')), least='0.01', key='one')
         fee, shipment = self.take(ann, 'coin')
         check_statement(towns, shipment, ann, land)
-        towns.world.post(ann, 'frontier_bring', {'unit': 'coin', 'amount': '1'}, (land.pk,), expect='is on its way into town')
+        check(Decimal(shipment.sats) / SATS >= Decimal('0.75'), f'selling the berries earned only {Decimal(shipment.sats) / SATS}')
+        towns.world.post(ann, 'frontier_bring', {'unit': 'coin', 'amount': '0.75'}, (land.pk,), expect='is on its way into town')
         towns.block()
-        check(towns.purse(ann, land) >= 1, 'what came to the shared address was not counted')
+        check(towns.purse(ann, land) >= Decimal('0.75'), 'what came to the shared address was not counted')
         self.catch_up()
 
         # ---------- EVR for artisans: in, and out again with both signatures ----------
@@ -226,7 +232,7 @@ class Guarded:
         data = {'unit': 'coin', 'sats': real.sats, 'txid': real.action.txid, 'shipment': real.pk}
         with take_turn(land, settler, deed=('come_in', data)) as turn:
             wharf._come_in(turn, data)
-        self.world.post(ben, 'frontier_take', {'unit': 'coin', 'amount': '1'}, (land.pk,))
+        self.world.post(ben, 'frontier_take', {'unit': 'coin', 'amount': f'{Decimal(real.sats) / SATS}'}, (land.pk,))
         out = self.last_out(ben)
         check(out, 'the forged payment was not even tried')
         guards.work()

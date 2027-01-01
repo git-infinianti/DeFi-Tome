@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -1792,6 +1793,36 @@ class SendFundsViewTests(TestCase):
         self.assertNotIn('change_address', called_kwargs)
         self.assertEqual(called_kwargs['wif_keys'], ['L1sendwif'])
         self.assertContains(response, 'Successfully sent 1 to ERecipient123. Transaction ID: asset-txid')
+
+    @patch('Wallet.views._active_network_mode', return_value='testnet')
+    @patch('Wallet.views.build_qr_data_uri', return_value='data:image/png;base64,abc')
+    @patch('Wallet.views._sync_user_evr_balance', return_value=Decimal('100000000'))
+    @patch('Wallet.views._get_user_asset_balances', return_value=({'WHOLE': Decimal('2')}, None))
+    @patch('Wallet.views._get_asset_units', return_value=0)
+    @patch('Wallet.views._get_wallet_profiles', return_value=[])
+    @patch('Wallet.views._get_or_create_main_wallet_profile', return_value=None)
+    @patch('Wallet.views._get_user_primary_address', return_value='ESendAddress123')
+    @patch('Wallet.views._derive_user_wif_for_address', return_value='L1sendwif')
+    def test_a_failed_send_says_what_it_means_without_internal_details(self, *_mocks):
+        from Tome.rpc_client import BroadcastBlockedError
+        from Wallet.rpc import BroadcastUncertain, InsufficientSpendableBalance, TransactionRejected
+        self.client.force_login(self.user)
+        form = {'currency': 'WHOLE', 'recipient_address': 'ERecipient123', 'amount': '1', 'confirm_password': 'testpass123'}
+        cases = (
+            (InsufficientSpendableBalance('Insufficient spendable WHOLE balance.'), 'Insufficient spendable WHOLE balance.'),
+            (BroadcastBlockedError('Sending to the network is paused by an admin of this site.'), 'paused by an admin'),
+            (TransactionRejected('Transaction rejected by the node: rpc 10.0.0.5 code -26', reason='-26'), 'The network refused this payment'),
+            (BroadcastUncertain('Broadcast outcome is unknown: socket 10.0.0.5 reset', txid='ab12'), 'payment ab12 was sent, so it may have gone through'),
+            (RuntimeError('wif L1secret at 10.0.0.5'), 'Check your history before you try again'),
+        )
+        for error, shown in cases:
+            with self.subTest(error=type(error).__name__), self.assertLogs('Wallet.views', 'WARNING') if not isinstance(error, (InsufficientSpendableBalance, BroadcastBlockedError)) else nullcontext():
+                with patch('Wallet.views.create_and_send_asset_transfer_transaction', side_effect=error):
+                    confirm_password_recently(self.client)
+                    response = self.client.post(reverse('send_funds'), form, follow=True)
+                self.assertContains(response, shown)
+                self.assertNotContains(response, '10.0.0.5')
+                self.assertNotContains(response, 'L1secret')
 
     @patch('Wallet.views.RPC.getassetdata', return_value={'units': 8})
     def test_get_asset_units_forces_admin_assets_to_be_indivisible(self, mock_getassetdata):

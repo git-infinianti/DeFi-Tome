@@ -1,0 +1,7 @@
+README.md
+pyproject.toml
+defitome/__init__.py
+defitome.egg-info/PKG-INFO
+defitome.egg-info/SOURCES.txt
+defitome.egg-info/dependency_links.txt
+defitome.egg-info/top_level.txt

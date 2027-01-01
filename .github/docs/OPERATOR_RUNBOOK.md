@@ -152,7 +152,9 @@ Staff get an email when something needs a person, through the email settings the
 - scheduled jobs that have not reported for 30 minutes, a job that failed 3 times in a row, the site's node not
   ready for an hour (so its jobs don't run), a daily backup that failed or is more than 26 hours old, and a
   background worker (`run_lightning`) that stopped;
-- open loans of the Counting House whose coins have too few current price reports (see "Prices for lending").
+- open loans of the Counting House whose coins have too few current price reports, and running Quib Frontier loans secured
+  by goods that have no price in their town (see "Prices for lending");
+- sending paused by an admin in Settings, for as long as it lasts.
 
 The background worker and `deploy/jobs.py` both check every 15 minutes, so each notices when the other stops. If
 both stop, nothing can send an email; the daily checks below still apply. Each problem is emailed once, again every
@@ -189,6 +191,11 @@ borrow them or pay off an unsafe loan, and lenders lose what its locked coins st
 - A loan sold for less than it owed shows its shortfall in the admin (Counting House of Quib Frontier > Loans). That is what the lenders
   of that coin lost.
 
+Quib Frontier's loans are separate: a town's goods are priced by its own market and scouts (`Frontier/watch.py`).
+While a good has no price, none of the loans it secures can get into trouble, and the town savings may lose what the
+goods stop covering. When the alert names a town, check its market: a stall that emptied or scouting rounds that
+stopped. It clears by itself once the good has a price again.
+
 ## Someone lost their phone
 
 If they also lost their backup codes, make sure the person asking really owns the
@@ -198,10 +205,21 @@ password alone and set it up again in Settings.
 
 ## Pausing all broadcasts
 
-Set `CHAIN_BROADCAST_PAUSED=True` and restart every app process and scheduled
-job. Reading, browsing and login keep working; nothing new is sent to the chain.
-Transactions sent before the pause can still confirm. Set it back to `False` and
-restart to resume, after reconciling.
+In an emergency, an admin opens **Settings** and presses **Pause sending**, with a
+reason if there is time. Every app process and scheduled job follows at once, with
+no restart. Reading, browsing and login keep working; nothing new is sent to the
+chain. Transactions sent before the pause can still confirm. Every staff member
+gets an alert email while it lasts and when it is over. Pausing needs no password,
+so it is fast; **Start sending again** asks for the admin's password.
+
+1. Pause, and say why in the reason.
+2. Find out what happened: the log, "Stuck swaps" and "Uncertain orders" below, and
+   the admin's Transactions > Chain actions.
+3. Reconcile what was sent before the pause, then start sending again.
+
+`CHAIN_BROADCAST_PAUSED=True` in `.env` does the same when the site's database is
+unreachable or the pages are down, but needs a restart of every app process and
+scheduled job, and again to resume.
 
 Real coins have their own emergency switch: with `MAINNET_BROADCAST_ENABLED=False`
 nothing is sent on Mainnet, and Testnet goes on. Open games and trades then can't pay

@@ -86,6 +86,7 @@ def settings(request):
     ]
 
     two_step = TwoStepSignIn.objects.filter(user=request.user).first()
+    from .pause import current as current_pause
 
     context = {
         'two_step': two_step,
@@ -96,6 +97,8 @@ def settings(request):
         'user_profile': user_profile,
         'api_keys': api_keys,
         'new_api_key': new_api_key,
+        'sending_pause': current_pause() if request.user.is_superuser else None,
+        'env_paused': django_settings.CHAIN_BROADCAST_PAUSED,
     }
     return render(request, 'settings/index.html', context)
 
@@ -176,7 +179,8 @@ def change_network_mode(request):
 
 @login_required
 @require_http_methods(["POST"])
-@password_required('create an API key', recent_ok=True)
+# Asked every time, with a two-step code where that is on: a key keeps working until it is revoked.
+@password_required('create an API key')
 def create_api_key(request):
     """Create a new API key for the user"""
     name = request.POST.get('name', '').strip()

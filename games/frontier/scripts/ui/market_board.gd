@@ -5,6 +5,8 @@ extends RefCounted
 signal sheet_wanted(sheet: UiSheet)
 
 const SPRITES := {"savings": "granary", "certificate": "scroll"}
+## How much of a public address the board shows: its end, which is enough to tell players apart.
+const SHOWN := 12
 
 
 var _runes := RuneSheet.new()
@@ -18,8 +20,13 @@ func draw(into: Control) -> void:
 	var board: Dictionary = Town.state.get("board", {})
 	var offers: Array = board.get("offers", [])
 	if not Town.me().is_empty():
-		var column := LodgeWords.panel(into, "scroll", "You are player %d" % int(Town.me().id))
-		column.add_child(LodgeWords.small("Tell others this number if they want to give you something. Here you can also sell what you have, at your own price."))
+		var mine: String = board.get("address", "")
+		var column := LodgeWords.panel(into, "scroll", "Your address" if mine else "You are player %d" % int(Town.me().id))
+		if mine:
+			column.add_child(address_button(mine, 0))
+			column.add_child(LodgeWords.small("Others type its last %d characters to give you something. Tap it to see all of it. Here you can also sell what you have, at your own price." % SHOWN))
+		else:
+			column.add_child(LodgeWords.small("Tell others this number if they want to give you something. Here you can also sell what you have, at your own price."))
 		var row := UiTheme.row(6)
 		row.add_child(UiTheme.wide_button("Give something", "Button", ask_what.bind(true)))
 		row.add_child(UiTheme.wide_button("Sell something", "Button", ask_what.bind(false)))
@@ -35,7 +42,12 @@ func _draw_offer(into: Control, one: Dictionary) -> void:
 	var column := UiTheme.column(8)
 	var head := UiTheme.row(8)
 	head.add_child(UiTheme.sprite(RuneWords.sprite(one.rune) if one.what == "rune" else _sprite(one.what), 34))
-	head.add_child(LodgeWords.two_lines(what_it_is(one), "Yours" if one.is_mine else "From player %d" % int(one.player)))
+	var words := UiTheme.column(1)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.add_child(UiTheme.label(what_it_is(one), UiTheme.BODY))
+	words.add_child(LodgeWords.small("Yours") if one.is_mine else address_button(one.get("address", ""), int(one.player), "From "))
+	head.add_child(words)
 	head.add_child(UiTheme.word(_price(one), 17, UiTheme.GOLD, true))
 	column.add_child(head)
 	var note := _note(one)
@@ -48,6 +60,36 @@ func _draw_offer(into: Control, one: Dictionary) -> void:
 		buy_it.disabled = Town.has(one.get("money", "coin")) < Money.to_sats(one.price)
 		column.add_child(buy_it)
 	into.add_child(UiTheme.panel(column))
+
+
+## The end of a public address, as the board shows it. A player without one goes by their number.
+static func short(address: String, number: int, is_first := false) -> String:
+	if address == "":
+		return ("Player %d" if is_first else "player %d") % number
+	return "…" + address.right(SHOWN) if address.length() > SHOWN else address
+
+
+## The end of an address. Pointing at it shows all of it, and a tap opens all of it, to read or copy.
+func address_button(address: String, number: int, before := "") -> Button:
+	var b := UiTheme.button(before + short(address, number), "Quiet", show_address.bind(address) if address else Callable())
+	b.tooltip_text = address
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return b
+
+
+func show_address(address: String) -> void:
+	var sheet := UiSheet.new("Address", "A public address on Evrmore. Its last %d characters are what the notice board shows." % SHOWN)
+	var field := LineEdit.new()
+	field.text = address
+	field.editable = false
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.custom_minimum_size.y = UiTheme.TOUCH
+	sheet.body.add_child(field)
+	sheet.add_button("Copy it", "Button", func() -> void:
+		DisplayServer.clipboard_set(address)
+		Town.told.emit("The address is copied.", true))
+	sheet_wanted.emit(sheet)
 
 
 static func _sprite(what: String) -> String:
@@ -173,25 +215,36 @@ func _ask_price(thing: Dictionary, words: String) -> void:
 
 
 func _ask_player(thing: Dictionary, words: String) -> void:
-	var sheet := AmountSheet.new("Which player?", "Type the number that the other player sees here on the notice board.", Money.SATS, 1000000000 * Money.SATS, false)
-	sheet.chosen.connect(func(sats: int) -> void:
-		@warning_ignore("integer_division")
-		var number := sats / Money.SATS
-		var who: Dictionary = await Town.do("look_up_player", {"player": number})
+	var sheet := UiSheet.new("Who gets it?", "Type the last %d characters of their address, as the notice board shows them, or all of it." % SHOWN)
+	var field := LineEdit.new()
+	field.placeholder_text = "Their address"
+	field.max_length = 64
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.custom_minimum_size.y = UiTheme.TOUCH
+	sheet.body.add_child(field)
+	sheet.set_meta("field", field)
+	var go := sheet.add_button("Find them", "Primary", func() -> void:
+		var typed := field.text.strip_edges().trim_prefix("…")
+		var who: Dictionary = await Town.do("look_up_player", {"player": typed})
 		if who.has("player"):
 			_ask_gift(thing, words, who))
+	go.disabled = true
+	field.text_changed.connect(func(text: String) -> void: go.disabled = text.strip_edges().trim_prefix("…").length() < SHOWN)
 	sheet_wanted.emit(sheet)
 
 
 func _ask_gift(thing: Dictionary, words: String, who: Dictionary) -> void:
 	var quibs := int(who.quibs)
 	var known := "%s, with %s in town." % ["In the guild %s" % who.guild if who.guild else "In no guild", "no quib of their own" if quibs == 0 else "1 quib" if quibs == 1 else "%d quibs" % quibs]
-	var sheet := UiSheet.new("Give it to player %d?" % int(who.player), "%s You give away %s and get nothing for it. This can't be undone." % [known, words])
+	var address: String = who.get("address", "")
+	var sheet := UiSheet.new("Give it to %s?" % short(address, int(who.player)), "%s You give away %s and get nothing for it. This can't be undone." % [known, words])
+	if address:
+		sheet.body.add_child(LodgeWords.small("Their whole address: %s" % address))
 	sheet.add_button("Give it away", "Primary", func() -> void:
 		var gift := thing.duplicate()
-		gift["player"] = int(who.player)
+		gift["player"] = address if address else int(who.player)
 		var got: Dictionary = await Town.do("give", gift)
 		if got.has("player"):
 			Sfx.play("chip")
-			Town.told.emit("Player %d has it now." % int(got.player), true))
+			Town.told.emit("%s has it now." % short(got.get("address", ""), int(got.player), true), true))
 	sheet_wanted.emit(sheet)
