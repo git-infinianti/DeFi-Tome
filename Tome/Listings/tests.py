@@ -15,7 +15,7 @@ from API.channel_console_lib import DEFAULT_ALLOWED_STAGES
 from API.models import DexMarketEventMessage, MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_CHANNEL_KEY, UNIFIED_WORKFLOW_POLICY_VERSION
 from Media.models import IPFSUpload
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 from User.testing import confirm_password_recently
 from Wallet.models import TrackedAsset
 from Wallet.rpc import InsufficientSpendableBalance
@@ -307,7 +307,7 @@ class AtomicSwapCreationTestCase(TestCase):
 		self.assertFalse(SwapOffer.objects.exists())
 
 	def test_offer_is_taken_down_when_its_item_did_not_move(self):
-		self.deposit.side_effect = PracticeError('The network did not accept this.')
+		self.deposit.side_effect = ChainError('The network did not accept this.')
 		self.assertContains(self._offer_for(), 'The network did not accept this.')
 		self.assertEqual(SwapOffer.objects.get().status, 'cancelled')
 		self.assertEqual(

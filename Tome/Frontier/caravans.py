@@ -21,8 +21,8 @@ from Lightning import relays
 from Listings import shared_markets, views as market
 from Listings.models import LimitOrder, TradingPair
 from Lucky.guests import guest_of
-from Practice.chain import EVR, PracticeError, to_amount
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import EVR, ChainError, to_amount
+from Chain.page import announce, attempt, chain_view
 from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
@@ -60,7 +60,7 @@ def _short(number):
 @login_required
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def page(request, land_id):
     land = _land(land_id)
     views._catch_up(land, request.user)
@@ -128,10 +128,10 @@ def offer(request, land_id):
 
     def pair_of():
         if guest_of(request.user):
-            raise PracticeError('You are a guest here. Send it home first, and offer it on your own site.')
+            raise ChainError('You are a guest here. Send it home first, and offer it on your own site.')
         ware = wharf._ware(land, request.POST.get('unit'))
         if ware.unit not in UNITS:
-            raise PracticeError('EVR is what others pay with. Choose the coin or a good.')
+            raise ChainError('EVR is what others pay with. Choose the coin or a good.')
         return _market(land, ware.asset, request.user)
     found = attempt(request, pair_of)
     if found:
@@ -152,10 +152,10 @@ def _market(land, asset, user):
         return found, False
     pair = TradingPair(base_token=asset, quote_token=EVR, network_mode=land.network_mode, created_by=user)
     if not market._can_open_here(pair):
-        raise PracticeError('This site has closed the market for this, so it can\'t be offered here.')
+        raise ChainError('This site has closed the market for this, so it can\'t be offered here.')
     try:
         with transaction.atomic():
             pair.save()
     except IntegrityError as exc:  # somebody else was faster
-        raise PracticeError('This market has just opened. Please try again.') from exc
+        raise ChainError('This market has just opened. Please try again.') from exc
     return pair, True

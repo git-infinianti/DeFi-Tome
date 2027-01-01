@@ -6,7 +6,7 @@
 {% block house %}
 {% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
 {% if fees %}
-<div class="practice-grid">
+<div class="onchain-grid">
     {% for item in fees %}{% with pool=item.state.pool %}
     <section class="panel">
         <h2>{% pair_label pool.coin_a pool.coin_b %}</h2>

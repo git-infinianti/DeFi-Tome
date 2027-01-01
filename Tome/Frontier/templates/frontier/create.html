@@ -36,7 +36,7 @@
                     <label class="pick"><input type="radio" name="{{ ware.unit }}-from" value="existing"{% if ware.chosen == 'existing' %} checked{% endif %}><span class="pick-text"><strong>Use one you have</strong>{% if ware.unit == 'coin' and form.shared %}The coin of {{ form.shared.0.1 }}, or another. With one coin, players can use it in all your games.{% else %}Any coin in your wallet but EVR.{% endif %}</span></label>
                 </div>
                 <div class="town-if-new">
-                    {% if not issuer %}<p class="quib-error">New coins and goods are made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                    {% if not issuer %}<p class="quib-error">New coins and goods are made under the main asset of this site, which isn't there yet. <a href="{% url 'house_setup' %}">Set it up first</a>.</p>{% endif %}
                     <div class="quib-grid">
                         {% if issuer %}{% with root=issuer.root_name|add:"/" %}{% include "frontier/_name_field.html" with field=ware.name %}{% endwith %}{% else %}{% include "quibloom/_field.html" with field=ware.name unit="" %}{% endif %}
                         {% include "quibloom/_field.html" with field=ware.supply unit="" %}

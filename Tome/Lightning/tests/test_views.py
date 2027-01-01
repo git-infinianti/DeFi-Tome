@@ -18,7 +18,7 @@ from Lightning.errors import LightningError
 from Lightning.holdings import held_assets
 from Lightning.models import LightningListing, LightningNode, LightningPurchase, LightningSale, SharedOffer
 from Listings.models import TradingPair
-from Practice.chain import NodeUnavailable
+from Chain.chain import NodeUnavailable
 from Quibloom.test_game import open_garden
 from Settings.networks import set_site_network
 from Tome.rpc_client import get_active_network_mode

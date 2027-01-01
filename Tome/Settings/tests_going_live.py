@@ -39,7 +39,7 @@ class GoingLiveTests(TestCase):
         self.client.force_login(self.player)
         for network in ('testnet', 'mainnet'):
             set_site_network(network)
-            for name in ('testnet_home', 'dec_poker_lobby', 'lightning_sell', 'asset_creation_wizard', 'markets',
+            for name in ('counting_house', 'dec_poker_lobby', 'lightning_sell', 'asset_creation_wizard', 'markets',
                          'available_swap_offers', 'home', 'portfolio'):
                 with self.subTest(network=network, page=name), patch('Tome.rpc_client.requests.post', side_effect=OSError):
                     self.assertEqual(self.client.get(reverse(name)).status_code, 200)

@@ -11,9 +11,9 @@ from Exchange.models import Company
 from Frontier import night, wharf
 from Frontier.models import GOODS, Land, Loan, Settler
 from Frontier.turn import plain as town_plain
-from Practice.chain import PracticeError, to_amount
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import ChainError, to_amount
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
@@ -67,7 +67,7 @@ def _moves(house, seat):
 @login_required
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def page(request, house_id):
     house = _house(house_id)
     joined = district.of_house(house)
@@ -82,7 +82,7 @@ def page(request, house_id):
     fees, problem = None, ''
     try:
         fees = bank.fees(house, request.user)
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     shown = night.of(land)
     return render(request, 'lucky/district.html', {
@@ -130,7 +130,7 @@ def _go(request, house, function, *args, say):
 @login_required
 @require_POST
 @password_required('move coins to your seat', recent_ok=True, summarize=_to_seat_text)
-@practice_view
+@chain_view
 def to_seat(request, house_id):
     house = _house(house_id)
     return _go(request, house, district.to_seat, request.POST.get('amount', ''), say=lambda one: (
@@ -141,7 +141,7 @@ def to_seat(request, house_id):
 @login_required
 @require_POST
 @password_required('move this into town', recent_ok=True, summarize=_to_town_text)
-@practice_view
+@chain_view
 def to_town(request, house_id):
     house = _house(house_id)
     return _go(request, house, district.to_town, request.POST.get('amount', ''), request.POST.get('coin') or None, say=lambda one: (
@@ -153,7 +153,7 @@ def to_town(request, house_id):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage(request, house_id):
     house = _managed_house(house_id)
     joined = District.objects.filter(house=house).select_related('land').first()
@@ -182,7 +182,7 @@ def _joining(request):
 @admins_only
 @require_POST
 @password_required('make this casino a night district', recent_ok=True, summarize=_joining)
-@practice_view
+@chain_view
 def join(request, house_id):
     house = _managed_house(house_id)
     land = get_object_or_404(Land.objects.filter(network_mode=house.network_mode), pk=request.POST.get('land') or 0)
@@ -193,7 +193,7 @@ def join(request, house_id):
 
 @admins_only
 @require_POST
-@practice_view
+@chain_view
 def set_rent(request, house_id):
     house = _managed_house(house_id)
     joined = district.of_house(house)
@@ -206,7 +206,7 @@ def set_rent(request, house_id):
 
 @admins_only
 @require_POST
-@practice_view
+@chain_view
 def leave(request, house_id):
     house = _managed_house(house_id)
     joined = district.of_house(house)

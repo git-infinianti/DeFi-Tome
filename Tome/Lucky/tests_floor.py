@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.test import SimpleTestCase
 from django.urls import reverse
 
-from Practice.chain import to_sats
+from Chain.chain import to_sats
 
 from . import floor, play
 from .games import BY_SLUG, GAMES

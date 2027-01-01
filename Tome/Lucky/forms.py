@@ -3,7 +3,7 @@ from decimal import ROUND_DOWN, ROUND_UP, Decimal
 
 from django import forms
 
-from Practice.chain import EVR, PracticeError, coin_units, normalize_coin, parse_amount, to_sats
+from Chain.chain import EVR, ChainError, coin_units, normalize_coin, parse_amount, to_sats
 from Quibloom.coin import MAX_SUPPLY, _read_new_coin, _whole, coin_title
 from Quibloom.forms import NEW_COIN_COST, HeldCoins, _option_field, _sentence, _text, _title_of, held_coins
 from Quibloom.models import Garden
@@ -53,7 +53,7 @@ def _read_supply(form, data):
     try:
         data['new_supply'] = _whole(data.get('new_supply'), 'This', 1, MAX_SUPPLY)
         return True
-    except PracticeError as exc:
+    except ChainError as exc:
         form.add_error('new_supply', str(exc))
         return False
 
@@ -170,7 +170,7 @@ class CasinoForm(forms.Form):
     def clean_title(self):
         try:
             return bank._read_title(self.cleaned_data['title'])
-        except PracticeError as exc:
+        except ChainError as exc:
             raise forms.ValidationError(str(exc)) from exc
 
     def clean(self):
@@ -203,8 +203,8 @@ class CasinoForm(forms.Form):
         try:
             self.fund = parse_amount(data.get('start'), self.coin, 'This')
             if self.fund > most:
-                raise PracticeError(f'That is too much: {shown_amount(most)} {self.linked.coin_name} {where}.')
-        except PracticeError as exc:
+                raise ChainError(f'That is too much: {shown_amount(most)} {self.linked.coin_name} {where}.')
+        except ChainError as exc:
             self.add_error('start', str(exc))
         return self.linked.units
 
@@ -218,7 +218,7 @@ class CasinoForm(forms.Form):
                 bank.require_issuer(), data.get('new_name'), data.get('new_supply') or 1, data.get('new_units') or 0,
             )
             return units
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('new_name', str(exc).replace('open the game with that coin', 'open the casino with that coin'))
 
     def _clean_existing(self, data):
@@ -229,14 +229,14 @@ class CasinoForm(forms.Form):
         try:
             self.coin = normalize_coin(data['coin'])
             units = coin_units(self.coin)
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('coin', str(exc))
             return None
         try:
             self.fund = parse_amount(data.get('deposit'), self.coin, 'This')
             if self.fund > self.held[self.coin]:
-                raise PracticeError(f'You have {shown_amount(self.held[self.coin])} {self.coin} in your wallet.')
-        except PracticeError as exc:
+                raise ChainError(f'You have {shown_amount(self.held[self.coin])} {self.coin} in your wallet.')
+        except ChainError as exc:
             self.add_error('deposit', str(exc))
         return units
 
@@ -422,7 +422,7 @@ class MachineForm(forms.Form):
             return data
         try:
             terms = machines.read_terms(self.house, self.coin, data['min_bet'], data['max_bet'], data.get('rate') or '')
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('max_bet' if 'highest bet' in str(exc) else 'rate', str(exc))
             return data
         if amount is None:
@@ -439,7 +439,7 @@ class MachineForm(forms.Form):
                 return data
         try:
             machines._check_enough(self.machine)
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('new_supply' if self.is_new else 'amount', str(exc))
         return data
 
@@ -451,14 +451,14 @@ class MachineForm(forms.Form):
             return None
         try:
             return machines.read_new_coin(bank.require_issuer(), data.get('new_name'), data['new_supply'], data.get('new_units') or 0)
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('new_name', str(exc))
             return None
 
     def _amount(self, data, name, coin):
         try:
             return parse_amount(data.get(name), coin, 'This')
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error(name, str(exc))
             return None
 

@@ -17,9 +17,9 @@ from Casino.models import SharedGame
 from Exchange import companies, earnings, fees, notices, rules, trade, work
 from Exchange.models import Company, Handover, Job, Notice, Payout, Purchase, Term, TradeFee
 from Listings.models import MarketFillSettlement, OrderExecution, TradingPair
-from Practice.actions import fail_action
-from Practice.chain import EVR, Output, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, Output, to_sats
+from Chain.models import ChainAction
 from User.models import EmailVerification
 from User.testing import confirm_password_recently
 

@@ -6,18 +6,18 @@ from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import redirect, render
 
-from Practice import elsewhere
-from Practice.chain import (
+from Chain import elsewhere
+from Chain.chain import (
     EVR,
     ISSUE_COSTS,
     TAG_COST,
     NodeUnavailable,
-    PracticeError,
+    ChainError,
     to_amount,
     user_addresses,
 )
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from User.password_check import password_required
 
 from . import services, sharing
@@ -48,7 +48,7 @@ def _page(request, template, load, **context):
 def _club_or_404(ref):
     try:
         return sharing.find_club(ref)
-    except PracticeError as exc:
+    except ChainError as exc:
         raise Http404 from exc
 
 
@@ -61,7 +61,7 @@ def _costs():
 
 # ---------- Clubs ----------
 
-@practice_view
+@chain_view
 def home(request):
     def load():
         user = request.user
@@ -86,7 +86,7 @@ def home(request):
                 context['looked_up'] = services.badges_on([services.read_address(typed)])
             except NodeUnavailable:
                 raise
-            except PracticeError as exc:
+            except ChainError as exc:
                 context['address_problem'] = str(exc)
         return context
     return _page(request, 'clubs/home.html', load)
@@ -100,7 +100,7 @@ def _summarize_new(request):
 
 @login_required
 @password_required('open a club', recent_ok=True, summarize=_summarize_new)
-@practice_view
+@chain_view
 def new(request):
     """Make a club: a new badge, or a page for one that is in the wallet already."""
     form = ClubForm(request.POST or None, initial={'joining': Club.OPEN, 'price': 0})
@@ -131,7 +131,7 @@ def _summarize_club(request):
     return {'join': 'Join this club and pay what the page says', 'leave': 'Give up your badge of this club'}.get(request.POST.get('do'), '')
 
 
-@practice_view
+@chain_view
 @password_required(
     'change your badge', recent_ok=True, when=lambda request: request.user.is_authenticated and request.POST.get('do') in ('join', 'leave'),
     summarize=_summarize_club,
@@ -175,10 +175,10 @@ def _club_action(request, club):
         try:
             price = Decimal(request.POST.get('price', ''))
         except InvalidOperation as exc:
-            raise PracticeError('Look at the price first, then join.') from exc
+            raise ChainError('Look at the price first, then join.') from exc
         if club.elsewhere:
             if price != club.price:
-                raise PracticeError('The price has changed. Look again and retry.')
+                raise ChainError('The price has changed. Look again and retry.')
             action = sharing.join_there(user, club, addresses)
         else:
             action = services.join(user, club, addresses, price)
@@ -210,7 +210,7 @@ def _summarize_manage(request):
 
 @login_required
 @password_required('change this club', recent_ok=True, summarize=_summarize_manage)
-@practice_view
+@chain_view
 def manage(request, ref):
     """For the owner of a club: who gets the badge, and what the page says."""
     found = _club_or_404(ref)
@@ -253,7 +253,7 @@ def _manage_action(request, club):
         number = post.get('request', '')
         asked = club.requests.filter(pk=number if number.isdecimal() else 0, status=JoinRequest.WAITING).first()
         if asked is None:
-            raise PracticeError('That request was answered already.')
+            raise ChainError('That request was answered already.')
         action = services.answer(user, asked, is_yes=do == 'accept')
         if action:
             announce(request, action, 'The badge is on its way to them.')
@@ -266,7 +266,7 @@ def _manage_action(request, club):
         return
     badge = post.get('badge', '')
     if badge.partition('/')[0] != club.badge:
-        raise PracticeError('That badge does not belong to this club.')
+        raise ChainError('That badge does not belong to this club.')
     address = services.read_address(post.get('address'))
     if do == 'give':
         announce(request, services.give(user, badge, [address]), 'The badge is on its way.')
@@ -276,7 +276,7 @@ def _manage_action(request, club):
 
 # ---------- Members-only coins ----------
 
-@practice_view
+@chain_view
 def coins(request):
     def load():
         rules = services.coin_rules()
@@ -299,7 +299,7 @@ def _summarize_coin(request):
     }.get(post.get('do'), '')
 
 
-@practice_view
+@chain_view
 @password_required('change this coin', recent_ok=True, when=lambda request: request.user.is_authenticated, summarize=_summarize_coin)
 def coin(request, coin):
     """Who can hold a coin. Its creator changes that here, and freezes or makes more."""
@@ -316,7 +316,7 @@ def coin(request, coin):
             state = services.coin_state(coin)
         except NodeUnavailable:
             raise
-        except PracticeError as exc:
+        except ChainError as exc:
             raise Http404 from exc
         is_own = request.user.is_authenticated and coin in services.own_coins(request.user)
         mine = services.badges_on(user_addresses(request.user)) if request.user.is_authenticated else []
@@ -331,7 +331,7 @@ def coin(request, coin):
 def _coin_action(request, coin):
     user, post, do = request.user, request.POST, request.POST.get('do')
     if coin not in services.own_coins(user):
-        raise PracticeError(f'Only whoever controls {coin} can do that.')
+        raise ChainError(f'Only whoever controls {coin} can do that.')
     if do in ('freeze', 'unfreeze'):
         address = services.read_address(post.get('address'))
         action = services.freeze(user, coin, address, end=do == 'unfreeze')
@@ -342,8 +342,8 @@ def _coin_action(request, coin):
     elif do == 'rule':
         badges = post.getlist('badges') if post.get('who') == 'badges' else []
         if post.get('who') == 'badges' and not badges:
-            raise PracticeError('Choose at least one badge, or let anyone hold it.')
+            raise ChainError('Choose at least one badge, or let anyone hold it.')
         action = services.change_rule(user, coin, badges, need_all=post.get('need') == 'all')
     else:
-        raise PracticeError('Choose what to do.')
+        raise ChainError('Choose what to do.')
     announce(request, action, f'{action.summary}.')

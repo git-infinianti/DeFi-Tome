@@ -65,7 +65,7 @@ take away somebody else's badge.
 
 ## For developers
 
-`Practice/chain.py`, class `AtomicTransaction`. Everything it is told to do goes into one raw transaction.
+`Chain/chain.py`, class `AtomicTransaction`. Everything it is told to do goes into one raw transaction.
 
 - `tag(holder, badge, addresses, remove=False)`: `holder` has the badge itself. At most 50 addresses.
 - `issue_asset('qualifier' | 'sub_qualifier' | 'restricted', name, to_address, rule=...)`, and `toll=`, `toll_address=` for coins
@@ -82,4 +82,4 @@ no more coins burns 1 EVR instead.
 ## Tests
 
 `python manage.py test Clubs Announcements`, and on a private network with real nodes, for both Evrmore versions:
-`python scripts/e2e_practice.py --evrmored <path> --only badges`. Not tried on the public networks.
+`python scripts/e2e_chain.py --evrmored <path> --only badges`. Not tried on the public networks.

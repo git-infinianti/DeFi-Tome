@@ -27,7 +27,7 @@ from django.utils import timezone
 
 from Lightning import chain, nostr, relays
 from Lightning.errors import LightningError
-from Practice.chain import NodeUnavailable
+from Chain.chain import NodeUnavailable
 from Settings.networks import site_network
 from Tome.rpc_client import (
     RPC,
@@ -259,7 +259,7 @@ def exchange():
     from Casino import shared_games
     from Listings import shared_markets
     from Lucky import elsewhere
-    from Practice import elsewhere as practice
+    from Chain import elsewhere as pools_elsewhere
     if not relays.is_configured():
         return
     now = timezone.now()
@@ -278,13 +278,13 @@ def exchange():
     events += casino_events
     game_events, tell_games = shared_games.own_events()
     events += game_events
-    pool_events, tell_pools = practice.own_events()
+    pool_events, tell_pools = pools_elsewhere.own_events()
     events += pool_events
 
     filters = []
     is_waiting = SharedSwapTrade.objects.filter(status=SharedSwapTrade.STATUS_ASKED).exists()
     if is_waiting or SwapOffer.objects.exclude(shared_at=None).exists() or shared_markets.is_listening() \
-            or practice.is_listening():
+            or pools_elsewhere.is_listening():
         filters.append({
             'kinds': [nostr.KIND_MESSAGE], '#p': [_site()], 'limit': 200,
             'since': int((now - ANSWER_PATIENCE).timestamp()),
@@ -296,7 +296,7 @@ def exchange():
         filters.append({'kinds': [KIND_SWAP], '#t': [shared_markets.TOPIC], 'limit': 200, **period})
         filters.append({'kinds': [KIND_SWAP], '#t': [elsewhere.TOPIC], 'limit': 100, **period})
         filters += [{'kinds': [KIND_SWAP], '#t': [topic], 'limit': 100, **period} for topic in shared_games.TOPICS]
-        filters.append({'kinds': [KIND_SWAP], '#t': [practice.TOPIC], 'limit': 200, **period})
+        filters.append({'kinds': [KIND_SWAP], '#t': [pools_elsewhere.TOPIC], 'limit': 200, **period})
         # These are long, so each one is fetched once. Without an answer, the next round asks for the same time again.
         trades_until = period['until'] - 600
         since = cache.get('shared-trades-until', 0) - 60
@@ -320,10 +320,10 @@ def exchange():
         is_casino = {event['id'] for event in shared if ['t', elsewhere.TOPIC] in event['tags']}
         is_game = {event['id'] for event in shared if any(['t', topic] in event['tags'] for topic in shared_games.TOPICS)}
         is_trades = {event['id'] for event in shared if ['t', shared_markets.TRADES_TOPIC] in event['tags']}
-        is_pools = {event['id'] for event in shared if ['t', practice.TOPIC] in event['tags']}
+        is_pools = {event['id'] for event in shared if ['t', pools_elsewhere.TOPIC] in event['tags']}
         others = is_market | is_casino | is_game | is_trades | is_pools
         remember([event for event in shared if event['id'] not in others])
-        practice.remember([event for event in shared if event['id'] in is_pools])
+        pools_elsewhere.remember([event for event in shared if event['id'] in is_pools])
         shared_games.remember([event for event in shared if event['id'] in is_game])
         elsewhere.remember([event for event in shared if event['id'] in is_casino])
         shared_markets.remember([event for event in shared if event['id'] in is_market])
@@ -348,7 +348,7 @@ def exchange():
             relays.exchange(answers, [])
     _follow_trades(now)
     shared_markets.follow_trades(now)
-    practice.follow_requests(now)
+    pools_elsewhere.follow_requests(now)
 
 
 def _rest(network, exc):
@@ -617,9 +617,9 @@ def _read_message(event):
     if any(isinstance(part, str) and not part.isascii() for name, part in message.items() if name != 'error'):
         return None
     if isinstance(message.get('ask'), str):  # about a pool, lending or savings
-        from Practice import elsewhere as practice
+        from Chain import elsewhere as pools_elsewhere
         try:
-            is_done, answer = practice.read_message(
+            is_done, answer = pools_elsewhere.read_message(
                 event['pubkey'], message, is_old=event['created_at'] < now - ORDER_LIFETIME.total_seconds(),
             )
         except NodeAway:

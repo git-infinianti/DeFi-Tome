@@ -16,14 +16,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from Practice.actions import perform, refresh_actions
-from Practice.chain import (
+from Chain.actions import perform, refresh_actions
+from Chain.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     NodeUnavailable,
     Party,
-    PracticeError,
+    ChainError,
     balance,
     call,
     new_vault,
@@ -33,7 +33,7 @@ from Practice.chain import (
     user_party,
     vault_party,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Tome.rpc_client import get_current_network_mode, using_network_mode
 from Wallet.rpc import _spendable_evr_utxos
 
@@ -59,7 +59,7 @@ LIVE_OFFERS = ('pending', 'settling', 'accepted')
 # ---------- Putting something up ----------
 
 def check(user, asset, quantity):
-    """Refuse early when the wallet lacks what an offer needs. Raises PracticeError.
+    """Refuse early when the wallet lacks what an offer needs. Raises ChainError.
 
     What open market orders have promised stays in the wallet for them.
     """
@@ -72,13 +72,13 @@ def check(user, asset, quantity):
 
     held = free(asset)
     if held < quantity:
-        raise PracticeError(
+        raise ChainError(
             f'You have {held.normalize():f} {asset} ready to offer. What your market orders need is not counted. If it '
             'just arrived or was just offered, wait for the next block, about a minute.'
         )
     evr, needed = free(EVR), HELD_EVR + FEE_ALLOWANCE
     if evr < needed:
-        raise PracticeError(
+        raise ChainError(
             f'You need {needed} EVR for this and have {evr.normalize():f} EVR. {HELD_EVR} EVR is held with your offer '
             'to pay its network fees, and what is left comes back to you.'
         )
@@ -95,7 +95,7 @@ def new_hold(user, asset, quantity, wanted=''):
 
 
 def deposit(hold):
-    """Move the item and its EVR from the wallet to the offer's address. Raises PracticeError if nothing was sent."""
+    """Move the item and its EVR from the wallet to the offer's address. Raises ChainError if nothing was sent."""
     with using_network_mode(hold.network_mode):
         def record(action):
             _change(hold, OfferHold.OPENING, open_action=action)
@@ -109,7 +109,7 @@ def deposit(hold):
                 hold.user, 'offer_deposit', f'Put {hold.quantity.normalize():f} {hold.asset_name} up for sale', build,
                 details={'hold': hold.pk}, record=record,
             )
-        except PracticeError as exc:
+        except ChainError as exc:
             _change(hold, OfferHold.OPENING, status=OfferHold.CLOSED, closed_at=timezone.now(), error=str(exc)[:255])
             raise
         if action.status == ChainAction.STATUS_SENT:
@@ -123,7 +123,7 @@ def _change(hold, known, **changes):
     if not OfferHold.objects.filter(
         pk=hold.pk, status=known, return_action=hold.return_action_id,
     ).update(**changes):
-        raise PracticeError('This offer has changed in the meantime.')
+        raise ChainError('This offer has changed in the meantime.')
     for name, value in changes.items():
         setattr(hold, name, value)
 
@@ -178,7 +178,7 @@ def _spendable(hold, coin):
 # ---------- Sending back what is left ----------
 
 def step(hold):
-    """Move one hold along, as far as it can go now. Safe to run at any time. Raises PracticeError."""
+    """Move one hold along, as far as it can go now. Safe to run at any time. Raises ChainError."""
     with using_network_mode(hold.network_mode):
         hold.refresh_from_db()
         if hold.status == OfferHold.OPENING:
@@ -195,7 +195,7 @@ def try_step(hold):
         return
     try:
         step(hold)
-    except PracticeError as exc:
+    except ChainError as exc:
         logger.info('Offer hold %s has to wait: %s', hold.pk, exc)
         OfferHold.objects.filter(pk=hold.pk).update(error=str(exc)[:255])
     except Exception:
@@ -309,7 +309,7 @@ def _send_back(hold, assets, evr):
         send(vault)
     except NodeUnavailable:
         raise
-    except PracticeError:
+    except ChainError:
         if not assets:
             if evr >= SMALL_CHANGE:
                 raise
@@ -348,7 +348,7 @@ def _look_for_late(hold):
         late = held(hold, EVR) >= SMALL_CHANGE or any(
             held(hold, name) for name in (hold.asset_name, hold.wanted_asset) if name
         )
-    except PracticeError as exc:
+    except ChainError as exc:
         logger.info('Offer hold %s could not be looked at: %s', hold.pk, exc)
         return
     if late:

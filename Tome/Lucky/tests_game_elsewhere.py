@@ -16,8 +16,8 @@ from Casino.models import SharedGame
 from DeFi import shared_swaps
 from Lightning import nostr
 from Poker.models import PokerTable
-from Practice.chain import EVR, Party, PracticeError
-from Practice.models import ChainAction
+from Chain.chain import EVR, Party, ChainError
+from Chain.models import ChainAction
 from Quibloom.models import Garden
 from Quibloom.test_game import open_garden
 
@@ -66,7 +66,7 @@ class GuestCase(ElsewhereCase):
         try:
             return Decimal(value)
         except ArithmeticError as exc:
-            raise PracticeError('Amount must be a number.') from exc
+            raise ChainError('Amount must be a number.') from exc
 
     def share(self, kind, number, title, **more):
         return SharedGame.objects.create(**{
@@ -253,7 +253,7 @@ class FillingTests(GuestCase):
 
     def test_guests_agree_instead_of_a_password(self):
         with patch('Quibloom.quibs.reroll') as reroll:
-            reroll.side_effect = PracticeError('stop here')
+            reroll.side_effect = ChainError('stop here')
             url, data = reverse('quibloom_reroll', args=[self.garden.pk]), {'agree': '1', 'asset': 'x'}
             self.assertContains(self.there.post(url, data), 'Are you sure?')
             reroll.assert_not_called()

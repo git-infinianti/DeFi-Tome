@@ -12,12 +12,12 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as plain
 
-from Practice import elsewhere
+from Chain import elsewhere
 from . import lending
-from Practice.chain import EVR, PracticeError, balance, user_addresses
+from Chain.chain import EVR, ChainError, balance, user_addresses
 from .lending import money
 from Frontier.house.models import LendingMarket, Loan, PriceReport
-from Practice.page import announce, attempt, coin_choices, practice_page, practice_view
+from Chain.page import announce, attempt, coin_choices, chain_page, chain_view
 
 # Receipts gain value every second, so a deposit gets slightly fewer of them a minute later.
 RECEIPT_TOLERANCE = Decimal('0.999')
@@ -32,9 +32,9 @@ def _limit(value):
     try:
         limit = Decimal(str(value))
     except InvalidOperation as exc:
-        raise PracticeError('Check the numbers first, then confirm.') from exc
+        raise ChainError('Check the numbers first, then confirm.') from exc
     if not limit.is_finite():
-        raise PracticeError('Check the numbers first, then confirm.')
+        raise ChainError('Check the numbers first, then confirm.')
     return limit
 
 
@@ -57,10 +57,10 @@ def _home_page(request, quote_for=None):
             'unsafe_loans': lending.unsafe_loans(),
             'quote': attempt(request, _liquidation_quote, quote_for) if quote_for else None,
         }
-    return practice_page(request, 'frontier/house/lending_home.html', load)
+    return chain_page(request, 'frontier/house/lending_home.html', load)
 
 
-@practice_view
+@chain_view
 def lending_home(request):
     return _home_page(request)
 
@@ -68,7 +68,7 @@ def lending_home(request):
 @login_required
 @user_passes_test(lambda user: user.is_staff)
 @password_required('start lending a coin', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def open_market(request):
     if request.method == 'POST':
         action = attempt(request, lending.open_market, request.user, request.POST.get('coin'), request.POST)
@@ -77,7 +77,7 @@ def open_market(request):
             return redirect('lending_home')
     defaults = {setting.name: LendingMarket._meta.get_field(setting.name).default for setting in lending.SETTINGS}
     values = request.POST or defaults
-    return practice_page(request, 'frontier/house/lending_open.html', lambda: {
+    return chain_page(request, 'frontier/house/lending_open.html', lambda: {
         'coin': request.POST.get('coin', ''),
         # Each coin has one pot.
         'coins': coin_choices(request.user, skip=set(LendingMarket.objects.here().values_list('coin', flat=True))),
@@ -113,7 +113,7 @@ def _deposit(user, form):
 
 @login_required
 @password_required('lend coins', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def deposit_funds(request):
     if _is_confirm(request):
         action = attempt(request, _deposit, request.user, request.POST)
@@ -131,7 +131,7 @@ def deposit_funds(request):
             'form': _form(request),
             'quote': _preview(request, _deposit_quote),
         }
-    return practice_page(request, 'frontier/house/lending_deposit.html', load)
+    return chain_page(request, 'frontier/house/lending_deposit.html', load)
 
 
 def _form(request):
@@ -148,7 +148,7 @@ def _preview(request, quote):
 @login_required
 @require_POST
 @password_required('take out your coins', recent_ok=True)
-@practice_view
+@chain_view
 def withdraw_deposit(request):
     def withdraw():
         return lending.withdraw(
@@ -207,14 +207,14 @@ def _priced_coins():
 
 @login_required
 @password_required('take a loan', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def borrow_funds(request):
     if _is_confirm(request):
         action = attempt(request, _borrow, request.user, request.POST)
         if action:
             announce(request, action, f'{action.summary}.')
             return redirect('manage_positions')
-    return practice_page(request, 'frontier/house/lending_borrow.html', lambda: {
+    return chain_page(request, 'frontier/house/lending_borrow.html', lambda: {
         'markets': [state for state in lending.list_markets() if state.is_ready and state.market.is_open],
         'collateral_coins': _priced_coins(),
         'form': _form(request),
@@ -225,7 +225,7 @@ def borrow_funds(request):
 @login_required
 @require_POST
 @password_required('pay back a loan', recent_ok=True)
-@practice_view
+@chain_view
 def repay_loan(request):
     def repay():
         return lending.repay(
@@ -238,9 +238,9 @@ def repay_loan(request):
 
 
 @login_required
-@practice_view
+@chain_view
 def manage_positions(request):
-    return practice_page(request, 'frontier/house/lending_manage.html', lambda: {
+    return chain_page(request, 'frontier/house/lending_manage.html', lambda: {
         'deposits': [state for state in lending.list_markets(request.user) if state.user_receipts],
         'loans': lending.held_loans(request.user),
         'ended_loans': Loan.objects.filter(
@@ -285,13 +285,13 @@ def _liquidation_quote(loan):
 
 @login_required
 @password_required('pay off this loan', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def liquidate_loan(request, loan_id):
     if request.method != 'POST':
         return redirect('lending_home')
     try:
         loan = lending.get_loan(loan_id)
-    except PracticeError as exc:
+    except ChainError as exc:
         raise Http404 from exc
     if not _is_confirm(request):
         return _home_page(request, quote_for=loan)

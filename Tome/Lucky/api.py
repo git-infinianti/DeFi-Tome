@@ -32,7 +32,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 
-from Practice.chain import to_sats
+from Chain.chain import to_sats
 
 from . import play, quib_link
 from .models import House, Machine

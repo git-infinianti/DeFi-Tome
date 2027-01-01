@@ -9,7 +9,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
-from Practice.models import AMOUNT_FIELD, COIN_FIELD, ChainAction, NetworkQuerySet, Placed, network_field
+from Chain.models import AMOUNT_FIELD, COIN_FIELD, ChainAction, NetworkQuerySet, Placed, network_field
 
 __all__ = ('TokenPool', 'PoolEntry', 'LendingMarket', 'Loan', 'LoanPayment', 'SavingsDesk', 'SavingsBond', 'PriceSource', 'PriceReport')
 
@@ -23,7 +23,7 @@ class TokenPool(Placed, models.Model):
     share_asset = models.CharField(**COIN_FIELD, unique=True)
     vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     metadata_cid = models.CharField(max_length=100, blank=True)
-    opened_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='practice_pools')
+    opened_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='house_pools')
     open_action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -44,7 +44,7 @@ class PoolEntry(models.Model):
     """What one share was worth when this person put coins in, to tell fees from deposits."""
 
     pool = models.ForeignKey(TokenPool, on_delete=models.CASCADE, related_name='entries')
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='practice_pool_entries')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='house_pool_entries')
     share_value = models.DecimalField(max_digits=40, decimal_places=18)
 
     class Meta:
@@ -101,7 +101,7 @@ class Loan(Placed, models.Model):
     )
 
     market = models.ForeignKey(LendingMarket, on_delete=models.PROTECT, related_name='loans')
-    borrower = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='practice_loans')
+    borrower = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='house_loans')
     ticket_asset = models.CharField(**COIN_FIELD, unique=True)
     escrow = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
     collateral_coin = models.CharField(**COIN_FIELD)
@@ -178,7 +178,7 @@ class SavingsBond(Placed, models.Model):
     )
 
     desk = models.ForeignKey(SavingsDesk, on_delete=models.PROTECT, related_name='bonds')
-    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='practice_bonds')
+    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='house_bonds')
     certificate_asset = models.CharField(**COIN_FIELD, unique=True)
     principal = models.DecimalField(**AMOUNT_FIELD)
     interest = models.DecimalField(**AMOUNT_FIELD)
@@ -208,7 +208,7 @@ class PriceSource(models.Model):
 
     network_mode = network_field()
     name = models.CharField(max_length=60)
-    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='practice_price_sources')
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='house_price_sources')
     channel_asset = models.CharField(**COIN_FIELD, unique=True)
     metadata_cid = models.CharField(max_length=100, blank=True)
     is_active = models.BooleanField(default=True)

@@ -10,7 +10,7 @@ from statistics import median
 
 from django.conf import settings
 
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 
 from .models import Company, Term
 
@@ -48,13 +48,13 @@ def read_terms(values, units):
         try:
             number = Decimal(str(values.get(one.key, '')).strip()[:40])
         except InvalidOperation as exc:
-            raise PracticeError(f'{one.label}: type a number.') from exc
+            raise ChainError(f'{one.label}: type a number.') from exc
         places = min(one.places, units) if one.key == 'lunch' else one.places
         least = Decimal(1).scaleb(-units) if one.least is None else one.least
         if not number.is_finite() or not least <= number <= one.most:
-            raise PracticeError(f'{one.label}: choose from {least:f} to {one.most:f}.')
+            raise ChainError(f'{one.label}: choose from {least:f} to {one.most:f}.')
         if number != round(number, places):
-            raise PracticeError(f'{one.label}: use at most {places} decimal places.' if places else f'{one.label}: use a whole number.')
+            raise ChainError(f'{one.label}: use at most {places} decimal places.' if places else f'{one.label}: use a whole number.')
         found[one.key] = f'{number.normalize():f}'
     return found
 

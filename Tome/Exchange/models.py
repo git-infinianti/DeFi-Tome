@@ -7,7 +7,7 @@ always read from the network. These tables hold the terms, who works where, and 
 from django.conf import settings
 from django.db import models
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 
 USER = settings.AUTH_USER_MODEL
 

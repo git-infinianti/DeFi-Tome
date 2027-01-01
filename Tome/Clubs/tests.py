@@ -10,9 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from DeFi import calls
-from Practice import elsewhere
-from Practice.chain import AtomicTransaction, Party, PracticeError
-from Practice.models import SharedItem
+from Chain import elsewhere
+from Chain.chain import AtomicTransaction, Party, ChainError
+from Chain.models import SharedItem
 from User.testing import confirm_password_recently
 from Wallet import asset_terms, holder_rules
 from Wallet.models import UserWallet, WalletAddress
@@ -173,13 +173,13 @@ class ClubTestCase(TestCase):
             'getverifierstring': lambda _coin: 'FANS', 'checkglobalrestriction': lambda _coin: False,
             'checkaddressrestriction': lambda _address, _coin: False, 'listaddressesbyasset': lambda _coin: {OWNER: 10},
         }
-        for place in ('Clubs.services.call', 'Practice.chain.call'):
+        for place in ('Clubs.services.call', 'Chain.chain.call'):
             self.enterContext(patch(place, side_effect=lambda method, *args: self.answers[method](*args)))
         self.enterContext(patch.object(services, 'RPC')).getverifierstring.return_value = 'FANS'
         self.enterContext(patch.object(services, 'user_party', side_effect=self.party))
         self.enterContext(patch.object(services, 'badge_addresses', side_effect=lambda user: [self.address(user)]))
         self.enterContext(patch('Clubs.services.spendable_outputs', return_value=[SimpleNamespace(address=OWNER)]))
-        self.enterContext(patch('Practice.page.refresh_actions'))
+        self.enterContext(patch('Chain.page.refresh_actions'))
         self.sent = []
 
         def perform(user, kind, summary, build, *, details=None, record=None):
@@ -204,7 +204,7 @@ class ClubTestCase(TestCase):
 
     def tag_patch(self):
         """Addresses in these tests are not real, so the scripts can't be made."""
-        return patch('Practice.chain.tag_script', side_effect=lambda address, name, on: f'{address}{name}{on}'.encode())
+        return patch('Chain.chain.tag_script', side_effect=lambda address, name, on: f'{address}{name}{on}'.encode())
 
 
 class ClubTests(ClubTestCase):
@@ -256,9 +256,9 @@ class ClubTests(ClubTestCase):
         self.assertEqual(services.members('#FANS'), {MEMBER: ['#FANS/#GOLD']})
 
     def test_a_new_rule_must_fit_its_creator(self):
-        with self.assertRaisesMessage(PracticeError, 'Your own address'):
+        with self.assertRaisesMessage(ChainError, 'Your own address'):
             services.change_rule(self.owner, '$FANS', ['#CREW'], True)
-        with self.assertRaisesMessage(PracticeError, 'rule already'):
+        with self.assertRaisesMessage(ChainError, 'rule already'):
             services.change_rule(self.owner, '$FANS', ['#FANS'], True)
         self.tags = {OWNER: {'#CREW'}}
         services.change_rule(self.owner, '$FANS', ['#CREW'], True)
@@ -278,7 +278,7 @@ class ClubTests(ClubTestCase):
         self.assertEqual(self.client_of(self.owner).get(reverse('club_new')).status_code, 200)
 
     def test_an_unreachable_node(self):
-        from Practice.chain import NodeUnavailable
+        from Chain.chain import NodeUnavailable
         for method in self.answers:
             self.answers[method] = lambda *_args: (_ for _ in ()).throw(NodeUnavailable('No answer.'))
         for name, args in (

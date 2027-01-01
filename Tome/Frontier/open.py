@@ -18,13 +18,13 @@ from django.utils import timezone
 
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
-    EVR, ISSUE_COSTS, AtomicTransaction, PracticeError, balance, coin_units, new_vault, normalize_coin, parse_amount, to_amount, to_sats,
+from Chain.actions import perform, undo_for
+from Chain.chain import (
+    EVR, ISSUE_COSTS, AtomicTransaction, ChainError, balance, coin_units, new_vault, normalize_coin, parse_amount, to_amount, to_sats,
     user_addresses, user_party,
 )
-from Practice.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
+from Chain.models import ChainAction
 from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.proof import plain
 from Tome.rpc_client import get_current_network_mode
@@ -52,7 +52,7 @@ WHAT_FOR = {
 }
 
 
-class PlanError(PracticeError):
+class PlanError(ChainError):
     """Something in the form is not right. field: which one."""
 
     def __init__(self, message, field=''):
@@ -104,7 +104,7 @@ def read_ware(user, unit, values, title=''):
             issuer, values.get('name') or NAMES[unit], SUPPLY[unit] if values.get('supply') in (None, '') else values['supply'],
             DECIMALS if values.get('units') in (None, '') else values['units'],
         )
-    except PracticeError as exc:
+    except ChainError as exc:
         text = str(exc)
         where = 'supply' if text.startswith('The number of coins') else 'units' if 'decimal places' in text else 'name'
         raise PlanError(text.replace('open the game with that coin', 'use the one that exists'), where) from exc
@@ -133,7 +133,7 @@ def about(unit, title):
 def _read_existing(user, unit, values):
     try:
         asset = normalize_coin(values.get('coin'))
-    except PracticeError as exc:
+    except ChainError as exc:
         raise PlanError(str(exc), 'coin') from exc
     if asset == EVR:
         raise PlanError('A town needs a coin that was made on Evrmore. EVR can\'t be used here.', 'coin')
@@ -144,8 +144,8 @@ def _read_existing(user, unit, values):
         amount = parse_amount(values.get('deposit') or 0, asset, 'This')
         held = quibloom._spendable(user_addresses(user), asset)
         if amount > held:
-            raise PracticeError(f'You can put in at most {plain(held)} at once.')
-    except PracticeError as exc:
+            raise ChainError(f'You can put in at most {plain(held)} at once.')
+    except ChainError as exc:
         raise PlanError(str(exc), 'deposit') from exc
     return PlannedWare(unit, asset, quibloom.coin_title(asset).rpartition('/')[2], coin_units(asset), amount, False)
 
@@ -183,7 +183,7 @@ def cost(user, wares):
 
 def _check_can_pay(price):
     if not price['enough']:
-        raise PracticeError(
+        raise ChainError(
             f'Opening this town takes about {plain(price["total"])} EVR in all, and you have {plain(price["wallet"])} in your wallet. Nothing was sent.'
         )
 
@@ -228,7 +228,7 @@ def create_land(user, title, wares, options=None):
     land.problem = ''
     try:
         continue_opening(land, user)
-    except PracticeError as exc:
+    except ChainError as exc:
         if give_up(land):
             raise
         land.problem = str(exc)
@@ -268,7 +268,7 @@ def _publish(plan, ware, pot):
     try:
         return store_asset_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             f'The details of {ware.name} could not be stored, because file storage (IPFS) is off. Nothing was sent. Try again later.'
         ) from exc
 
@@ -285,13 +285,13 @@ def continue_opening(land, user=None):
         return refresh_land(land)
     unsure = land.ware_set.filter(action__status=ChainAction.STATUS_SENDING).first()
     if unsure:
-        raise PracticeError(f'The network has not answered yet about {unsure.name}. Look again in a few minutes. Nothing more was sent.')
+        raise ChainError(f'The network has not answered yet about {unsure.name}. Look again in a few minutes. Nothing more was sent.')
     _check_can_pay(cost(user, left))
     for ware in left:
         action = quibs._in_turn(lambda: _send(land, ware, user))
         if action.status == ChainAction.STATUS_SENDING and ware != left[-1]:
             # What follows would spend the change of this one.
-            raise PracticeError(f'The network has not answered yet about {ware.name}, so the rest was not sent. Look again in a few minutes, and go on then.')
+            raise ChainError(f'The network has not answered yet about {ware.name}, so the rest was not sent. Look again in a few minutes, and go on then.')
     return refresh_land(land)
 
 
@@ -312,7 +312,7 @@ def _send(land, ware, user):
     def record(action):
         # Writing first takes the lock, so of two at once only one gets further.
         if lock(land).status != Land.STATUS_SETTING_UP or not Ware.objects.filter(pk=ware.pk, action=None).update(action=action):
-            raise PracticeError(f'{ware.name} was already sent.')
+            raise ChainError(f'{ware.name} was already sent.')
     return perform(user, 'frontier_open', summary, build, record=record)
 
 
@@ -368,15 +368,15 @@ def _fill(land):
 def require_ready(land):
     """A town whose coins are there, also while it is paused."""
     if refresh_land(land).status == Land.STATUS_SETTING_UP:
-        raise PracticeError('This town is being set up. Try again in about a minute.')
+        raise ChainError('This town is being set up. Try again in about a minute.')
     if land.status == Land.STATUS_FAILED:
-        raise PracticeError('This town could not be set up.')
+        raise ChainError('This town could not be set up.')
     return land
 
 
 def require_open(land):
     if require_ready(land).status == Land.STATUS_PAUSED:
-        raise PracticeError('This town is paused. You can still move everything to your wallet.')
+        raise ChainError('This town is paused. You can still move everything to your wallet.')
     return land
 
 
@@ -418,11 +418,11 @@ def supply(land, user, unit, amount):
     """Give coins to the chest, or goods to the wild, from an admin's wallet. Returns the Shipment. It can't be taken out again."""
     ware = require_ready(land).wares.get(unit)
     if ware is None:
-        raise PracticeError('Choose the coin or one of the goods of this town.')
+        raise ChainError('Choose the coin or one of the goods of this town.')
     amount = parse_amount(amount, ware.asset)
     held = quibloom._spendable(user_addresses(user), ware.asset)
     if held < amount:
-        raise PracticeError(f'You have {plain(held)} {ware.name} in your wallet.')
+        raise ChainError(f'You have {plain(held)} {ware.name} in your wallet.')
     payer = user_party(user)
     quibloom._check_can_pay(payer)
     build = AtomicTransaction(payer)

@@ -7,7 +7,7 @@ from django.urls import reverse
 from DeFi.moved import new_path
 from Frontier.house.models import LendingMarket, TokenPool
 from Frontier.models import COIN
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Quibloom.test_coin import APPLES
 
 from .network import NetworkCase
@@ -70,12 +70,12 @@ class OldAddresses(TestCase):
         self.assertEqual(self.client.get('/defi/testnet/gone/').status_code, 404)
 
     def test_the_pages_have_their_new_addresses(self):
-        for name, path in (('testnet_home', ''), ('swap', 'swap/'), ('lending_home', 'lending/'), ('rates_marketplace', 'savings/'),
-                           ('price_feeds', 'prices/'), ('transactions', 'history/'), ('practice_setup', 'setup/')):
+        for name, path in (('counting_house', ''), ('swap', 'swap/'), ('lending_home', 'lending/'), ('rates_marketplace', 'savings/'),
+                           ('price_feeds', 'prices/'), ('transactions', 'history/'), ('house_setup', 'setup/')):
             self.assertEqual(reverse(name), HOUSE + path)
 
     def test_the_counting_house_is_part_of_quib_frontier(self):
-        page = self.client.get(reverse('testnet_home'))
+        page = self.client.get(reverse('counting_house'))
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, '<h1>Counting House</h1>', html=True)
         self.assertContains(page, 'Quib Frontier')
@@ -95,7 +95,7 @@ class TownAndHouse(NetworkCase):
 
     def test_the_lobby_leads_to_the_counting_house(self):
         self.client.force_login(self.anna)
-        self.assertContains(self.client.get(reverse('dec_poker_lobby')), reverse('testnet_home'))
+        self.assertContains(self.client.get(reverse('dec_poker_lobby')), reverse('counting_house'))
 
     def test_the_wharf_shows_what_the_counting_house_has_for_the_coin_of_the_town(self):
         self.give_wallet(self.anna, self.land, COIN, 1)

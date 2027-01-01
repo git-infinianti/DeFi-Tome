@@ -9,8 +9,8 @@ from django.urls import reverse
 
 from Casino.limits import take_break
 from Frontier.house.models import TokenPool
-from Practice.chain import to_sats
-from Practice.models import ChainAction
+from Chain.chain import to_sats
+from Chain.models import ChainAction
 from Quibloom import art, coin as quibloom, game, options as garden_options, proof as game_proof, rules, upkeep
 from Quibloom.models import Garden, Keeper, Quib, QuibMove
 from Quibloom.test_game import give_quib

@@ -8,9 +8,9 @@ from django.db.models import F, Sum
 from django.utils import timezone
 
 from Frontier.residents import is_grown, power_of, talent_of
-from Practice.actions import perform, undo_for
-from Practice.chain import AtomicTransaction, PracticeError, call, user_addresses, user_party
-from Practice.models import ChainAction
+from Chain.actions import perform, undo_for
+from Chain.chain import AtomicTransaction, ChainError, call, user_addresses, user_party
+from Chain.models import ChainAction
 from Quibloom import art, quibs
 from Quibloom.rules import RARITIES
 
@@ -50,15 +50,15 @@ def open_jobs(user):
 def start(user, company, quib_id, kind):
     """Send a quib to work or to research. It leaves the job that it has now."""
     if company.status != Company.OPEN:
-        raise PracticeError('This company is closing and takes nobody new.')
+        raise ChainError('This company is closing and takes nobody new.')
     if kind not in dict(Job.KINDS):
-        raise PracticeError('Choose whether it should work or do research.')
+        raise ChainError('Choose whether it should work or do research.')
     quib = next((one for one in quibs_of(user, company.network_mode) if str(one.pk) == str(quib_id)), None)
     if quib is None:
-        raise PracticeError('Only a grown quib that is in your wallet can do this.')
+        raise ChainError('Only a grown quib that is in your wallet can do this.')
     current = Job.objects.filter(quib=quib, ended_at=None).first()
     if current and (current.company_id, current.kind, current.user_id) == (company.pk, kind, user.pk):
-        raise PracticeError('It is already doing that.')
+        raise ChainError('It is already doing that.')
     if current:
         end(current, is_there=current.user_id == user.pk)
     now = timezone.now()
@@ -67,7 +67,7 @@ def start(user, company, quib_id, kind):
             company=company, user=user, quib=quib, kind=kind, power=power_of(quib), talent=talent_of(quib), started_at=now, counted_at=now,
         )
     except IntegrityError as exc:
-        raise PracticeError('This quib was just given another job. Look again.') from exc
+        raise ChainError('This quib was just given another job. Look again.') from exc
 
 
 def end(job, is_there):
@@ -80,7 +80,7 @@ def end(job, is_there):
 def stop(user, job_id):
     job = open_jobs(user).filter(pk=job_id if str(job_id).isdecimal() else None).first()
     if job is None:
-        raise PracticeError('That quib has no job right now.')
+        raise ChainError('That quib has no job right now.')
     end(job, is_there=job.quib.asset in asset_names(user))
     return job
 
@@ -127,15 +127,15 @@ def buy_lunch(user, job_id, most):
     """Pay the company in its coin, so that a quib gets more done until the earnings day. most: the price that the player saw."""
     job = open_jobs(user).filter(pk=job_id if str(job_id).isdecimal() else None, kind=Job.WORK).first()
     if job is None:
-        raise PracticeError('That quib is not at work right now.')
+        raise ChainError('That quib is not at work right now.')
     company, term = job.company, job.company.term
     if job.quib.asset not in asset_names(user):
-        raise PracticeError('This quib is not in your wallet any more.')
+        raise ChainError('This quib is not in your wallet any more.')
     if has_lunch(Effort.objects.filter(term=term, job=job).select_related('lunch').first()):
-        raise PracticeError('It already had lunch. That lasts until the earnings day.')
+        raise ChainError('It already had lunch. That lasts until the earnings day.')
     price = rules.lunch_price(company, term)
     if f'{price.normalize():f}' != str(most):
-        raise PracticeError('The price of lunch just changed. Look at it again.')
+        raise ChainError('The price of lunch just changed. Look at it again.')
     # Everything until now was done without lunch.
     count(job)
     payer = user_party(user)
@@ -145,7 +145,7 @@ def buy_lunch(user, job_id, most):
     def record(action):
         changed = Effort.objects.filter(term=term, job=job, lunch=None, term__ended_at=None).update(lunch=action)
         if not changed:
-            raise PracticeError('It already had lunch, or it was just earnings day. Look again.')
+            raise ChainError('It already had lunch, or it was just earnings day. Look again.')
     return perform(user, 'exchange_lunch', f'Lunch for {job.quib.asset} at {company.title}', build, record=record)
 
 

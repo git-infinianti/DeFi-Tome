@@ -1,8 +1,8 @@
 """Settle what is still open in the Quibloom games."""
 from django.core.management.base import BaseCommand
 
-from Practice.actions import refresh_actions
-from Practice.chain import PracticeError
+from Chain.actions import refresh_actions
+from Chain.chain import ChainError
 from Quibloom import interest, uptime
 from Quibloom.coin import deliver_paid, refresh_garden
 from Quibloom.dividends import pay_due
@@ -33,7 +33,7 @@ class Command(BaseCommand):
             visit_absent(garden)
             try:
                 interest.look_at_funds(garden)
-            except PracticeError as exc:
+            except ChainError as exc:
                 self.stderr.write(f'The fund of {garden.title} could not be read: {exc}')
         leave_unpaid_quibs(limit=500)
         burned = burn_departed(limit=500)

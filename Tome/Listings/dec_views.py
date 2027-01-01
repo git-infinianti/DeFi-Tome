@@ -17,8 +17,8 @@ from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
 from Poker.services import lobby_context
-from Practice.chain import PracticeError
-from Practice.page import announce, attempt
+from Chain.chain import ChainError
+from Chain.page import announce, attempt
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode, using_network_mode
 from User.password_check import password_required
@@ -166,7 +166,7 @@ def _closing_rows(instances):
         row = {"table": instance, "returned": returned[instance.pk]}
         try:
             row["left"] = leftovers(instance)
-        except PracticeError as exc:
+        except ChainError as exc:
             row["problem"] = str(exc)
         rows.append(row)
     return rows

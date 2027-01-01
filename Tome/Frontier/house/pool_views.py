@@ -12,9 +12,9 @@ from User.templatetags.site_tags import amount as show_amount
 from Wallet.models import TrackedAsset
 
 from . import pools
-from Practice.chain import EVR, PracticeError, balance, parse_amount, user_addresses
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_page, practice_view
+from Chain.chain import EVR, ChainError, balance, parse_amount, user_addresses
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_page, chain_view
 
 # Shares have 8 decimal places, like EVR.
 SHARES = 'Shares'
@@ -61,7 +61,7 @@ def coins_held(user):
 
 @login_required
 @password_required('open a token pool', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def open_pool(request):
     if request.method == 'POST':
         form = request.POST
@@ -72,7 +72,7 @@ def open_pool(request):
                 f'Your pool for {pool.coin_a} and {pool.coin_b} is being opened.',
             )
             return redirect(f'{reverse("liquidity")}?{urlencode({"pool": pool.pk})}')
-    return practice_page(request, 'frontier/house/open_pool.html', lambda: {
+    return chain_page(request, 'frontier/house/open_pool.html', lambda: {
         'form': request.POST,
         'coins': coins_held(request.user),
         'default_fee': pools.DEFAULT_FEE, 'min_fee': pools.MIN_FEE, 'max_fee': pools.MAX_FEE,
@@ -85,7 +85,7 @@ def _confirm_swap(request):
     form = request.POST
     pool = pools.get_pool(form.get('pool'))
     if form.get('coin') not in (pool.coin_a, pool.coin_b):
-        raise PracticeError('Choose one of the two coins in this pool.')
+        raise ChainError('Choose one of the two coins in this pool.')
     other = pool.coin_b if form['coin'] == pool.coin_a else pool.coin_a
     return pools.swap(
         request.user, pool, form['coin'], parse_amount(form.get('amount'), form['coin']),
@@ -96,7 +96,7 @@ def _confirm_swap(request):
 def _preview_swap(request, state):
     coin = request.POST.get('coin')
     if coin not in (state.pool.coin_a, state.pool.coin_b):
-        raise PracticeError('Choose one of the two coins in this pool.')
+        raise ChainError('Choose one of the two coins in this pool.')
     quote = pools.quote_swap(state, coin, parse_amount(request.POST.get('amount'), coin))
     return {
         'elsewhere': state.pool.elsewhere, 'title': 'Check your swap', 'assets': (quote.coin_in, quote.coin_out),
@@ -117,7 +117,7 @@ def _preview_swap(request, state):
 
 @login_required
 @password_required('make this swap', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def swap(request):
     if request.method == 'POST' and _is_confirm(request):
         action = attempt(request, _confirm_swap, request)
@@ -134,7 +134,7 @@ def swap(request):
                 context['quote'] = attempt(request, _preview_swap, request, selected)
             context.update(_balances(request.user, selected))
         return context
-    return practice_page(request, 'frontier/house/swap.html', load)
+    return chain_page(request, 'frontier/house/swap.html', load)
 
 
 # ---------- Putting coins in and taking them out ----------
@@ -208,12 +208,12 @@ def _payout_rows(quote, pool):
 def _preview_remove(form, state):
     if form.get('everything'):
         if not state.user_shares:
-            raise PracticeError('You have no shares of this pool.')
+            raise ChainError('You have no shares of this pool.')
         shares = state.user_shares
     else:
         shares = parse_amount(form.get('shares'), EVR, SHARES)
     if shares > state.user_shares:
-        raise PracticeError(f'You have {show_amount(state.user_shares)} shares of this pool.')
+        raise ChainError(f'You have {show_amount(state.user_shares)} shares of this pool.')
     quote = pools.quote_remove(state, shares)
     return {
         'title': 'Check what you take out', 'rows': _payout_rows(quote, state.pool), 'button': 'Take coins out',
@@ -226,7 +226,7 @@ def _preview_remove(form, state):
 
 @login_required
 @password_required('change what you have in a pool', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def liquidity(request):
     if request.method == 'POST' and _is_confirm(request):
         action = attempt(request, _confirm_liquidity, request)
@@ -246,7 +246,7 @@ def liquidity(request):
                 context['quote'] = attempt(request, _preview_liquidity, request, selected)
             context.update(_balances(request.user, selected))
         return context
-    return practice_page(request, 'frontier/house/liquidity.html', load)
+    return chain_page(request, 'frontier/house/liquidity.html', load)
 
 
 # ---------- Fees ----------
@@ -259,7 +259,7 @@ def _confirm_claim(request):
 def _preview_claim(request, fees):
     chosen = next((item for item in fees if item.state.pool.ref == request.POST.get('pool')), None)
     if chosen is None or chosen.quote is None:
-        raise PracticeError('There are no fees to collect here yet, or too few to send.')
+        raise ChainError('There are no fees to collect here yet, or too few to send.')
     pool, quote = chosen.state.pool, chosen.quote
     kept = chosen.state.user_shares - quote.shares
     return {
@@ -274,7 +274,7 @@ def _preview_claim(request, fees):
 
 @login_required
 @password_required('collect your fees', recent_ok=True, when=_is_confirm)
-@practice_view
+@chain_view
 def claim_fees(request):
     if request.method == 'POST' and _is_confirm(request):
         action = attempt(request, _confirm_claim, request)
@@ -288,4 +288,4 @@ def claim_fees(request):
         if request.method == 'POST':
             context['quote'] = attempt(request, _preview_claim, request, fees)
         return context
-    return practice_page(request, 'frontier/house/claim_fees.html', load)
+    return chain_page(request, 'frontier/house/claim_fees.html', load)

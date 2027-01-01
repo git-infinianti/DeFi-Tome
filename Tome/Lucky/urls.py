@@ -1,6 +1,6 @@
 from django.urls import path
 
-from Practice.page import practice_view
+from Chain.page import chain_view
 
 from . import api, app, cashier, daily_pages, district_pages, floor, guests, manage, quib_link, trophy_pages
 
@@ -65,7 +65,7 @@ urlpatterns = [
     path('<int:house_id>/api/start/', api.start, name='lucky_start'),
     path('<int:house_id>/api/move/', api.move, name='lucky_move'),
     path('<int:house_id>/api/reveal/', api.reveal, name='lucky_reveal'),
-    path('<int:house_id>/api/floor/', practice_view(app.floor), name='lucky_app_floor'),
+    path('<int:house_id>/api/floor/', chain_view(app.floor), name='lucky_app_floor'),
     path('<int:house_id>/api/quib/', app.quib_chips, name='lucky_app_quib'),
     path('<int:house_id>/api/daily/', app.daily_wheel, name='lucky_app_daily'),
     path('<int:house_id>/api/tables/', app.tables, name='lucky_app_tables'),

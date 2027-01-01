@@ -32,7 +32,7 @@ from Lucky import bought, daily, models as lucky_models, options as casino_optio
 from Lucky.games import BY_SLUG, GAMES  # noqa: E402
 from Lucky.games.base import SLOTS  # noqa: E402
 from Lucky.games.cards import blackjack_return  # noqa: E402
-from Practice.chain import ISSUE_COSTS  # noqa: E402
+from Chain.chain import ISSUE_COSTS  # noqa: E402
 from Quibloom import draw, fund, interest, options, proof, rewards, rules  # noqa: E402
 from Quibloom.care import DAY, HOUR, Pet  # noqa: E402
 from Quibloom.round import FULL_ROUND, SparkRound, _nearest  # noqa: E402
@@ -278,7 +278,7 @@ def show_hop(_random, accounts=30):
     from django.contrib.auth.models import User
     from django.db import transaction
 
-    from Practice.chain import EVR, to_sats
+    from Chain.chain import EVR, to_sats
     from Quibloom import game, quibs
     from Quibloom.test_quibs import QuibTestCase
 

@@ -65,4 +65,4 @@ The site has the key of the vault, so it holds the earnings between two earnings
 
 - `python manage.py refresh_exchange`, every 5 minutes, is part of the regular jobs.
 - `python manage.py test Exchange`
-- `python scripts/e2e_practice.py --evrmored <path> --only exchange`
+- `python scripts/e2e_chain.py --evrmored <path> --only exchange`

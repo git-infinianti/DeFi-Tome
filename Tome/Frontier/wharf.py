@@ -13,13 +13,13 @@ from django.utils import timezone
 from Lucky.guests import guest_of, require_here
 from Media.asset_metadata import store_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
-    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, PracticeError, balance, call, parse_amount, spendable_outputs, to_amount, to_sats, user_addresses,
+from Chain.actions import perform, undo_for
+from Chain.chain import (
+    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, ChainError, balance, call, parse_amount, spendable_outputs, to_amount, to_sats, user_addresses,
     user_party,
 )
-from Practice.issuer import holds
-from Practice.models import ChainAction
+from Chain.issuer import holds
+from Chain.models import ChainAction
 from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
@@ -48,7 +48,7 @@ def _payer(user, coin=None, amount=0):
     if coin:
         held = quibloom._spendable(user_addresses(user), coin)
         if held < amount:
-            raise PracticeError(f'This takes {plain(to_sats(amount))} {quibloom.coin_title(coin)}, and you have {plain(to_sats(held))} in your wallet.')
+            raise ChainError(f'This takes {plain(to_sats(amount))} {quibloom.coin_title(coin)}, and you have {plain(to_sats(held))} in your wallet.')
     payer = user_party(user)
     quibloom._check_can_pay(payer)
     return payer
@@ -71,7 +71,7 @@ def _home(land, settler, user):
     settler.refresh_from_db(fields=['home', 'next_home', 'next_home_at'])
     wanted = home_of(user)
     if not wanted:
-        raise PracticeError('Create a wallet first.')
+        raise ChainError('Create a wallet first.')
     if settler.home == wanted:
         return wanted
     proof = _agree(land, user, settler.home, wanted) if settler.home else ''
@@ -82,7 +82,7 @@ def _home(land, settler, user):
         settler.refresh_from_db(fields=['home', 'next_home', 'next_home_at'])
     if settler.home != wanted:
         left = max(0, settler.next_home_at - play.time_of(land))
-        raise PracticeError(
+        raise ChainError(
             'Your wallet is another one than when you came to this town, and the old key is not here any more. The sites that guard the town '
             f'wait before they pay to a new address, in case it was not you. You can move things out in {-(-left // DAY)} days.')
     return wanted
@@ -99,7 +99,7 @@ def _agree(land, user, old, new):
 def _set_home(turn, data):
     me = turn.settler
     if me.home != data['was'] or not data['is']:
-        raise PracticeError('Your address changed in the meantime. Try again.')
+        raise ChainError('Your address changed in the meantime. Try again.')
     if not me.home or data['proof'] or me.next_home == data['is'] and turn.now >= me.next_home_at:
         me.home, me.next_home, me.next_home_at = data['is'], '', None
     else:
@@ -114,7 +114,7 @@ def home_of(user):
         return guest.address
     try:
         return user_party(user).change
-    except PracticeError:
+    except ChainError:
         return ''
 
 
@@ -126,14 +126,14 @@ def _pot(land):
 def _settler(land, user):
     settler = Settler.objects.filter(land=land, user=user).first()
     if settler is None:
-        raise PracticeError('You have nothing in this town yet.')
+        raise ChainError('You have nothing in this town yet.')
     return settler
 
 
 def _ware(land, unit):
     ware = land.cargo.get(unit) if isinstance(unit, str) else None
     if ware is None:
-        raise PracticeError('Choose the coin, EVR or one of the goods of this town.')
+        raise ChainError('Choose the coin, EVR or one of the goods of this town.')
     return ware
 
 
@@ -162,7 +162,7 @@ def same_pot(land):
     """Inside the transaction that writes a payment down: the town has not got another address since it was made."""
     Land.objects.filter(pk=land.pk).update(updated_at=timezone.now())  # takes the lock
     if Land.objects.values_list('pot', flat=True).get(pk=land.pk) != land.pot_id:
-        raise PracticeError('The town just moved to a new address. Try again.')
+        raise ChainError('The town just moved to a new address. Try again.')
 
 
 def settle(land=None, user=None):
@@ -199,7 +199,7 @@ def _come_in(turn, data):
     """A payment to the pot is in a block. Without a settler it is a gift of the admins to the town."""
     unit = data['unit']
     if unit == EVR_UNIT and not turn.settler:
-        raise PracticeError('Only players bring EVR.')
+        raise ChainError('Only players bring EVR.')
     turn.arrive(turn.me if turn.settler else 'chest' if unit == COIN else 'wild', unit, data['sats'])
     turn.note('shipment_in' if turn.settler else 'supplied', shipment=data['shipment'])
 
@@ -227,7 +227,7 @@ def most_out(sats, units):
 
 def _take(land, settler, user, ware, typed, elsewhere=None):
     if elsewhere and land.pot_script:
-        raise PracticeError('What leaves a guarded town only goes to the address of the player. Move it to your wallet first.')
+        raise ChainError('What leaves a guarded town only goes to the address of the player. Move it to your wallet first.')
     payer, pot = _payer(user), _pot(land)
     to_address = elsewhere[0] if elsewhere else _to_address(user, land, settler)
     if pot.busy:
@@ -242,7 +242,7 @@ def _take(land, settler, user, ware, typed, elsewhere=None):
         document, last_line = _statement(turn, ware, sats, to_address)
     is_right, _findings = check_statement(document)
     if not is_right:
-        raise PracticeError('What you did here doesn\'t add up when it is counted again, so nothing was sent. Please tell the site admin.')
+        raise ChainError('What you did here doesn\'t add up when it is counted again, so nothing was sent. Please tell the site admin.')
     # The payment carries the fingerprint of the statement, and so that of the whole record up to here.
     last = deeds.last_of(land)
     document = {**document, 'record': {'number': last.number, 'digest': last.digest}}
@@ -250,7 +250,7 @@ def _take(land, settler, user, ware, typed, elsewhere=None):
     try:
         cid = store_asset_metadata(document)
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'Your statement could not be saved, because file storage (IPFS) is off. Nothing was sent, and what you have is still in town. '
             'Try again later.'
         ) from exc
@@ -265,7 +265,7 @@ def _take(land, settler, user, ware, typed, elsewhere=None):
             _amount_out(turn, ware, typed, sats)
             now, now_last = _statement(turn, ware, sats, to_address)
             if ({**now, 'record': document['record']}, now_last) != (document, last_line):
-                raise PracticeError('Something happened in town in the meantime. Try again.')
+                raise ChainError('Something happened in town in the meantime. Try again.')
             before = {'carried': turn.settler.carried, 'line': turn.settler.carried_line}
             event = _go_out(turn, data)
             Settler.objects.filter(pk=settler.pk).update(carried=_balances(turn), carried_line=event.lines.last().pk)
@@ -290,7 +290,7 @@ def _take(land, settler, user, ware, typed, elsewhere=None):
 @deeds.deed('go_out')
 def _go_out(turn, data):
     if turn.land.pot_script and (not data['raw'] or data['to'] != turn.settler.home):
-        raise PracticeError('What leaves a guarded town only goes to the address of the player.')
+        raise ChainError('What leaves a guarded town only goes to the address of the player.')
     turn.depart(turn.me, data['unit'], data['sats'])
     return turn.note('shipment_out')
 
@@ -299,18 +299,18 @@ def _amount_out(turn, ware, typed, fits):
     # One at a time, so that a payment that fails after all can always be taken back.
     on_its_way = Q(action__status__in=ChainAction.OPEN_STATUSES) | Q(action__status=ChainAction.STATUS_FAILED) & ~Q(raw='')
     if turn.settler.shipments.filter(on_its_way, kind=Shipment.OUT).exists():
-        raise PracticeError('Your last shipment is still on its way. Try again in about a minute.')
+        raise ChainError('Your last shipment is still on its way. Try again in about a minute.')
     most = most_out(turn.balance(turn.me, ware.unit), ware.units)
     if not most:
-        raise PracticeError(f'You have no {ware.name} here that can be moved to a wallet.')
+        raise ChainError(f'You have no {ware.name} here that can be moved to a wallet.')
     if typed is None:
         # The rest stays for the next time.
         return min(most, fits) or most
     sats = to_sats(typed)
     if sats > most:
-        raise PracticeError(f'You can move at most {plain(most)} {ware.name}.')
+        raise ChainError(f'You can move at most {plain(most)} {ware.name}.')
     if 0 < fits < sats:
-        raise PracticeError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
+        raise ChainError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
     return sats
 
 
@@ -329,7 +329,7 @@ def _undo_take(action):
 @deeds.deed('come_back')
 def _come_back(turn, data):
     if turn.land.pot_script:
-        raise PracticeError('What was signed by others can\'t be taken back.')
+        raise ChainError('What was signed by others can\'t be taken back.')
     turn.arrive(turn.me, data['unit'], data['sats'])
     turn.note('shipment_back')
 
@@ -471,12 +471,12 @@ def settle_quib(land, user, asset):
         garden__network_mode=land.network_mode, asset=str(asset or ''), status=Quib.STATUS_OUT,
     ).select_related('garden', 'vault').first()
     if quib is None:
-        raise PracticeError('That is not a quib that can move into this town.')
+        raise ChainError('That is not a quib that can move into this town.')
     problem = _why_not_in(quib)
     if problem:
-        raise PracticeError(problem)
+        raise ChainError(problem)
     if not holds(user_addresses(user), quib.asset):
-        raise PracticeError('This quib is not in your wallet. Only the person who holds it can bring it.')
+        raise ChainError('This quib is not in your wallet. Only the person who holds it can bring it.')
     payer, settler = _payer(user, EVR, QUIB_RESERVE), play.settler_of(land, user)
     power, talent = residents.power_of(quib), residents.talent_of(quib)
     build = AtomicTransaction(payer)
@@ -489,7 +489,7 @@ def settle_quib(land, user, asset):
             # Again under the lock: it could have gone into a game or another town, or the last bed been taken.
             now = Quib.objects.get(pk=quib.pk)
             if now.status != Quib.STATUS_OUT or _why_not_in(now):
-                raise PracticeError('This quib was already brought somewhere else.')
+                raise ChainError('This quib was already brought somewhere else.')
             resident = _quib_coming(turn, data)
             Passage.objects.create(resident=resident, settler=settler, kind=Passage.IN, action=action)
     _check_room(settler)
@@ -505,7 +505,7 @@ def _quib_coming(turn, data):
         quib = Quib.objects.get(pk=data['quib']['id'])
         # The exact strength follows from its draw, which only the site of the quib has.
         if quib.asset != data['quib']['asset'] or residents.talent_of(quib) != data['talent'] or not residents.can_have(quib, data['power']):
-            raise PracticeError('That quib is not as strong as it says.')
+            raise ChainError('That quib is not as strong as it says.')
     return Resident.objects.create(
         land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.ARRIVING, power=data['power'], talent=data['talent'])
 
@@ -517,13 +517,13 @@ def _quib_moves(turn, data):
              (Resident.ARRIVING, Resident.GONE): '', (Resident.HERE, Resident.LEAVING): '', (Resident.LEAVING, Resident.HERE): ''}
     note = steps[data['was'], data['is']]
     if data.get('asset') and turn.is_replay and Resident.objects.select_related('quib').get(pk=data['resident']).quib.asset != data['asset']:
-        raise PracticeError('That is another quib.')
+        raise ChainError('That is another quib.')
     if data['is'] == Resident.LEAVING:
         # Also for the sites that guard the town: nobody moves out a quib that is rented, or security, or not theirs.
         resident = Resident.objects.get(land=turn.land, pk=data['resident'])
         problem = 'That quib is not yours.' if turn.settler is None or resident.settler_id != turn.settler.pk else why_not_out(resident)
         if problem:
-            raise PracticeError(problem)
+            raise ChainError(problem)
     if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']):
         if data['is'] == Resident.LEAVING:
             runes.take_all_off(turn, data['resident'])
@@ -541,7 +541,7 @@ def _move_quib(resident, was, now, settler=None):
 
 def _check_room(settler):
     if room_left(settler) < 1:
-        raise PracticeError('Your cabins are full. Build a bigger cabin in the town, or let another quib go first.')
+        raise ChainError('Your cabins are full. Build a bigger cabin in the town, or let another quib go first.')
 
 
 @undo_for('frontier_settle')
@@ -596,10 +596,10 @@ def leave_town(land, user, resident):
             rentals.release(turn, data)
     found = settler.residents.filter(pk=number).select_related('quib__vault').first()
     if found is None or found.status == Resident.GONE:
-        raise PracticeError(LENT if settler.lent.filter(resident=number, status=Lease.RUNNING).exists() else 'That quib is not in your town.')
+        raise ChainError(LENT if settler.lent.filter(resident=number, status=Lease.RUNNING).exists() else 'That quib is not in your town.')
     problem = why_not_out(found)
     if problem:
-        raise PracticeError(problem)
+        raise ChainError(problem)
     quib, to_address = found.quib, _to_address(user)
 
     def record(action):
@@ -608,7 +608,7 @@ def leave_town(land, user, resident):
             now = turn.settler.residents.filter(pk=found.pk).first()
             problem = 'That quib is not yours any more.' if now is None else why_not_out(now)
             if problem:
-                raise PracticeError(problem)
+                raise ChainError(problem)
             _quib_moves(turn, data)
             Passage.objects.create(resident=now, settler=settler, kind=Passage.OUT, action=action)
 

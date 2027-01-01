@@ -10,10 +10,10 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
-from Practice.actions import perform, undo_for
-from Practice.chain import EVR, AtomicTransaction, PracticeError, coin_units, normalize_coin, parse_amount, to_sats
-from Practice.models import ChainAction
-from Practice.issuer import require_issuer, treasury_party
+from Chain.actions import perform, undo_for
+from Chain.chain import EVR, AtomicTransaction, ChainError, coin_units, normalize_coin, parse_amount, to_sats
+from Chain.models import ChainAction
+from Chain.issuer import require_issuer, treasury_party
 from Quibloom.coin import _read_new_coin, coin_title
 
 from . import bank, play
@@ -56,16 +56,16 @@ def open_machine(user, house, *, title, game, coin='', amount=None, min_bet=None
     bank._require_ready(house)
     title = ' '.join(str(title or '').split())
     if not 1 <= len(title) <= 40:
-        raise PracticeError('Give the machine a name of at most 40 characters.')
+        raise ChainError('Give the machine a name of at most 40 characters.')
     if BY_SLUG.get(game) not in SLOT_GAMES:
-        raise PracticeError('Choose one of the slot machines.')
+        raise ChainError('Choose one of the slot machines.')
     if new_coin:
         issuer = require_issuer()
         coin, units, amount = read_new_coin(issuer, new_coin['name'], new_coin['supply'], new_coin.get('units') or 0)
     else:
         coin = normalize_coin(coin or house.coin)
         if coin == EVR:
-            raise PracticeError('Machines pay coins that were made on Evrmore, not EVR.')
+            raise ChainError('Machines pay coins that were made on Evrmore, not EVR.')
         units, amount = house.units if coin == house.coin else coin_units(coin), parse_amount(amount, coin, 'The pool')
     machine = Machine(
         house=house, title=title, game=game, coin=coin, units=units,
@@ -100,8 +100,8 @@ def read_new_coin(issuer, name, supply, units):
     """Returns the full name, the decimal places and the supply of a coin that does not exist yet."""
     try:
         return _read_new_coin(issuer, name, supply, units)
-    except PracticeError as exc:
-        raise PracticeError(str(exc).replace('open the game with that coin', 'pick "Another coin" if you have some of it')) from exc
+    except ChainError as exc:
+        raise ChainError(str(exc).replace('open the game with that coin', 'pick "Another coin" if you have some of it')) from exc
 
 
 def default_details(title, casino, coin):
@@ -143,13 +143,13 @@ def read_terms(house, coin, min_bet, max_bet, rate):
     """Checked terms as they are stored. Bets are always in chips."""
     least, most = (parse_amount(value, house.coin, name) for value, name in ((min_bet, 'The smallest bet'), (max_bet, 'The highest bet')))
     if most < least:
-        raise PracticeError('The highest bet can\'t be lower than the smallest one.')
+        raise ChainError('The highest bet can\'t be lower than the smallest one.')
     try:
         rate = Decimal(1) if coin == house.coin else Decimal(str(rate).strip())
     except InvalidOperation as exc:
-        raise PracticeError('Say how much a win of one chip pays, as a number.') from exc
+        raise ChainError('Say how much a win of one chip pays, as a number.') from exc
     if not rate.is_finite() or not Decimal('0.00000001') <= rate <= MOST_RATE or rate != rate.quantize(Decimal('0.00000001')):
-        raise PracticeError(f'What a win of one chip pays has to be more than 0 and at most {MOST_RATE:,}, with at most 8 decimal places.')
+        raise ChainError(f'What a win of one chip pays has to be more than 0 and at most {MOST_RATE:,}, with at most 8 decimal places.')
     return {'min_bet': plain(least), 'max_bet': plain(most), 'rate': plain(rate)}
 
 
@@ -160,7 +160,7 @@ def needed_for(machine):
 
 def _check_enough(machine):
     if not play.highest_at(machine):
-        raise PracticeError(
+        raise ChainError(
             f'The pool has to be able to pay the biggest win. With this smallest bet that takes at least {plain(needed_for(machine))} '
             f'{machine.coin_name}.'
         )
@@ -169,7 +169,7 @@ def _check_enough(machine):
 def _take_from_bank(house, sats):
     free = house.bank_sats - play.at_risk(house)
     if free < sats:
-        raise PracticeError(f'The bank has {plain(coins(free))} {house.coin_name} that nobody is playing for.')
+        raise ChainError(f'The bank has {plain(coins(free))} {house.coin_name} that nobody is playing for.')
     house.bank_sats -= sats
     play.save(house, 'bank_sats')
 
@@ -198,9 +198,9 @@ def fill(user, house, machine, amount):
     bank._require_ready(house)
     amount = parse_amount(amount, machine.coin)
     if machine.status not in (Machine.STATUS_OPEN, Machine.STATUS_PAUSED, Machine.STATUS_CLOSED):
-        raise PracticeError('This machine is being set up. Try again in about a minute.')
+        raise ChainError('This machine is being set up. Try again in about a minute.')
     if machine.owner_id is not None and machine.owner_id != user.pk:
-        raise PracticeError('What is left in this machine goes back to the admin who opened it, so only they can fill it.')
+        raise ChainError('What is left in this machine goes back to the admin who opened it, so only they can fill it.')
     if machine.status == Machine.STATUS_CLOSED:
         _check_enough(Machine(house=house, game=machine.game, coin=machine.coin, terms=machine.terms, pool_sats=machine.pool_sats + to_sats(amount)))
     if machine.owner_id is None:
@@ -317,7 +317,7 @@ def return_rest(house, machine):
     def record(action):
         _house, locked = _locked(machine)
         if locked.status != Machine.STATUS_CLOSED or locked.ran_empty or rest_of(locked) != rest:
-            raise PracticeError('The machine changed in the meantime. Try again.')
+            raise ChainError('The machine changed in the meantime. Try again.')
         locked.pool_sats -= to_sats(amount)
         play.save(locked, 'pool_sats')
         Transfer.objects.create(house=house, machine=machine, kind=Transfer.KIND_EMPTY, coin=machine.coin, amount=amount, action=action)
@@ -346,5 +346,5 @@ def return_all(house=None):
             try:
                 return_rest(machine.house, machine)
                 yield machine, ''
-            except PracticeError as exc:
+            except ChainError as exc:
                 yield machine, str(exc)

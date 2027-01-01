@@ -1,0 +1,19 @@
+/* Pages of the Counting House, clubs and gifts for new accounts. Colors and controls come from app-theme.css. */
+.onchain .panel { padding: 1.5rem; margin-bottom: 1.5rem; }
+.onchain .panel h2 { margin-top: 0; }
+.onchain-note { color: var(--app-muted); margin: 0 0 1.5rem; }
+.onchain-waiting ul { margin: 0; padding-left: 1.25rem; }
+.onchain-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; }
+.onchain-grid .panel { margin-bottom: 0; }
+.onchain dl { margin: 0 0 1rem; }
+.onchain dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--app-line); }
+.onchain dt { color: var(--app-muted); }
+.onchain dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.onchain-quote { border-color: var(--app-accent, var(--app-line)); }
+.onchain .table-wrap { overflow-x: auto; }
+.onchain .table-wrap + p { margin-top: 1rem; }
+.onchain td { white-space: nowrap; }
+.onchain .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 1rem; }
+.onchain .other-site { display: block; margin: 0.25rem 0; color: var(--app-muted); font-weight: 400; }
+.onchain .other-site-note { margin-top: 1rem; color: var(--app-muted); }
+.onchain td.wide-cell { white-space: normal; min-width: 16rem; }

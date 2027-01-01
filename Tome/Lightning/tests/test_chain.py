@@ -9,7 +9,7 @@ from django.test import SimpleTestCase
 
 from Lightning import chain
 from Lightning.errors import LightningError
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 from Tome.rpc_client import get_active_network_mode
 from Wallet.rpc import TransactionRejected
 
@@ -303,7 +303,7 @@ class BuildingTests(NodeCase):
             self.collect(funding=chain.Funding(FUNDING.txid, 1, 0, 500, 5))
 
     def test_problems_with_the_wallet_are_explained(self):
-        with patch('Lightning.chain.user_party', side_effect=PracticeError('Create a wallet first.')):
+        with patch('Lightning.chain.user_party', side_effect=ChainError('Create a wallet first.')):
             with self.assertRaisesMessage(LightningError, 'Create a wallet first.'):
                 chain.build_funding(None, TRADE['address'], 'SWAPASSET', 1, 1)
         with patch('Lightning.chain.user_party', side_effect=RuntimeError('secret detail')):

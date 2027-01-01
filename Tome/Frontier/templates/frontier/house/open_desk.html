@@ -5,7 +5,7 @@
 {% block lead %}Choose which coins people can save at a fixed rate, and what they earn.{% endblock %}
 {% block house %}
 {% if not node_problem %}
-<div class="practice-grid">
+<div class="onchain-grid">
     {% for state in desks %}
     {% with desk=state.desk coin=state.desk.coin %}
     <section class="panel">

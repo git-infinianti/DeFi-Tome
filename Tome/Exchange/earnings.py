@@ -17,19 +17,19 @@ from django.utils import timezone
 
 from Listings.fills import begin_fill, mark_fill_uncertain, release_fill, settle_fill
 from Listings.models import MarketFillSettlement, OrderExecution, TradingPair
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     call,
     spendable_outputs,
     to_amount,
     to_sats,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Quibloom.coin import fee_for
 from Wallet.addresses import public_address
 from Wallet.models import WalletAddress
@@ -382,7 +382,7 @@ def _send(company, coin, least):
     def record(action):
         rows = unpaid.filter(address__in=ready)
         if (rows.aggregate(sum=Sum('sats'))['sum'] or 0) != total:
-            raise PracticeError('This was just paid.')
+            raise ChainError('This was just paid.')
         Payout.objects.filter(pk__in=list(rows.values_list('pk', flat=True))).update(action=action)
     people_ = f'{len(ready)} {"person" if len(ready) == 1 else "people"}'
     perform(
@@ -459,7 +459,7 @@ def grow(company):
         build.move(seller, company.vault.address, company.coin, quantity)
         try:
             _buy(company, pair, order, quantity, cost, build)
-        except PracticeError as exc:
+        except ChainError as exc:
             logger.info('Growth of company %s: order %s was left out: %s', company.pk, order.pk, exc)
             continue
         return True
@@ -475,9 +475,9 @@ def _buy(company, pair, order, quantity, cost, build):
             txid=action.txid, signed_tx=action.signed_tx,
         )
         if settlement is None:
-            raise PracticeError('Somebody else was faster.')
+            raise ChainError('Somebody else was faster.')
         if not Company.objects.filter(pk=company.pk, growth_sats__gte=spent).update(growth_sats=F('growth_sats') - spent):
-            raise PracticeError('This money was just used.')
+            raise ChainError('This money was just used.')
         Purchase.objects.create(term=company.term, settlement=settlement, action=action, evr_sats=cost)
     action = perform(
         company.founder, 'exchange_growth', f'{company.title} bought {quantity.normalize():f} {company.coin} on the market', build, record=record,

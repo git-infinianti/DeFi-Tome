@@ -7,7 +7,7 @@ from django.utils import timezone
 from Casino.models import SharedGame
 from Frontier import guards
 from Frontier.models import Guard, Keeping, Land
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 from Quibloom.test_coin import APPLES
 from Wallet.models import WalletAddress
 
@@ -42,7 +42,7 @@ class GuardingPages(PageCase):
         page = self.get('frontier_manage_land', self.land.pk)
         self.assertContains(page, 'Site ab12 cd34')
         self.assertContains(page, 'taken back')
-        with patch('Frontier.guards.share', side_effect=PracticeError('Not today.')) as share:
+        with patch('Frontier.guards.share', side_effect=ChainError('Not today.')) as share:
             self.assertContains(self.post('frontier_share', self.land.pk, guard=[one.pk, two.pk], password=''), 'password')
             self.assertFalse(share.called)
             self.assertContains(self.post('frontier_share', self.land.pk, guard=[one.pk, two.pk, 'x']), 'Not today.')
@@ -64,7 +64,7 @@ class GuardingPages(PageCase):
         town = SharedGame.objects.create(
             site=A, network_mode='testnet', kind=SharedGame.FRONTIER, number=3, title='Far Haven', coin=APPLES, coin_name='Apples', seen_at=timezone.now())
         self.assertContains(self.get('frontier_manage'), 'Offer to guard Far Haven')
-        with patch('Frontier.guards.offer', side_effect=PracticeError('It is off.')) as offer:
+        with patch('Frontier.guards.offer', side_effect=ChainError('It is off.')) as offer:
             self.assertContains(self.post('frontier_guard', game=town.pk), 'It is off.')
         self.assertEqual(offer.call_args.args, ('testnet', A, 3))
         self.assertEqual(self.client.post('/arcade/frontier/manage/guard/', {'game': 'x'}).status_code, 404)

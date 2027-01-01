@@ -16,13 +16,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from Casino.limits import take_break
-from Practice.actions import fail_action
-from Practice.models import ChainAction
-from Practice.chain import EVR, NodeUnavailable, PracticeError, to_sats
+from Chain.actions import fail_action
+from Chain.models import ChainAction
+from Chain.chain import EVR, NodeUnavailable, ChainError, to_sats
 from Quibloom import draw, game, quibs
 from Quibloom.models import Garden, Keeper, Quib, QuibMove
 from Quibloom.test_coin import AHEAD
-from Practice.chain import Party
+from Chain.chain import Party
 from User.testing import confirm_password_recently
 
 from . import bank, daily, daily_pages, play, proof
@@ -35,7 +35,7 @@ STONE = 'PRACTICE#STONE'
 class DailyCase(BankTestCase):
     def setUp(self):
         super().setUp()
-        for target, stand_in in {'Practice.page.refresh_actions': lambda user: None, 'Lucky.daily_pages.refresh_actions': lambda user: None}.items():
+        for target, stand_in in {'Chain.page.refresh_actions': lambda user: None, 'Lucky.daily_pages.refresh_actions': lambda user: None}.items():
             patcher = patch(target, stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -316,7 +316,7 @@ class ClosingTests(DailyCase):
 
     def test_it_needs_a_prize_to_open(self):
         self.places((0, 1), is_open=False)
-        with self.assertRaisesMessage(PracticeError, 'at least 2 places'):
+        with self.assertRaisesMessage(ChainError, 'at least 2 places'):
             daily.set_open(self.house, True)
 
 
@@ -359,7 +359,7 @@ class PoolTests(DailyCase):
         daily.add_prize(self.staff, self.house, STONE, '', '10')
         self.confirm()
         self.assertEqual(daily.odds(daily.shown(self.now()))[2][1], Fraction(1, 10))
-        with self.assertRaisesMessage(PracticeError, 'only one'):
+        with self.assertRaisesMessage(ChainError, 'only one'):
             daily.add_prize(self.staff, self.house, STONE, '', '10')
         self.lucky_secret(2)
         one = self.turn()
@@ -379,11 +379,11 @@ class PoolTests(DailyCase):
 
     def test_never_evr_or_what_is_not_there(self):
         for coin, text in ((EVR, 'never EVR'), ('PRACTICE!', 'can\'t be a prize'), ('$GOLD', 'can\'t be a prize'), ('NO_SUCH', 'does not exist')):
-            with self.subTest(coin), self.assertRaisesMessage(PracticeError, text):
+            with self.subTest(coin), self.assertRaisesMessage(ChainError, text):
                 daily.add_prize(self.staff, self.house, coin, '1', '10', '10')
-        with self.assertRaisesMessage(PracticeError, 'you have'):
+        with self.assertRaisesMessage(ChainError, 'you have'):
             self.add_apples('5', '5000')
-        with self.assertRaisesMessage(PracticeError, 'at least as much as one prize'):
+        with self.assertRaisesMessage(ChainError, 'at least as much as one prize'):
             self.add_apples('5', '4')
         self.assertEqual(len(self.now().places), 2)
 
@@ -423,22 +423,22 @@ class PoolTests(DailyCase):
         self.add_apples()
         self.confirm()
         self.ledger['ben', APPLES] = to_sats(10)
-        with self.assertRaisesMessage(PracticeError, 'only they can add'):
+        with self.assertRaisesMessage(ChainError, 'only they can add'):
             daily.fill(self.ben, self.house, self.wheel.pools.get(), '5')
 
     def test_limits(self):
         for chips, spins, text in ((5, 200, 'biggest prize'), (10 ** 8, 200, 'at most 1% of the bank'), (100, 0, 'whole number'), (100, 'x', 'whole number')):
-            with self.subTest(text), self.assertRaisesMessage(PracticeError, text):
+            with self.subTest(text), self.assertRaisesMessage(ChainError, text):
                 daily.set_limits(self.house, chips, spins, 3)
         daily.set_limits(self.house, 100, 20, 3)
         self.assertEqual((self.now().chips_a_day_sats, self.wheel.spins_a_day), (to_sats(100), 20))
-        with self.assertRaisesMessage(PracticeError, 'at most 100 Chip a day'):
+        with self.assertRaisesMessage(ChainError, 'at most 100 Chip a day'):
             daily.add_prize(self.staff, self.house, CHIP, '101', '1')
-        with self.assertRaisesMessage(PracticeError, 'whole number'):
+        with self.assertRaisesMessage(ChainError, 'whole number'):
             daily.add_prize(self.staff, self.house, CHIP, '10', '0')
         for _more in range(daily.MOST_PLACES - 2):
             daily.add_without_coin(self.house, '1')
-        with self.assertRaisesMessage(PracticeError, 'at most 12 places'):
+        with self.assertRaisesMessage(ChainError, 'at most 12 places'):
             daily.add_without_coin(self.house, '1')
 
 
@@ -508,7 +508,7 @@ class QuibTests(DailyCase):
             self.assertEqual(record['chances'], [100 if one == level else 0 for one in range(5)])
             is_right, findings = draw.check_draw(record, made.asset)
             self.assertTrue(is_right, findings)
-            with self.assertRaisesMessage(PracticeError, 'already collected'):
+            with self.assertRaisesMessage(ChainError, 'already collected'):
                 daily.prepare(self.house, user, claim)
         self.check_books(self.house)
 
@@ -523,7 +523,7 @@ class QuibTests(DailyCase):
         claim = self.win()
         daily.prepare(self.house, self.anna, claim)
         self.answers += [AHEAD] * quibs.TRIES
-        with self.assertRaises(PracticeError):
+        with self.assertRaises(ChainError):
             quibs.adopt(self.garden, self.anna, 'moss')
         self.assertTrue(self.is_open(claim))
         quib = Quib.objects.exclude(garden=self.made_in).get()
@@ -548,7 +548,7 @@ class QuibTests(DailyCase):
         quibs.adopt(self.garden, self.anna, 'moss')
         self.confirm()
         claim = self.win()
-        with self.assertRaisesMessage(PracticeError, 'Take yours out'):
+        with self.assertRaisesMessage(ChainError, 'Take yours out'):
             daily.prepare(self.house, self.anna, claim)
         with transaction.atomic():
             game.stop_quib(game.locked_keeper(self.garden, self.anna))
@@ -559,7 +559,7 @@ class QuibTests(DailyCase):
         claim = self.win()
         daily.prepare(self.house, self.anna, claim)
         QuibClaim.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
-        with self.assertRaisesMessage(PracticeError, 'time is over'):
+        with self.assertRaisesMessage(ChainError, 'time is over'):
             daily.prepare(self.house, self.anna, claim)
         self.assertEqual(list(daily.run()), [])
         self.assertIsNone(quibs.offer(self.garden, self.anna).won_level)

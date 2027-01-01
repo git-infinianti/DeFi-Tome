@@ -20,10 +20,10 @@ from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import TRANSACTION_ABSENT, lookup_transaction
 
 from Frontier.house.models import LendingMarket, PriceReport, PriceSource, TokenPool
-from Practice.actions import perform, undo_for
-from Practice.chain import EVR, AtomicTransaction, PracticeError, call, normalize_coin, parse_amount, spendable_outputs, user_party
-from Practice.issuer import new_name, publish_metadata, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.actions import perform, undo_for
+from Chain.chain import EVR, AtomicTransaction, ChainError, call, normalize_coin, parse_amount, spendable_outputs, user_party
+from Chain.issuer import new_name, publish_metadata, require_issuer, treasury_party
+from Chain.models import ChainAction
 
 VALID_FOR = timedelta(hours=24)
 # Evrmore allows 12 characters after the ~, and new_name fills in 8 of them.
@@ -32,7 +32,7 @@ CHANNEL_PATTERN = '~PRC_{}'
 UNUSUAL_CHANGE = Decimal('0.5')
 
 
-class UnusualPrice(PracticeError):
+class UnusualPrice(ChainError):
     """The price is far from what is known, so the reporter has to say that it is right."""
 
 
@@ -106,19 +106,19 @@ def live_reports(coin=None):
 
 def sources_needed():
     """How many sources must have reported a coin before lending decides anything with its price."""
-    return max(1, int(getattr(settings, 'PRACTICE_MIN_PRICE_SOURCES', 1) or 1))
+    return max(1, int(getattr(settings, 'COUNTING_HOUSE_MIN_PRICE_SOURCES', 1) or 1))
 
 
 def trusted_price(coin):
-    """EVR per coin, for deciding who can borrow. Raises PracticeError without enough current reports."""
+    """EVR per coin, for deciding who can borrow. Raises ChainError without enough current reports."""
     if coin == EVR:
         return Decimal(1)
     reports = live_reports(coin).get(coin) or ()
     if not reports:
-        raise PracticeError(f'Nobody has reported a price for {coin} in the last 24 hours.')
+        raise ChainError(f'Nobody has reported a price for {coin} in the last 24 hours.')
     needed = sources_needed()
     if len(reports) < needed:
-        raise PracticeError(
+        raise ChainError(
             f'Only {len(reports)} of the {needed} price sources this site needs have reported {coin} in the last '
             '24 hours, so its price is not used for lending yet.'
         )
@@ -180,7 +180,7 @@ def list_prices():
 
 
 def suggested_coins():
-    """Coins of the practice area that a price would be useful for."""
+    """Coins of the Counting House that a price would be useful for."""
     coins = _reported_coins() | _pool_coins() | set(LendingMarket.objects.here().values_list('coin', flat=True))
     return sorted(coins - {EVR})
 
@@ -194,18 +194,18 @@ def active_source(user):
 def _refuse_second_source(user):
     # With two sources, one person would count twice in the combined price.
     if active_source(user):
-        raise PracticeError('Each person can only have one price source that is turned on.')
+        raise ChainError('Each person can only have one price source that is turned on.')
 
 
 def register_source(user, name, description=''):
     """Issue a message channel to the reporter's own wallet. Returns the ChainAction."""
     name, description = str(name or '').strip(), str(description or '').strip()
     if not 1 <= len(name) <= 60:
-        raise PracticeError('Give the price source a name of up to 60 characters.')
+        raise ChainError('Give the price source a name of up to 60 characters.')
     if len(description) > 500:
-        raise PracticeError('Use up to 500 characters for the description.')
+        raise ChainError('Use up to 500 characters for the description.')
     if PriceSource.objects.here().filter(name__iexact=name).exists():
-        raise PracticeError('Another price source already has that name. Choose a different one.')
+        raise ChainError('Another price source already has that name. Choose a different one.')
     _refuse_second_source(user)
     issuer = require_issuer()
     party = user_party(user)
@@ -265,21 +265,21 @@ def report_price(user, coin, price, *, accept_unusual=False):
     """Publish a price on the reporter's channel. Returns the ChainAction."""
     coin = normalize_coin(coin)
     if coin == EVR:
-        raise PracticeError('Prices are in EVR, so EVR itself always costs 1. Choose another coin.')
+        raise ChainError('Prices are in EVR, so EVR itself always costs 1. Choose another coin.')
     price = parse_amount(price, EVR, 'The price')
     source = active_source(user)
     if source is None:
-        raise PracticeError('Register a price source first, or turn yours on.')
+        raise ChainError('Register a price source first, or turn yours on.')
     channel = source.channel_asset
     if not call('getassetdata', channel):
-        raise PracticeError('Your price source is not in a block yet. Try again in about a minute.')
+        raise ChainError('Your price source is not in a block yet. Try again in about a minute.')
     if not accept_unusual:
         _refuse_unusual(coin, price)
 
     party = user_party(user)
     held = spendable_outputs(party.addresses, channel)
     if not held:
-        raise PracticeError(f'Your wallet no longer holds {channel}, so you cannot report prices with it.')
+        raise ChainError(f'Your wallet no longer holds {channel}, so you cannot report prices with it.')
     reported_at = timezone.now().replace(microsecond=0)
     expires_at = reported_at + VALID_FOR
     cid = publish_metadata(
@@ -370,7 +370,7 @@ class Finding:
 def verify_report(report):
     """Read a report's transaction and file again, and compare them with what the site shows.
 
-    Raises PracticeError when the network or the file can't be read, which proves nothing.
+    Raises ChainError when the network or the file can't be read, which proves nothing.
     """
     if lookup_transaction(report.action.txid) == TRANSACTION_ABSENT:
         return [Finding('Transaction', report.action.txid, 'Not on the network')]
@@ -387,7 +387,7 @@ def verify_report(report):
     try:
         terms = fetch_metadata_json(asset.get('message') or report.metadata_cid).get('practice')
     except ValueError as exc:
-        raise PracticeError('The report is on the network, but its file could not be loaded from IPFS. Try again later.') from exc
+        raise ChainError('The report is on the network, but its file could not be loaded from IPFS. Try again later.') from exc
     terms = terms if isinstance(terms, dict) else {}
     return findings + [
         Finding('Coin', report.coin, str(terms.get('coin') or 'None')),

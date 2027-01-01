@@ -15,8 +15,8 @@ from User.templatetags.site_tags import amount as shown_amount
 
 from . import savings
 from Frontier.house.models import SavingsDesk
-from Practice.chain import ISSUE_COSTS, PracticeError, call, to_amount
-from Practice.page import announce, attempt, practice_page, practice_view
+from Chain.chain import ISSUE_COSTS, ChainError, call, to_amount
+from Chain.page import announce, attempt, chain_page, chain_view
 from .pool_views import coins_held
 
 # A share of a lending market is worth a little more every minute, so the receipts for a
@@ -41,7 +41,7 @@ def forms_only(view):
 def _or_404(get, ref):
     try:
         return get(ref)
-    except PracticeError as exc:
+    except ChainError as exc:
         raise Http404 from exc
 
 
@@ -54,9 +54,9 @@ def _posted_limit(request, name):
     try:
         limit = Decimal(request.POST.get(name, ''))
     except InvalidOperation as exc:
-        raise PracticeError('Check the numbers first, then confirm.') from exc
+        raise ChainError('Check the numbers first, then confirm.') from exc
     if not limit.is_finite():
-        raise PracticeError('Check the numbers first, then confirm.')
+        raise ChainError('Check the numbers first, then confirm.')
     return limit
 
 
@@ -65,7 +65,7 @@ def _changing_rates(user):
     from .lending import list_markets
     try:
         return {'markets': list_markets(user)}
-    except PracticeError as exc:
+    except ChainError as exc:
         return {'markets_problem': str(exc)}
 
 
@@ -92,18 +92,18 @@ def _marketplace(request, quote=None):
             'quote': quote,
             'typed': request.POST,
         }
-    return practice_page(request, 'frontier/house/savings.html', load)
+    return chain_page(request, 'frontier/house/savings.html', load)
 
 
 @login_required
-@practice_view
+@chain_view
 def rates_marketplace(request):
     return _marketplace(request)
 
 
 @login_required
 @user_passes_test(lambda user: user.is_staff)
-@practice_view
+@chain_view
 def open_desk(request):
     """Start a savings desk, or change what one offers. Neither sends a transaction."""
     if request.method == 'POST':
@@ -119,7 +119,7 @@ def open_desk(request):
                     request, f'{desk.coin} savings are open. Add coins to the interest fund before anyone can save.',
                 )
         return redirect('open_savings_desk')
-    return practice_page(request, 'frontier/house/open_desk.html', lambda: {
+    return chain_page(request, 'frontier/house/open_desk.html', lambda: {
         'desks': [savings.desk_state(desk) for desk in savings.own_desks()],
         'coins': coins_held(request.user),
         'default_terms': [
@@ -137,7 +137,7 @@ def _change_desk(request, desk, rates):
 @login_required
 @forms_only
 @sends_money
-@practice_view
+@chain_view
 def fund_desk(request):
     desk = _posted_desk(request)
     action = attempt(request, savings.fund_desk, request.user, desk, request.POST.get('amount'))
@@ -149,7 +149,7 @@ def fund_desk(request):
 @login_required
 @forms_only
 @sends_money
-@practice_view
+@chain_view
 def purchase_fixed_bond(request):
     desk = _posted_desk(request)
     amount, days = request.POST.get('amount'), request.POST.get('term_days')
@@ -183,7 +183,7 @@ def purchase_fixed_bond(request):
 @login_required
 @forms_only
 @sends_money
-@practice_view
+@chain_view
 def redeem_bond(request, bond_id):
     bond = _or_404(savings.get_bond, bond_id)
     action = attempt(request, savings.redeem_bond, request.user, bond)
@@ -195,7 +195,7 @@ def redeem_bond(request, bond_id):
 @login_required
 @forms_only
 @sends_money
-@practice_view
+@chain_view
 def open_variable_savings(request):
     from . import lending
     market = _or_404(lending.get_market, request.POST.get('market', ''))
@@ -231,7 +231,7 @@ def _quote_deposit(market, typed):
 @login_required
 @forms_only
 @sends_money
-@practice_view
+@chain_view
 def withdraw_variable_savings(request, market_id):
     from . import lending
     market = _or_404(lending.get_market, market_id)

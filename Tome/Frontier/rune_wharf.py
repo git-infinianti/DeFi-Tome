@@ -20,10 +20,10 @@ from django.utils import timezone
 from Lucky.pixels import blank, paste, read, rgba, write
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import EVR, ISSUE_COSTS, AtomicTransaction, PracticeError, to_amount
-from Practice.issuer import holds, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.actions import perform, undo_for
+from Chain.chain import EVR, ISSUE_COSTS, AtomicTransaction, ChainError, to_amount
+from Chain.issuer import holds, require_issuer, treasury_party
+from Chain.models import ChainAction
 from Quibloom import coin as quibloom, quibs
 from Quibloom.network import evr_name
 from Wallet.rpc import _resolve_burn_address
@@ -70,13 +70,13 @@ def take_out(land, user, number):
     number = int(number) if isinstance(number, int) or str(number).isdecimal() and len(str(number)) < 18 else 0
     rune = settler.runes.filter(pk=number, status__in=(Rune.HERE, Rune.IN_REPAIR, Rune.LEAVING)).select_related('maker').first()
     if rune is None:
-        raise PracticeError('That rune is not in your bag.')
+        raise ChainError('That rune is not in your bag.')
     if problem := why_not_out(rune):
-        raise PracticeError(problem)
+        raise ChainError(problem)
     issuer, payer, price = require_issuer(), wharf._payer(user), cost(land)
     if (held := quibloom._spendable(wharf.user_addresses(user), EVR)) < price['total']:
         evr = evr_name(land.network_mode)
-        raise PracticeError(f'You need about {price["total"]:f} {evr} for this: {price["issue"]:f} for the new asset, and the network fee. You have {held:f}.')
+        raise ChainError(f'You need about {price["total"]:f} {evr} for this: {price["issue"]:f} for the new asset, and the network fee. You have {held:f}.')
     to_address = wharf._to_address(user)
     asset = _free_name(issuer)
     cid = _publish(land, rune, asset)
@@ -107,7 +107,7 @@ def _free_name(issuer):
         name = f'{issuer.root_name}#RUNE-{secrets.token_hex(4).upper()}'
         if not Rune.objects.filter(asset=name).exists() and not wharf.call('getassetdata', name):
             return name
-    raise PracticeError('No free name was found for your rune. Try again later.')
+    raise ChainError('No free name was found for your rune. Try again later.')
 
 
 def _publish(land, rune, asset):
@@ -133,7 +133,7 @@ def _publish(land, rune, asset):
         metadata['quib_frontier'] = _record_of(land, rune)
         return store_asset_metadata(metadata)
     except (OSError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL) as exc:
-        raise PracticeError(
+        raise ChainError(
             'The details of your rune could not be saved, because file storage (IPFS) is off. Nothing was paid. Try again later.') from exc
 
 
@@ -165,9 +165,9 @@ def bring_in(land, user, asset):
     asset = str(asset or '')
     rune = Rune.objects.filter(land=land, status=Rune.OUT, asset=asset).first() if asset else None
     if rune is None:
-        raise PracticeError('That is not a rune of this town.')
+        raise ChainError('That is not a rune of this town.')
     if not holds(wharf.user_addresses(user), asset):
-        raise PracticeError('This rune is not in your wallet. Only the person who holds it can bring it.')
+        raise ChainError('This rune is not in your wallet. Only the person who holds it can bring it.')
     payer, settler = wharf._payer(user), play.settler_of(land, user)
     build = AtomicTransaction(payer)
     build.move(payer, _resolve_burn_address('global_burn_address'), asset, 1)
@@ -202,22 +202,22 @@ def _rune_moves(turn, data):
     was, now = data['was'], data['is']
     note, rune = STEPS[was, now], Rune.objects.filter(land=turn.land, pk=data['rune'], status=was).first()
     if was in (Rune.HERE, Rune.OUT) and rune is None:
-        raise PracticeError('This rune was moved somewhere else in the meantime. Look again.')
+        raise ChainError('This rune was moved somewhere else in the meantime. Look again.')
     if rune is None:
         return  # settled or taken back already
     if was == Rune.HERE:
         if rune.settler_id != turn.settler.pk:
-            raise PracticeError('That rune is not yours any more.')
+            raise ChainError('That rune is not yours any more.')
         if problem := why_not_out(rune):
-            raise PracticeError(problem)
+            raise ChainError(problem)
         rune.asset, rune.metadata_cid = data['asset'], data['cid']
     elif rune.asset != data['asset']:
-        raise PracticeError('That is another rune.')
+        raise ChainError('That is another rune.')
     if was == Rune.OUT:
         try:
             runes.check_bag(turn.settler)
         except TownError as exc:
-            raise PracticeError(str(exc)) from exc
+            raise ChainError(str(exc)) from exc
         rune.settler = turn.settler
     if now == Rune.OUT:
         rune.settler = None

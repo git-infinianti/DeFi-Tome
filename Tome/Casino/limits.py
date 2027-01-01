@@ -22,7 +22,7 @@ from django.utils import timezone
 from Listings.models import DecPokerHand
 from Lucky.models import Transfer
 from Poker.models import PokerSeat
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
 
 from .models import PlayerSettings, SpendReservation

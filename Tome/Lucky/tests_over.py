@@ -10,7 +10,7 @@ from django.urls import reverse
 from Casino import shared_games
 from Casino.models import SharedGame
 from DeFi import shared_swaps
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 
 from . import clean, guests, letters, over
 from .models import Guest, SharedCasino

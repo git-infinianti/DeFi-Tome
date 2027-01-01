@@ -3,9 +3,9 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action
-from Practice.chain import EVR, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, to_sats
+from Chain.models import ChainAction
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from . import game, proof, quibs, rules

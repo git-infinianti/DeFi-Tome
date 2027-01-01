@@ -13,10 +13,10 @@ from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
-from Practice.actions import refresh_actions
-from Practice.chain import EVR, ISSUE_COSTS, PracticeError, call, to_amount, user_addresses
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.actions import refresh_actions
+from Chain.chain import EVR, ISSUE_COSTS, ChainError, call, to_amount, user_addresses
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom import game, quibs, upkeep
 from Quibloom.models import Garden
 from Quibloom.rules import RARITIES
@@ -128,7 +128,7 @@ def standing(house, user, back):
 @require_GET
 @never_cache
 @ensure_csrf_cookie
-@practice_view
+@chain_view
 def daily_page(request, house_id):
     """For everyone to look at. Prizes that arrived meanwhile are counted first."""
     house = _house(house_id)
@@ -219,7 +219,7 @@ def reveal(request, house_id):
 @login_required
 @require_POST
 @never_cache
-@practice_view
+@chain_view
 def collect(request, house_id):
     """Put a quib that was won on offer to its player, and go to where they see all costs and pay for it."""
     house, text = _house(house_id), request.POST.get('claim', '')
@@ -260,7 +260,7 @@ def held(user):
 @admins_only
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def manage_daily(request, house_id):
     house = _house(house_id)
     refresh_actions(house.created_by)
@@ -273,7 +273,7 @@ def manage_daily(request, house_id):
     places, problem, wallet = daily.shown(wheel), '', ([], [])
     try:
         wallet = held(request.user)
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     words = {one['id']: (words, tone) for (one, _share, words), tone in zip(daily.odds(places), tones(places), strict=True)} if places else {}
     pools = {pool.coin: pool for pool in wheel.pools.select_related('owner')}
@@ -316,7 +316,7 @@ def _admin_post(view):
 
 @_admin_post
 @password_required('put this prize on the wheel', recent_ok=True, when=_from_wallet)
-@practice_view
+@chain_view
 def add_prize(request, house_id):
     house, coin = _house(house_id), request.POST.get('coin', '')
     if coin == 'nothing' or coin.startswith(QUIB_CHOICE):
@@ -358,7 +358,7 @@ def remove_prize(request, house_id):
 
 @_admin_post
 @password_required('add to the wheel', recent_ok=True)
-@practice_view
+@chain_view
 def fill(request, house_id):
     house = _house(house_id)
     pool = get_object_or_404(daily.wheel_of(house).pools, pk=request.POST.get('pool') if request.POST.get('pool', '').isdecimal() else 0)

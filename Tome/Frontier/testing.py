@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.test import TestCase
 
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Quibloom import draw
 from Quibloom.care import baby_of
 from Quibloom.models import Garden, Keeper, Quib

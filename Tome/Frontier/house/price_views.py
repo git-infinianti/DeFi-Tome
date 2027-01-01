@@ -12,11 +12,11 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.asset_names import normalize_asset_name
 
-from Practice import elsewhere
+from Chain import elsewhere
 from . import prices
 from Frontier.house.models import PriceReport, PriceSource
-from Practice.chain import EVR, PracticeError
-from Practice.page import announce, attempt, coin_choices, practice_page, practice_view
+from Chain.chain import EVR, ChainError
+from Chain.page import announce, attempt, coin_choices, chain_page, chain_view
 
 CHART_WIDTH, CHART_HEIGHT, CHART_MARGIN = 640, 200, 10
 
@@ -32,9 +32,9 @@ def price_reporter_required(view):
     return wrapped
 
 
-@practice_view
+@chain_view
 def price_feeds(request):
-    return practice_page(request, 'frontier/house/prices.html', lambda: {
+    return chain_page(request, 'frontier/house/prices.html', lambda: {
         'prices': prices.list_prices(),
         'other_prices': elsewhere.prices(),
         'sources': PriceSource.objects.here().select_related('open_action'),
@@ -45,7 +45,7 @@ def price_feeds(request):
 @login_required
 @price_reporter_required
 @password_required('report a price', recent_ok=True)
-@practice_view
+@chain_view
 def submit_price(request):
     coin = (request.POST.get('coin') or request.GET.get('coin') or '').strip()
     price = request.POST.get('price', '').strip()
@@ -66,7 +66,7 @@ def submit_price(request):
         if action:
             announce(request, action, f'{action.summary}.')
             return redirect('price_feeds')
-    return practice_page(request, 'frontier/house/report_price.html', lambda: {
+    return chain_page(request, 'frontier/house/report_price.html', lambda: {
         'source': prices.active_source(request.user),
         'coins': coin_choices(request.user, skip={EVR}, chosen=coin),
         'coin': coin,
@@ -76,7 +76,7 @@ def submit_price(request):
     })
 
 
-@practice_view
+@chain_view
 def price_history(request, coin):
     coin = normalize_asset_name(coin)
 
@@ -93,7 +93,7 @@ def price_history(request, coin):
             'chart': price_chart(changes, now),
             **check_context(request, coin),
         }
-    return practice_page(request, 'frontier/house/price_history.html', lambda: {'coin': coin, **load()})
+    return chain_page(request, 'frontier/house/price_history.html', lambda: {'coin': coin, **load()})
 
 
 def check_context(request, coin):
@@ -107,7 +107,7 @@ def check_context(request, coin):
     )
     try:
         findings = prices.verify_report(report)
-    except PracticeError as exc:
+    except ChainError as exc:
         return {'checked': report, 'check_problem': str(exc)}
     return {
         'checked': report,
@@ -156,7 +156,7 @@ def price_chart(changes, now):
 @login_required
 @price_reporter_required
 @password_required('register a price source', recent_ok=True, when=lambda request: request.POST.get('action') == 'register')
-@practice_view
+@chain_view
 def manage_oracle(request):
     if request.method == 'POST':
         if request.POST.get('action') == 'register':
@@ -169,7 +169,7 @@ def manage_oracle(request):
         elif request.POST.get('action') in ('turn_on', 'turn_off'):
             _turn(request, request.POST['action'] == 'turn_on')
         return redirect('manage_oracle')
-    return practice_page(request, 'frontier/house/price_sources.html', lambda: {
+    return chain_page(request, 'frontier/house/price_sources.html', lambda: {
         'sources': PriceSource.objects.here().select_related('reporter', 'open_action'),
         'own_source': prices.active_source(request.user),
     })

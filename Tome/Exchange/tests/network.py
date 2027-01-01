@@ -8,7 +8,7 @@ from Exchange.models import Company, Term
 from Frontier.tests.network import NetworkCase
 from Listings.models import LimitOrder, TradingPair
 from Listings.views import _sync_order_balance_lock
-from Practice.chain import EVR, Party, to_amount, to_sats
+from Chain.chain import EVR, Party, to_amount, to_sats
 from Wallet.models import UserWallet, WalletAddress
 
 APPLES = 'APPLES'

@@ -10,8 +10,8 @@ from Frontier.house import lending_views, pool_views, price_views, savings_views
 from Frontier.house import views as house_views
 
 urlpatterns = [
-    path('', house_views.testnet_home, name='testnet_home'),
-    path('setup/', house_views.practice_setup, name='practice_setup'),
+    path('', house_views.home, name='counting_house'),
+    path('setup/', house_views.setup, name='house_setup'),
     path('history/', house_views.transactions, name='transactions'),
     path('pools/open/', pool_views.open_pool, name='open_pool'),
     path('swap/', pool_views.swap, name='swap'),
