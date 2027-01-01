@@ -40,11 +40,15 @@ func fill() -> void:
 		var body := card(row.title, [row.words], UiTheme.WARN if row.alert else UiTheme.LINE)
 		body.get_child(0).add_theme_color_override("font_color", UiTheme.WARN if row.alert else UiTheme.TEXT)
 	if str(state.get("quibery_rate", "")) != "":
-		card("The Quibery rate: %s%% a year" % state.quibery_rate, [
-			"What borrowers pay on average across all lending here, weighted by how much each market has lent out. "
-			+ "Nobody sets it and it pays nothing itself. Like the rate a central bank watches, it shows what money costs right now: "
-			+ "savings above it pay well, loans above it cost a lot.",
-		])
+		var words: Array = [
+			"The Quibery is the central bank of the quib games. Its admins set this rate, and town savings, town loans, "
+			+ "fixed savings and Quibloom interest follow it, each with a margin of its own. Every change is written down for anyone to check.",
+		]
+		if str(state.get("rate_note", "")) != "":
+			words.append(str(state.rate_note))
+		if str(state.get("market_rate", "")) != "":
+			words.append("Borrowers here pay %s%% a year on average now: savings above the Quibery rate pay well, loans above it cost a lot." % state.market_rate)
+		card("The Quibery rate: %s%% a year" % state.quibery_rate, words)
 	note("Everything here is read from the Evrmore network. Your shares, receipts, loan tickets and certificates stay in your own wallet.")
 
 

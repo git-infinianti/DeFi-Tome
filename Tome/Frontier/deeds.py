@@ -185,11 +185,19 @@ def _tick(turn, _data):
 
 
 @deed('begin')
-def begin(turn, _data):
+def begin(turn, data):
     from . import play
+    # What the parts need from outside the town when it opens, such as the Quibery rate it starts with.
+    turn.begin_data = data or {}
     for _name, part in play.parts():
         if hasattr(part, 'begin'):
             part.begin(turn)
+
+
+@deed('quibery_rate')
+def _quibery_rate(turn, data):
+    from . import granary
+    granary.follow(turn, data)
 
 
 @deed('act')

@@ -10,7 +10,8 @@ func check_the_ledger_opens_first_with_what_the_clerks_report() -> void:
 	var seen := texts()
 	need("Since you were here" in seen, "the news since the last visit")
 	need("Loan of EVR" in seen and "Health 1.08" in seen, "a loan that needs care")
-	need("Quibery rate" in seen and "6.25%" in seen, "the Quibery rate")
+	need("Quibery rate" in seen and "4.00%" in seen, "the Quibery rate the admins set")
+	need("pay 6.25% a year on average" in seen, "what borrowers pay in the markets, next to it")
 	need("Counter hand" in seen, "the rank on top")
 
 

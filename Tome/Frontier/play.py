@@ -41,8 +41,12 @@ def settler_of(land, user, helper=True):
 
 def begin(land):
     """Set up a town whose coin and goods have arrived. Inside a turn of its own."""
-    with take_turn(land, draws=draws.look(land), deed=('begin', {})) as turn:
-        deeds.begin(turn, {})
+    data = {}
+    if land.rules.get('follows_reference'):
+        from Quibery import bank
+        data['quibery_rate'] = f'{bank.reference_rate(network=land.network_mode):f}'
+    with take_turn(land, draws=draws.look(land), deed=('begin', data)) as turn:
+        deeds.begin(turn, data)
 
 
 def tick(turn):
@@ -56,6 +60,9 @@ def tick(turn):
 def pass_time(land):
     """Let time catch up, whoever looks. Returns the turn."""
     uptime.ensure()
+    if land.status == Land.STATUS_OPEN and land.rules.get('follows_reference'):
+        from Quibery import bank
+        bank.town_catch_up(land)
     with take_turn(land, draws=draws.look(land), deed=('tick', {})) as turn:
         tick(turn)
     return turn
