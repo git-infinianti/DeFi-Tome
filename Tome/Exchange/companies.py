@@ -113,8 +113,12 @@ def found(user, coin, title, about, trade, terms):
         raise PracticeError(f'Only the creator of {coin} can start its company. The administrator token {coin}! has to be in your wallet.')
     units = int(coin_data(coin).get('units') or 0)
     company = Company(
-        coin=coin, units=units, title=title, about=about, trade=trade, founder=user, manager=user, vault=new_vault(), terms=rules.read_terms(terms, units),
+        coin=coin, units=units, title=title, about=about, trade=trade, founder=user, manager=user, vault=new_vault(),
     )
+    terms = {key: terms.get(key, '') for key in (one.key for one in rules.TERMS)}
+    if not str(terms['lunch']).strip():
+        terms['lunch'] = rules.suggested_lunch(earnings.last_price(company), units)
+    company.terms = rules.read_terms(terms, units)
     first = earnings.new_term(company, timezone.now(), 1)
     try:
         with transaction.atomic():
@@ -165,7 +169,7 @@ def step_down(user, company):
     """Whoever took a company over gives it back to its founder."""
     if user.pk != company.manager_id or user.pk == company.founder_id:
         raise PracticeError('Only somebody who took this company over can give it back.')
-    Company.objects.filter(pk=company.pk).update(manager=company.founder, stepped_down=user)
+    Company.objects.filter(pk=company.pk).update(manager=company.founder, stepped_down=user, next_terms={})
     tell(company, [company.founder_id], f'back-{timezone.now():%Y%m%d%H%M%S}', f'You run {company.title} again. Whoever had taken it over gave it back.', urgent=True)
 
 
@@ -186,7 +190,7 @@ def claim(user, company):
     if not can_claim(user, company):
         raise PracticeError(f'Only whoever has the administrator token {company.coin}! can do that.')
     old = company.founder_id
-    manager = {'manager': user} if company.manager_id == old else {}
+    manager = {'manager': user, 'next_terms': {}} if company.manager_id == old else {}
     if not Company.objects.filter(pk=company.pk, founder=old).update(founder=user, **manager):
         raise PracticeError('This was just changed. Look again.')
     tell(company, [old], f'claim-{timezone.now():%Y%m%d%H%M%S}', f'{company.coin} has a new owner, who is the founder of {company.title} from now on.', urgent=True)
@@ -217,7 +221,7 @@ def hand_over(user, company, address, typed):
     build.move(payer, address, f'{company.coin}!', 1)
 
     def record(action):
-        changed = Company.objects.filter(pk=company.pk, founder=user).update(founder=new, manager=new, stepped_down=None)
+        changed = Company.objects.filter(pk=company.pk, founder=user).update(founder=new, manager=new, stepped_down=None, **({} if company.manager_id == new.pk else {'next_terms': {}}))
         if not changed:
             raise PracticeError('This was just handed over.')
         Handover.objects.create(company=company, old=user, new=new, action=action)

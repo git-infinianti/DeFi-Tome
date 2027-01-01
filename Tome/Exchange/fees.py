@@ -11,7 +11,7 @@ from Practice.chain import EVR, to_amount, to_sats
 from .models import Company, Term, TradeFee
 
 # A smaller fee would cost the company about as much to spend later as it is worth.
-LEAST = to_sats('0.002')
+LEAST = to_sats('0.005')
 
 
 @dataclass(frozen=True)

@@ -10,10 +10,9 @@ out of the earnings. A part that is too small to send waits until it is larger.
 import logging
 from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
-from statistics import median
 
 from django.db import transaction
-from django.db.models import DecimalField, F, Sum
+from django.db.models import DecimalField, ExpressionWrapper, F, Sum
 from django.utils import timezone
 
 from Listings.fills import begin_fill, mark_fill_uncertain, release_fill, settle_fill
@@ -48,7 +47,9 @@ INPUT_SIZE, EVR_OUTPUT, COIN_OUTPUT = 150, 34, 90
 # Paying out lunches costs EVR. It waits when that would take more than this part of what the company earned, in percent.
 MOST_FOR_COINS = 20
 # Growth only buys near the usual price, and only where there is one that no single person made up.
-GROWTH_DAYS, GROWTH_TRADES, GROWTH_PEOPLE, GROWTH_ABOVE = 14, 3, 3, Decimal('1.05')
+GROWTH_DAYS, GROWTH_LONG, GROWTH_TRADES, GROWTH_PEOPLE, GROWTH_ABOVE = 14, 30, 3, 3, Decimal('1.05')
+# Trades for less EVR say nothing about the price, because they cost next to nothing to make up.
+LEAST_TRADE, GROWTH_PERCENT, GROWTH_RISE = Decimal(1), 25, Decimal('1.5')
 GROWTH_FEE, LEAST_PURCHASE = to_sats('0.03'), to_sats('0.05')
 
 
@@ -73,14 +74,37 @@ def last_price(company):
     ).order_by('-created_at', '-id').values_list('price', flat=True).first()
 
 
+def traded(company, since, until):
+    """[(price, EVR, buyer, seller)] of the trades in a time that were large enough to say something about the price."""
+    return list(own_trades(company).filter(created_at__gt=since, created_at__lte=until).annotate(
+        evr=ExpressionWrapper(F('price') * F('quantity'), output_field=DecimalField(max_digits=38, decimal_places=16)),
+    ).filter(evr__gte=LEAST_TRADE).order_by('price').values_list('price', 'evr', 'buyer', 'seller'))
+
+
+def middle(rows, percent=50):
+    """The price below which so much of the EVR was traded. At 50, moving it costs the fee on as much as all others traded, at 25 on three times that."""
+    enough, so_far = sum(row[1] for row in rows) * percent / 100, 0
+    for price, evr, *_people in rows:
+        so_far += evr
+        if so_far >= enough:
+            return price
+    return None
+
+
 # ---------- Who has the coin ----------
 
 def shareholders(company):
     """address -> satoshis of the coin that people have. Not what lies in games, offers and vaults of this site, and nothing destroyed."""
+    return _holders(company)[0]
+
+
+def _holders(company):
+    """(what shareholders gives, satoshis of all coins that are not destroyed)."""
     burn = _resolve_burn_address('global_burn_address')
     held = {address: to_sats(amount) for address, amount in (call('listaddressesbyasset', company.coin) or {}).items() if address != burn}
     own = _owners(held)
-    return {address: sats for address, sats in held.items() if sats > 0 and own.get(address, (None, None))[0] != company.vault.wallet_id}
+    people_ = {address: sats for address, sats in held.items() if sats > 0 and own.get(address, (None, None))[0] != company.vault.wallet_id}
+    return people_, sum(held.values())
 
 
 def _owners(addresses):
@@ -102,12 +126,13 @@ def people(held):
     return sorted(((max(some)[1], some[0][2], sum(one[0] for one in some)) for some in parts.values()), key=lambda one: (-one[2], one[0]))
 
 
-def largest(found):
+def largest(found, everything):
+    """Who has the most. everything: all coins there are, counted in the same way as those in found."""
     total = sum(sats for _address, _user, sats in found)
     if not total:
         return {}
     address, user, sats = found[0]
-    return {'address': address, 'user': user, 'percent': f'{Decimal(sats * 10_000 // total) / 100:f}', 'has_most': sats * 2 > total}
+    return {'address': address, 'user': user, 'percent': f'{Decimal(sats * 10_000 // total) / 100:f}', 'has_most': sats * 2 > total and sats * 100 >= everything * rules.LEAST_OF_ALL}
 
 
 def look(company):
@@ -115,16 +140,20 @@ def look(company):
     term, now = company.term, timezone.now()
     if term is None or term.next_look_at > now:
         return False
-    held = shareholders(company)
+    held, everything = _holders(company)
+    hands = sum(held.values())
+    shares = {address: sats * rules.LOOK // hands for address, sats in held.items()}
     following = rules.next_look(now, term.ends_at) if now < term.ends_at else term.ends_at + timedelta(days=365)
     with transaction.atomic():
         # Two at the same moment count once.
         if not Term.objects.filter(pk=term.pk, ended_at=None, next_look_at=term.next_look_at).update(next_look_at=following, looks=F('looks') + 1):
             return False
         term.refresh_from_db()
-        term.held = {address: str(int(term.held.get(address, 0)) + held.get(address, 0)) for address in {*term.held, *held}}
-        term.save(update_fields=['held'])
-        company.largest = largest(people(held))
+        term.held = {address: str(int(term.held.get(address, 0)) + shares.get(address, 0)) for address in {*term.held, *shares}}
+        for key, value in (('hands', hands), ('part', hands * rules.LOOK // everything if everything else 0)):
+            term.seen[key] = str(int(term.seen.get(key, 0)) + value)
+        term.save(update_fields=['held', 'seen'])
+        company.largest = largest(people(held), everything)
         company.save(update_fields=['largest'])
     work.count_all(company, now)
     tell_about_control(company, term)
@@ -138,6 +167,11 @@ def owed(company, coin):
     return Payout.objects.filter(term__company=company, coin=coin, action=None).aggregate(sum=Sum('sats'))['sum'] or 0
 
 
+def piece_cost():
+    """What taking in one more piece of EVR costs."""
+    return to_sats(fee_for(INPUT_SIZE * MAX_INPUTS_PER_COIN)) // MAX_INPUTS_PER_COIN
+
+
 def _is_uncertain(company):
     """Whether nobody knows yet if a payment of the vault reached the network. Until then nothing in it can be counted."""
     sending = ChainAction.STATUS_SENDING
@@ -148,7 +182,12 @@ def _is_uncertain(company):
 
 
 def _in_vault(company, coin):
-    return spendable_outputs([company.vault.address], coin)[:MAX_INPUTS_PER_COIN]
+    """Without pieces of EVR that cost more to send than they are worth."""
+    outputs = spendable_outputs([company.vault.address], coin)
+    if coin == EVR:
+        least = piece_cost()
+        outputs = [one for one in outputs if one.sats > least]
+    return outputs[:MAX_INPUTS_PER_COIN]
 
 
 def new_term(company, now, number, days=None):
@@ -162,25 +201,25 @@ def new_term(company, now, number, days=None):
 
 
 def season_now(network, now):
-    """From the real prices of all companies."""
+    """From the real prices of all companies, this week and the week before."""
     changes = []
     for company in Company.objects.filter(network_mode=network).exclude(status=Company.CLOSED):
-        trades = own_trades(company)
-        after, before = trades.first(), trades.filter(created_at__lte=now - timedelta(days=rules.SEASON_DAYS)).first()
-        if after and before and before.price > 0:
-            changes.append(after.price / before.price)
+        week = timedelta(days=rules.SEASON_DAYS)
+        after, before = middle(traded(company, now - week, now)), middle(traded(company, now - 2 * week, now - week))
+        if after and before:
+            changes.append(after / before)
     return rules.season(changes)
 
 
 def _votes(company, found, efforts):
-    """(percent for growth, the quib in charge). Each ballot counts by the coins that its shareholder had."""
+    """(percent for growth, the quib in charge). Each ballot counts by the coins that its shareholder had. Who did not vote wants the dividend."""
     weight = {user: sats for _address, user, sats in found if user}
     working = {effort.job.quib_id for effort in efforts if effort.job.ended_at is None}
-    total = growth = 0
+    total, growth = sum(sats for _address, _user, sats in found), 0
     chiefs = {}
     for ballot in company.ballots.all():
         sats = weight.get(ballot.user_id, 0)
-        total, growth = total + sats, growth + sats * ballot.growth_percent
+        growth += sats * ballot.growth_percent
         if sats and ballot.chief_id in working:
             chiefs[ballot.chief_id] = chiefs.get(ballot.chief_id, 0) + sats
     if not chiefs:
@@ -224,14 +263,18 @@ def close(company):
     fee = to_sats(fee_for(200 * transactions + INPUT_SIZE * len(outputs[EVR]) + EVR_OUTPUT * receivers))
     fee_for_coins = to_sats(fee_for(200 * transactions + INPUT_SIZE * (len(outputs[company.coin]) + transactions) + COIN_OUTPUT * receivers))
     has_coins = have[company.coin] and fee_for_coins * 100 <= max(0, have[EVR] - fee) * MOST_FOR_COINS
-    total = have[EVR] - fee - (fee_for_coins if has_coins else 0)
+    # What growth could not spend yet stays for growth. Once the shareholders want none of that any more, it is theirs.
+    kept = min(company.growth_sats, have[EVR])
+    returned = 0 if growth_percent else kept
+    total = have[EVR] - (kept - returned) - fee - (fee_for_coins if has_coins else 0)
     if total < LEAST_TOTAL or not receivers:
-        total, has_coins = 0, False
+        total, returned, has_coins = 0, 0, False
+    kept -= returned
     percent = rules.workers_percent(company, term)
     payouts, parts = [], {}
     growth = 0
     for coin, amount, step in ((EVR, total, 1), (company.coin, have[company.coin] if has_coins else 0, 10 ** (8 - company.units))):
-        for_work = amount * percent // 100 if wages else 0
+        for_work = max(0, amount - (returned if coin == EVR else 0)) * percent // 100 if wages else 0
         for_growth = (amount - for_work) * growth_percent // 100 if coin == EVR else 0
         split = {
             Payout.WORKER: rules.share_out(for_work, wages, step),
@@ -244,18 +287,24 @@ def close(company):
         parts['evr' if coin == EVR else 'coin'] = {kind: str(sum(some.values())) for kind, some in split.items()}
     trades = own_trades(company).filter(created_at__gte=term.started_at, created_at__lt=now)
     volume = trades.aggregate(sum=Sum(F('price') * F('quantity'), output_field=DecimalField(max_digits=30, decimal_places=8)))['sum'] or 0
+    usual = usual_price(company)
     result = {
+        'usual': str(usual) if usual else '',
         **parts, 'growth': str(growth), 'growth_percent': growth_percent, 'workers_percent': percent, 'fees': str(fees.earned(term)),
         'lunches': term.efforts.filter(lunch__status__in=(ChainAction.STATUS_SENT, ChainAction.STATUS_CONFIRMED)).count(),
         'trades': trades.count(), 'volume': str(to_sats(volume)), 'holders': len(shares), 'workers': len({one.job.quib_id for one in efforts}),
-        'price': str(trades.first().price) if trades.exists() else '', 'held': str(sum(shares.values()) // max(1, term.looks)),
+        'price': str(trades.first().price) if trades.exists() else '', 'held': str(int(term.seen.get('hands', 0)) // max(1, term.looks)),
     }
+    top = largest(found, sum(shares.values()) * rules.LOOK * term.looks // max(1, int(term.seen.get('part', 0))))
+    if not is_last and _next_boss(company, top) != company.manager_id:
+        # Whoever is not in charge any more does not decide about the time after that.
+        company.next_terms = {}
     following = None if is_last else _next(company, now, term.number + 1)
     with transaction.atomic():
         if not Term.objects.filter(pk=term.pk, ended_at=None).update(ended_at=now, result=result):
             return None
         Payout.objects.bulk_create(payouts, batch_size=500)
-        company.growth_sats, company.chief_id = growth, chief
+        company.growth_sats, company.chief_id = kept + growth, chief
         if is_last:
             company.status = Company.CLOSED
             company.jobs.filter(ended_at=None).update(ended_at=now)
@@ -263,7 +312,7 @@ def close(company):
             if company.next_terms:
                 company.terms, company.next_terms = company.next_terms, {}
             following.save()
-            settle_control(company, found, following)
+            settle_control(company, top, following)
         company.save(update_fields=['growth_sats', 'chief', 'status', 'terms', 'next_terms', 'manager', 'stepped_down'])
     term.refresh_from_db()
     return term
@@ -275,15 +324,17 @@ def _next(company, now, number):
     return new_term(company, now, number, int(changed['days']))
 
 
-def settle_control(company, found, term):
+def _next_boss(company, top):
     """More than half of the coins in people's hands, on average since the last earnings day, puts a person of this site in charge."""
-    top = largest(found)
     boss = top.get('user') if top.get('has_most') else None
-    if boss and boss == company.stepped_down_id:
-        boss = None
-    elif company.stepped_down_id and top.get('user') != company.stepped_down_id:
+    return boss if boss and boss != company.stepped_down_id else company.founder_id
+
+
+def settle_control(company, top, term):
+    """Put the right person in charge, and tell everybody whom that concerns. top: see largest."""
+    boss = _next_boss(company, top)
+    if company.stepped_down_id and top.get('user') != company.stepped_down_id:
         company.stepped_down = None
-    boss = boss or company.founder_id
     if boss == company.manager_id:
         return
     old, company.manager_id = company.manager_id, boss
@@ -348,7 +399,8 @@ def _undo_pay(action):
 
 def tidy(company):
     """Many small fees become one amount. A transaction can only take in so many pieces."""
-    outputs = spendable_outputs([company.vault.address], EVR)
+    # Only pieces worth their own fee, or the payer would leave them out and split the rest in two, again and again.
+    outputs = _in_vault(company, EVR)
     if len(outputs) < MAX_INPUTS_PER_COIN * 9 // 10 or _is_uncertain(company):
         return False
     # The payer takes in its largest pieces first.
@@ -366,12 +418,19 @@ def tidy(company):
 # ---------- Growth ----------
 
 def usual_price(company):
-    """The middle price of the last two weeks, or None where too few people traded."""
-    rows = list(own_trades(company).filter(created_at__gte=timezone.now() - timedelta(days=GROWTH_DAYS)).values_list('price', 'buyer', 'seller')[:500])
-    everybody = {person for _price, *both in rows for person in both}
+    """What growth goes by: a quarter of the EVR of the last two weeks was traded for less. Never more than that of the last month.
+
+    It rises by at most half from one earnings day to the next. None where too few people traded. People who trade with themselves get a part of the fee back when the company buys from them, so
+    the middle price would be worth making up.
+    """
+    now = timezone.now()
+    rows = traded(company, now - timedelta(days=GROWTH_DAYS), now)
+    everybody = {person for _price, _evr, *both in rows for person in both}
     if len(rows) < GROWTH_TRADES or len(everybody) < GROWTH_PEOPLE:
         return None
-    return median(price for price, _buyer, _seller in rows)
+    found = min(middle(rows, GROWTH_PERCENT), middle(traded(company, now - timedelta(days=GROWTH_LONG), now), GROWTH_PERCENT))
+    before = next((Decimal(past['usual']) for past in company.company_terms.exclude(ended_at=None).values_list('result', flat=True) if past.get('usual')), None)
+    return min(found, before * GROWTH_RISE) if before else found
 
 
 def grow(company):

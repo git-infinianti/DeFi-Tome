@@ -1,7 +1,10 @@
 from datetime import timedelta
 from decimal import Decimal
+from importlib import import_module
 from io import StringIO
+from unittest.mock import patch
 
+from django.apps import apps
 from django.core import mail
 from django.core.management import call_command
 from django.db.models import Sum
@@ -15,7 +18,7 @@ from Exchange import companies, earnings, fees, notices, rules, trade, work
 from Exchange.models import Company, Handover, Job, Notice, Payout, Purchase, Term, TradeFee
 from Listings.models import MarketFillSettlement, OrderExecution, TradingPair
 from Practice.actions import fail_action
-from Practice.chain import EVR, to_sats
+from Practice.chain import EVR, Output, to_sats
 from Practice.models import ChainAction
 from User.models import EmailVerification
 from User.testing import confirm_password_recently
@@ -35,6 +38,9 @@ class FoundTests(ExchangeCase):
     def test_a_coin_without_a_market_gets_one(self):
         company = self.found()
         self.assertEqual((earnings.market_of(company).base_token, earnings.market_of(company).quote_token), (APPLES, EVR))
+
+    def test_the_site_suggests_a_price_for_lunch(self):
+        self.assertEqual(self.found(lunch='').terms['lunch'], '1')
 
     def test_terms_are_checked(self):
         for name, value, why in (('fee', '3', 'from 0 to 2'), ('workers', '10', 'from 20'), ('lunch', '0', 'from 0.01'), ('days', '3.5', 'whole number'), ('fee', 'nan', 'from 0')):
@@ -168,6 +174,7 @@ class EarningsTests(ExchangeCase):
         companies.vote(self.anna, self.company, '100', None)
         # Three people have to trade before there is a usual price.
         self.ledger['ben', APPLES] = to_sats(50)
+        companies.vote(self.ben, self.company, '100', None)
         for _once in range(2):
             self.offer(self.ben, 'sell', '1', '5')
             trade.trade(self.anna, self.company, 'buy', '5')
@@ -181,6 +188,65 @@ class EarningsTests(ExchangeCase):
         self.assertEqual(self.held(self.company.vault.address, APPLES), 1)
         self.assertEqual(OrderExecution.objects.filter(trading_pair=self.pair).count(), 4)
         self.assertGreater(self.company.growth_sats, 0)
+
+    def test_coins_that_did_not_vote_count_for_the_dividend_and_growth_keeps_what_it_did_not_spend(self):
+        self.trade_a_lot(200)
+        companies.vote(self.anna, self.company, '100', None)
+        term = self.end_term(self.company)
+        self.assertEqual(term.result['growth_percent'], 20)
+        kept = self.company.growth_sats
+        self.assertGreater(kept, 0)
+        self.trade_a_lot(100)
+        self.end_term(self.company)
+        self.assertGreater(self.company.growth_sats, kept)
+        # Nobody wants growth any more, so it goes to the shareholders.
+        companies.vote(self.anna, self.company, '0', None)
+        kept = self.company.growth_sats
+        term = self.end_term(self.company)
+        self.assertEqual(self.company.growth_sats, 0)
+        self.assertGreater(int(term.result['evr']['holder']), kept * 9 // 10)
+
+    def test_coins_made_at_the_end_change_little(self):
+        self.ledger['ben', APPLES] = to_sats(1000)
+        self.trade_a_lot(200)
+        for _once in range(9):
+            self.look(self.company)
+        self.add('ben', APPLES, to_sats(1_000_000_000))
+        self.look(self.company)
+        term = self.end_term(self.company)
+        paid = {one.address: one.sats for one in term.payouts.filter(coin=EVR)}
+        self.assertLess(paid['ben'] / sum(paid.values()), 0.56)
+
+    def test_looks_from_before_the_update_count_the_same(self):
+        Term.objects.update(looks=2, held={'staff': '300', 'anna': '100'})
+        import_module('Exchange.migrations.0002_looks_as_parts').turn(apps, None)
+        term = Term.objects.get()
+        self.assertEqual(term.held, {'staff': str(rules.LOOK * 3 // 2), 'anna': str(rules.LOOK // 2)})
+        self.assertEqual(term.seen, {'hands': '400', 'part': str(rules.LOOK * 2)})
+
+    def test_tiny_trades_say_nothing_about_the_price(self):
+        self.ledger['ben', APPLES] = to_sats(50)
+        for seller, buyer in ((self.staff, self.anna), (self.ben, self.anna), (self.staff, self.ben)):
+            self.offer(seller, 'sell', '1', '5')
+            trade.trade(buyer, self.company, 'buy', '5')
+        for _once in range(4):
+            self.offer(self.staff, 'sell', '10', '0.01')
+            trade.trade(self.anna, self.company, 'buy', '0.01')
+        self.assertEqual(earnings.usual_price(self.company), 1)
+        self.end_term(self.company)
+        # From one earnings day to the next it rises by at most half.
+        OrderExecution.objects.update(price=100)
+        self.assertEqual(earnings.usual_price(self.company), Decimal('1.5'))
+
+    def test_putting_small_pieces_together_ends(self):
+        piece = Output('a', 0, self.company.vault.address, EVR, to_sats('0.01'))
+        dust = Output('b', 0, self.company.vault.address, EVR, 546)
+        with patch('Exchange.earnings.perform') as sent:
+            with patch('Exchange.earnings.spendable_outputs', lambda *_args: [piece] * 50 + [dust] * 95):
+                self.assertFalse(earnings.tidy(self.company))
+            with patch('Exchange.earnings.spendable_outputs', lambda *_args: [piece] * 95 + [dust] * 95):
+                self.assertTrue(earnings.tidy(self.company))
+        sent.assert_called_once()
 
     def test_lunch_and_research(self):
         quib = self.grown()
@@ -265,6 +331,21 @@ class ControlTests(ExchangeCase):
         self.look(self.company)
         self.end_term(self.company)
         self.assertEqual(self.company.manager, self.staff)
+
+    def test_terms_of_somebody_who_lost_the_company_never_start(self):
+        self.take_over()
+        companies.change(self.anna, self.company, '', {**TERMS, 'fee': '0', 'days': '30'})
+        self.ledger['anna', APPLES] = 0
+        self.look(self.company)
+        self.end_term(self.company)
+        self.assertEqual((self.company.manager, self.company.terms, self.company.next_terms), (self.staff, TERMS, {}))
+        self.assertLess(self.company.term.ends_at - timezone.now(), timedelta(days=8))
+
+    def test_a_few_coins_do_not_run_a_company_whose_coins_lie_in_games(self):
+        self.address('casino')
+        self.ledger['casino', APPLES] = to_sats(5000)
+        self.take_over()
+        self.assertEqual((self.company.manager, self.company.largest['has_most']), (self.staff, False))
 
     def _reissuable(self):
         self.reissuable.add(APPLES)
@@ -395,6 +476,13 @@ class RulesTests(SimpleTestCase):
 
     def test_seasons_follow_real_prices(self):
         self.assertEqual([rules.season([Decimal(one)]) for one in ('1.05', '0.95', '1.04')] + [rules.season([])], ['bull', 'bear', 'calm', 'calm'])
+
+    def test_one_company_does_not_turn_the_season(self):
+        self.assertEqual(rules.season([Decimal(1)] * 2 + [Decimal(100)]), 'calm')
+
+    def test_a_lunch_nobody_priced_is_cheap(self):
+        self.assertEqual([rules.suggested_lunch(price, units) for price, units in (
+            (None, 0), (Decimal(1), 8), (Decimal(1), 0), (Decimal('0.0003'), 2), (Decimal('0.00000001'), 8))], ['1', '0.05', '1', '200', '1000000'])
 
     def test_a_clue_is_around_the_truth_and_stays_the_same(self):
         term = Term(pk=5)

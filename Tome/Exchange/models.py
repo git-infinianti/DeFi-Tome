@@ -37,7 +37,7 @@ class Company(models.Model):
     # The terms (rules.TERMS), and those that start after the next earnings day.
     terms = models.JSONField(default=dict)
     next_terms = models.JSONField(default=dict, blank=True)
-    # EVR in the vault that was kept for growth: it buys the coin on the market. It has until the next earnings day.
+    # EVR in the vault that was kept for growth: it buys the coin on the market. What is left stays for growth until the shareholders vote for none.
     growth_sats = models.PositiveBigIntegerField(default=0)
     # The quib in charge. It counts for more.
     chief = models.ForeignKey('Quibloom.Quib', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
@@ -81,10 +81,12 @@ class Term(models.Model):
     season = models.CharField(max_length=4, choices=SEASONS, default=CALM)
     wanted = models.CharField(max_length=8, choices=Company.TRADES)
     block = models.CharField(max_length=64)
-    # The site looks who has the coin at moments that nobody knows before. address -> satoshis, added up over all looks.
+    # The site looks who has the coin at moments that nobody knows before. address -> its part of rules.LOOK, added up over all looks.
     next_look_at = models.DateTimeField()
     looks = models.PositiveIntegerField(default=0)
     held = models.JSONField(default=dict)
+    # Added up over all looks as well: 'hands', the satoshis in people's hands, and 'part', what they are of all coins there are, of rules.LOOK.
+    seen = models.JSONField(default=dict)
     # Satoshis of EVR and of the coin that were divided, by what became of them, and what the market did. See earnings.close.
     result = models.JSONField(default=dict)
 

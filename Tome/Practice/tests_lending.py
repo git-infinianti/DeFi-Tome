@@ -237,6 +237,19 @@ class BorrowTests(LendingTestCase):
         self.refuses('No price for TICKETS', lending.borrow, self.user, self.market, '1', 'TICKETS', '10')
         self.refuses('EVR or an ordinary coin', lending.borrow, self.user, self.market, '1', 'A#B', '1')
 
+    def test_a_coin_that_its_creator_can_make_more_of_is_no_security(self):
+        self.prices['PEARS'] = Decimal(1)
+        data = self.patch('Practice.lending.coin_data', return_value={'name': 'PEARS', 'reissuable': 1})
+        self.patch('Practice.chain.coin_units', return_value=8)
+        self.refuses('can make more of it', lending.borrow, self.user, self.market, '1', 'PEARS', '100')
+        # The site has the administrator token itself, or nobody can make more.
+        type(self.wallet.user).objects.filter(pk=self.wallet.user_id).update(username='system')
+        self.patch('Practice.lending.call', return_value={self.vault().address: 1})
+        self.assertEqual(lending.quote_borrow(self.market, '1', 'PEARS', '100').collateral_coin, 'PEARS')
+        self.patch('Practice.lending.call', return_value={'holder address': 1})
+        data.return_value['reissuable'] = 0
+        self.assertEqual(lending.quote_borrow(self.market, '1', 'PEARS', '100').collateral_coin, 'PEARS')
+
     def test_a_refused_loan_does_not_count(self):
         self.submit.side_effect = TransactionRejected('no')
         with self.assertRaises(PracticeError):
