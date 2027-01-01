@@ -29,7 +29,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_regtest import CheckFailed, Node, World, check, configure_django  # noqa: E402
 
-SCENARIOS = ('core', 'tampering', 'pools', 'prices', 'lending', 'savings', 'together', 'quibloom', 'casino', 'elsewhere', 'frontier', 'district', 'guards', 'exchange', 'others', 'welcome', 'badges')
+SCENARIOS = ('core', 'tampering', 'pools', 'prices', 'lending', 'savings', 'together', 'quibloom', 'casino', 'elsewhere', 'frontier', 'district', 'guards', 'exchange', 'quibery', 'others', 'welcome', 'badges')
 ROOT = 'PRACTICE'
 # A plain coin with 2 decimal places and one that only comes whole.
 COIN, WHOLE = 'APPLES', 'TICKETS'

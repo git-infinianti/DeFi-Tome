@@ -1,0 +1,29 @@
+{% extends "frontier/house/base.html" %}
+{% block title %}Your Quibery seal{% endblock %}
+{% block heading %}Your Quibery seal{% endblock %}
+{% block lead %}A one-of-a-kind item in your wallet that proves your rank in the Quibery, with the work behind it in its details.{% endblock %}
+{% block house %}
+<section class="panel">
+    <h2>{{ rank.name }}</h2>
+    {% if rank.number == 0 %}
+    <p>The first seal is for the rank of teller. Your clerks find orders in the Quibery; each piece of work and each finished order brings you closer.</p>
+    {% elif has_seal %}
+    <p>You already have the seal of a {{ rank.name|lower }}. The next one comes with the next rank.</p>
+    {% elif pending %}
+    <p>Your seal is being made. It is in your wallet after the next block.</p>
+    {% else %}
+    <dl>
+        <div><dt>Work counted</dt><dd>{{ state.works }}, on {{ state.days }} days, at {{ state.desks }} desks</dd></div>
+        <div><dt>Orders done</dt><dd>{{ state.orders_done }}</dd></div>
+        <div><dt>It costs</dt><dd>{{ cost }} EVR, which the Evrmore network burns for every new one-of-a-kind item, and the network fee. You pay both.</dd></div>
+    </dl>
+    <p>Its details are stored on IPFS and list the transactions of your work and the hash of your record, so anyone can check the rank without this site.</p>
+    <form method="post" action="{% url 'quibery_seal' %}">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="confirm">
+        <button type="submit" class="btn">Make my seal</button>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}
+{% block back %}<a href="{% url 'quibery' %}" class="back-link">← Back to the Quibery</a>{% endblock %}
