@@ -588,7 +588,7 @@ def _look_up(keeping, number, body, held):
         _check_move(keeping, number, data, held)
     elif not keeping.script:
         return  # nobody asks this site to sign anything yet, and later it looks at what is really there
-    elif what == 'come_in':
+    elif what in PAID_IN:
         if _paid(data['txid'], keeping.pot).get(_asset(keeping, data['unit']), 0) != data['sats']:
             raise deeds.Broken('That payment did not come in like this.')
         _count(keeping, data['txid'], number)
@@ -613,7 +613,13 @@ def _look_up(keeping, number, body, held):
 
 
 # What a town still does once others guard it. Nothing else can put coins into its books.
-ALLOWED = {'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves', 'rune_moves', 'rent_release'}
+ALLOWED = {
+    'act', 'tick', 'join', 'status', 'set_home', 'come_in', 'go_out', 'go_again', 'quib_coming', 'quib_moves', 'rune_moves', 'rent_release',
+    # The rent of the town helper (hire.py) and of the night district (night.py), and the district opening or closing.
+    'helper_hired', 'night_rent', 'night',
+}
+# Deeds of a payment into the pot. Each is looked up on the network and counted once, whoever paid it.
+PAID_IN = {'come_in', 'helper_hired', 'night_rent'}
 
 
 def _latest(at):

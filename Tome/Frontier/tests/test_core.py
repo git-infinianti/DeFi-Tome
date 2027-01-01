@@ -1,8 +1,11 @@
+import json
+
+from django.db import transaction
 from django.urls import reverse
 
 from Frontier import residents
-from Frontier.models import BERRY, COIN, Line
-from Frontier.testing import SATS, TownCase
+from Frontier.models import BERRY, COIN, Deed, Line
+from Frontier.testing import SATS, TownCase, check_record
 from Frontier.turn import TownError, plain, read_sats, take_turn
 
 
@@ -16,6 +19,26 @@ class CoreTests(TownCase):
         with self.assertRaisesMessage(TownError, 'You have only 3 Spark here, and this takes 4.'), take_turn(self.land, ann) as turn:
             turn.move(turn.me, bob.owner, COIN, 4 * SATS)
         self.assertEqual(self.has(ann), 3 * SATS)
+
+    def test_a_shortcut_of_a_test_is_still_checked(self):
+        """A test that moves coins itself is written down as the town that it left, so the rest of its record is still done again."""
+        ann = self.player(coin=5)
+        with take_turn(self.land, ann) as turn:
+            turn.move(turn.me, 'chest', COIN, SATS)
+            turn.note('gift')
+        self.assertEqual(json.loads(Deed.objects.filter(land=self.land).last().body)['what'], 'test_state')
+        self.do(ann, 'save', amount=1)  # what comes after it is done again as the rules say
+        check_record(self, self.land)
+
+    def test_the_game_never_changes_the_town_without_saying_what(self):
+        """Only tests may take that shortcut. A turn of the game itself that says nothing stays 'unnamed', and tearDown fails on it."""
+        ann = self.player(coin=5)
+        code = compile(
+            'with take_turn(land, ann) as turn:\n    turn.move(turn.me, "chest", COIN, SATS)\n    turn.note("gift")\n', 'Frontier/elsewhere.py', 'exec')
+        with transaction.atomic():
+            exec(code, {'take_turn': take_turn, 'land': self.land, 'ann': ann, 'COIN': COIN, 'SATS': SATS})
+            self.assertEqual(json.loads(Deed.objects.filter(land=self.land).last().body)['what'], 'unnamed')
+            transaction.set_rollback(True)  # so that tearDown doesn't fail on it here
 
     def test_a_move_without_a_note_is_undone(self):
         ann = self.player(coin=5)

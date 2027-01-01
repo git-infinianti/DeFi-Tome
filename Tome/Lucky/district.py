@@ -13,6 +13,7 @@ An admin joins a casino to an open town that uses the same coin on the same netw
 
 Taking the district away again changes nothing that anybody has: players use their wallets again, and the town gets no more rent.
 """
+import logging
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -26,11 +27,14 @@ from Frontier.open import require_open as require_town_open
 from Chain.actions import perform, undo_for
 from Chain.chain import AtomicTransaction, ChainError, to_amount, to_sats
 from Chain.models import ChainAction
+from Media.asset_metadata import StorageUnavailable, store_asset_metadata
 
 from . import bank, guests, play
 from .models import District, House, Round, Transfer
 from .network import on_its_network
 from .proof import plain
+
+logger = logging.getLogger(__name__)
 
 # The bank pays rent at most once in this time. An admin can ask for at most MOST_RENT percent of the bets.
 RENT_EVERY = timedelta(days=1)
@@ -246,6 +250,29 @@ def rent_due(district):
     return sats, upto
 
 
+RENT_STATEMENT = 1
+
+
+def rent_statement(district, due, sats, was, upto):
+    """What a payment of rent carries in its metadata: which rounds it is for, and how it follows from their bets.
+
+    Each round is [its number, the chips bet]. The proof that comes with every cash-out of a seat has the same rounds with their
+    secrets, so anybody can check that these rounds were played, and that the rent is the part of their bets that the town asked for.
+    """
+    house, land = district.house, district.land
+    rounds, _upto = _rounds_for_rent(district)
+    listed = [[number, plain(Decimal(bet) / 10 ** 8)] for number, bet in rounds.filter(pk__lte=upto).order_by('pk').values_list('pk', 'bet_sats')]
+    return {
+        'night_rent': RENT_STATEMENT, 'casino': house.title, 'coin': house.coin, 'network': house.network_mode, 'rules_hash': house.rules_hash,
+        'town': land.title, 'to': land.pot.address, 'rent_percent': plain(district.rent_percent),
+        # Rounds after the one number up to and with the other.
+        'after_round': was, 'up_to_round': upto, 'rounds': listed,
+        'bets': plain(sum((Decimal(bet) for _number, bet in listed), Decimal(0))),
+        # Less than what was due only when the bank could not spare more. What is left is not asked again.
+        'due': plain(Decimal(due) / 10 ** 8), 'paid': plain(Decimal(sats) / 10 ** 8),
+    }
+
+
 def _last_rent(house):
     return house.transfers.filter(kind=Transfer.KIND_RENT).exclude(action__status=ChainAction.STATUS_FAILED).order_by('-id').first()
 
@@ -259,15 +286,21 @@ def pay_rent(house):
     last = _last_rent(house)
     if last and (last.action.status in ChainAction.OPEN_STATUSES or last.created_at > timezone.now() - RENT_EVERY):
         return None
-    sats, upto = rent_due(district)
+    due, upto = rent_due(district)
     free = house.bank_sats - play.at_risk(house)
-    sats = min(sats, max(free, 0)) // 10 ** (8 - house.units) * 10 ** (8 - house.units)
+    sats = min(due, max(free, 0)) // 10 ** (8 - house.units) * 10 ** (8 - house.units)
     if sats <= 0:
         return None
     land, amount, was = district.land, to_amount(sats), district.rent_round
+    # Proof of game: the payment itself names the rounds that it is for. Without file storage nothing is paid, and the next run tries again.
+    try:
+        cid = store_asset_metadata(rent_statement(district, due, sats, was, upto))
+    except StorageUnavailable:
+        logger.warning('%s could not pay rent to %s: file storage (IPFS) is off.', house, land)
+        return None
     payer = bank._payer(district.created_by)
     build = AtomicTransaction(payer)
-    build.move(bank._pot(house), land.pot.address, house.coin, amount)
+    build.move(bank._pot(house), land.pot.address, house.coin, amount, message=cid)
 
     def record(action):
         locked = play.lock(house)
@@ -282,8 +315,8 @@ def pay_rent(house):
         now.save(update_fields=['rent_round', 'updated_at'])
         wharf.same_pot(land)
         Transfer.objects.create(house=house, kind=Transfer.KIND_RENT, coin=house.coin, amount=amount, action=action,
-                                proof={'rounds': [was, upto], 'land': land.pk})
-        Shipment.objects.create(land=land, kind=Shipment.RENT, unit=COIN, sats=sats, action=action)
+                                proof={'rounds': [was, upto], 'land': land.pk, 'statement': cid})
+        Shipment.objects.create(land=land, kind=Shipment.RENT, unit=COIN, sats=sats, action=action, statement_cid=cid)
     return perform(
         district.created_by, 'lucky_rent', f'{house.title} paid {plain(amount)} {house.coin_name} rent to {land.title}', build, record=record,
     )
