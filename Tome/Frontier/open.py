@@ -30,7 +30,7 @@ from Quibloom.proof import plain
 from Settings import coin_supply
 from Tome.rpc_client import get_current_network_mode
 
-from . import clock, deeds, options as town_options, play
+from . import clock, deeds, options as town_options, play, specialty
 from .models import BERRY, COIN, CRYSTAL, TIMBER, UNITS, Account, Land, Shipment, Ware
 from .network import on_its_network
 from .turn import TownError, lock, take_turn, totals
@@ -160,7 +160,12 @@ def read_plan(user, title, wares, options):
         values = town_options.to_json(town_options.read(options or {}))
     except town_options.OptionError as exc:
         raise PlanError(str(exc), 'options') from exc
-    return Plan(title, found, values)
+    return Plan(title, found, settled(values, title, found))
+
+
+def settled(values, title, wares):
+    """The options with what is left to the site chosen, once and for good: which goods the town is rich in and short of."""
+    return specialty.settle(values, specialty.seed_of(title, [ware.asset for ware in wares]))
 
 
 def check_apart(wares):

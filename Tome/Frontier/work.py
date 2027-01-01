@@ -15,7 +15,7 @@ from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
 
-from . import build, rentals, residents, runes, upkeep
+from . import build, rentals, residents, runes, specialty, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import BERRY, CRYSTAL, GOODS, TIMBER, Crowd, Resident, Sky, Weather
 from .options import PERCENT, WHOLE, Option
@@ -42,7 +42,9 @@ OPTIONS = (
     Option('storms_per_day', WEATHER, 'The most storms in a day', WHOLE, 2, 0, 6, help='Each of them comes with a chance of 3 in 4.'),
     Option('storm_damage', WEATHER, 'What a quib outside loses of its haul in a storm', PERCENT, 30, 0, 100,
            help='Before guards and shutters. It goes back to the wild. The quib itself is never harmed.'),
+    *specialty.OPTIONS,
 )
+check_options = specialty.check_options
 
 CALM, BLOOM, SHORTAGE = 'calm', 'bloom', 'shortage'
 HALF_DAY = 12 * HOUR
@@ -228,7 +230,7 @@ def a_day(turn, good):
     follows the wild and the number of players."""
     crowd = Crowd.objects.get(land=turn.land, what=good)
     others = max(turn.rules['crowd_quibs'] * QUIB, crowd.power, -(-_average(crowd, turn.now) // AVERAGE))
-    return turn.balance('wild', good) * Fraction(turn.rules[f'gather_{good}']) / 100 * Fraction(QUIB, others)
+    return turn.balance('wild', good) * Fraction(turn.rules[f'gather_{good}']) / 100 * specialty.factor(turn.rules, good) * Fraction(QUIB, others)
 
 
 def gathering_power(land, good=None):
@@ -266,7 +268,7 @@ class Outlook:
     def plain_haul(self, resident, good, seconds):
         """Before talent, cart, weather and everything else."""
         power = self.power(resident)
-        share = Fraction(self.rules[f'gather_{good}']) / 100 * Fraction(seconds, DAY)
+        share = Fraction(self.rules[f'gather_{good}']) / 100 * specialty.factor(self.rules, good) * Fraction(seconds, DAY)
         return self.wild[good] * share * Fraction(power, self._crowd(good, power, self.rules['crowd_quibs'] * QUIB))
 
     def _full(self, resident, good, seconds):
@@ -428,6 +430,8 @@ ACTIONS = {'gather': gather, 'salvage': salvage, 'collect': collect, 'collect_al
 def state(turn):
     """
     weather    good -> {kind, percent, left, next}. next is what comes after `left` seconds, most likely
+    specialty  null, or {rich, rich_percent, poor, poor_percent}: the good that the wild here gives more of a day, and the one it gives
+               less of, each null where there is none
     storm      null, or {is_on, starts_in, left, damage}. damage: the percent of a haul that this player would lose
     fairness   {day, block, last: {day, secret, block} or null}
     gathering  good -> how many average quibs are out for it
@@ -437,7 +441,7 @@ def state(turn):
     out        id -> {good, sats, is_back, so_far, lost}. so_far: what it brings when it is called home now
     """
     return {
-        **_sky(turn), 'gathering': {good: gathering_power(turn.land, good) / QUIB for good in GOODS}, 'lunch': {'gain': LUNCH_GAIN},
+        **_sky(turn), 'specialty': specialty.of(turn.rules), 'gathering': {good: gathering_power(turn.land, good) / QUIB for good in GOODS}, 'lunch': {'gain': LUNCH_GAIN},
         'idle': {} if turn.settler is None else _idle(turn), 'out': {} if turn.settler is None else _out(turn),
     }
 

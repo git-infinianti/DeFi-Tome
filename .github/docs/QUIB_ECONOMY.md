@@ -26,6 +26,7 @@ Run `months.py` after any change to a default of a town. Prices should stay with
 | One quib passed around 25 accounts earned 22 days of Quibloom rewards in one day | What a quib earned on a day counts for its next player too |
 | 20 accounts won nearly all quibs of the daily wheel, with the same 100 EVR | A new wheel has 1 quib a day instead of 3, fewer good ones and no ultra rare ones |
 | Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
+| A town short of berries, with 30% less of them a day, saw berries rise to 2.2 times their first price in 60 days | Towns are rich in one good and short of another by 25% (`rich_percent`, `poor_percent`) |
 
 Options are fixed when a town, game or wheel opens, so what is open already keeps its numbers.
 

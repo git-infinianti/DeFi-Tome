@@ -162,3 +162,15 @@ func check_colours() -> void:
 		var tones := MapPaint.tones(hour)
 		need(tones[3].get_luminance() > 0.35, "the ground can be seen at %d" % hour)
 	need(MapPaint.lamplight(12.0) == 0.0 and MapPaint.lamplight(23.0) == 1.0, "lamps burn at night")
+
+
+func check_specialty() -> void:
+	await _fresh(func() -> void:
+		site.state.work = {"specialty": {"rich": "timber", "rich_percent": 30, "poor": "crystal", "poor_percent": 30}})
+	need("Rich in Timber, short of Crystal" in texts(main.screen), "what the town is rich in and short of shows under the map")
+	site.state.work = {"specialty": {"rich": null, "rich_percent": 0, "poor": "berry", "poor_percent": 20}}
+	await Town.fetch()
+	need("Short of Berry" in texts(main.screen) and "Rich in" not in texts(main.screen), "only one of the two")
+	site.state.work = {"specialty": null}
+	await Town.fetch()
+	need("Rich in" not in texts(main.screen) and "Short of" not in texts(main.screen), "a town from before says nothing")

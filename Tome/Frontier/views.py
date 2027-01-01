@@ -24,7 +24,7 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import clock, hire, play, rune_wharf, runes, wharf
+from . import clock, hire, play, rune_wharf, runes, specialty, wharf
 from .api import _land
 from .clock import DAY, HOUR
 from .forms import described
@@ -391,7 +391,8 @@ def how(request, land_id):
     land = _land(land_id)
     from .guarding import guards_of
     return render(request, 'frontier/how.html', {
-        'land': land, 'guards': guards_of(land), 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules),
+        'land': land, 'guards': guards_of(land), 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
+        'specialty': specialty.sentences(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
         'made': [(ware, to_amount(ware.amount_sats)) for ware in land.wares.values()], 'players': land.settlers.count(),
         'quibs': land.residents.filter(status=Resident.HERE, quib__isnull=False).count(),
         'given': [

@@ -2,6 +2,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django import template
 
+from Frontier import specialty
 from Frontier.models import COIN, Land
 from User.templatetags.site_tags import amount
 
@@ -13,7 +14,11 @@ def towns_elsewhere():
     """The open towns of other copies of DeFi Tome."""
     from Casino import shared_games
     from Casino.models import SharedGame
-    return list(shared_games.open_elsewhere().filter(kind=SharedGame.FRONTIER)[:shared_games.SHOWN])
+    towns = list(shared_games.open_elsewhere().filter(kind=SharedGame.FRONTIER)[:shared_games.SHOWN])
+    for one in towns:
+        said = shared_games.specialty_of(one)
+        one.specialty = specialty.line(said['rich_name'], said['poor_name']) if said else ''
+    return towns
 
 
 @register.simple_tag
@@ -23,6 +28,7 @@ def open_towns():
     for land in lands:
         land.coin_name, land.has_helper = land.wares[COIN].name, bool(land.rules['helper_power']) and not land.rules['start_grown']
         land.starts_grown = land.rules['start_grown']
+        land.specialty = specialty.words(land.rules, {unit: ware.name for unit, ware in land.wares.items()})
     return lands
 
 

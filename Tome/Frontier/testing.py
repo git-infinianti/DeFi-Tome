@@ -13,7 +13,7 @@ from Quibloom.care import baby_of
 from Quibloom.models import Garden, Keeper, Quib
 from Wallet.models import UserWallet, WalletAddress
 
-from . import clock, deeds, draws, options, play, residents, turn as turns
+from . import clock, deeds, draws, options, play, residents, specialty, turn as turns
 from .models import CARGO, COIN, GOODS, Deed, Land, Line, Resident, Settler, Ware
 
 SATS = turns.SATS
@@ -84,6 +84,8 @@ class TownCase(TestCase):
         'quib_worth_ultra': 5000, 'rune_berry': 200, 'rune_timber': 80, 'rune_crystal': 20, 'build_timber': 200, 'build_crystal': 50, 'build_coin': 20,
         # Players start at once, as in towns from before. test_hire.py has the other way.
         'start_grown': False,
+        # The wild gives as much of each good as the rules say. test_specialty.py has the other way.
+        'rich_good': 'none', 'poor_good': 'none',
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
@@ -112,12 +114,15 @@ class TownCase(TestCase):
         admin = get_user_model().objects.create_user(f'admin{number}', password='x')
         wallet = UserWallet.objects.create(user=admin, entropy='x')
         pot = WalletAddress.objects.create(wallet=wallet, network_mode='testnet', address=f'pot{number}', wif='x', account=0, index=0)
+        names = {COIN: 'Spark', **{good: good.capitalize() for good in GOODS}}
+        assets = {unit: f'ROOT/{name.upper()}{number}' for unit, name in names.items()}
+        values = options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen}))
         land = Land.objects.create(
             network_mode='testnet', title=f'Town {number}', pot=pot, created_by=admin, status=Land.STATUS_OPEN,
-            options=options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen})),
+            options=specialty.settle(values, specialty.seed_of(f'Town {number}', list(assets.values()))),
         )
-        for unit, name in ((COIN, 'Spark'), *((good, good.capitalize()) for good in GOODS)):
-            Ware.objects.create(land=land, unit=unit, asset=f'ROOT/{name.upper()}{number}', name=name, amount_sats=SUPPLY[unit] * SATS)
+        for unit, name in names.items():
+            Ware.objects.create(land=land, unit=unit, asset=assets[unit], name=name, amount_sats=SUPPLY[unit] * SATS)
         data = {'wares': {unit: amount * SATS for unit, amount in SUPPLY.items()}}
         with turns.take_turn(land, deed=('opened', data)) as turn:
             deeds.opened(turn, data)
