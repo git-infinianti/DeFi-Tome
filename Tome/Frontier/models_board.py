@@ -45,10 +45,11 @@ class BoardOffer(models.Model):
     COIN, EVR = 'coin', 'evr'
     MONEY = ((COIN, 'Coins'), (EVR, 'EVR'))
 
-    # A unit or share, or nothing for a certificate or a rune.
+    # A unit or share, or nothing for a certificate, a bond or a rune.
     unit = models.CharField(max_length=20, blank=True)
     sats = models.BigIntegerField(default=0)
     certificate = models.ForeignKey(Certificate, on_delete=models.PROTECT, null=True, blank=True, related_name='offers')
+    bond = models.ForeignKey('Frontier.TownBond', on_delete=models.PROTECT, null=True, blank=True, related_name='offers')
     # sats is then what is left in it: an offer ends when it was used or repaired.
     rune = models.ForeignKey('Frontier.Rune', on_delete=models.PROTECT, null=True, blank=True, related_name='offers')
     price = models.BigIntegerField()

@@ -21,7 +21,7 @@ from . import clock, daycare, deeds, draws, hire, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'taxes')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'bonds', 'taxes')
 
 
 def parts():
@@ -56,6 +56,8 @@ def tick(turn):
 def pass_time(land):
     """Let time catch up, whoever looks. Returns the turn."""
     uptime.ensure()
+    from .bonds import sync_rate
+    sync_rate(land)
     with take_turn(land, draws=draws.look(land), deed=('tick', {})) as turn:
         tick(turn)
     return turn

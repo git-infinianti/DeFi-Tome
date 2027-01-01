@@ -267,6 +267,7 @@ class Line(models.Model):
 
 # ---------- The tables of each part ----------
 from .models_board import *  # noqa: E402,F401,F403
+from .models_bonds import *  # noqa: E402,F401,F403
 from .models_daycare import *  # noqa: E402,F401,F403
 from .models_budget import *  # noqa: E402,F401,F403
 from .models_deeds import *  # noqa: E402,F401,F403
