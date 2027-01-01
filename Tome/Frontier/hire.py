@@ -16,6 +16,8 @@ Who gets the rent: the players who pay for the helper's haul. It gathers from th
 (work.py), so each quib that is out gathering or salvaging when the rent comes in brings home a little less. Those players share the
 rent by the power of their quibs, at once, into their purse, from where they can take it to their wallet like any EVR. Where nobody
 is out, the quibs on guard share it, since they keep storms off the hauls. Only where neither is there does it go to the chest.
+The quibs of the player who pays never count (helper_rent_to_others): rent that came back to its payer would make the helper free for
+a player alone in town.
 """
 from decimal import Decimal
 
@@ -32,6 +34,8 @@ OPTIONS = (
            help='Only where players start with a grown quib. Paid from the wallet of the player to the pot, for the days below. The players whose quibs '
                 'are out gathering then share it, or those on guard. 0, or a helper that gathers nothing, means that it is not for rent.'),
     Option('helper_rent_days', GROUP, 'Days that one rent of the helper lasts', WHOLE, 7, 1, 30, missing=7),
+    Option('helper_rent_to_others', GROUP, 'The rent never goes back to the player who pays it', YES_NO, True, missing=False,
+           help="Their own quibs that gather or guard get none of it. Otherwise a player alone in town would rent the helper for free."),
 )
 
 CHEST = 'chest'
@@ -88,6 +92,9 @@ def _share_out(turn, sats):
     """Give the rent to the players whose quibs gather now, or guard, by power. Returns {settler id: sats}."""
     from . import work
     here = Resident.objects.filter(land=turn.land, status=Resident.HERE, quib__isnull=False).order_by('id')
+    if turn.rules['helper_rent_to_others'] and turn.settler:
+        # Towns from before this option keep sharing as they did, so that their records come out the same.
+        here = here.exclude(settler=turn.settler)
     for found in (here.filter(job__in=work.OUTSIDE, job_ends__gt=turn.now), here.filter(job=Resident.GUARD)):
         found = list(found)
         total = sum(one.power for one in found)

@@ -284,8 +284,9 @@ class RentTests(DistrictCase):
         statement = self.stored[-1]
         *_rest, message, _expires = list(self.signed.values())[-1].moves[0]
         self.assertEqual((message, Transfer.objects.get(action=action).proof['statement'], Shipment.objects.get(action=action).statement_cid), (CID,) * 3)
-        self.assertEqual((statement['night_rent'], statement['to'], statement['rent_percent']), (1, self.land.pot.address, '1'))
+        self.assertEqual((statement['night_rent'], statement['to'], statement['rent_percent']), (district.RENT_STATEMENT, self.land.pot.address, '1'))
         self.assertEqual((len(statement['rounds']), statement['bets'], statement['due'], statement['paid']), (10, '10', '0.1', '0.1'))
+        self.assertEqual((statement['owed_before'], statement['owed_after']), ('0', '0'))
         self.assertEqual([number for number, _bet in statement['rounds']], sorted(number for number, _bet in statement['rounds']))
         self.check_books(self.house)
         NetworkCase.check_books(self, self.land)

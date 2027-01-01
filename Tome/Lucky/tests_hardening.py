@@ -1,5 +1,6 @@
 """Hardening the casino's fee paths: rent the bank could not pay yet is still owed to the town."""
 from datetime import timedelta
+from unittest.mock import patch
 from decimal import Decimal
 
 from django.utils import timezone
@@ -38,8 +39,12 @@ class RentShortfallTests(DistrictCase):
         self._leave_only(to_sats(10))
         Transfer.objects.filter(kind=Transfer.KIND_RENT).update(created_at=timezone.now() - timedelta(days=1, seconds=1))
         self.assertEqual(district.rent_due(District.objects.get(pk=self.joined.pk))[0], to_sats('0.06'))
-        action = district.pay_rent(House.objects.get(pk=self.house.pk))
+        with patch('Lucky.district.store_asset_metadata', wraps=lambda data: 'Qm' + 'a' * 44) as stored:
+            action = district.pay_rent(House.objects.get(pk=self.house.pk))
         self.assertEqual(Transfer.objects.get(action=action).amount, Decimal('0.06'))
+        statement = stored.call_args.args[0]
+        self.assertEqual((statement['owed_before'], statement['due'], statement['paid'], statement['owed_after']), ('0.06', '0.06', '0.06', '0'))
+        self.assertEqual(District.objects.get(pk=self.joined.pk).rent_owed_sats, 0)
 
     def test_a_refused_partial_rent_is_owed_in_full_again(self):
         from Chain.actions import fail_action
