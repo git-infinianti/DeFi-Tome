@@ -10,6 +10,7 @@ from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Tome.rpc_client import get_current_network_mode
 
+from . import asset_guide
 from .actions import perform, undo_for
 from .chain import (
     AtomicTransaction,
@@ -59,7 +60,7 @@ def set_up(user, root_name):
     cid = publish_metadata(name, name='DeFi Tome Counting House', type='Tokens', description=(
         'Main asset of the Counting House of DeFi Tome. Pool shares, lending receipts, loan tickets, '
         'savings certificates and price channels are issued under it.'
-    ))
+    ), kind='main', use='Everything that the quib games make is made under this name, so anyone can check where it comes from.')
     build = AtomicTransaction(user_party(user))
     build.issue_asset('main', name, treasury.address, quantity=1, metadata_cid=cid)
 
@@ -83,14 +84,17 @@ def new_name(issuer, pattern):
     raise ChainError('No free name was found. Try again.')
 
 
-def publish_metadata(asset_name, *, name, description, type, terms=None):
+def publish_metadata(asset_name, *, name, description, type, kind, use, game=asset_guide.FRONTIER, terms=None):
     """Store what an asset stands for on IPFS, following the Evrmore metadata spec.
 
+    kind and use: which kind of Evrmore asset it is and what it does here (asset_guide.finish).
     terms: the exact numbers, so the agreement can be read without this site.
     """
     metadata = build_asset_metadata(asset_name, {'name': name, 'description': description, 'type': type})
     if terms:
         metadata['practice'] = {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}
+    proof = 'The agreement is in "practice": its exact numbers, so it can be read and checked without this site.' if terms else ''
+    metadata = asset_guide.finish(metadata, kind, use, game=game, proof=proof)
     try:
         return store_asset_metadata(metadata)
     except StorageUnavailable as exc:

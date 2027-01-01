@@ -104,6 +104,38 @@ class RuneWharfTests(Runes, NetworkCase):
         rune.refresh_from_db()
         self.assertNotEqual(rune.asset, asset)
 
+    def test_it_says_what_it_is_and_pays_its_maker_where_tolls_work(self):
+        from types import SimpleNamespace
+        from Chain.chain import AtomicTransaction
+        issued, original = [], AtomicTransaction.issue_asset
+
+        def spy(build, *args, **kwargs):
+            issued.append(dict(kwargs))
+            kwargs.pop('toll', None), kwargs.pop('toll_address', None)
+            return original(build, *args, **kwargs)
+        rune = self.rune()
+        with patch.object(AtomicTransaction, 'issue_asset', spy), patch('Frontier.rune_wharf.tolls_work', return_value=True), \
+                patch('Frontier.rune_wharf.user_party', lambda user: SimpleNamespace(change=f'home-{user.username}')):
+            rune_wharf.take_out(self.land, self.anna, rune.pk)
+        self.assertEqual((issued[-1]['toll'], issued[-1]['toll_address']), (rune_wharf.RUNE_TOLL, 'home-anna'))
+        document = self.stored[-1]
+        self.assertIn('goes to the owner of the artisan', document['description'])
+        self.assertEqual(document['evrmore_asset']['type'], 'Unique asset')
+        self.assertIn('quib_frontier', document['evrmore_asset']['proof'])
+        self.assertIn('evrmore', document['keywords'])
+
+    def test_no_toll_where_tolls_do_not_work(self):
+        from Chain.chain import AtomicTransaction
+        issued, original = [], AtomicTransaction.issue_asset
+
+        def spy(build, *args, **kwargs):
+            issued.append(dict(kwargs))
+            return original(build, *args, **kwargs)
+        with patch.object(AtomicTransaction, 'issue_asset', spy), patch('Frontier.rune_wharf.tolls_work', return_value=False):
+            rune_wharf.take_out(self.land, self.anna, self.rune().pk)
+        self.assertNotIn('toll', issued[-1])
+        self.assertNotIn('artisan that made it', self.stored[-1]['description'])
+
     def test_what_cannot_leave(self):
         rune = self.rune()
         self.refuses('not in your bag', rune_wharf.take_out, self.land, self.ben, rune.pk)

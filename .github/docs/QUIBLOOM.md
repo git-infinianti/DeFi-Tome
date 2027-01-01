@@ -304,6 +304,11 @@ What it does **not** show:
 - How full the fund was. The proof holds the pace that the site worked out, which can only make a reward smaller.
 - That the site recorded honestly. It draws the seeds and keeps the clock and the bags.
 
+## Keeper's marks
+
+Players who looked after quibs well on 90, 180 or 365 days can put a keeper's mark on their address, a badge with the proof of
+their care. See [QUIB_ASSETS.md](QUIB_ASSETS.md).
+
 ## Limits to know about
 
 - **The site holds the keys** of every fund, of every quib in play and of every player's wallet.

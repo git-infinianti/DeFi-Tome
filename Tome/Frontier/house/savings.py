@@ -244,7 +244,8 @@ def buy_bond(user, desk, amount, days, min_rate=0):
     issuer = require_issuer()
     certificate = new_name(issuer, CERTIFICATE_PATTERN)
     cid = publish_metadata(
-        certificate, name=f'{desk.coin} savings certificate', type='Savings certificate',
+        certificate, name=f'{desk.coin} savings certificate', type='Savings certificate', kind='unique',
+        use='A fixed savings deposit in the Counting House of Quib Frontier. Whoever holds it is paid when it is due.',
         description=(
             f'Whoever holds this certificate on or after {quote.matures_at:%B %d, %Y %H:%M} UTC is paid '
             f'{quote.payout:f} {desk.coin} in exchange for it.'

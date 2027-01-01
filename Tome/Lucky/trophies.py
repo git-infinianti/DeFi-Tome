@@ -10,6 +10,7 @@ import httpx
 
 from django.db import IntegrityError, transaction
 
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
 from Chain.actions import perform, undo_for
@@ -175,7 +176,11 @@ def _publish(trophy, record):
             'image_url': f'ipfs://{image}',
             'icon': base64.b64encode(trophy_art.icon(shown)).decode(),
         })
-        cid = store_asset_metadata({**metadata, 'casino_win': record})
+        cid = store_asset_metadata(asset_guide.finish(
+            {**metadata, 'casino_win': record}, 'unique',
+            'A trophy of the night district of Quib Frontier, for one round that was won. It is a keepsake and changes no odds.',
+            game=asset_guide.FRONTIER, proof='"casino_win" holds all that is needed to play the round again and check it.',
+        ))
     except ValueError as exc:
         raise ChainError(str(exc)) from exc
     except (OSError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL) as exc:

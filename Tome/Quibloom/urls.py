@@ -1,8 +1,10 @@
 from django.urls import path
 
-from . import api, views
+from . import showcase, api, views
 
 urlpatterns = [
+    path('evrmore/', showcase.page, name='quib_assets'),
+    path('evrmore/act/', showcase.act, name='quib_assets_act'),
     path('manage/', views.manage, name='quibloom_manage'),
     path('manage/new/', views.create, name='quibloom_create'),
     path('manage/<int:garden_id>/', views.manage_garden, name='quibloom_manage_garden'),

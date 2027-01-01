@@ -1,0 +1,70 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags market_tags %}
+{% block title %}Evrmore in the quib games{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head">
+        <div>
+            <h1>Evrmore in the quib games</h1>
+            <p class="lead">Quibloom and Quib Frontier run on Evrmore, a public network with its own kinds of assets. Each kind was made for something, and the games use every one of them for what it is for. Every asset they make says in its details (its metadata) what it is, what it does here, and where its proof is.</p>
+        </div>
+    </div>
+
+    {% for action in open_actions %}<p class="info-box">{{ action.summary }}. The network needs about a minute.</p>{% endfor %}
+    {% if node_problem %}<p class="info-box">{{ node_problem }}</p>{% endif %}
+    {% if wallet_problem %}<p class="info-box">{{ wallet_problem }}</p>{% endif %}
+
+    <section class="panel">
+        <h2>Every kind, and what it is for</h2>
+        <div class="table-wrap"><table class="quib-assets">
+            <thead><tr><th scope="col">Kind</th><th scope="col">What Evrmore made it for</th><th scope="col">In Quibloom</th><th scope="col">In Quib Frontier</th><th scope="col">What it costs</th>{% if user.is_authenticated %}<th scope="col">Yours</th>{% endif %}</tr></thead>
+            <tbody>
+            {% for row in rows %}
+            <tr>
+                <th scope="row">{{ row.kind.title }}<small class="muted"> {{ row.kind.evrmore }}, <code>{{ row.kind.looks_like }}</code></small></th>
+                <td>{{ row.kind.made_for }}</td>
+                <td>{% for use in row.quibloom %}{{ use }} {% empty %}<span class="muted">Not used here.</span>{% endfor %}</td>
+                <td>{% for use in row.frontier %}{{ use }} {% empty %}<span class="muted">Not used here.</span>{% endfor %}</td>
+                <td>{{ row.kind.costs }}</td>
+                {% if user.is_authenticated %}<td>{% for name in row.held %}<div><code>{{ name }}</code></div>{% empty %}<span class="muted">None</span>{% endfor %}</td>{% endif %}
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table></div>
+        <p class="muted">Whoever asks for something pays what Evrmore destroys for it and the network fee. The site never pays for players.</p>
+    </section>
+
+    <section class="panel" id="marks">
+        <h2>Keeper's marks</h2>
+        <p>A keeper's mark is a badge on your own address that proves you looked after quibs well for months. It can't be sold, moved or copied, and every wallet can read it. It has three levels: 90, 180 and 365 good days. A good day is one on which your quibs earned at least {{ good_day_hours }} hours of good care together, played again from the game's own records. Several quibs at once make no day longer.</p>
+        {% if marks %}
+        <dl class="quib-facts">
+            <div><dt>Your good days</dt><dd>{{ marks.days|amount }}</dd></div>
+            <div><dt>Where the mark goes</dt><dd><code>{{ marks.address }}</code></dd></div>
+            <div><dt>What Evrmore destroys for it</dt><dd>{{ marks.cost|amount }} {% evr %}, plus the network fee</dd></div>
+        </dl>
+        <ul class="quib-games">
+            {% for level in marks.levels %}
+            <li><h3>{{ level.title }}</h3><p><code>{{ level.badge }}</code>: {{ level.days }} good days. {% if level.has_it %}You have it.{% elif level.is_earned %}You have earned it.{% else %}Not yet.{% endif %}{% if not level.is_ready %} Not made on this network yet.{% endif %}</p></li>
+            {% endfor %}
+        </ul>
+        <form method="post" action="{% url 'quib_assets_act' %}">{% csrf_token %}
+            <button type="submit" class="btn-primary" name="do" value="claim"{% if marks.waiting or open_actions %} disabled{% endif %}>Get the highest mark that I earned</button>
+        </form>
+        <p class="muted">The proof of every care that counted goes on IPFS, and its hash goes with the mark in the same transaction. Anyone can play it again.</p>
+        {% elif not user.is_authenticated %}
+        <p><a href="{% url 'login' %}?next={{ request.path }}">Sign in</a> to see your good days.</p>
+        {% endif %}
+
+        {% if setup %}
+        <h3>For admins: making the marks</h3>
+        <p class="muted">The badge and its three levels are made once, one after the other, and the site's Counting House holds them. Whoever makes them pays what Evrmore destroys.</p>
+        <ul>{% for piece in setup %}<li><code>{{ piece.name }}</code>: {% if piece.is_made %}made{% elif piece.is_waiting %}on its way{% else %}{{ piece.cost|amount }} {% evr %}{% endif %}</li>{% endfor %}</ul>
+        <form method="post" action="{% url 'quib_assets_act' %}">{% csrf_token %}
+            <button type="submit" class="btn-secondary" name="do" value="set_up">Make the next part</button>
+        </form>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
