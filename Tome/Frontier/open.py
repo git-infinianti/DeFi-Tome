@@ -19,6 +19,7 @@ from django.utils import timezone
 from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
+from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import (
     EVR, ISSUE_COSTS, AtomicTransaction, ChainError, balance, coin_units, new_vault, normalize_coin, parse_amount, to_amount, to_sats,
@@ -272,7 +273,18 @@ def _publish(plan, ware, pot, reissuable):
         'counting': 'Who owns what inside the town is counted by the site. Only shipments into and out of the town are on the network.',
         'coins': {one.unit: one.asset for one in plan.wares}, 'options': plan.options,
         'rules_hash': rules_hash(plan.options, {one.unit: one.asset for one in plan.wares}),
+        'money': ledger.policy_terms(None, making=ware.amount),
+        'changing_rules': (
+            'The admins of the site can change the options later, like a central bank changes its rates. Each change is a deed '
+            'of the town record, which every guard does again, and a line of the money record before it takes effect.'
+        ),
     }
+    burned = Decimal(str(plan.options.get('fee_burn_percent', 0)))
+    if is_coin and burned:
+        terms['destroying'] = (
+            f'{plain(burned)} percent of the fees for the town chest are destroyed. They stay in the town address under '
+            '"burned", where no rule of the game moves them, and the town record shows each one.'
+        )
     metadata = asset_guide.finish(
         {**build_asset_metadata(ware.asset, ware.details), 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}},
         'sub', (
@@ -324,11 +336,17 @@ def _send(land, ware, user):
     else:
         build.move(payer, land.pot.address, ware.asset, amount)
         summary = f'Put {plain(amount)} {ware.asset} in the town {land.title}'
+    minted = ledger.prepare(
+        ledger.MINT, coin=ware.asset, amount=amount, place=f'frontier:{land.pk}', what=summary, by=ledger.ADMIN,
+        facts={'rules_hash': land.rules_hash, 'metadata': ware.metadata_cid, 'to': 'the town'},
+    ) if ware.is_new else None
 
     def record(action):
         # Writing first takes the lock, so of two at once only one gets further.
         if lock(land).status != Land.STATUS_SETTING_UP or not Ware.objects.filter(pk=ware.pk, action=None).update(action=action):
             raise ChainError(f'{ware.name} was already sent.')
+        if minted:
+            minted.write(action)
     return perform(user, 'frontier_open', summary, build, record=record)
 
 
@@ -427,6 +445,65 @@ def reopen(land):
             now.save(update_fields=['paused_at', 'paused_seconds', 'updated_at'])
             _record_status(land, Land.STATUS_OPEN)
     land.refresh_from_db()
+
+
+def change_rules(land, typed, reason=''):
+    """Change options of a town, the way a central bank changes its rates. typed: key -> what was typed, of those to change.
+
+    The change is a deed of the town's record, so every guard does it again, and each changed option is a line of the money
+    record, with its value before and after and why, before it takes effect. Returns {key: (before, after)}. Raises
+    ChainError, and changes nothing, when a value is wrong, when the options don't fit together, or when the change could
+    not be made public.
+    """
+    require_ready(land)
+    known = town_options.by_key()
+    current = town_options.from_json(land.options)
+    changed = {}
+    for key, text in typed.items():
+        option = known.get(key)
+        if option is None or option.fixed:
+            raise ChainError('That rule can\'t be changed.')
+        try:
+            value = town_options._read_one(option, text, 8)
+        except town_options.OptionError as exc:
+            raise ChainError(str(exc)) from exc
+        if value != current[key]:
+            changed[key] = value
+    if not changed:
+        raise ChainError('Nothing changed: each rule already has that value.')
+    values = {**current, **changed}
+    try:
+        town_options.check(values)
+    except town_options.OptionError as exc:
+        raise ChainError(str(exc)) from exc
+    stored, before = town_options.to_json(values), town_options.to_json(current)
+    new_hash = rules_hash(stored, {ware.unit: ware.asset for ware in land.ware_set.all()})
+    statements = [
+        ledger.prepare(
+            ledger.RULE, coin=land.wares[COIN].asset, place=f'frontier:{land.pk}', by=ledger.ADMIN, reason=reason, required=True,
+            what=f'{known[key].label} in {land.title}', rule=key, before=before[key], after=stored[key],
+            facts={'town': land.title, 'rules_before': land.rules_hash, 'rules_after': new_hash},
+        )
+        for key in changed
+    ]
+    data = {'options': stored, 'before': land.rules_hash, 'rules_hash': new_hash, 'changed': sorted(changed)}
+    with transaction.atomic():
+        with take_turn(land, deed=('rules', data)) as turn:
+            deeds.change_rules(turn, data)
+        for statement in statements:
+            statement.write()
+    land.refresh_from_db()
+    land.__dict__.pop('rules', None)
+    return {key: (before[key], stored[key]) for key in changed}
+
+
+def rules_hashes(land):
+    """Every fingerprint that the rules of a town have had, the first one first."""
+    from .models import Deed
+    found = []
+    for body in Deed.objects.filter(land=land, body__contains='"what":"rules"').order_by('number').values_list('body', flat=True):
+        found.append(json.loads(body)['data']['before'])
+    return [*found, land.rules_hash]
 
 
 @on_its_network

@@ -7,7 +7,7 @@ import re
 
 from django.db.models import F, Q
 
-from . import deeds, residents, upkeep
+from . import burning, deeds, residents, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import COIN, Land, Lease, Resident
 from .options import PERCENT, Option
@@ -150,7 +150,7 @@ def take(turn, data):
         raise TownError('You have no room for another quib. Build a bigger cabin first.')
     paid = lease.price * days
     fee = paid * turn.rules['rent_fee'] // 100
-    turn.move(turn.me, 'chest', COIN, fee)
+    burning.pay_fee(turn, turn.me, fee)
     turn.move(turn.me, owner.owner, COIN, paid - fee)
     # What somebody gets for something pays their debts first, as everywhere in town.
     turn.earn(owner, paid - fee, income=True)

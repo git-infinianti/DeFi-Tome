@@ -27,7 +27,10 @@ of an open Quibloom game or casino, the form suggests it, so that players use on
 asset can be made.
 
 The form checks everything, tries out the first day of the town in the database, and shows the sum and what lies where before it
-sends anything. **The rules are fixed from then on.** The options are in the `OPTIONS` of each part, see `Tome/Frontier/options.py`.
+sends anything. The options are in the `OPTIONS` of each part, see `Tome/Frontier/options.py`. An admin can change them later under
+**Change the rules**: the change is a `rules` deed of the town record, which every guard does again with the same checks, and a line of
+the [money record](MONEY.md). Options marked `fixed=True` (the first prices and the first stall and Granary shares) only decide how a
+town starts and can't change. A statement from before a change still checks: its fingerprint is one the town had.
 
 **Admins can't take anything out.** They can add coins to the chest and goods to the wild later, from their own wallet.
 
@@ -88,7 +91,12 @@ it can have been sold at the lodge. If fees rose above that, the wallet pays ins
 
 ## Work and weather
 
-All numbers are defaults. An admin can change them when opening a town, and they are fixed after that.
+All numbers are defaults. An admin can change them when opening a town, and later under **Change the rules**.
+
+**Burning** (`burning.py`): `fee_burn_percent` (30% by default in new towns) of every fee for the chest is destroyed instead: the
+fee of a trade, of renting a quib, of selling a quib for its loan, of founding a guild, and the coins that buildings cost. Those coins
+go to the owner `burned`, from which no rule moves anything. They stay in the pot, so `check_money` still adds up, and the town page
+and the money record count them. Towns from before keep every fee in the chest (missing = 0).
 
 - **A trip** lasts 1, 4 or 8 hours. What it brings is set aside from the wild when it starts. In a day, all quibs together find 0.3% of
   the berries, 0.12% of the timber and 0.03% of the crystals that are left, so the wild never runs dry. That is shared by strength, and

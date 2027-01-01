@@ -31,7 +31,7 @@ MOST_SHARES = 9 * 10 ** 18
 
 OPTIONS = (
     Option('granary_seed', 'Savings', 'Part of the chest that the town saves at the start', PERCENT, 20, 1, 80,
-           help='The first loans are paid from it. The town keeps these savings.'),
+           help='The first loans are paid from it. The town keeps these savings.', fixed=True),
     Option('rate_low', 'Savings', 'Interest a year while nothing is lent out', PERCENT, Decimal(2), 0, 500, places=2),
     Option('rate_middle', 'Savings', 'Interest a year when 80% is lent out', PERCENT, Decimal(12), 0, 500, places=2),
     Option('rate_high', 'Savings', 'Interest a year when everything is lent out', PERCENT, Decimal(60), 0, 500, places=2,

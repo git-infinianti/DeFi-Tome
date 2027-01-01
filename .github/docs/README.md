@@ -41,6 +41,7 @@ than adding standalone Markdown files at the repository root.
 - [Clubs, badges, members-only coins and creator earnings](CLUBS_AND_BADGES.md)
 - [Quib Frontier, the trading town](FRONTIER.md)
 - [Evrmore in the quib games: every kind of asset, keeper's marks, metadata](QUIB_ASSETS.md)
+- [The money record: mints, burns and rule changes](MONEY.md)
 - [The Counting House of Quib Frontier: pools, lending, savings and prices on the network](COUNTING_HOUSE.md)
 - [Quib Exchange, companies around coins](EXCHANGE.md)
 - [The casino: slot machines, cards and the daily wheel](CASINO.md)

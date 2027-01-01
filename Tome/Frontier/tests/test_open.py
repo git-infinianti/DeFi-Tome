@@ -7,6 +7,7 @@ from Frontier.models import BERRY, COIN, CRYSTAL, TIMBER, UNITS, Event, Land, Sh
 from Frontier.open import EXISTING, PlanError
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import StorageUnavailable
+from Chain.ledger_testing import fake_storage
 from Chain.actions import fail_action
 from Chain.chain import EVR, AtomicTransaction, ChainError, to_sats
 from Chain.models import ChainAction
@@ -67,7 +68,8 @@ class OpeningTests(NetworkCase):
             land = self.town()
             self.assertEqual((issued, [terms['practice']['more_can_be_made'] for terms in self.metadata]), ([True] * 4, [True] * 4))
             self.assertTrue(all(land.ware_set.values_list('reissuable', flat=True)))
-            coin_supply.set_fixed(True, self.staff)
+            with fake_storage():
+                coin_supply.set_fixed(True, self.staff)
             issued.clear()
             self.town(title='Fixed Town', wares={unit: {'name': f'F{unit}'[:8]} for unit in UNITS})
             self.assertEqual((issued, [terms['practice']['more_can_be_made'] for terms in self.metadata[4:]]), ([False] * 4, [False] * 4))

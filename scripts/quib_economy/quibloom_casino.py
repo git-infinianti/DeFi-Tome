@@ -154,8 +154,14 @@ def pace_for(free, most, values=VALUES):
 MIX = (('casual', .5), ('regular', .35), ('program', .15))
 
 
-def fund_year(random, players, supply, farm=0, days=YEAR, values=VALUES):
-    """A year of a fund. farm: accounts of one person, each with one quib. Everybody pays the default 10 coins a day."""
+def fund_year(random, players, supply, farm=0, days=YEAR, values=VALUES, mint=False):
+    """A year of a fund. farm: accounts of one person, each with one quib. Everybody pays the default 10 coins a day.
+
+    mint: an admin makes more coins for the fund whenever it would last fewer than fund_days, as a central bank would, so that
+    rewards never slow down. Burns (burn_percent of purchases, upkeep_burn_percent of upkeep) take coins out for good.
+    """
+    shop_burn, upkeep_burn = float(values['burn_percent']) / 100, float(values['upkeep_burn_percent']) / 100
+    burned = minted = 0.0
     styles = [name for name, share in MIX for _ in range(round(share * players))][:players] + ['program'] * farm
     people = []
     for place, style in enumerate(styles):
@@ -167,6 +173,9 @@ def fund_year(random, players, supply, farm=0, days=YEAR, values=VALUES):
     normal, history = None, []
     for day in range(days):
         most = sum(full * one.power // rewards.FULL for one in people)  # mirrors fund.most_in_a_day, without the bonus of babies
+        if mint and free * SATS < most * values['fund_days']:
+            made = most * values['fund_days'] / SATS - free
+            free, minted = free + made, minted + made
         pace = pace_for(free * SATS, most, values)
         paces.append(pace)
         if pace < rewards.FULL and first_slow is None:
@@ -184,7 +193,10 @@ def fund_year(random, players, supply, farm=0, days=YEAR, values=VALUES):
             farmed += got if one.farm else 0
             if one.coins >= cost:
                 one.coins -= cost
-                free += cost  # the coin part of upkeep and all purchases go to the fund: quibs._pay_upkeep, burn_percent 0
+                # The coin part of upkeep and purchases go to the fund, less what is destroyed: quibs._pay_upkeep, coin._buy.
+                gone = (cost - one.shop) * upkeep_burn + one.shop * shop_burn
+                free += cost - gone
+                burned += gone
                 upkeep_paid, shop_paid, one.late = upkeep_paid + cost - one.shop, shop_paid + one.shop, 0
             else:
                 one.late += 1
@@ -199,7 +211,8 @@ def fund_year(random, players, supply, farm=0, days=YEAR, values=VALUES):
         if normal and half is None and today < normal / 2:
             half = day
     return SimpleNamespace(first_slow=first_slow, half=half, last=paces[-1] / 100, paid=paid, back=upkeep_paid + shop_paid, shop=shop_paid, farmed=farmed,
-                           held=supply - free, left=len(people), of=players + farm, last_day=history[-1])
+                           held=supply + minted - burned - free, left=len(people), of=players + farm, last_day=history[-1],
+                           burned=burned, minted=minted)
 
 
 def show_fund(random):
@@ -772,15 +785,26 @@ def show_shared(random):
             gone = year.paid / 9 * 5 * lost
             net = year.paid - year.back + chips + won - gone
             print(f'{players:9} {year.paid:10,.0f} {year.back:12,.0f} {chips:12,.0f} {won:8,.0f} {gone:14,.0f} {net:22,.0f} {net / 1e6:16.1f} {short.held / 1e6:12.2f}')
-    print('Burned: 0 coins (burn_percent is 0, upkeep and purchases return to the fund, lost bets to the bank). So everything is delayed, nothing leaves.')
+    print('Burned: purchases and upkeep go back to the fund here. New games destroy burn_percent of purchases and upkeep_burn_percent of upkeep, see --only burns.')
     year = fund_year(random, 200, 750_000_000)
     for price in (.0005, .002, .01):
         print(f'  200 players who sell all they get: {(year.paid - year.back) / YEAR * price:,.0f} EVR a day of buying needed to hold a price of {price}')
 
 
+def show_burns(random):
+    title('Quibloom: coins that an admin makes so the fund never slows, and coins that burns take out again (a year)')
+    print('shop burn  upkeep burn  players  coins made  coins burned  burned of made  paid out     in player hands')
+    for shop, upkeep in ((0, 0), (0, 25), (20, 25), (20, 50), (50, 50)):
+        values = {**VALUES, 'burn_percent': Decimal(shop), 'upkeep_burn_percent': Decimal(upkeep)}
+        for players in (50, 200, 1000):
+            one = fund_year(random, players, 1_000_000, values=values, mint=True)
+            print(f'{shop:8}% {upkeep:11}% {players:8} {one.minted:11,.0f} {one.burned:13,.0f} {one.burned / max(one.minted, 1):14.0%}'
+                  f' {one.paid:12,.0f} {one.held:14,.0f}')
+
+
 SHOWS = {
     'fund': show_fund, 'farm': show_farm, 'hop': show_hop, 'interest': show_interest, 'odds': show_odds, 'bank': show_bank,
-    'jackpot': show_jackpot, 'wheel': show_wheel, 'shared': show_shared,
+    'jackpot': show_jackpot, 'wheel': show_wheel, 'shared': show_shared, 'burns': show_burns,
 }
 
 

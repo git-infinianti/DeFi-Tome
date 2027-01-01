@@ -56,6 +56,11 @@ def percent(hundredths):
     return f'{plain(Decimal(hundredths) / 100)}%'
 
 
+# In the data of a reward that was earned under rules that an admin changed since: their fingerprint. A proof then also
+# carries those rules (rule_sets). A reward without it was earned under the rules that the proof names.
+RULES = 'rules_hash'
+
+
 def rules_hash(options_json, coin):
     """What decides rewards, as one fingerprint."""
     text = json.dumps({'version': VERSION, 'coin': coin, 'options': options_json}, sort_keys=True, separators=(',', ':'))
@@ -241,6 +246,7 @@ def build_proof(keeper, amount, to_address):
     entries = list(open_entries(keeper))
     carried_in = keeper.earned_sats - open_sats(keeper)
     before = keeper.payouts.exclude(action__status='failed').first()
+    older = {entry.data.get(RULES) for entry in entries} - {None, garden.rules_hash}
     return {
         'version': VERSION,
         'game': garden.title,
@@ -254,6 +260,7 @@ def build_proof(keeper, amount, to_address):
         'amount': plain(amount),
         'previous': before.proof_cid if before else '',
         **_quibs_of(garden, entries),
+        **({'rule_sets': {key: garden.past_rules[key] for key in sorted(older)}} if older else {}),
     }
 
 
@@ -317,7 +324,23 @@ def _check_rules(proof):
     _need(set(entry['kind'] for entry in proof['entries']) <= {'care', 'round', 'grown', 'upkeep'}, 'There is an unknown kind of entry.')
     options.from_json(proof['rules'])
     _need(proof['rules_hash'] == rules_hash(proof['rules'], proof['coin']), 'The rules do not match their fingerprint.')
+    older = proof.get('rule_sets', {})
+    _need(isinstance(older, dict), 'The earlier rules cannot be read.')
+    for key, stored in older.items():
+        options.from_json(stored)
+        _need(key == rules_hash(stored, proof['coin']), 'Earlier rules do not match their fingerprint.')
+    for entry in proof['entries']:
+        key = entry['data'].get(RULES, proof['rules_hash'])
+        _need(key == proof['rules_hash'] or key in older, 'A reward was earned under rules that the proof does not carry.')
+    if older:
+        return f'The rules match their fingerprint. An admin changed them {_count(len(older), "time")} while these were earned, and each reward is checked with the rules it was earned under.'
     return 'The rules match their fingerprint.'
+
+
+def _values(proof, entry):
+    """The options that a reward was earned under."""
+    key = entry['data'].get(RULES, proof['rules_hash'])
+    return options.from_json(proof['rules'] if key == proof['rules_hash'] else proof['rule_sets'][key])
 
 
 def _power(proof, values, asset):
@@ -349,11 +372,12 @@ def _check_power(proof):
 
 def _check_damping(proof):
     """Each reward goes on from what the ones before it had earned that day. More is fine: it only makes a reward less."""
-    values, last = options.from_json(proof['rules']), None
-    if not values['damp_percent']:
+    last = None
+    damped = [_values(proof, entry)['damp_percent'] for entry in proof['entries']]
+    if not any(damped):
         return ''
     for entry in proof['entries']:
-        if entry['kind'] not in ('care', 'round'):
+        if entry['kind'] not in ('care', 'round') or not _values(proof, entry)['damp_percent']:
             continue
         before, after = _day(entry['data']['before']), _day(entry['data']['after'])
         if last:
@@ -361,14 +385,15 @@ def _check_damping(proof):
             _need(before[0] > last[0] or before[1] >= last[1], 'A reward leaves out what was earned earlier that day.')
         last = after
     if last:
-        return f'Each reward counts all that came before it on the same day. Every step down pays {values["damp_percent"]}% less.'
+        steps = ' or '.join(f'{step}%' for step in sorted(set(damped) - {0}))
+        return f'Each reward counts all that came before it on the same day. Every step down pays {steps} less.'
 
 
 def _check_rounds(proof):
-    values, rounds = options.from_json(proof['rules']), _entries(proof, 'round')
+    rounds = _entries(proof, 'round')
     total, per_day, seeds, last_end = 0, {}, set(), 0
     for number, entry in enumerate(rounds, 1):
-        data, name = entry['data'], f'Round {number}'
+        data, name, values = entry['data'], f'Round {number}', _values(proof, entry)
         problem = round_problem(data['width'], data['height'], data['taps'], data['end'])
         _need(not problem and type(data['net']) is bool, f'{name}: {problem or "it cannot be read."}')
         try:
@@ -421,11 +446,11 @@ def ticks_allowed(started, ended):
 
 
 def _check_care(proof):
-    values, cares = options.from_json(proof['rules']), _entries(proof, 'care')
+    cares = _entries(proof, 'care')
     before, before_quib, earlier = None, None, bool(proof['previous'])
     seconds, actions, brought_in = 0, 0, 0
     for number, entry in enumerate(cares, 1):
-        data, name = entry['data'], f'Care {number}'
+        data, name, values = entry['data'], f'Care {number}', _values(proof, entry)
         start, log, until = data['pet'], data['log'], data['until']
         _need_in_order(start, log, until, name)
         quib = data.get('quib')
@@ -477,28 +502,29 @@ def _same_pet(before, start):
 
 def _check_grown(proof):
     """A baby grows up once, so every bonus must follow the care in which it did."""
-    values, last, grown = options.from_json(proof['rules']), None, []
+    last, grown = None, []
     for entry in proof['entries']:
         if entry['kind'] == 'grown':
             _need(last is not None, 'A bonus is not for a baby that grew up in the care before it.')
-            pet = play_care(last['pet'], last['log'], last['until'], values)
+            values = _values(proof, entry)
+            pet = play_care(last['pet'], last['log'], last['until'], last_values)
             _need(pet.earned_bonus and pet.form == entry['data']['form'], 'A bonus is not for a baby that grew up after good care.')
             power = _power(proof, values, last.get('quib'))
             _need(sats(_amount(entry['amount'])) == grown_pays(values, power, pet.bonus_pace), 'A bonus has the wrong amount.')
             grown.append(pet.form)
             last = None
         elif entry['kind'] == 'care':
-            last = entry['data']
+            last, last_values = entry['data'], _values(proof, entry)
     if grown:
         return f'{_count(len(grown), "baby", "babies")} grew up after good care: {", ".join(grown)}.'
 
 
 def _check_upkeep(proof):
     """Payments for a quib from coins that were earned. They are subtracted, so only their price matters here."""
-    values, paid = options.from_json(proof['rules']), _entries(proof, 'upkeep')
-    _need(not paid or proof['coin'] == 'EVR' or not upkeep.is_in_evr(values), 'In this game upkeep is not paid with what was earned.')
+    paid = _entries(proof, 'upkeep')
     for number, entry in enumerate(paid, 1):
-        data = entry['data']
+        data, values = entry['data'], _values(proof, entry)
+        _need(proof['coin'] == 'EVR' or not upkeep.is_in_evr(values), 'In this game upkeep is not paid with what was earned.')
         problem = _payment_problem(values, data['period'], data['count'], data['seconds'], entry['amount'])
         _need(not problem and as_number(data['time']) is not None and isinstance(data['quib'], str),
               f'Payment {number}: {problem or "it cannot be read."}')
