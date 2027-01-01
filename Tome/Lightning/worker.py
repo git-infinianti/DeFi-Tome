@@ -302,6 +302,9 @@ def run_forever(stop=None):
                 _try(guards.work_soon)
                 run_once()
                 _try(reader.start)
+                # Tells staff when payments are stuck or the scheduled jobs stopped (at most every 15 minutes).
+                from Settings import alerts
+                _try(alerts.check_soon)
                 if relays.is_configured() and elsewhere.is_busy():
                     pause = BUSY_PAUSE_SECONDS
             else:

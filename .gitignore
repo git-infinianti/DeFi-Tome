@@ -11,6 +11,8 @@ deploy/backups/
 /backups/
 /tunnel.log
 /jobs.log
+jobs-status.json
+jobs-status.json.partial
 evrmore_auth.sqlite3
 migrations/
 __pycache__/
