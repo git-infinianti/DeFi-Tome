@@ -96,6 +96,58 @@ class StuckItemTests(TestCase):
         self.assertEqual([problem.key for problem in problems], ['stuck:practice'])
 
 
+class LendingPriceTests(TestCase):
+    def setUp(self):
+        from Practice.models import LendingMarket, Loan, PriceReport, PriceSource
+        from Wallet.models import UserWallet, WalletAddress
+        from hdwallet.entropies import BIP39Entropy
+        self.user = User.objects.create_user('lender')
+        wallet = UserWallet.objects.create(user=self.user, name='site', entropy=BIP39Entropy.generate(128), passphrase='')
+        numbers = iter(range(1, 100))
+
+        def address():
+            number = next(numbers)
+            return WalletAddress.objects.create(
+                wallet=wallet, network_mode='testnet', address=f'a{number}', wif='', account=0, index=number,
+            )
+
+        def action(status=ChainAction.STATUS_CONFIRMED):
+            return ChainAction.objects.create(user=self.user, kind='x', summary='x', txid=f'{next(numbers):064x}', status=status)
+        market = LendingMarket.objects.create(
+            network_mode='testnet', coin='APPLES', receipt_asset='P/LEND_1', vault=address(), opened_by=self.user,
+            open_action=action(),
+        )
+        for locked, status in (('EVR', ChainAction.STATUS_CONFIRMED), ('PEARS', ChainAction.STATUS_CONFIRMED), ('PLUMS', 'sent')):
+            Loan.objects.create(
+                market=market, borrower=self.user, ticket_asset=f'P#LOAN-{locked}', escrow=address(),
+                collateral_coin=locked, collateral_amount=1, principal=1, rate=1, interest_from=timezone.now(),
+                open_action=action(status),
+            )
+        self.source = PriceSource.objects.create(
+            network_mode='testnet', name='Desk', reporter=self.user, channel_asset='P~PRC_1', open_action=action(),
+        )
+
+        def report(coin):
+            PriceReport.objects.create(
+                source=self.source, coin=coin, price_evr=2, action=action(), expires_at=timezone.now() + timedelta(hours=1),
+            )
+        self.report = report
+
+    def test_loans_without_a_current_price_are_named(self):
+        [problem] = alerts.lending_prices()
+        self.assertEqual(problem.key, 'lending:prices:testnet')
+        # The loan still waiting for a block does not count yet.
+        self.assertIn('2 open loans use coins on testnet that have fewer than 1 current price report: APPLES, PEARS.', problem.message)
+        self.report('APPLES')
+        [problem] = alerts.lending_prices()
+        self.assertIn('1 open loan uses coins on testnet that have fewer than 1 current price report: PEARS.', problem.message)
+        self.report('PEARS')
+        self.assertEqual(alerts.lending_prices(), [])
+        with self.settings(PRACTICE_MIN_PRICE_SOURCES=2):
+            [problem] = alerts.lending_prices()
+            self.assertIn('fewer than 2 current price reports: APPLES, PEARS', problem.message)
+
+
 class JobsAndBackupsTests(TestCase):
     def setUp(self):
         self.now = timezone.now()

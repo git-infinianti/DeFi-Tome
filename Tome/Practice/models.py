@@ -195,6 +195,8 @@ class Loan(Placed, models.Model):
     interest_from = models.DateTimeField()
     rate = models.DecimalField(max_digits=6, decimal_places=2)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    # Of a loan whose locked coins were sold for less than it owed: what the lenders lost, in the borrowed coin.
+    shortfall = models.DecimalField(**AMOUNT_FIELD, default=0)
     metadata_cid = models.CharField(max_length=100, blank=True)
     open_action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, related_name='+')
     close_action = models.ForeignKey(ChainAction, on_delete=models.PROTECT, null=True, blank=True, related_name='+')

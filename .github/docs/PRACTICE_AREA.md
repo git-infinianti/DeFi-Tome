@@ -58,11 +58,11 @@ and `Practice.change_pricesource`. The older `DeFi` price permissions no longer 
   that a transaction happens as a whole, but loan limits, prices and end dates are only
   checked by the site before it signs. Whoever controls the server controls the coins.
 - If locked coins fall below what a loan owes before anyone pays it off, the people who
-  lent the coins bear the loss.
+  lent the coins bear the loss. Such a loan can still be paid off: the buyer gets all the locked coins and pays
+  what they are worth without the reward, and the rest of the debt is recorded as the loan's shortfall. The pot
+  stops counting it at once, so all lenders share the loss, instead of the last ones to take their coins out.
 - A price is as honest as the people who report it. With several sources the middle one counts.
-  A new loan has to be covered at the lowest and highest price of the last 24 hours, so a wrong report cannot
-  empty a pot at once. Paying off an unsafe loan uses the price of now, so a wrong report can still cost
-  borrowers their locked coins. Use at least three sources for coins that matter.
+  See [what the prices are trusted for](#what-the-prices-are-trusted-for).
 - An action counts as final after one block. If the network later drops that block and the transaction does not
   come back, the records of a loan or certificate have to be corrected by hand.
 - Only the first person to use a pool's or pot's current amounts gets through. Others are
@@ -70,6 +70,22 @@ and `Practice.change_pricesource`. The older `DeFi` price permissions no longer 
   wait for the next one.
 - A certificate or ticket that is for sale is held by the site until it is sold or taken
   off sale, so it cannot be used in between.
+
+## What the prices are trusted for
+
+Evrmore knows no prices, so lending rests on a few assumptions. Each one, and what the site does about it:
+
+| Assumption | What the site does |
+|---|---|
+| A report comes from the person it names | Only the holder of a `~PRC_` channel can send a message on it. Anyone can compare a report with the network on its page |
+| One person can't count several times | Each person has one source that is turned on. Only the newest report of each source counts, and the middle of them is the price |
+| Enough people report | `PRACTICE_MIN_PRICE_SOURCES` (1 by default) sources must have reported a coin in the last 24 hours before it can be borrowed, locked up or paid off. Use 3 or more for coins that matter |
+| A report is current | A report counts for 24 hours. Staff get an email when open loans use a coin with too few current reports, because then nobody can pay off an unsafe loan |
+| A wrong report is noticed before it does harm | A new loan has to be covered at the lowest and highest price of the last 24 hours. An unsafe loan can only be paid off by someone else once it is unsafe at every price of the last `PRACTICE_LIQUIDATION_WAIT_MINUTES` (60 by default), and it is then sold at the best of those prices for the borrower |
+| The swap pool is no price source | Its price is only shown beside the reports, and a report far from it needs a second yes. Nobody can move a loan by trading in a pool |
+
+What is left: a majority of the sources can still agree on a wrong price, and in a real crash lenders wait up to
+the wait before an unsafe loan can be sold. Both are choices for whoever runs the site.
 
 ## Evrmore 1.1 and 2.0
 

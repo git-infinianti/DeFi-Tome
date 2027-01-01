@@ -160,7 +160,10 @@ def _own_items():
             'days': bond.term_days, 'end': _seconds(bond.matures_at),
         })
     for coin, reports in prices.live_reports().items():
-        lowest, highest = prices.price_range(coin)
+        try:
+            lowest, highest = prices.price_range(coin)
+        except PracticeError:
+            continue  # too few sources: this site doesn't lend with it, so others shouldn't either
         items.append({
             'kind': SharedItem.PRICE, 'key': coin, 'price': _plain(round(prices.combine(reports), 8)),
             'low': _plain(round(lowest, 8)), 'high': _plain(round(highest, 8)), 'sources': len(reports),

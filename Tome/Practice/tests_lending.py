@@ -21,6 +21,8 @@ from .models import ChainAction, LendingMarket, Loan, PracticeIssuer
 from .page import coin_choices
 
 UNITS = {'APPLES': 2, 'TICKETS': 0, 'EVR': 8}
+# Before the tests replace it.
+RECENT_RANGE = lending._recent_range
 
 
 class LendingTestCase(TestCase):
@@ -64,6 +66,9 @@ class LendingTestCase(TestCase):
         self.patch('Practice.lending._price', side_effect=self.price)
         self.ranges = {}
         self.patch('Practice.lending._price_range', side_effect=lambda coin, market=None: self.ranges.get(coin) or (self.price(coin),) * 2)
+        # The lowest and highest price during the wait before paying off a loan.
+        self.recent = {}
+        self.patch('Practice.lending._recent_range', side_effect=lambda coin, market=None: self.recent.get(coin) or (self.price(coin),) * 2)
         self.patch('Practice.lending.new_vault', side_effect=self.vault)
         self.patch('Practice.lending.publish_metadata', return_value='Qm')
         self.patch('Practice.lending.new_name', side_effect=lambda _issuer, pattern: 'PRACTICE' + pattern.format(next(self.numbers)))
@@ -364,6 +369,54 @@ class LiquidationTests(LendingTestCase):
         terms = lending.quote_liquidation(self.debt)
         self.assertEqual((terms.receive, terms.rest), (210, 0))
         self.refuses('less than you agreed to', lending.liquidate, self.staff, self.debt, min_receive=211)
+
+    def test_a_loan_the_locked_coins_no_longer_cover_can_still_be_paid_off(self):
+        # 150 EVR locked up for 200 EVR of debt. Without the reward they are worth 68.18 APPLES, rounded up.
+        Loan.objects.update(collateral_amount=Decimal(150))
+        terms = lending.quote_liquidation(self.debt)
+        self.assertEqual((terms.debt, terms.pay, terms.shortfall, terms.receive, terms.rest), (100, Decimal('68.19'), Decimal('31.81'), 150, 0))
+        action = lending.liquidate(self.staff, self.debt)
+        self.assertEqual(self.moves, [(self.market.vault.address, 'APPLES', Decimal('68.19')), ('staff address', 'EVR', 150)])
+        self.assertIn('all that was locked up for a loan of 100', action.summary)
+        self.debt.refresh_from_db()
+        self.assertEqual((self.debt.status, self.debt.shortfall), ('liquidated', Decimal('31.81')))
+        # The pot no longer counts what nobody will pay back.
+        self.assertEqual(lending.market_state(self.market).lent, 0)
+        fail_action(action, 'lost')
+        self.debt.refresh_from_db()
+        self.assertEqual((self.debt.status, self.debt.shortfall, self.debt.close_action), ('active', 0, None))
+
+    def test_the_payment_never_exceeds_the_debt(self):
+        # Just below the reward: the lenders get everything back.
+        Loan.objects.update(collateral_amount=Decimal('219.99'))
+        terms = lending.quote_liquidation(self.debt)
+        self.assertEqual((terms.pay, terms.shortfall, terms.receive), (Decimal('100'), 0, Decimal('219.99')))
+
+    def test_one_wrong_price_can_not_take_the_locked_coins(self):
+        # Unsafe at 2 EVR, but APPLES were at 1.5 during the wait: 150 EVR of debt against 199.50 allowed.
+        self.recent['APPLES'] = (Decimal('1.5'), Decimal(2))
+        with self.settings(PRACTICE_LIQUIDATION_WAIT_MINUTES=60):
+            self.refuses('not at every price of the last 60 minutes', lending.liquidate, self.staff, self.debt)
+        self.assertEqual([state.loan for state in lending.unsafe_loans()], [self.debt])
+
+    def test_the_prices_of_the_wait_count_for_the_borrower(self):
+        # Unsafe at 1.9 as well. The buyer gets 100 APPLES at 1.9 plus 10%, and the rest goes back.
+        Loan.objects.update(collateral_amount=Decimal(240))
+        self.recent['APPLES'] = (Decimal('1.9'), Decimal('2.2'))
+        lending.liquidate(self.staff, self.debt)
+        self.assertEqual(self.moves, [
+            (self.market.vault.address, 'APPLES', 100), ('staff address', 'EVR', 209), ('holder address', 'EVR', 31),
+        ])
+
+    def test_the_wait_reads_the_prices_since_its_start(self):
+        with patch('Practice.prices.price_range', return_value=(Decimal(1), Decimal(3))) as price_range:
+            # Without a wait, the price now.
+            self.assertEqual(RECENT_RANGE('APPLES', self.market), (2, 2))
+            self.assertEqual(price_range.call_count, 0)
+            with self.settings(PRACTICE_LIQUIDATION_WAIT_MINUTES=30):
+                self.assertEqual(RECENT_RANGE('APPLES', self.market), (1, 3))
+        since = price_range.call_args.kwargs['since']
+        self.assertAlmostEqual((timezone.now() - since).total_seconds(), 1800, delta=5)
 
     def test_a_lost_ticket_leaves_the_rest_to_the_borrower(self):
         site = self.market.vault.address

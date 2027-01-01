@@ -285,6 +285,17 @@ ALERT_REPEAT_HOURS = config('ALERT_REPEAT_HOURS', default=12, cast=int)
 # Where deploy/jobs.py writes what it last did. Empty = beside the database, where it writes by default.
 JOBS_STATUS_FILE = config('JOBS_STATUS_FILE', default='')
 
+# Practice-area lending (Practice/lending.py and prices.py).
+# How many price sources must have reported a coin in the last 24 hours before it can be borrowed, locked up or
+# paid off. With one, a single wrong report decides. Use at least 3 for coins that matter.
+PRACTICE_MIN_PRICE_SOURCES = config('PRACTICE_MIN_PRICE_SOURCES', default=1, cast=int)
+# An unsafe loan can only be paid off by someone else once it is unsafe at every price of this many minutes, so one
+# wrong or stolen report can't take a borrower's locked coins. 0 = the newest price decides.
+PRACTICE_LIQUIDATION_WAIT_MINUTES = config('PRACTICE_LIQUIDATION_WAIT_MINUTES', default=60, cast=int)
+if sys.argv[1:2] == ['test']:
+    # Tests report a price and use it at once. Practice/tests_lending.py and tests_prices.py turn the wait on.
+    PRACTICE_LIQUIDATION_WAIT_MINUTES = 0
+
 # Which network the site is on is not a setting here: an admin chooses it on the Settings page.
 # Operator gates applied to every transaction-submitting RPC call.
 CHAIN_BROADCAST_PAUSED = config('CHAIN_BROADCAST_PAUSED', default=False, cast=bool)
