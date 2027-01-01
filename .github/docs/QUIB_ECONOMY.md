@@ -6,8 +6,9 @@ games, and the long runs of Quibloom and the casino call their formulas from a s
 
     python scripts/quib_economy/months.py --players 50 --strong 4 --days 60        # ordinary play, about 5 minutes
     python scripts/quib_economy/months.py --set town_buys=0 --set gather_berry=1.2  # the same with other options
-    python scripts/quib_economy/attacks.py                                          # 28 tricks against a town, 10 minutes
+    python scripts/quib_economy/attacks.py                                          # 30 tricks against a town, 12 minutes
     python scripts/quib_economy/attacks.py pump --seed 2 --set pledge_percent=50
+    python scripts/quib_economy/attacks.py land_hoard land_squat                  # many accounts that keep all plots, owners who never pay
     python scripts/quib_economy/crafts.py                                           # what runes cost and bring
     python scripts/quib_economy/quibloom_casino.py --only hop
     python scripts/quib_economy/exchange.py looks
@@ -25,6 +26,7 @@ Run `months.py` after any change to a default of a town. Prices should stay with
 | Loans on goods with a pushed up price, or on quibs that count for more than they cost, are never paid back | `pledge_percent` 50 to 10, quibs count for half, and added security counts for the limit (`pledge_later`) |
 | One quib passed around 25 accounts earned 22 days of Quibloom rewards in one day | What a quib earned on a day counts for its next player too |
 | 20 accounts won nearly all quibs of the daily wheel, with the same 100 EVR | A new wheel has 1 quib a day instead of 3, fewer good ones and no ultra rare ones |
+| Land (new): at 250 coins a plot and 12% a year (0.23% a week) of tax, land tax was 2.5% of what plots brought in 30 days. Keeping a plot by saying that it is worth a lot cost nearly nothing | A plot costs 100 (`plot_price`), land tax is 2% a week (`land_tax`). In 60 days of 50 players: all 36 plots owned by about 20 players, 89 sales, values said between 108 and 830; land tax was a fifth of what plots brought (1,198 of 6,164 coins), and goods prices 8% lower than without land. 18 accounts that kept all plots at a value of 2,000 paid about 590 coins a day (`land_hoard`), and an owner who says a plot is worth a fortune and never pays loses it after 4 days (`land_squat`) |
 | Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
 | A town short of berries, with 30% less of them a day, saw berries rise to 2.2 times their first price in 60 days | Towns are rich in one good and short of another by 25% (`rich_percent`, `poor_percent`) |
 | Taxes and a voted budget: with the first level of a public work at 500 coins, 60 days of taxes from 50 players would never build one | The first level costs 100 (`works_coin`). Taxes brought in about 20 coins a day at 0.5% and 5%, and prices stayed within 1% of a town without taxes. Votes weigh taxes paid, so more accounts weigh nothing more |
