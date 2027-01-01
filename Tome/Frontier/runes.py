@@ -582,7 +582,7 @@ def repair(turn, data):
         turn.move(turn.me, 'wild', good, sats)
     if price:
         turn.move(turn.me, resident.settler.owner, COIN, price)
-        turn.earn(resident.settler, price)
+        turn.earn(resident.settler, price, income=True)
     good, better = chance_of(rune, resident, artisan)
     made = Repair(
         land=turn.land, rune=rune, settler=turn.settler, resident=resident, is_maker=rune.maker_id == resident.quib_id, good=good, better=better, price=price)
