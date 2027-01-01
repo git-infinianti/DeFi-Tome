@@ -148,7 +148,8 @@ def workers_and_dividends(floor, company, play):
     everything = sum(held.values())
     shared = sum(dividends.values())
     for address, amount in held.items():
-        check(abs(dividends[address] - shared * amount / everything) <= 1, f'the part of {address} is wrong')
+        # Every part is rounded down, so what was shared can be a satoshi short for each of them.
+        check(abs(dividends[address] - shared * amount / everything) <= len(held), f'the part of {address} is wrong: {dividends[address]}, not {shared * amount / everything}')
     wages = sum(payouts.filter(kind='worker').values_list('sats', flat=True))
     check(abs(wages - (wages + shared) * 40 // 100) <= 1, f'the quibs got {wages} of {wages + shared}')
     check(0 <= floor.vault(company) < Decimal('0.1'), f'{floor.vault(company)} stayed in the vault of {vault}')
