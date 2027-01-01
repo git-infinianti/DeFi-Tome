@@ -8,4 +8,4 @@ class FrontierConfig(AppConfig):
 
     def ready(self):
         # Registers how to take back a payment that never happened, and answers the sites that guard a town.
-        from . import rune_wharf, wharf  # noqa: F401
+        from . import bond_wharf, rune_wharf, wharf  # noqa: F401

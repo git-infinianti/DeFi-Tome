@@ -1,11 +1,17 @@
 from decimal import Decimal
+from unittest.mock import patch
 
-from Frontier import bonds, deeds
+from Chain.chain import EVR, ChainError, to_amount, to_sats
+from Frontier import bond_wharf, bonds, deeds, wharf
 from Frontier.bonds import QUIBERY, TREASURY
 from Frontier.clock import DAY, WEEK
-from Frontier.models import COIN, BoardOffer, RateNote, TownBond
+from Frontier.models import COIN, EVR as EVR_UNIT, BoardOffer, Deed, RateNote, TownBond
 from Frontier.testing import SATS, TownCase
 from Frontier.turn import TownError, take_turn
+from Media.asset_metadata import read_asset_metadata
+
+from .network import NetworkCase
+from .test_open import MIXED
 
 
 @deeds.deed('test_tax')
@@ -240,3 +246,98 @@ class BoardTests(BondCase):
         self.assertEqual(BoardOffer.objects.get(pk=offer).status, BoardOffer.SOLD)
         self.do(self.ben, 'give', what='bond', bond=number, player=self.ann.pk)
         self.assertEqual(TownBond.objects.get(pk=number).holder, self.ann)
+
+
+class BondWharfTests(NetworkCase):
+    """A bond to a wallet as a unique asset with its terms, and back into town by whoever holds it then."""
+
+    def setUp(self):
+        super().setUp()
+        self.land = self.open_town(wares=MIXED, bond_limit_weeks=26)
+        self.stored = []
+
+        def keep(document):
+            self.stored.append(document)
+            return self.store(document)
+        patcher = patch('Frontier.bond_wharf.store_asset_metadata', keep)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for user in (self.anna, self.ben):
+            self.ledger[user.username, EVR] = to_sats(100)
+            wharf.bring(self.land, user, EVR_UNIT, '10')
+        self.confirm()
+        self.anna_settler = self.land.settlers.get(user=self.anna)
+
+    def bond(self):
+        data = {'face': 1000 * SATS, 'weeks': 4}
+        with take_turn(self.land, self.anna_settler, deed=('test_bond', data)) as turn:
+            return _bond(turn, data)
+
+    def test_out_and_in_by_somebody_else_with_what_fell_due(self):
+        bond = self.bond()
+        evr = self.held('anna', EVR)
+        bond_wharf.take_out(self.land, self.anna, bond.pk)
+        bond.refresh_from_db()
+        self.assertEqual((bond.status, self.held('anna', bond.asset)), (TownBond.LEAVING, 1))
+        self.assertRegex(bond.asset, r'#BOND-[0-9A-F]{8}$')
+        self.assertGreaterEqual(evr - self.held('anna', EVR), 5)
+        document = self.stored[-1]
+        self.assertEqual(read_asset_metadata(document, bond.asset).problems, ())
+        terms = document['quib_frontier']
+        self.assertEqual((terms['face'], terms['weeks'], terms['rate_bp'], terms['coupon']), ('1000', 4, bond.rate, bonds.plain(bond.coupon)))
+        # The record up to that deed has the bond, and the deed after it moved the bond out.
+        self.assertEqual(Deed.objects.get(land=self.land, number=terms['record']['deed']).digest, terms['record']['digest'])
+        self.assertIn('"what":"bond_moves"', Deed.objects.get(land=self.land, number=terms['record']['deed'] + 1).body)
+        self.assertIn('quib_frontier', document['evrmore_asset']['proof'])
+        self.confirm()
+        bond.refresh_from_db()
+        self.assertEqual((bond.status, bond.holder), (TownBond.OUT, None))
+        # A coupon falls due while it is in a wallet, and waits for it.
+        data = {'sats': 100 * SATS}
+        with take_turn(self.land, deed=('test_tax_from', data)) as turn:
+            _tax_from(turn, data)
+        with take_turn(self.land, deed=('test_due', {})) as turn:
+            _due(turn, {})
+        self.assertEqual(self.in_town(self.land, bond.owner), to_amount(bond.coupon))
+        self.ledger['anna', bond.asset], self.ledger['ben', bond.asset] = 0, to_sats(1)
+        with self.assertRaisesMessage(ChainError, 'not in your wallet'):
+            bond_wharf.bring_in(self.land, self.anna, bond.asset)
+        bond_wharf.bring_in(self.land, self.ben, bond.asset)
+        self.confirm()
+        bond.refresh_from_db()
+        self.assertEqual((bond.status, bond.holder.user, bond.asset), (TownBond.HERE, self.ben, ''))
+        self.assertEqual(self.in_town(self.land, bond.owner), 0)
+        self.assertEqual(self.in_town(self.land, self.ben), to_amount(bond.coupon))
+        self.check_books(self.land)
+
+    def test_what_cannot_leave(self):
+        bond = self.bond()
+        with self.assertRaisesMessage(ChainError, 'don\'t hold'):
+            bond_wharf.take_out(self.land, self.ben, bond.pk)
+        TownBond.objects.filter(pk=bond.pk).update(owed=1)
+        with self.assertRaisesMessage(ChainError, 'behind with this bond'):
+            bond_wharf.take_out(self.land, self.anna, bond.pk)
+
+
+@deeds.deed('test_bond')
+def _bond(turn, data):
+    bond = TownBond.objects.create(
+        land=turn.land, holder=turn.settler, lender=turn.settler, face=data['face'], rate=600, reference=400, coupon=bonds.coupon_of(data['face'], 600),
+        weeks=data['weeks'], began=turn.now, ends=turn.now + data['weeks'] * WEEK, next_due=turn.now + WEEK)
+    turn.note('bond_sold', bond=bond.pk)
+    return bond
+
+
+@deeds.deed('test_tax_from')
+def _tax_from(turn, data):
+    """Taxes from the chest of the town, where this test has coins."""
+    turn.move('chest', TREASURY, COIN, data['sats'])
+    turn.note('tax')
+
+
+@deeds.deed('test_due')
+def _due(turn, _data):
+    """The first week of every bond is over."""
+    for bond in TownBond.objects.filter(land=turn.land, due_count=0):
+        bonds._fall_due(turn, bond)
+    bonds.pay_owed(turn)

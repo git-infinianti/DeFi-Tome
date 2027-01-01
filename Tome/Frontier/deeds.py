@@ -274,6 +274,7 @@ class Replay:
     def __init__(self, first=None):
         """first: the body of the first deed, for an empty database."""
         import_module('Frontier.rune_wharf')  # with wharf.py, it registers what comes and goes
+        import_module('Frontier.bond_wharf')
         import_module('Frontier.rentals')
         import_module('Frontier.night')
         import_module('Frontier.hire')

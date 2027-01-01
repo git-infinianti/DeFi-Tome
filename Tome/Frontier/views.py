@@ -24,12 +24,12 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import clock, hire, play, rune_wharf, runes, specialty, wharf
+from . import bond_wharf, bonds, clock, hire, play, rune_wharf, runes, specialty, wharf
 from . import open as open_town
 from .api import _land
 from .clock import DAY, HOUR
 from .forms import described
-from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment
+from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment, TownBond
 from .residents import is_grown, name_of
 from .turn import plain
 
@@ -53,6 +53,8 @@ KIND_NAMES = {
     'shift_over': 'Tips from a night shift', 'collect_tips': 'Tips from a night shift',
     'rent_take': 'Rented a quib, or rented one out', 'rent_over': 'A rented quib went back', 'rent_return': 'A rented quib went back',
     'rent_call_back': 'A rented quib went back', 'feed': 'Food for quibs', 'repair': 'Repaired buildings',
+    'bond_sold': 'Lent to the town', 'bond_paid': 'Paid on a town bond', 'bond_came': 'A town bond came from the wallet',
+    'quibery_bought': 'Sold a town bond to the Quibery', 'quibery_sold': 'Bought a town bond from the Quibery',
 }
 # Owners of an Account, by what stands before the colon: what players read about each. In the order of the page.
 PLACES = (
@@ -76,6 +78,9 @@ PLACES = (
     ('tips', 'In the tip jar', 'Rent of the night district, paid out hour by hour to quibs on a night shift.'),
     ('shift_pay', 'Tips', 'Earned by quibs on a night shift and not paid yet.'),
     ('burned', 'Destroyed', 'A share of the fees, taken out of circulation for good. It stays in the town address, where no rule can move it.'),
+    ('treasury', 'In the treasury', 'Taxes and what the town borrowed. It pays what falls due on town bonds first, then what taxpayers voted for.'),
+    ('townbond', 'Due to bonds in wallets', 'Fell due to town bonds while they were in a wallet. Whoever brings one back gets it.'),
+    ('quibery', 'With the Quibery', 'Its reserve, from which it buys and sells town bonds to steer the rate.'),
 )
 
 
@@ -162,9 +167,10 @@ def wharf_page(request, land_id):
     land = _land(land_id)
     _catch_up(land, request.user)
     settler = Settler.objects.filter(land=land, user=request.user).first()
-    fees, arriving, problem, rune_cost, rune_wallet = None, [], '', None, []
+    fees, arriving, problem, rune_cost, rune_wallet, bond_cost, bond_wallet = None, [], '', None, [], None, []
     try:
         rune_cost, rune_wallet = rune_wharf.cost(land), rune_wharf.wallet_runes(land, request.user)
+        bond_cost, bond_wallet = bond_wharf.cost(land), bond_wharf.wallet_bonds(land, request.user)
         fees = wharf.fees(land, request.user)
         arriving = wharf.wallet_quibs(land, request.user)
     except ChainError as exc:
@@ -185,7 +191,17 @@ def wharf_page(request, land_id):
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
         'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler), 'house': _at_the_house(land),
         'helper': _helper(land, settler), 'rules': land.rules,
+        'bonds': [_bond(land, one, bond_wharf.why_not_out(one)) for one in settler.bonds.filter(status=TownBond.HERE).order_by('ends', 'id')] if settler else (),
+        'bond_wallet': [_bond(land, one) for one in bond_wallet], 'bond_cost': bond_cost,
+        'bond_ways': list(bond_wharf.on_the_way(land, settler)) if settler else (),
     })
+
+
+def _bond(land, bond, why_not=''):
+    return {
+        'bond': bond, 'face': to_amount(bond.face), 'coupon': to_amount(bond.coupon), 'rate': bonds._percent(bond.rate), 'why_not': why_not,
+        'weeks_left': bond.weeks - bond.due_count, 'waiting': to_amount(Account.objects.filter(land=land, owner=bond.owner, unit=COIN).values_list('sats', flat=True).first() or 0),
+    }
 
 
 def _helper(land, settler):
@@ -360,6 +376,36 @@ def rune_out(request, land_id):
     land = _land(land_id)
     _catch_up(land)
     return _go(request, land, rune_wharf.take_out, request.POST.get('rune'), say=lambda one: f'{runes.name_of(one.rune)} is on its way to your wallet.')
+
+
+def _bond_leaving(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    price = bond_wharf.cost(land)
+    return (f'Your bond leaves {land.title} for your wallet as an asset of its own. What falls due to it waits in town for whoever brings it back. '
+            f'It costs up to {price["total"]:f} {evr_name(land.network_mode)}: {price["issue"]:f} for the new asset, and the network fee.')
+
+
+def _bond_coming(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    asset = request.POST.get('asset', '')[:40]
+    return f'{asset} from your wallet into {land.title}. The asset is destroyed, and you hold the bond in town. You pay a small network fee.'
+
+
+@login_required
+@require_POST
+@password_required('move this bond to your wallet', recent_ok=True, summarize=_bond_leaving)
+def bond_out(request, land_id):
+    land = _land(land_id)
+    _catch_up(land)
+    return _go(request, land, bond_wharf.take_out, request.POST.get('bond'), say=lambda one: f'Bond {one.bond.pk} is on its way to your wallet.')
+
+
+@login_required
+@require_POST
+@password_required('move this bond into town', recent_ok=True, summarize=_bond_coming)
+def bond_in(request, land_id):
+    land = _land(land_id)
+    return _go(request, land, bond_wharf.bring_in, request.POST.get('asset'), say=lambda one: f'Bond {one.bond.pk} is on its way into town.')
 
 
 @login_required
