@@ -1,0 +1,55 @@
+{% extends "site/base.html" %}
+
+{% block title %}Two-step sign-in for staff{% endblock %}
+
+{% block content %}
+    <div class="container" style="max-width: 32rem; margin-inline: auto">
+        <div class="card">
+            {% if two_step %}
+                <h1>Enter your code</h1>
+                <p class="lead" style="margin-bottom: 1.25rem">Staff pages need a code from your authenticator app once each time you sign in. Type the 6-digit code it shows for DeFi Tome.</p>
+                {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+                <form method="post">
+                    {% csrf_token %}
+                    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+                    <div class="form-group">
+                        <label for="code">Code from your app</label>
+                        <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required{% if not backup_open %} autofocus{% endif %}>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn">Continue</button>
+                    </div>
+                </form>
+
+                <details style="margin-top: 1.5rem"{% if backup_open %} open{% endif %}>
+                    <summary>I don't have my phone</summary>
+                    <form method="post" style="margin-top: 1rem">
+                        {% csrf_token %}
+                        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+                        <input type="hidden" name="backup" value="1">
+                        <div class="form-group">
+                            <label for="backup_code">One of your backup codes</label>
+                            <input type="text" id="backup_code" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xxxx-xxxx-xxxx" maxlength="20" required{% if backup_open %} autofocus{% endif %}>
+                            <small>Each one works once. If you have none left, ask the person who runs this site to turn two-step sign-in off for you, then set it up again.</small>
+                        </div>
+                        <button type="submit" class="btn">Use backup code</button>
+                    </form>
+                </details>
+            {% else %}
+                <h1>Set up two-step sign-in</h1>
+                <p class="lead" style="margin-bottom: 1.25rem">Staff accounts can change the whole site, so a password alone is not enough for them. Add DeFi Tome to an authenticator app on your phone, such as Authy or Google Authenticator. It takes about a minute, and staff pages open as soon as it is on.</p>
+                <form method="post" action="{% url 'two_step_start' %}">
+                    {% csrf_token %}
+                    <div class="form-actions">
+                        <button type="submit" class="btn">Set up now</button>
+                    </div>
+                </form>
+            {% endif %}
+
+            <form method="post" action="{% url 'logout' %}" style="margin-top: 1.5rem">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary">Sign out</button>
+            </form>
+        </div>
+    </div>
+{% endblock %}

@@ -12,6 +12,7 @@ from django.http import JsonResponse
 from User.models import EmailVerification, TwoStepSignIn
 from User.password_check import PASSWORD_FIELD, password_required
 from User.social_auth import PROVIDERS
+from User.two_step import staff_two_step_required
 from DeFi.message_channels import get_active_atomic_swap_policy
 from Lightning import relays
 
@@ -89,6 +90,7 @@ def settings(request):
     context = {
         'two_step': two_step,
         'backup_codes_left': two_step.backup_codes.count() if two_step else 0,
+        'two_step_required': staff_two_step_required(request.user),
         'sign_in_methods': sign_in_methods,
         'email_verification': email_verification,
         'user_profile': user_profile,

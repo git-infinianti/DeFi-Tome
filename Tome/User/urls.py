@@ -9,6 +9,7 @@ urlpatterns = [
     path('two-step/setup/', two_step_views.setup, name='two_step_setup'),
     path('two-step/backup-codes/', two_step_views.new_backup_codes, name='two_step_backup_codes'),
     path('two-step/turn-off/', two_step_views.turn_off, name='two_step_turn_off'),
+    path('two-step/staff/', two_step_views.staff, name='two_step_staff'),
     path('wallet-login/', views.wallet_login, name='wallet_login'),
     path('wallet-authentication/', views.manage_evrmore_wallet_authentication, name='evrmore_wallet_authentication'),
     path('home/', RedirectView.as_view(pattern_name='home', permanent=True), name='legacy_home'),

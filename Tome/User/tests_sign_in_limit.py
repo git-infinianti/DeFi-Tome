@@ -1,7 +1,8 @@
 from datetime import timedelta
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.core.cache import cache
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -95,3 +96,96 @@ class SignInLimitTests(TestCase):
 
     def test_wrong_password_keeps_the_page_to_return_to(self):
         self.assertContains(self.sign_in('wrong', next='/learn/'), 'name="next" value="/learn/"')
+
+
+@override_settings(SIGN_IN_FAILURES_PER_ADDRESS=4)
+class AddressLimitTests(TestCase):
+    """Failed sign-ins are also counted per network address, over all accounts."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        for name in ('anna', 'ben', 'cleo'):
+            User.objects.create_user(name, password=PASSWORD)
+
+    def sign_in(self, username, password=PASSWORD, client=None, **meta):
+        return (client or self.client).post(
+            reverse('login'), {'username': username, 'password': password}, **meta,
+        )
+
+    def spray(self, client=None, **meta):
+        """One wrong password on each of two accounts, twice: few per account, many from one address."""
+        for _ in range(2):
+            for name in ('anna', 'ben'):
+                response = self.sign_in(name, 'wrong', client, **meta)
+        return response
+
+    def assertSignedIn(self, client, signed_in=True):
+        self.assertEqual('_auth_user_id' in client.session, signed_in)
+
+    def test_spraying_one_password_over_accounts_locks_the_address(self):
+        self.assertContains(self.spray(), 'Too many failed sign-ins from your network', status_code=429)
+        # No account reached its own limit, yet even the right password of an untouched account is refused.
+        self.assertFalse(SignInAttemptState.objects.filter(locked_until__isnull=False).exists())
+        for client in (self.client, Client()):
+            self.assertContains(self.sign_in('cleo', client=client), 'from your network', status_code=429)
+            self.assertSignedIn(client, False)
+
+    def test_other_addresses_are_not_affected(self):
+        self.spray()
+        client = Client(REMOTE_ADDR='93.184.216.34')
+        self.sign_in('cleo', client=client)
+        self.assertSignedIn(client)
+
+    def test_known_browser_still_signs_in(self):
+        owner = Client()
+        self.sign_in('cleo', client=owner)
+        owner.post(reverse('logout'))
+        self.spray()
+        self.sign_in('cleo', client=owner)
+        self.assertSignedIn(owner)
+        # Being known to one account does not open the others.
+        owner.post(reverse('logout'))
+        self.assertEqual(self.sign_in('anna', client=owner).status_code, 429)
+
+    def test_guessing_usernames_counts_too(self):
+        for name in ('nobody1', 'nobody2', 'nobody3', 'nobody4'):
+            self.assertRedirects(self.sign_in(name), reverse('register'))
+        # While locked, the page no longer tells whether a name exists.
+        self.assertContains(self.sign_in('nobody5'), 'from your network', status_code=429)
+        self.assertEqual(self.sign_in('cleo').status_code, 429)
+
+    def test_lock_ends(self):
+        self.spray()
+        cache.clear()
+        self.sign_in('cleo')
+        self.assertSignedIn(self.client)
+
+    def test_admin_sign_in_shares_the_address_limit(self):
+        User.objects.create_superuser('root', password=PASSWORD)
+        self.spray()
+        response = self.client.post(reverse('admin:login'), {'username': 'root', 'password': PASSWORD})
+        self.assertContains(response, 'Too many failed sign-ins from your network')
+        self.assertSignedIn(self.client, False)
+
+    def test_tunnel_header_is_trusted_only_from_the_tunnel(self):
+        # From the tunnel on this computer or in Docker, the header names the visitor.
+        for tunnel in ('127.0.0.1', '172.18.0.5'):
+            cache.clear()
+            self.spray(REMOTE_ADDR=tunnel, HTTP_CF_CONNECTING_IP='198.51.100.7')
+            self.assertEqual(self.sign_in('cleo', REMOTE_ADDR=tunnel, HTTP_CF_CONNECTING_IP='198.51.100.7').status_code, 429)
+            client = Client()
+            self.sign_in('cleo', client=client, REMOTE_ADDR=tunnel, HTTP_CF_CONNECTING_IP='198.51.100.8')
+            self.assertSignedIn(client)
+        # From anywhere else it is ignored, so it cannot dodge the count.
+        cache.clear()
+        self.spray(REMOTE_ADDR='93.184.216.34', HTTP_CF_CONNECTING_IP='198.51.100.7')
+        response = self.sign_in('cleo', REMOTE_ADDR='93.184.216.34', HTTP_CF_CONNECTING_IP='198.51.100.99')
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(SIGN_IN_FAILURES_PER_ADDRESS=0)
+    def test_zero_turns_it_off(self):
+        self.spray()
+        self.spray()
+        self.sign_in('cleo')
+        self.assertSignedIn(self.client)

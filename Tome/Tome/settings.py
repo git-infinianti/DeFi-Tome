@@ -119,6 +119,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'User.sign_in_limit.KnownBrowserMiddleware',
+    'User.two_step.StaffTwoStepMiddleware',
     'Settings.middleware.SiteNetworkMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'Lucky.guests.GuestMiddleware',
@@ -219,6 +220,19 @@ DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
 # Authentication settings
 LOGIN_URL = '/user/login/'
+# Failed sign-ins one network address may make, over all accounts, before password sign-in from it
+# stops for 15 minutes. Browsers that signed in to an account before skip this. 0 = no limit.
+# Counted in the cache, so each server process counts on its own.
+SIGN_IN_FAILURES_PER_ADDRESS = config('SIGN_IN_FAILURES_PER_ADDRESS', default=20, cast=int)
+if SIGN_IN_FAILURES_PER_ADDRESS < 0:
+    raise ImproperlyConfigured('SIGN_IN_FAILURES_PER_ADDRESS must be 0 or more.')
+# Staff and superusers must use two-step sign-in. Until they set it up, they reach only the pages that do.
+STAFF_TWO_STEP_REQUIRED = config('STAFF_TWO_STEP_REQUIRED', default=True, cast=bool)
+if sys.argv[1:2] == ['test']:
+    # Both are off while the test suite runs, so other tests can sign staff in and fail sign-ins without
+    # a code or a shared count. User/tests_sign_in_limit.py and User/tests_staff_two_step.py turn them on.
+    SIGN_IN_FAILURES_PER_ADDRESS = 0
+    STAFF_TWO_STEP_REQUIRED = False
 AUTHENTICATION_BACKENDS = [
     'User.sign_in_limit.SignInLimitBackend',
     'User.backends.EvrmoreWalletBackend',
