@@ -276,3 +276,47 @@ class Seals(QuiberyCase):
         self.assertTrue(play.look(self.anna)['can_seal'])
         seals.make(self.anna, vault)
         self.assertEqual(Seal.objects.count(), 1)
+
+
+class Record(QuiberyCase):
+    """Writes what the site answers to games/quibery/tests/site.json, where the game's checks and the Godot editor play with it.
+    Only with QUIBERY_RECORD=1. Either way, it checks that the answers can be written as JSON."""
+
+    def test_sample_answers(self):
+        import json
+        import os
+        from pathlib import Path
+        from django.contrib.auth.models import AnonymousUser
+        from django.conf import settings
+        visitor = play.look(AnonymousUser())
+        teller, keeper, resting = self.grown(), self.grown(), self.grown()
+        play.look(self.anna)
+        self.act('seat', desk='teller', quib=teller.pk)
+        self.act('seat', desk='keeper', quib=keeper.pk)
+        for kind in ('pool_swap', 'pool_swap', 'pool_deposit', 'savings_buy'):
+            self.done(kind, pool=7)
+        self.board = [
+            orders.Order('gap:7:day', 'teller', 'gap', 'Buy HARBOUR: the pool is 6.2% below its price',
+                         'The pool sells HARBOUR for 0.047 EVR, and price reporters say 0.05 EVR. Swapping EVR for HARBOUR pulls the pool back '
+                         'towards the fair price. It is the coin of the town Harbour Town.',
+                         'The difference in price, less the pool fee and the network fee.', '/arcade/frontier/counting-house/swap/?pool=7',
+                         ('pool_swap',), {'pool': 7}, 'town', 'Harbour Town', 2),
+            orders.Order('open:APPLES:day', 'keeper', 'open', 'Open a pool for APPLES', 'Nobody can swap APPLES for EVR in a pool yet. '
+                         'It is the coin of the company Apple Orchard on the Quib Exchange.',
+                         'You set the pool fee, and the fees of every swap go to whoever puts coins in.', '/arcade/frontier/counting-house/pools/open/',
+                         ('pool_open',), {}, 'company', 'Apple Orchard', 6),
+        ]
+        self.act('take', order='open:APPLES:day')
+        rows = [
+            {'kind': 'pool', 'title': 'EVR/HARBOUR pool', 'words': '2.5% of the pool. Fees so far: 0.4 EVR and 8 HARBOUR.', 'alert': False},
+            {'kind': 'loan', 'title': 'Loan of EVR', 'words': 'You owe 40 EVR. Health 1.08; below 1 anyone can settle it.', 'alert': True},
+            {'kind': 'bond', 'title': 'Savings of HARBOUR', 'words': '520 HARBOUR on Mar 02, 2027.', 'alert': False},
+        ]
+        with patch('Quibery.play.ledger.read', lambda user, warn: (rows, Decimal('6.25'), '')):
+            playing = play.look(self.anna)
+        self.assertEqual(len(playing['clerks']), 2)
+        self.assertEqual(len(playing['wallet']), 3)
+        self.assertEqual(playing['progress']['works'], 4)
+        text = json.dumps({'visitor': visitor, 'playing': playing}, indent=1, sort_keys=True, default=str)
+        if os.environ.get('QUIBERY_RECORD'):
+            Path(settings.BASE_DIR).parent.joinpath('games', 'quibery', 'tests', 'site.json').write_text(text + '\n')

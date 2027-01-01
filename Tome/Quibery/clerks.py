@@ -42,7 +42,10 @@ def wallet_quibs(user, network):
 
 def show(quib):
     told = describe(quib)
-    return {'id': quib.pk, 'asset': quib.asset, 'name': told['name'], 'rarity': told['rarity'], 'power': told['power'], 'talent': told['trade']}
+    return {
+        'id': quib.pk, 'asset': quib.asset, 'name': told['name'], 'rarity': told['rarity'], 'power': told['power'], 'talent': told['trade'],
+        'form': quib.pet.get('form') or 'solquib',
+    }
 
 
 def seat(vault, user, desk, quib_id, rank):

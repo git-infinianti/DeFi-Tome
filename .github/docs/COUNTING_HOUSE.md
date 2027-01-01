@@ -6,6 +6,8 @@ those links lead here, and every pool share, receipt, ticket and certificate mad
 pools, pots, desks, prices and history, and real and test coins never meet. After a switch, what was made
 on the other network waits there: it is shown again when the site is back. Checked with Evrmore 1.1.0 and the 2.0.0 testnet build.
 
+Its game is [the Quibery](QUIBERY.md) (`/arcade/quibery/`), where grown quibs find orders in these pools, markets, desks and prices.
+
 ## The idea
 
 Evrmore has no smart contracts. It does have transactions that several people fund at once
