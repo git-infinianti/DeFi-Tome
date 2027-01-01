@@ -431,6 +431,21 @@ class LodgeTests(TownCase):
         self.wait(0)
         self.assertEqual(self.loan()['status'], 'good')
 
+    def test_staff_hear_when_loans_lose_their_price(self):
+        from Settings import alerts
+        self.on_berries()
+        self.assertEqual(alerts.frontier_loan_prices(), [])
+        self.prices[BERRY] = None
+        [problem] = alerts.frontier_loan_prices()
+        self.assertEqual(problem.key, f'frontier:prices:{self.land.pk}')
+        self.assertIn(f'1 running loan is secured by goods with no price in the Quib Frontier town {self.land.title}', problem.message)
+        self.assertIn(f'testnet): {BERRY}.', problem.message)
+        # A quib alone needs no market price.
+        quib, _loan = self.on_quib(20)
+        self.assertIn('1 running loan is', alerts.frontier_loan_prices()[0].message)
+        self.prices[BERRY] = Fraction(2, 100)
+        self.assertEqual(alerts.frontier_loan_prices(), [])
+
     def test_room_for_it(self):
         _quib, loan = self.on_quib()
         self.fall_into_trouble(loan)

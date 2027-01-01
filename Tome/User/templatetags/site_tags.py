@@ -23,6 +23,13 @@ def amount(value):
 
 
 @register.filter
+def uses_two_step(user):
+    """Whether forms that ask for this account's password should ask for its two-step code too."""
+    from User.password_check import two_step_of
+    return two_step_of(user) is not None
+
+
+@register.filter
 def unix_time(value):
     """Turn the Unix timestamps returned by a node into a datetime."""
     try:

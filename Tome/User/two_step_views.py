@@ -159,7 +159,7 @@ def new_backup_codes(request):
 @require_POST
 @password_required('turn off two-step sign-in')
 def turn_off(request):
-    """Needs only the password, so someone still signed in can recover from a lost phone."""
+    """Needs the password and a code, or a backup code, so a stolen password cannot remove the code from sending."""
     if staff_two_step_required(request.user):
         messages.error(
             request,

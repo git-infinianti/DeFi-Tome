@@ -7,6 +7,7 @@ urlpatterns = [
     
     # API Info
     path('v1/info/', views.api_info, name='api_info'),
+    path('v1/openapi.json', views.openapi_document, name='api_openapi'),
     path('v1/rpc/procedures/', views.rpc_procedures, name='rpc_procedures'),
     path('v1/rpc/execute/', views.rpc_execute, name='rpc_execute'),
     
@@ -17,9 +18,11 @@ urlpatterns = [
     
     # Asset Management
     path('v1/assets/', views.assets_list, name='assets_list'),
-    path('v1/assets/<str:asset_name>/', views.asset_detail, name='asset_detail'),
+    # Before the asset name, which would otherwise take these two words.
     path('v1/assets/issue/', views.asset_issue, name='asset_issue'),
     path('v1/assets/transfer/', views.asset_transfer, name='asset_transfer'),
+    # A path, because sub-asset names such as GOLD/BAR have a slash in them.
+    path('v1/assets/<path:asset_name>/', views.asset_detail, name='asset_detail'),
     path('v1/nfts/mint/', views.nft_mint, name='nft_mint'),
     
     # Blockchain Queries

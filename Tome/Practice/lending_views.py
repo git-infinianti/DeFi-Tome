@@ -254,15 +254,23 @@ def manage_positions(request):
 def _liquidation_quote(loan):
     terms = lending.quote_liquidation(loan)
     loan_coin, coin = terms.loan.market.coin, terms.loan.collateral_coin
-    rows = [
-        ('You pay the whole loan', money(terms.debt, loan_coin)),
-        ('Worth of what you pay', _evr_value(terms.debt_value)),
+    if terms.shortfall:
+        rows = [
+            ('The loan owes', money(terms.debt, loan_coin)),
+            ('You pay what the locked coins cover', money(terms.pay, loan_coin)),
+        ]
+    else:
+        rows = [('You pay the whole loan', money(terms.pay, loan_coin))]
+    rows += [
+        ('Worth of what you pay', _evr_value(terms.pay_value)),
         ('You get', money(terms.receive, coin)),
         ('Worth of what you get', _evr_value(terms.receive_value)),
     ]
     if terms.rest:
         rows.append(('Goes back to the borrower', money(terms.rest, coin)))
-    if terms.receive_value <= terms.debt_value:
+    if terms.shortfall:
+        rows.append(('Lost to the lenders', money(terms.shortfall, loan_coin)))
+    if terms.receive_value <= terms.pay_value:
         rows.append(('Careful', 'You would get less than you pay'))
     return {
         'elsewhere': terms.loan.elsewhere, 'assets': (loan_coin, terms.loan.collateral_coin),
@@ -270,7 +278,7 @@ def _liquidation_quote(loan):
         'rows': rows,
         'action': reverse('liquidate_loan', args=[terms.loan.ref]),
         'fields': {'min_receive': f'{terms.receive:f}'},
-        'button': f'Pay {money(terms.debt, loan_coin)}',
+        'button': f'Pay {money(terms.pay, loan_coin)}',
     }
 
 

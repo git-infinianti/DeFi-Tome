@@ -126,7 +126,9 @@ class StaffTwoStepTests(TwoStepTestCase):
         self.enter_password()
         self.enter_code(self.code())
         self.assertNotContains(self.client.get(reverse('settings')), 'Turn off two-step sign-in')
-        response = self.client.post(reverse('two_step_turn_off'), {'confirm_password': PASSWORD}, follow=True)
+        response = self.client.post(
+            reverse('two_step_turn_off'), {'confirm_password': PASSWORD, 'confirm_code': self.codes[0]}, follow=True,
+        )
         self.assertContains(response, 'Staff accounts must keep two-step sign-in on')
         self.assertTrue(TwoStepSignIn.objects.filter(user=self.user).exists())
 

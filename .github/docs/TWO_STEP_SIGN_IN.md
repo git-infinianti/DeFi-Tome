@@ -28,14 +28,29 @@ admin.
 - **Every way in asks for the code**: password, linked Evrmore wallet, Google and
   Discord. The admin's own sign-in page cannot ask for it, so it sends these
   accounts to the main sign-in page.
-- **Turning it on, turning it off and making new backup codes** ask for the
-  password. Turning it on also needs a working code, so a failed scan cannot lock
-  anyone out.
+- **Spending and revealing ask for the code too**: wherever DeFi Tome asks for
+  the password again (sending coins, the recovery phrase, trading, the games),
+  an account with two-step sign-in also enters a code, in the same form. Where
+  the password is asked every time, such as sending and the recovery phrase, so
+  is the code; where a password from the last 15 minutes is enough, a code from
+  the last 15 minutes is too. A wrong password never uses up a code. This is in
+  `password_required` (`Tome/User/password_check.py`), so every view that uses it
+  gets it.
+- **API keys**: making one asks for the password and a code every time, because
+  a key works until it is revoked. Keys do not send a code with each request:
+  none of the API's views can spend coins held here, and a script that could
+  make codes would have to keep the app's secret.
+- **Discord companion**: getting a code to connect Discord asks for a code from
+  the app. The bot itself only reads.
+- **Turning it off and making new backup codes** ask for the password and a
+  code, so a stolen password cannot remove the code from sending. Turning it on
+  asks for the password and a working code, so a failed scan cannot lock anyone
+  out.
 - **Backup codes**: ten, shown once, each usable once. Making new ones voids the old.
 - **Wrong codes**: five lock the code step for 15 minutes. An app code cannot be
   used twice. Wrong codes also count toward the network address limit below.
-- **Lost phone**: use a backup code, or turn it off from a browser that is still
-  signed in. With neither, the operator runs
+- **Lost phone**: a backup code works wherever a code is asked, including to
+  turn it off. With none left, the operator runs
   `python manage.py turn_off_two_step <username>`.
 
 ## Sign-in limits
@@ -54,9 +69,10 @@ admin.
 
 ## Limits
 
-- It protects signing in. Browsers already signed in stay signed in, and sending
-  coins asks for the password, not for a code.
-- API keys and the Discord companion do not use it.
+- Browsers already signed in stay signed in; the code protects spending and
+  revealing in them, not looking.
+- API keys and Discord links made before this asked for a code keep working.
+  Revoke and make them again to be sure of them.
 - The app's secret is encrypted with `WALLET_ENCRYPTION_KEYS`, and
   `rotate_wallet_encryption` covers it. Losing those keys loses it too.
 - The server's clock must be right to within about 30 seconds.

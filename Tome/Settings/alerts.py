@@ -256,10 +256,74 @@ def background_worker(now=None):
     ))]
 
 
+def lending_prices(now=None):
+    """Open practice-area loans whose coins have too few current price reports.
+
+    Without a price nobody can pay off an unsafe loan or borrow, and lenders lose what its locked coins stop covering.
+    Only the site's own records are read, not the node.
+    """
+    from Practice.chain import EVR
+    from Practice.models import ChainAction, Loan
+    from Practice.prices import live_reports, sources_needed
+    from Tome.rpc_client import using_network_mode
+
+    by_network = {}
+    rows = Loan.objects.filter(status=Loan.STATUS_ACTIVE, open_action__status=ChainAction.STATUS_CONFIRMED)
+    for network, *coins in rows.values_list('market__network_mode', 'market__coin', 'collateral_coin'):
+        by_network.setdefault(network, []).append(set(coins) - {EVR})
+    problems = []
+    for network, loans in sorted(by_network.items()):
+        with using_network_mode(network):
+            reported, needed = live_reports(), sources_needed()
+        missing = sorted({coin for coins in loans for coin in coins if len(reported.get(coin, ())) < needed})
+        if not missing:
+            continue
+        count = sum(1 for coins in loans if coins & set(missing))
+        noun = 'open loan uses' if count == 1 else 'open loans use'
+        problems.append(Problem(f'lending:prices:{network}', (
+            f'{count} {noun} coins on {network} that have fewer than {needed} current price report'
+            f'{"" if needed == 1 else "s"}: {", ".join(missing)}. Until someone reports them, nobody can pay off '
+            'an unsafe loan. See "Prices for lending" in the operator runbook.'
+        )))
+    return problems
+
+
+def frontier_loan_prices(now=None):
+    """Quib Frontier loans secured by goods that have no price in their town.
+
+    While a good has no price, nothing happens to the loans it is part of (Frontier/lodge.py): none can get into trouble,
+    so the savings may lose what the goods stop covering. Only the site's own records are read, not the node.
+    """
+    from Frontier import watch
+    from Frontier.models import Account, Land, Loan
+
+    problems = []
+    running = Loan.objects.filter(status__in=Loan.RUNNING, land__status=Land.STATUS_OPEN).select_related('land')
+    by_land = {}
+    for loan in running:
+        by_land.setdefault(loan.land, set()).add(loan.owner)
+    for land, owners in sorted(by_land.items(), key=lambda item: item[0].pk):
+        pledges = Account.objects.filter(land=land, owner__in=owners, sats__gt=0).values_list('owner', 'unit')
+        goods = {}
+        for owner, good in pledges:
+            goods.setdefault(good, set()).add(owner)
+        missing = sorted(good for good in goods if watch.held_price(land, good) is None)
+        if not missing:
+            continue
+        count = len(set().union(*(goods[good] for good in missing)))
+        noun = 'running loan is' if count == 1 else 'running loans are'
+        problems.append(Problem(f'frontier:prices:{land.pk}', (
+            f'{count} {noun} secured by goods with no price in the Quib Frontier town {land.title} (#{land.pk}, '
+            f'{land.network_mode}): {", ".join(missing)}. Until its market has a price again, none of them can get into trouble, '
+            'and the town savings may lose what the goods no longer cover.'
+        )))
+    return problems
+
+
 def find_problems(now=None):
     now = now or timezone.now()
     problems = []
-    for check in (stuck_items, jobs_and_backups, background_worker):
+    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices, frontier_loan_prices):
         try:
             problems.extend(check(now))
         except Exception:
