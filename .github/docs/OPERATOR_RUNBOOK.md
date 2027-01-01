@@ -152,7 +152,8 @@ Staff get an email when something needs a person, through the email settings the
 - scheduled jobs that have not reported for 30 minutes, a job that failed 3 times in a row, the site's node not
   ready for an hour (so its jobs don't run), a daily backup that failed or is more than 26 hours old, and a
   background worker (`run_lightning`) that stopped;
-- open practice-area loans whose coins have too few current price reports (see "Prices for lending").
+- open practice-area loans whose coins have too few current price reports, and running Quib Frontier loans secured
+  by goods that have no price in their town (see "Prices for lending").
 
 The background worker and `deploy/jobs.py` both check every 15 minutes, so each notices when the other stops. If
 both stop, nothing can send an email; the daily checks below still apply. Each problem is emailed once, again every
@@ -188,6 +189,11 @@ borrow them or pay off an unsafe loan, and lenders lose what its locked coins st
   someone else may pay it off. Lower it if lenders matter more to you than protection from one wrong report.
 - A loan sold for less than it owed shows its shortfall in the admin (Practice > Loans). That is what the lenders
   of that coin lost.
+
+Quib Frontier's loans are separate: a town's goods are priced by its own market and scouts (`Frontier/watch.py`).
+While a good has no price, none of the loans it secures can get into trouble, and the town savings may lose what the
+goods stop covering. When the alert names a town, check its market: a stall that emptied or scouting rounds that
+stopped. It clears by itself once the good has a price again.
 
 ## Someone lost their phone
 
