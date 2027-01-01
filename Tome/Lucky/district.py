@@ -209,6 +209,20 @@ def most_to_seat(land, user):
     return wharf.most_out(held, land.wares[COIN].units)
 
 
+# ---------- Slot machines that pay goods of the town ----------
+
+def town_price(house, coin):
+    """How much of a good of the town one chip buys at its market, on average over the last hour, as a Decimal. None where that is no
+    good of the town of a district, or its stall has no price. refill.py goes by it where no pool of this site trades the good."""
+    joined = of_house(house)
+    unit = unit_of(joined.land, coin) if joined else None
+    if unit not in GOODS:
+        return None
+    from Frontier import market
+    price = market.average(joined.land, unit)
+    return Decimal(price.denominator) / Decimal(price.numerator) if price else None
+
+
 # ---------- Rent ----------
 
 def _rounds_for_rent(district):

@@ -12,5 +12,6 @@
         <a href="{% url 'lucky_trophies' house.pk %}">Trophies</a>
         <a href="{% url 'lucky_coin' house.pk %}">How chips work</a>
         {% if house.garden %}<a href="{% url 'quibloom' house.garden.pk %}">My quib</a>{% endif %}
+        {% if user.is_authenticated and house.district.is_open %}<a href="{% url 'lucky_district' house.pk %}"{% if here == 'district' %} aria-current="page"{% endif %}>{{ house.district.land.title }}</a>{% endif %}
     </nav>
 </div>

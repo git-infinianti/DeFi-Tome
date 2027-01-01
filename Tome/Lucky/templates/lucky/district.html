@@ -1,0 +1,90 @@
+{% extends "site/base.html" %}
+{% load static site_tags lightning_tags quibloom_tags %}
+{% block title %}Night district of {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-money.css' %}"><script src="{% static 'js/lucky-cashier.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="container lucky money" data-cashier data-evr="{% evr %}">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'lucky' house.pk %}">← {{ house.title }}</a>
+        <h1>Night district of {{ land.title }}</h1>
+        <p class="lead">{{ house.title }} is the casino of {{ land.title }} in Quib Frontier. Its chips are {{ land.wares.coin.name }}, the coin of the town, so you can move them straight between your purse in town and your seat here.</p>
+    </div></div>
+    {% include "lucky/_floor_bar.html" %}
+
+    {% if problem %}<p class="lucky-note is-warning">{{ problem }} What you have in town and here is safe.</p>{% endif %}
+    {% if loan %}<p class="lucky-note is-warning">{{ loan }}</p>{% endif %}
+
+    <div class="money-columns">
+        <div>
+            {% if moves %}
+            <section class="lucky-card is-tide" aria-labelledby="moves-title">
+                <h2 id="moves-title">Between town and here</h2>
+                <ul class="money-list">
+                    {% for one in moves %}<li>{% if one.into_town %}Into town{% else %}To your seat{% endif %}: <strong>{{ one.amount|amount }}</strong>
+                        {% if one.failed %}<span class="lucky-note is-warning">did not go through, and nothing was taken</span>{% elif one.is_waiting %}<span class="lucky-note">on its way, about a minute</span>{% else %}<span class="lucky-note">done</span>{% endif %}</li>{% endfor %}
+                </ul>
+            </section>
+            {% endif %}
+
+            <section class="lucky-card is-gold" aria-labelledby="to-seat-title">
+                <h2 id="to-seat-title">From town to your seat</h2>
+                <p>You have <strong>{{ in_town|amount }}</strong> {{ coin }} in your purse in {{ land.title }} that can move here.</p>
+                {% if is_guarded %}<p class="lucky-note is-warning">Other sites guard {{ land.title }}, so what leaves it only goes to your own address. Move it to your wallet first, then bring it in at the <a href="{% url 'lucky_cashier' house.pk %}">cashier</a>.</p>
+                {% elif in_town %}
+                <form method="post" action="{% url 'lucky_district_to_seat' house.pk %}" data-money data-max="{{ in_town|amount|cut:',' }}" data-short="That is more than you have in town.">
+                    {% csrf_token %}
+                    <div class="money-line">
+                        <div><label for="seat-amount">How many</label><input type="number" inputmode="decimal" id="seat-amount" name="amount" min="{{ step }}" step="{{ step }}" required></div>
+                        <button type="button" data-fill="{{ in_town|amount|cut:',' }}">All</button>
+                        <button type="submit" class="btn-primary"{% if not is_open or has_loan %} disabled{% endif %}>Move to my seat</button>
+                    </div>
+                    <p class="money-short" data-note role="status"></p>
+                </form>
+                {% endif %}
+                <p class="lucky-note">They come as {{ coin }} that you brought, not bought, so they can't win the jackpot. {% if fees %}Network fee: about {{ fees.bring|amount }} {% evr %}, from your wallet.{% else %}You pay the network fee from your wallet.{% endif %}</p>
+            </section>
+
+            <section class="lucky-card" aria-labelledby="to-town-title">
+                <h2 id="to-town-title">From your seat into town</h2>
+                {% if open_round %}<p class="lucky-note is-warning">Finish your open round first. <a href="{% url 'lucky_game' house.pk open_round.game %}">Go on with it</a></p>{% endif %}
+                {% for row in holdings %}
+                <div class="money-held">
+                    <p class="lucky-balance"><strong>{{ row.amount|amount }}</strong> {{ row.name }}</p>
+                    {% if row.amount %}
+                    <form method="post" action="{% url 'lucky_district_to_town' house.pk %}" data-money data-max="{{ row.amount|amount|cut:',' }}" data-short="You can move at most {{ row.amount|amount }}.">
+                        {% csrf_token %}<input type="hidden" name="coin" value="{{ row.coin }}">
+                        <div class="money-line">
+                            <div><label for="town-{{ forloop.counter }}">Amount <span class="money-hidden">of {{ row.name }}</span></label><input type="number" inputmode="decimal" id="town-{{ forloop.counter }}" name="amount" value="{{ row.amount|amount|cut:',' }}" max="{{ row.amount|amount|cut:',' }}" step="any" required></div>
+                            <button type="submit" class="btn-primary"{% if open_round %} disabled{% endif %}>Move into town</button>
+                        </div>
+                        <p class="money-short" data-note role="status"></p>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                <p class="lucky-note">The payment carries the proof of the rounds you played since the last one, as on the way to your wallet. Prizes in the goods of the town move in the same way. You can always do this, also with a loan in town.</p>
+            </section>
+        </div>
+
+        <div>
+            <section class="lucky-card is-bloom" aria-labelledby="town-title">
+                <h2 id="town-title">What the district gives the town</h2>
+                <p>Once a day the bank pays {{ land.title }} {{ rent }}. So far that came to <strong>{{ rent_paid|amount }}</strong> {{ coin }}.</p>
+                <ul>
+                    <li>{{ dues_percent }}% goes to the guild that holds the Night Market.</li>
+                    <li>{{ tips_percent }}% goes into the tip jar of quibs on a night shift.</li>
+                    <li>The rest goes to the chest of the town.</li>
+                </ul>
+                <p class="lucky-note">Whoever has a loan running in {{ land.title }} can't bet here until it is paid.</p>
+                <p><a href="{% url 'frontier' land.pk %}">Go to {{ land.title }}</a></p>
+            </section>
+            {% if company %}
+            <section class="lucky-card" aria-labelledby="company-title">
+                <h2 id="company-title">On Quib Exchange</h2>
+                <p>{{ company.title }} trades around {{ coin }}, the same coin. <a href="{% url 'exchange_company' company.pk %}">See the company</a></p>
+            </section>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

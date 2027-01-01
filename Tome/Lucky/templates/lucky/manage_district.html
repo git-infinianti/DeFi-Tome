@@ -1,0 +1,65 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Night district of {{ house.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky.css' %}">
+<link rel="stylesheet" href="{% static 'css/lucky-manage.css' %}">{% endblock %}
+{% block content %}
+<div class="container lucky lucky-manage">
+    <a href="{% url 'lucky_manage_house' house.pk %}" class="back-link">← {{ house.title }}</a>
+    <div class="page-head"><div>
+        <h1>Night district</h1>
+        <p class="lead">A casino can be the night district of a town in Quib Frontier that uses the same coin. Players then move {{ coin }} straight between the two, and the bank pays the town a rent.</p>
+    </div></div>
+
+    {% if district %}
+    <div class="lucky-columns">
+        <section class="lucky-card is-gold">
+            <h2>{{ district.land.title }}</h2>
+            <p>{{ house.title }} is the night district of <a href="{% url 'frontier' district.land.pk %}">{{ district.land.title }}</a>. The bank pays {{ district.rent_percent.normalize }} percent of all chips bet on games that pay chips, once a day. You pay the network fee of each rent from your wallet.</p>
+            <dl class="quib-facts"><div><dt>Due at the next payment</dt><dd>{{ rent_due|amount }} {{ coin }}</dd></div></dl>
+            <form method="post" action="{% url 'lucky_district_rent' house.pk %}" class="lucky-send">
+                {% csrf_token %}
+                <label for="rent">Rent, in percent of the bets (0 to {{ most_rent }})</label>
+                <div><input type="text" name="rent" id="rent" inputmode="decimal" value="{{ district.rent_percent.normalize }}" required><button type="submit">Change</button></div>
+            </form>
+        </section>
+        <section class="lucky-card">
+            <h2>Take the district away</h2>
+            <p>Nothing that anybody has changes. Players move coins through their wallets again, quibs on a night shift come home with their tips, and the town gets no more rent. You can join it to the same town again later.</p>
+            <form method="post" action="{% url 'lucky_district_leave' house.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Take it away</button></form>
+        </section>
+    </div>
+    {% else %}
+    <section class="lucky-card">
+        <h2>Join a town</h2>
+        {% if was %}<p class="lucky-note">This casino was the night district of {{ was.land.title }} before. It can only go back there.</p>{% endif %}
+        {% if candidates %}
+        <form method="post" action="{% url 'lucky_district_join' house.pk %}" class="lucky-send">
+            {% csrf_token %}
+            <label for="land">Town</label>
+            <select name="land" id="land">{% for land in candidates %}<option value="{{ land.pk }}">{{ land.title }}</option>{% endfor %}</select>
+            <label for="join-rent">Rent, in percent of the bets (0 to {{ most_rent }})</label>
+            <div><input type="text" name="rent" id="join-rent" inputmode="decimal" value="0.5" required><button type="submit">Make it the night district</button></div>
+        </form>
+        {% else %}
+        <p>No open town uses {{ coin }} ({{ house.coin }}) on this network right now. A town and its district have to use the same coin.</p>
+        {% endif %}
+        {% if others %}
+        <details class="lucky-more"><summary>Other towns, and why not</summary>
+            <ul>{% for one in others %}<li>{{ one.land.title }}: {{ one.why }}</li>{% endfor %}</ul>
+        </details>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    {% if paid %}
+    <section class="lucky-card">
+        <h2>Rent paid</h2>
+        <ul class="lucky-events">{% for one in paid %}
+            <li><span>{{ one.created_at|date:"M j, H:i" }}</span><span>{{ one.amount|amount }} {{ coin }}{% if one.action.status != 'confirmed' %}. {{ one.action.get_status_display }}{% endif %}</span><a href="{% url 'transaction_detail' one.action.txid %}?network={{ house.network_mode }}" aria-label="Look at this payment on the network">View</a></li>
+        {% endfor %}</ul>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

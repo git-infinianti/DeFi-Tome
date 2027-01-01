@@ -6,6 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.urls import reverse
 from django.utils import timezone
 
 from Frontier import night, wharf
@@ -148,6 +149,19 @@ class MovingTests(DistrictCase):
         NetworkCase.check_books(self, self.land)
 
 
+class GoodsTests(DistrictCase):
+    def test_a_machine_that_pays_a_good_of_the_town_goes_by_its_market(self):
+        from fractions import Fraction
+        from Frontier.tests.network import GEMS
+        from . import refill
+        self.assertIsNone(district.town_price(self.house, GEMS))
+        self.join()
+        with patch('Frontier.market.average', lambda land, good: Fraction(1, 4) if good == 'crystal' else None):
+            self.assertEqual(district.town_price(self.house, GEMS), Decimal(4))
+            self.assertEqual(refill.rate_for(self.house, GEMS), Decimal('3.92'))
+            self.assertIsNone(district.town_price(self.house, APPLES))
+
+
 class LoanTests(DistrictCase):
     def setUp(self):
         super().setUp()
@@ -237,3 +251,57 @@ class RentTests(DistrictCase):
         district.set_rent(self.joined, '1')
         district.leave(self.joined)
         self.assertIsNone(district.pay_rent(self.house))
+
+
+PASSWORD = 'a long password'
+
+
+class PageTests(DistrictCase):
+    """Through the pages, as a player and an admin would."""
+
+    def setUp(self):
+        super().setUp()
+        for user in (self.anna, self.staff):
+            user.set_password(PASSWORD)
+            user.save()
+        self.ledger['anna', EVR] = to_sats(5)
+
+    def post(self, name, data, user):
+        self.client.force_login(user)
+        return self.client.post(reverse(name, args=[self.house.pk]), {'confirm_password': PASSWORD, **data}, follow=True)
+
+    def test_an_admin_joins_the_casino_to_the_town(self):
+        self.client.force_login(self.staff)
+        page = self.client.get(reverse('lucky_manage_district', args=[self.house.pk]))
+        self.assertContains(page, 'Harbour Town')
+        self.assertContains(page, 'Make it the night district')
+        self.assertContains(self.post('lucky_district_join', {'land': self.land.pk, 'rent': '0.75'}, self.staff), 'is now the night district of Harbour Town')
+        self.assertEqual(district.of_house(self.house).rent_percent, Decimal('0.75'))
+        self.assertContains(self.post('lucky_district_rent', {'rent': '1.5'}, self.staff), 'The rent is now 1.5 percent')
+        self.assertContains(self.post('lucky_district_leave', {}, self.staff), 'is no longer the night district')
+        self.assertIsNone(district.of_house(self.house))
+
+    def test_players_can_not_manage_it(self):
+        self.client.force_login(self.anna)
+        self.assertRedirects(self.client.get(reverse('lucky_manage_district', args=[self.house.pk])), reverse('dec_poker_lobby'), fetch_redirect_response=False)
+
+    def test_a_player_moves_coins_both_ways(self):
+        self.join()
+        self.arrive(self.anna, self.land, COIN, 30)
+        self.client.force_login(self.anna)
+        page = self.client.get(reverse('lucky_district', args=[self.house.pk]))
+        self.assertContains(page, 'Night district of Harbour Town')
+        self.assertContains(page, 'You have <strong>30</strong>', html=False)
+        self.assertContains(self.post('lucky_district_to_seat', {'amount': '12'}, self.anna), 'is on its way to your seat')
+        self.confirm()
+        self.assertEqual(self.chips(), to_sats(12))
+        self.assertContains(self.post('lucky_district_to_town', {'amount': '2', 'coin': APPLES}, self.anna), 'is on its way into town')
+        self.confirm()
+        self.assertEqual((self.chips(), self.in_town()), (to_sats(10), Decimal(20)))
+        # The town shows the way there, and the casino the way back.
+        self.assertContains(self.client.get(reverse('frontier_wharf', args=[self.land.pk])), 'Night district: Night Garden')
+        self.assertContains(self.client.get(reverse('lucky_cashier', args=[self.house.pk])), reverse('lucky_district', args=[self.house.pk]))
+
+    def test_without_a_district_the_page_sends_players_back(self):
+        self.client.force_login(self.anna)
+        self.assertRedirects(self.client.get(reverse('lucky_district', args=[self.house.pk])), reverse('lucky', args=[self.house.pk]), fetch_redirect_response=False)
