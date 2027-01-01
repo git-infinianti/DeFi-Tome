@@ -114,6 +114,16 @@ class LifeTests(RentCase):
                 turn.move(f'trip:{self.number}', 'wild', 'berry', got - part)
                 turn.note('test')
 
+    def test_no_artisan_while_rented(self):
+        """Its owner asked a price for repairs. Neither the renter nor anybody else can use or change that."""
+        self.do(self.ann, 'rune_price', resident=self.number, price='3')
+        self.rent()
+        self.refused('You only rent this quib', self.ben, 'rune_price', resident=self.number, price='')
+        self.assertEqual(self.see(self.ben)['runes']['mine']['artisans'], [])
+        with self.assertRaises(TownError):
+            self.do(self.ben, 'rune_fund', resident=self.number, size='small', evr='4')
+        self.assertEqual(self.now().job, '')
+
     def test_free_of_coins(self):
         chest = self.has('chest')
         self.rent('', 90)

@@ -1,8 +1,8 @@
 extends Control
 ## The frame around every screen: what the player has on top, the places below, and which screen is shown.
 
-const ICONS := {"town": "cabin", "market": "stall_berry", "lodge": "lodge", "watch": "tower", "harbour": "harbour", "guilds": "guildhall"}
-const PLACES := {"town": "Town", "market": "Market", "lodge": "Lodge", "watch": "Tower", "harbour": "Harbour", "guilds": "Guilds"}
+const ICONS := {"town": "cabin", "market": "stall_berry", "lodge": "lodge", "watch": "tower", "harbour": "harbour", "guilds": "guildhall", "runes": "workshop"}
+const PLACES := {"town": "Town", "market": "Market", "lodge": "Lodge", "watch": "Tower", "harbour": "Harbour", "guilds": "Guilds", "runes": "Runes"}
 
 var screen: UiScreen
 var sheet: UiSheet
@@ -73,6 +73,7 @@ func go(where: String) -> void:
 		"watch": next = WatchScreen.new()
 		"harbour": next = HarbourScreen.new()
 		"guilds": next = GuildsScreen.new()
+		"runes": next = RunesScreen.new()
 		_: next = TownScreen.new()
 	UiTheme.clear(_body)
 	place = where
@@ -89,10 +90,15 @@ func _draw_all() -> void:
 		_purse.add_child(UiTheme.title("  " + str(Town.state.get("title", "")), 17))
 		_purse.add_child(UiTheme.button("Sign in to play", "Primary", func() -> void: Town.site.go("login")))
 	else:
+		# With EVR there are five to fit next to each other on a phone.
+		var is_tight := Town.has("evr") > 0
+		_purse.add_theme_constant_override("separation", 5 if is_tight else 10)
 		for unit in Town.UNITS:
-			var one := UiTheme.row(4)
+			if unit == "evr" and Town.has(unit) == 0:
+				continue
+			var one := UiTheme.row(2 if is_tight else 4)
 			one.size_flags_horizontal = SIZE_EXPAND_FILL
-			one.add_child(UiTheme.sprite(unit, 22))
+			one.add_child(UiTheme.sprite(unit, 18 if is_tight else 22))
 			var amount := UiTheme.word(short(Town.has(unit)), UiTheme.SMALL, UiTheme.GOLD if unit == "coin" else UiTheme.TEXT, true)
 			amount.size_flags_vertical = SIZE_SHRINK_CENTER
 			one.add_child(amount)
@@ -134,14 +140,14 @@ func _draw_places() -> void:
 			func(loan: Dictionary) -> bool: return loan.get("status", "good") != "good")
 
 
-## An amount that fits in the bar: 950, 12.5k or 3.2M.
+## An amount that fits in the bar: 950, 96.2, 12.5k or 3.2M.
 static func short(sats: int) -> String:
 	var whole := float(sats) / Money.SATS
 	if whole >= 1e6:
 		return "%.1fM" % (floorf(whole / 1e5) / 10.0)
 	if whole >= 1e4:
 		return "%.1fk" % (floorf(whole / 100.0) / 10.0)
-	return Money.thousands(floori(whole)) if whole >= 100.0 else Money.show(floori(whole * 100.0) * 1000000)
+	return Money.thousands(floori(whole)) if whole >= 100.0 else Money.show(floori(whole * 10.0) * 10000000) if whole >= 10.0 else Money.show(floori(whole * 100.0) * 1000000)
 
 
 func _process(delta: float) -> void:

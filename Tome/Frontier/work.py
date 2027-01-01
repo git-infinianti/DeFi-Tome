@@ -15,7 +15,7 @@ from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
 
-from . import build, rentals, residents, upkeep
+from . import build, rentals, residents, runes, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import BERRY, CRYSTAL, GOODS, TIMBER, Crowd, Resident, Sky, Weather
 from .options import PERCENT, WHOLE, Option
@@ -190,7 +190,8 @@ def _strike(turn, at):
     for i, resident in enumerate(outside):
         settler, good = resident.settler, resident.job_data['good']
         has = turn.balance(f'trip:{resident.pk}', good)
-        loses = _up(has * damage(turn.land, settler, shield))
+        loses = _up(has * damage(turn.land, settler, shield) * runes.storm_part(turn, resident))
+        runes.wear(turn, resident, runes.SHELTER, runes.STORM_WEAR)
         turn.move(f'trip:{resident.pk}', 'wild', good, loses)
         resident.job_data = {**resident.job_data, 'sats': plain(has - loses), 'lost': plain(loses)}
         resident.save(update_fields=['job_data'])
@@ -245,7 +246,7 @@ class Outlook:
         self.weather = {good: condition(today.secret, half, good) if today and today.secret else CALM for good in GOODS}
         self.storm = storm_now(turn)
         self.cart = {good: Fraction(100 + build.haul_percent(turn.settler, good)) / 100 for good in GOODS}
-        self.left_by_storm = 1 - damage(turn.land, turn.settler) if self.storm else 1
+        self.lost_by_storm = damage(turn.land, turn.settler) if self.storm else 0
 
     def _crowd(self, what, power, least):
         crowd = self.crowds[what]
@@ -269,13 +270,19 @@ class Outlook:
 
     def _full(self, resident, good, seconds):
         talent = 100 + self.rules['talent_bonus'] * (good == resident.talent)
-        return self.plain_haul(resident, good, seconds) * Fraction(talent * self.weather_percent(good), 100 * 100) * self.cart[good] \
+        rune = Fraction(100 + runes.boost(self.turn, resident, runes.HARVEST), 100)
+        return self.plain_haul(resident, good, seconds) * Fraction(talent * self.weather_percent(good), 100 * 100) * self.cart[good] * rune \
             * upkeep.strength(self.turn, resident)
 
     def hauls(self, resident, good, hours):
         """(without lunch, with lunch), in satoshis."""
-        full = self._full(resident, good, hours * HOUR) * Fraction(HOURS[hours], 100) * self.left_by_storm
+        full = self._full(resident, good, hours * HOUR) * Fraction(HOURS[hours], 100)
+        full *= 1 - self.lost_by_storm * runes.storm_part(self.turn, resident)
         return _down(full), _down(full * Fraction(100 + LUNCH_GAIN, 100))
+
+    def lasts(self, resident, hours):
+        """Seconds that a trip takes. A rune makes it shorter, and changes nothing about the haul."""
+        return hours * HOUR * 100 // (100 + runes.boost(self.turn, resident, runes.HASTE))
 
     def lunch(self, resident, hours):
         """The berries that it takes along."""
@@ -320,7 +327,12 @@ def gather(turn, data):
     look = Outlook(turn)
     if has_lunch:
         turn.move(turn.me, 'wild', BERRY, look.lunch(resident, hours))
-    sent = _send(turn, look, resident, Resident.GATHER, good, look.hauls(resident, good, hours)[has_lunch], hours * HOUR)
+    sent = _send(turn, look, resident, Resident.GATHER, good, look.hauls(resident, good, hours)[has_lunch], look.lasts(resident, hours))
+    if sent['lasts'] < hours * HOUR:
+        resident.job_data['_hours'] = hours
+        resident.save(update_fields=['job_data'])
+    if look.storm:
+        runes.wear(turn, resident, runes.SHELTER, runes.STORM_WEAR)
     turn.note('gather', resident=resident.pk, good=good, hours=hours, lunch=has_lunch)
     return sent
 
@@ -345,9 +357,14 @@ def _take_in(turn, resident):
     """Bring the haul of one trip to its owner, or the part of it that is done. Returns (good, sats). The caller writes it down."""
     good, trip = resident.job_data['good'], f'trip:{resident.pk}'
     has = turn.balance(trip, good)
-    gets = has
+    gets, lasts = has, resident.job_ends - resident.job_began
+    done = min(lasts, max(0, turn.now - resident.job_began))
+    # A rune wears by the length of the trip without it.
+    used = resident.job_data['_hours'] * HOUR * done // lasts if '_hours' in resident.job_data else done
+    for kind in (runes.HARVEST, runes.HASTE):
+        runes.wear(turn, resident, kind, used)
     if turn.now < resident.job_ends:
-        gets = has * max(0, turn.now - resident.job_began) // (resident.job_ends - resident.job_began)
+        gets = has * done // lasts
         crowds = _crowds(turn.land)
         _count(crowds, resident, -1, turn.now)
         for crowd in crowds.values():
@@ -414,7 +431,7 @@ def state(turn):
     fairness   {day, block, last: {day, secret, block} or null}
     gathering  good -> how many average quibs are out for it
     lunch      {gain}: percent
-    idle       id of a quib that can go -> {trips: {good: {hours: {haul, worth, with_lunch, lunch_worth, lunch}}}, salvage}
+    idle       id of a quib that can go -> {trips: {good: {hours: {haul, worth, with_lunch, lunch_worth, lunch, lasts}}}, salvage}
                salvage: null, or {lasts, hauls: {good: sats}}: it brings one of these, and nobody knows which
     out        id -> {good, sats, is_back, so_far, lost}. so_far: what it brings when it is called home now
     """
@@ -463,7 +480,7 @@ def _idle(turn):
                 haul, better = look.hauls(one, good, hours)
                 trips[good][hours] = {
                     'haul': plain(haul), 'worth': _worth(haul, prices[good]), 'with_lunch': plain(better),
-                    'lunch_worth': _worth(better, prices[good]), 'lunch': plain(look.lunch(one, hours)),
+                    'lunch_worth': _worth(better, prices[good]), 'lunch': plain(look.lunch(one, hours)), 'lasts': look.lasts(one, hours),
                 }
         can_salvage = look.storm and not one.is_helper
         found[one.pk] = {'trips': trips, 'salvage': {

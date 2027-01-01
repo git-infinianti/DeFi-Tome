@@ -110,9 +110,9 @@ Goods are used up all the time, so gatherers always have buyers (`upkeep.py`). *
 - **Food.** A quib eats berries: 12% of what an average quib finds in a day. Players feed all of their quibs or some of them for 1, 3 or 7 days ahead.
   A hungry quib still works, at 50% of its strength, and is never hurt or lost. It can't keep watch or go to sea. On guard, at sea and while scouting it is fed there, and its
   own food waits. The first day in town is free, once for each quib. The helper eats nothing.
-- **Tools.** Every trip wears out tools, paid in timber and crystals with the food.
-- **Wear.** The cabin, the cart and the shutters lose their effect bit by bit over 1000 hours of trips. A repair costs up to 25% of the goods that their level
-  cost, in proportion to the wear. A worn cabin still holds all of its quibs.
+- **Tools** are a building like the cart. Each level brings 6% more timber and crystals.
+- **Wear.** The cart, the tools and the cabin lose their effect bit by bit over 1000 hours of trips, and the shutters with storms. A worn cabin still holds
+  all of its quibs, but they eat up to half more. A repair makes a building as new and costs timber and crystals: up to 25% of what the building brought.
 
 What is used up goes back to the wild, where it can be found again. So nothing disappears, and the supply stays what it was.
 
@@ -122,6 +122,7 @@ A player can offer a grown quib for up to 14 days, for coins a day, for a share 
 
 - The renter pays for all days at once. 5% goes to the chest. The renter needs a free place in their cabin and feeds the quib.
 - A rented quib only gathers and salvages. The renter can't sell, pledge, lend or take it out, and no loan of theirs can reach it. The place of the owner in their cabin stays free for it.
+- Runes that it has stay on it, and wear out with the work. Nobody can change them, or use it as an artisan, until it is back.
 - It goes back by itself when the time is up. A trip has to end before that.
 - The renter can give it back earlier, without getting coins back. An owner who asked only for a share can call it back when it did nothing for 2 days.
 

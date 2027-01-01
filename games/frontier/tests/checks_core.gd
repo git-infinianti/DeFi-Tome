@@ -9,7 +9,7 @@ func check_places() -> void:
 
 
 func check_purse() -> void:
-	need(main.short(1430000000000) == "14.3k" and main.short(9625000000) == "96.25", "short amounts")
+	need(main.short(1430000000000) == "14.3k" and main.short(9625000000) == "96.2", "short amounts")
 	need("1,250" in texts(), "the coins are in the bar")
 
 
