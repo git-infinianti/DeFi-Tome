@@ -8,57 +8,451 @@
 
 {% block styles %}
 <style>
-    .card {
-        padding: 2rem;
-        margin-bottom: 2rem;
-    }
-
-    .wallet-info {
+    .wallet-page {
         display: grid;
-        gap: 1rem;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.75rem;
     }
 
-    .wallet-field {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 1rem;
-        background: var(--app-input);
-        border-radius: var(--app-radius-sm);
+    .wallet-page > .page-head {
+        margin-bottom: 0;
+    }
+
+    .wallet-page .card {
+        margin: 0;
+    }
+
+    /* ---------- Balance ---------- */
+
+    .wallet-hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+        padding: clamp(1.25rem, 4vw, 2rem);
         border: 1px solid var(--app-line);
+        border-radius: var(--app-radius);
+        background:
+            radial-gradient(120% 140% at 100% 0%, var(--app-accent-soft), transparent 60%),
+            var(--app-surface);
     }
 
-    .wallet-field label {
+    .wallet-hero-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 1.25rem 2rem;
+    }
+
+    .wallet-hero-name {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.75rem;
         color: var(--app-muted);
+        font-size: 0.9rem;
+    }
+
+    .wallet-hero-name strong {
+        color: var(--app-text-secondary);
         font-weight: 500;
     }
 
-    .wallet-field .value {
-        color: var(--app-text);
-        font-family: var(--app-mono);
-        word-break: break-all;
-        max-width: 70%;
-        text-align: right;
+    .wallet-balance {
+        margin: 0.35rem 0 0;
+        font: 600 clamp(2.2rem, 7vw, 3.4rem)/1.05 var(--app-display);
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
     }
 
-    .management-section {
+    .wallet-balance span {
+        color: var(--app-muted);
+        font-size: 0.45em;
+        font-weight: 500;
+        letter-spacing: 0;
+    }
+
+    .wallet-hero-actions {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.6rem;
+        min-width: min(100%, 360px);
+    }
+
+    .wallet-hero-actions .btn {
+        width: 100%;
+    }
+
+    .wallet-address {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.7rem 0.75rem 0.7rem 1rem;
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        background: var(--app-input);
+    }
+
+    .wallet-address-text {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .wallet-address-text small {
+        display: block;
+        color: var(--app-muted);
+        font-size: 0.78rem;
+    }
+
+    .wallet-address-text code {
+        display: block;
+        overflow: hidden;
+        color: var(--app-text);
+        font: 0.92rem var(--app-mono);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        background: none;
+        padding: 0;
+    }
+
+    /* ---------- Sections ---------- */
+
+    .wallet-section {
+        padding: clamp(1.1rem, 3.5vw, 1.75rem);
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius);
+        background: var(--app-surface);
+    }
+
+    .wallet-section > .section-heading {
+        align-items: center;
+    }
+
+    .wallet-section h2 {
+        font-size: 1.25rem;
+    }
+
+    .wallet-count {
+        margin-left: 0.35rem;
+        color: var(--app-muted);
+        font: 500 0.95rem var(--app-body);
+    }
+
+    /* ---------- What you own ---------- */
+
+    .asset-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+        gap: 0.75rem;
+    }
+
+    .wallet-page .asset-item {
+        display: grid;
+        grid-template-columns: 42px minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 0.35rem 0.9rem;
+        padding: 0.95rem 1rem;
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        background: var(--app-surface-raised);
+    }
+
+    .wallet-page .asset-item:hover {
+        border-color: var(--app-line-strong);
+    }
+
+    .asset-item,
+    .asset-main { --asset-color: var(--app-info); }
+    .asset-sub { --asset-color: var(--app-accent); }
+    .asset-unique { --asset-color: var(--app-warning); }
+    .asset-messaging_channel { --asset-color: #4cc9b0; }
+    .asset-qualifier,
+    .asset-sub_qualifier { --asset-color: #d9b84a; }
+    .asset-restricted { --asset-color: var(--app-danger); }
+    .asset-administrator { --asset-color: #a78bfa; }
+    body.theme-light .asset-messaging_channel { --asset-color: #0f7d6b; }
+    body.theme-light .asset-qualifier,
+    body.theme-light .asset-sub_qualifier { --asset-color: #8a6d00; }
+    body.theme-light .asset-administrator { --asset-color: #6d4bd8; }
+
+    .asset-tile {
+        width: 42px;
+        height: 42px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--asset-color) 16%, transparent);
+        color: var(--asset-color);
+        font: 600 1.05rem var(--app-display);
+    }
+
+    .asset-copy {
+        min-width: 0;
+    }
+
+    .asset-title {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem 0.5rem;
+        margin: 0.1rem 0 0;
+        font: 600 1.02rem/1.3 var(--app-body);
+    }
+
+    .asset-title a {
+        min-width: 0;
+        color: var(--app-text);
+        text-decoration: none;
+        overflow-wrap: anywhere;
+    }
+
+    .asset-title a:hover {
+        color: var(--app-accent);
+        text-decoration: underline;
+    }
+
+    .asset-title .asset-mark {
+        border-color: color-mix(in srgb, var(--asset-color) 45%, transparent);
+        color: var(--asset-color);
+    }
+
+    .asset-description {
+        margin: 0.2rem 0 0;
+        color: var(--app-muted);
+        font-size: 0.85rem;
+        line-height: 1.4;
+    }
+
+    .asset-quantity {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .asset-quantity strong {
+        display: block;
+        font: 600 1.15rem/1.2 var(--app-display);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .asset-quantity span {
+        color: var(--app-muted);
+        font-size: 0.75rem;
+    }
+
+    .asset-actions {
+        grid-column: 2 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+    }
+
+    .asset-actions .asset-action {
+        min-height: 34px;
+        padding-inline: 0.75rem;
+        font-size: 0.85rem;
+    }
+
+    .wallet-page .empty-state {
+        grid-column: 1 / -1;
+        padding: 2rem 1rem;
+        border: 1px dashed var(--app-line-strong);
+        border-radius: var(--app-radius-sm);
+        background: transparent;
+    }
+
+    /* ---------- Items recently created ---------- */
+
+    .wallet-page .asset-collection {
+        padding: clamp(1.1rem, 3.5vw, 1.75rem);
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius);
+        background: var(--app-surface);
+    }
+
+    .wallet-page .asset-collection > .section-heading {
+        align-items: center;
+    }
+
+    .wallet-page .asset-collection h2 {
+        font-size: 1.25rem;
+    }
+
+    .issuance-list {
+        display: grid;
+    }
+
+    .issuance-row {
+        display: grid;
+        grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) auto;
+        align-items: center;
+        gap: 0.35rem 1rem;
+        padding: 0.8rem 0;
+        border-top: 1px solid var(--app-line);
+    }
+
+    .issuance-name strong,
+    .issuance-name span {
+        display: block;
+    }
+
+    .issuance-name span,
+    .issuance-txid {
+        color: var(--app-muted);
+        font-size: 0.8rem;
+    }
+
+    .issuance-txid {
+        overflow: hidden;
+        font-family: var(--app-mono);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .chain-state {
+        justify-self: end;
+        padding: 0.15rem 0.6rem;
+        border-radius: 999px;
+        background: var(--app-warning-soft);
+        color: var(--app-warning);
+        font-size: 0.78rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .chain-state.settled {
+        background: var(--app-accent-soft);
+        color: var(--app-accent);
+    }
+
+    .chain-state.missing {
+        background: var(--app-danger-soft);
+        color: var(--app-danger);
+    }
+
+    .chain-state.unknown {
+        background: transparent;
+        color: var(--app-muted);
+    }
+
+    .issuance-name .asset-under {
+        display: block;
+        color: var(--app-muted);
+        font-size: 0.8rem;
+    }
+
+    /* ---------- More wallet tools ---------- */
+
+    .wallet-tools {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+        gap: 0.6rem;
+    }
+
+    .wallet-tool {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.85rem 1rem;
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius-sm);
+        background: var(--app-surface-raised);
+        color: inherit;
+        text-decoration: none;
+    }
+
+    .wallet-tool:hover {
+        border-color: var(--app-line-strong);
+        color: inherit;
+    }
+
+    .wallet-tool > span {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .wallet-tool strong {
+        display: block;
+        font-weight: 600;
+    }
+
+    .wallet-tool small {
+        display: block;
+        margin-top: 0.1rem;
+        color: var(--app-muted);
+        font-size: 0.85rem;
+        line-height: 1.35;
+    }
+
+    .wallet-tool::after {
+        content: "\203A";
+        color: var(--app-muted);
+        font-size: 1.35rem;
+        line-height: 1;
+    }
+
+    /* ---------- New wallet ---------- */
+
+    .wallet-start {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 1.25rem;
+        align-items: start;
+    }
+
+    .wallet-start .card h2 {
+        font-size: 1.25rem;
+    }
+
+    .wallet-start form .btn {
+        width: 100%;
+    }
+
+    /* ---------- SafeTrade ---------- */
+
+    .wallet-extra {
+        border: 1px solid var(--app-line);
+        border-radius: var(--app-radius);
+        background: var(--app-surface);
+    }
+
+    .wallet-extra > summary {
+        padding: 1rem 1.25rem;
+        cursor: pointer;
+    }
+
+    .wallet-extra > summary small {
+        margin-left: 0.35rem;
+        color: var(--app-muted);
+        font-weight: 400;
+    }
+
+    .wallet-extra-body {
+        display: grid;
         gap: 1rem;
-        margin-top: 2rem;
+        padding: 0 1.25rem 1.25rem;
+    }
+
+    .wallet-extra-body .alert,
+    .wallet-extra-body form {
+        margin: 0;
+    }
+
+    .wallet-extra-body h3 {
+        margin: 0.5rem 0 0.25rem;
+        font-size: 1rem;
     }
 
     .member-grid {
         display: grid;
-        gap: 0.75rem;
-        margin-top: 1rem;
+        gap: 0.5rem;
     }
 
     .member-row {
         display: flex;
         justify-content: space-between;
         gap: 1rem;
-        padding: 0.75rem 1rem;
+        padding: 0.65rem 0.9rem;
         border: 1px solid var(--app-line);
         border-radius: var(--app-radius-sm);
         background: var(--app-input);
@@ -70,229 +464,83 @@
     }
 
     .member-value {
+        max-width: 65%;
         text-align: right;
         word-break: break-word;
-        max-width: 65%;
     }
 
-    .wallet-summary {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 1rem;
-    }
+    /* ---------- Phones ---------- */
 
-    .wallet-summary strong {
-        display: block;
-        font: 600 clamp(2rem, 5vw, 3rem)/1.15 var(--app-display);
-        letter-spacing: -0.03em;
-        overflow-wrap: anywhere;
-    }
-
-    .asset-collection {
-        margin: 0 0 2rem;
-        padding: 1.5rem 0;
-        border-top: 1px solid var(--app-line);
-        border-bottom: 1px solid var(--app-line);
-    }
-
-    .asset-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 0.75rem;
-    }
-
-    .asset-item {
-        --asset-color: #38bdf8;
-        display: grid;
-        grid-template-columns: 44px minmax(0, 1fr);
-        gap: 0.85rem;
-        min-height: 154px;
-        padding: 1rem;
-        border-top: 3px solid var(--asset-color);
-    }
-
-    .asset-main {
-        --asset-color: #38bdf8;
-    }
-
-    .asset-sub {
-        --asset-color: #2dd4bf;
-    }
-
-    .asset-unique {
-        --asset-color: #f59e0b;
-    }
-
-    .asset-messaging_channel {
-        --asset-color: #22c55e;
-    }
-
-    .asset-qualifier,
-    .asset-sub_qualifier {
-        --asset-color: #eab308;
-    }
-
-    .asset-restricted {
-        --asset-color: #f43f5e;
-    }
-
-    .asset-administrator {
-        --asset-color: #a78bfa;
-    }
-
-    .asset-marker {
-        width: 44px;
-        height: 44px;
-        display: grid;
-        place-items: center;
-        border: 1px solid color-mix(in srgb, var(--asset-color) 55%, transparent);
-        border-radius: var(--app-radius-sm);
-        color: var(--asset-color);
-        font-family: var(--app-mono);
-        font-weight: 600;
-        background: color-mix(in srgb, var(--asset-color) 10%, transparent);
-    }
-
-    .asset-copy {
-        min-width: 0;
-    }
-
-    .asset-type {
-        color: var(--asset-color);
-        font-size: 0.72rem;
-        font-weight: 600;
-    }
-
-    .asset-symbol {
-        margin-top: 0.2rem;
-        overflow-wrap: anywhere;
-        font-family: var(--app-mono);
-        font-size: 1rem;
-    }
-
-    .asset-description {
-        min-height: 34px;
-        margin-top: 0.35rem;
-        color: var(--app-muted);
-        font-size: 0.82rem;
-    }
-
-    .asset-footer {
-        grid-column: 1 / -1;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.6rem;
-        padding-top: 0.75rem;
-        border-top: 1px solid var(--app-line);
-    }
-
-    .asset-quantity {
-        flex: 1 0 100%;
-    }
-
-    .asset-quantity strong {
-        font-size: 1rem;
-    }
-
-    .asset-quantity span {
-        color: var(--app-muted);
-        font-size: 0.72rem;
-    }
-
-    .issuance-list {
-        display: grid;
-        gap: 0.5rem;
-    }
-
-    .issuance-row {
-        display: grid;
-        grid-template-columns: minmax(130px, 1fr) minmax(190px, 1.5fr) auto;
-        align-items: center;
-        gap: 1rem;
-        padding: 0.8rem 0;
-        border-bottom: 1px solid var(--app-line);
-    }
-
-    .issuance-row:last-child {
-        border-bottom: 0;
-    }
-
-    .issuance-name strong,
-    .issuance-name span {
-        display: block;
-    }
-
-    .issuance-name span,
-    .issuance-txid {
-        color: var(--app-muted);
-        font-size: 0.78rem;
-    }
-
-    .issuance-txid {
-        overflow-wrap: anywhere;
-        font-family: var(--app-mono);
-    }
-
-    .chain-state {
-        color: var(--app-warning);
-        font-size: 0.78rem;
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    .chain-state.settled {
-        color: var(--app-accent);
-    }
-
-    .chain-state.missing {
-        color: var(--app-danger);
-    }
-
-    .chain-state.unknown {
-        color: var(--app-muted);
-    }
-
-    .issuance-name .asset-under {
-        display: block;
-        color: var(--app-muted);
-        font-size: 0.78rem;
-    }
-
-    @media (max-width: 768px) {
-        .wallet-field {
-            flex-direction: column;
-            align-items: flex-start;
+    @media (max-width: 760px) {
+        .wallet-page {
+            gap: 1.25rem;
         }
 
-        .wallet-field .value {
-            max-width: 100%;
-            text-align: left;
-            margin-top: 0.5rem;
+        .wallet-hero-top {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
         }
 
-        .asset-footer {
-            align-items: flex-start;
+        .wallet-hero-actions {
+            min-width: 0;
+        }
+
+        .wallet-page .asset-item {
+            grid-template-columns: 40px minmax(0, 1fr) auto;
+            padding: 0.85rem;
+        }
+
+        .asset-tile {
+            width: 40px;
+            height: 40px;
+        }
+
+        .asset-actions {
+            grid-column: 1 / -1;
+        }
+
+        .asset-actions .asset-action {
+            flex: 1 1 0;
         }
 
         .issuance-row {
-            grid-template-columns: 1fr;
-            gap: 0.35rem;
+            grid-template-columns: minmax(0, 1fr) auto;
+        }
+
+        .issuance-txid {
+            grid-column: 1 / -1;
+            grid-row: 2;
+        }
+
+        .chain-state {
+            grid-column: 2;
+            grid-row: 1;
+        }
+
+        .wallet-start {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .member-row {
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+
+        .member-value {
+            max-width: none;
+            text-align: left;
         }
     }
 </style>
 {% endblock %}
 
 {% block content %}
-    <div class="container">
+    <div class="container wallet-page">
         <div class="page-head">
             <div>
                 <h1>Wallet</h1>
                 <p class="lead">Your coins and digital items, and everything you can do with them.</p>
             </div>
-            <div class="page-actions">{% if user_wallet %}<a class="btn btn-primary" href="{% url 'send_funds' %}">Send</a><a class="btn" href="{% url 'recieve_funds' %}">Receive</a><a class="btn" href="{% url 'wallet_transactions' %}">History</a>{% endif %}</div>
         </div>
 
         {% if user_wallet %}
@@ -301,16 +549,31 @@
             This wallet was made with an older version of DeFi Tome that did not protect its secret codes well enough, so someone else could take what is in it. <a href="{% url 'replace_wallet' %}">Replace it and move your things</a>.
         </div>
         {% endif %}
-        <div class="card wallet-summary">
-            <div>
-                <span class="muted">{{ user_wallet.name }}</span>
-                <strong>{{ user_wallet_balance|amount }} EVR</strong>
+        <section class="wallet-hero" aria-label="Balance">
+            <div class="wallet-hero-top">
+                <div>
+                    <div class="wallet-hero-name"><strong>{{ user_wallet.name }}</strong><span>Made {{ user_wallet.created_at|date:"M j, Y" }}</span></div>
+                    <p class="wallet-balance">{{ user_wallet_balance|amount }} <span>EVR</span></p>
+                </div>
+                <div class="wallet-hero-actions">
+                    <a class="btn btn-primary" href="{% url 'send_funds' %}">Send</a>
+                    <a class="btn" href="{% url 'recieve_funds' %}">Receive</a>
+                    <a class="btn" href="{% url 'wallet_transactions' %}">History</a>
+                </div>
             </div>
-            <span class="muted">Created {{ user_wallet.created_at|date:"F j, Y" }}</span>
-        </div>
+            {% if user_wallet_balance_address %}
+            <div class="wallet-address">
+                <div class="wallet-address-text">
+                    <small>Your address, for receiving</small>
+                    <code title="{{ user_wallet_balance_address }}">{{ user_wallet_balance_address }}</code>
+                </div>
+                <button type="button" class="asset-action" data-copy="{{ user_wallet_balance_address }}">Copy</button>
+            </div>
+            {% endif %}
+        </section>
 
         {% if has_bitcoin %}
-        <section class="card" aria-labelledby="bitcoin-title" data-bitcoin-card="{% url 'lightning_bitcoin_card' %}">
+        <section class="wallet-section" aria-labelledby="bitcoin-title" data-bitcoin-card="{% url 'lightning_bitcoin_card' %}">
             <div class="section-heading">
                 <div>
                     <h2 id="bitcoin-title">{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}</h2>
@@ -321,16 +584,16 @@
             <div data-bitcoin-state aria-live="polite"><p class="muted">Looking up your balance...</p></div>
         </section>
         {% elif request.user.is_staff %}
-        <section class="card" aria-labelledby="bitcoin-title">
+        <section class="wallet-section" aria-labelledby="bitcoin-title">
             <h2 id="bitcoin-title">{% if user_network_mode == 'mainnet' %}Bitcoin{% else %}Test bitcoin{% endif %}</h2>
-            <p>To have a bitcoin address in this wallet, run <code>python scripts/setup_lightning.py</code> in the project folder and restart the site. Only staff see this note.</p>
+            <p class="muted">To have a bitcoin address in this wallet, run <code>python scripts/setup_lightning.py</code> in the project folder and restart the site. Only staff see this note.</p>
         </section>
         {% endif %}
 
-        <section class="asset-collection" aria-labelledby="asset-collection-title">
+        <section class="wallet-section" aria-labelledby="asset-collection-title">
             <div class="section-heading">
                 <div>
-                    <h2 id="asset-collection-title">What you own</h2>
+                    <h2 id="asset-collection-title">What you own{% if portfolio_assets %}<span class="wallet-count">{{ portfolio_assets|length }}</span>{% endif %}</h2>
                     <p>Coins and items held at your main address.</p>
                     {% if wallet_preferences.auto_sync_balance %}<p class="muted" role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"></p>{% endif %}
                 </div>
@@ -339,7 +602,6 @@
                         {% csrf_token %}
                         <button type="submit" class="asset-action">Refresh balances</button>
                     </form>
-                    <a href="{% url 'send_funds' %}" class="asset-action">Send an asset</a>
                 </div>
             </div>
             {% if asset_balance_error %}
@@ -348,17 +610,16 @@
             <div class="asset-grid">
                 {% for asset in portfolio_assets %}
                 <article class="asset-item asset-{{ asset.asset_type }}">
-                    <div class="asset-marker" aria-hidden="true">{{ asset.marker }}</div>
+                    <div class="asset-tile" aria-hidden="true">{{ asset.symbol|asset_name|striptags|make_list|first|upper }}</div>
                     <div class="asset-copy">
-                        <div class="asset-type">{{ asset.type_label }}</div>
-                        <h3 class="asset-symbol"><a href="{% url 'explorer_asset_detail' asset_name=asset.symbol %}">{{ asset.symbol|asset_name }}</a></h3>
+                        <h3 class="asset-title"><a href="{% url 'explorer_asset_detail' asset_name=asset.symbol %}">{{ asset.symbol|asset_name }}</a> <span class="asset-mark">{{ asset.type_label }}</span></h3>
                         <p class="asset-description">{{ asset.description }}</p>
                     </div>
-                    <div class="asset-footer">
-                        <div class="asset-quantity">
-                            <strong>{{ asset.quantity }}</strong>
-                            <span>{% if asset.is_unique %}collectible{% elif asset.is_administrator %}control token{% else %}available{% endif %}</span>
-                        </div>
+                    <div class="asset-quantity">
+                        <strong>{{ asset.quantity }}</strong>
+                        <span>{% if asset.is_unique %}item{% elif asset.is_administrator %}control{% else %}available{% endif %}</span>
+                    </div>
+                    <div class="asset-actions">
                         {% if asset.is_administrator %}
                         <a href="{% url 'announcement_create' %}?asset={{ asset.symbol|urlencode:"" }}" class="asset-action">Post an update</a>
                         {% endif %}
@@ -404,171 +665,147 @@
         </section>
         {% endif %}
 
-        <div class="card">
-            <h2>More wallet tools</h2>
-            <div class="management-section">
-                <a href="{% url 'backup_wallet' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Back up wallet</h3>
-                        <p>{% if words_locked %}Opens once you put in 1 EVR from outside{% else %}See the twelve words that restore this wallet{% endif %}</p>
-                    </div>
+        <section class="wallet-section" aria-labelledby="wallet-tools-title">
+            <div class="section-heading">
+                <div>
+                    <h2 id="wallet-tools-title">More wallet tools</h2>
+                    <p>Keep your wallet safe and make things of your own.</p>
+                </div>
+            </div>
+            <div class="wallet-tools">
+                <a href="{% url 'backup_wallet' %}" class="wallet-tool">
+                    <span><strong>Back up wallet</strong><small>{% if words_locked %}Opens once you put in 1 EVR from outside{% else %}See the twelve words that restore this wallet{% endif %}</small></span>
                 </a>
-                <a href="{% url 'replace_wallet' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Replace wallet</h3>
-                        <p>Start a new wallet if someone may have seen the old one</p>
-                    </div>
+                <a href="{% url 'replace_wallet' %}" class="wallet-tool">
+                    <span><strong>Replace wallet</strong><small>Start a new wallet if someone may have seen the old one</small></span>
                 </a>
-                <a href="{% url 'wallet_transactions' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>History</h3>
-                        <p>What came in and went out</p>
-                    </div>
+                <a href="{% url 'asset_creation_wizard' %}" class="wallet-tool">
+                    <span><strong>Create a coin or item</strong><small>Make something of your own</small></span>
                 </a>
-                <a href="{% url 'send_funds' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Send or receive</h3>
-                        <p>Move coins and items</p>
-                    </div>
+                <a href="{% url 'media_list' %}" class="wallet-tool">
+                    <span><strong>Files</strong><small>Pictures and documents for your items</small></span>
                 </a>
-                <a href="{% url 'media_list' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Files</h3>
-                        <p>Pictures and documents for your items</p>
-                    </div>
+                <a href="{% url 'address_metadata_tag_list' %}" class="wallet-tool">
+                    <span><strong>Address profiles</strong><small>Give an address a public name</small></span>
                 </a>
-                <a href="{% url 'address_metadata_tag_list' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Address profiles</h3>
-                        <p>Give an address a public name</p>
-                    </div>
-                </a>
-                <a href="{% url 'wallet_preferences' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Settings</h3>
-                        <p>How your wallet behaves</p>
-                    </div>
-                </a>
-                <a href="{% url 'asset_creation_wizard' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Create a coin or item</h3>
-                        <p>Make something of your own</p>
-                    </div>
+                <a href="{% url 'wallet_preferences' %}" class="wallet-tool">
+                    <span><strong>Settings</strong><small>How your wallet behaves</small></span>
                 </a>
                 {% if request.user.is_staff or request.user.is_superuser %}
-                <a href="{% url 'messaging_channel_management' %}" class="management-card-link">
-                    <div class="management-card">
-                        <h3>Message channels</h3>
-                        <p>Channels that record events</p>
-                    </div>
+                <a href="{% url 'messaging_channel_management' %}" class="wallet-tool">
+                    <span><strong>Message channels</strong><small>Channels that record events</small></span>
                 </a>
                 {% endif %}
             </div>
-        </div>
+        </section>
         {% else %}
-        <div class="card">
-            <h2>Create your wallet</h2>
-            <form method="post" action="{% url 'portfolio' %}">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="create_wallet">
-                <div class="form-group">
-                    <label for="wallet_name">Wallet name *</label>
-                    <input type="text" id="wallet_name" name="wallet_name" required maxlength="100" placeholder="e.g., My Main Wallet">
-                </div>
-                <div class="form-group">
-                    <label for="passphrase">Passphrase (optional)</label>
-                    <input type="password" id="passphrase" name="passphrase" maxlength="256" placeholder="Leave blank for no passphrase" autocomplete="new-password">
-                    <small>An extra secret on top of the twelve recovery words. If you set one, you need it to restore the wallet, so write it down too.</small>
-                </div>
-                <button type="submit" class="btn" id="createWalletBtn">Create wallet</button>
-            </form>
-        </div>
+        <div class="wallet-start">
+            <section class="card" aria-labelledby="create-wallet-title">
+                <h2 id="create-wallet-title">Create your wallet</h2>
+                <form method="post" action="{% url 'portfolio' %}" id="createWalletForm">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_wallet">
+                    <div class="form-group">
+                        <label for="wallet_name">Wallet name *</label>
+                        <input type="text" id="wallet_name" name="wallet_name" required maxlength="100" placeholder="e.g., My Main Wallet">
+                    </div>
+                    <div class="form-group">
+                        <label for="passphrase">Passphrase (optional)</label>
+                        <input type="password" id="passphrase" name="passphrase" maxlength="256" placeholder="Leave blank for no passphrase" autocomplete="new-password">
+                        <small>An extra secret on top of the twelve recovery words. If you set one, you need it to restore the wallet, so write it down too.</small>
+                    </div>
+                    <button type="submit" class="btn" id="createWalletBtn">Create wallet</button>
+                </form>
+            </section>
 
-        <script>
-            // Prevent double submission
-            document.querySelector('form').addEventListener('submit', function() {
-                const btn = document.getElementById('createWalletBtn');
-                btn.disabled = true;
-                btn.textContent = 'Creating...';
-            });
-        </script>
+            <script>
+                // Prevent double submission
+                document.getElementById('createWalletForm').addEventListener('submit', function() {
+                    const btn = document.getElementById('createWalletBtn');
+                    btn.disabled = true;
+                    btn.textContent = 'Creating...';
+                });
+            </script>
 
-        <div class="card">
-            <h2>What happens next</h2>
-            <p>You will get an address, which others use to send you things, and twelve recovery words, which restore the wallet. {% if words_locked %}You can see the words once you put 1 EVR of your own into the wallet.{% else %}Write the words on paper as soon as the wallet is ready.{% endif %}</p>
-            <p class="muted">DeFi Tome is an early version and stores this wallet's keys on its server.{% if user_network_mode == 'mainnet' %} The coins in it are real, so keep only what you need here.{% else %} Use it for practice, not for anything valuable.{% endif %}</p>
+            <section class="card" aria-labelledby="wallet-next-title">
+                <h2 id="wallet-next-title">What happens next</h2>
+                <p>You will get an address, which others use to send you things, and twelve recovery words, which restore the wallet. {% if words_locked %}You can see the words once you put 1 EVR of your own into the wallet.{% else %}Write the words on paper as soon as the wallet is ready.{% endif %}</p>
+                <p class="muted">DeFi Tome is an early version and stores this wallet's keys on its server.{% if user_network_mode == 'mainnet' %} The coins in it are real, so keep only what you need here.{% else %} Use it for practice, not for anything valuable.{% endif %}</p>
+            </section>
         </div>
         {% endif %}
 
-        <details class="card"{% if safe_trade_credentials %} open{% endif %}>
-            <summary><strong>Connect SafeTrade (optional)</strong></summary>
-            <div class="alert" style="margin-top: 1rem">
-                <span class="alert-icon"></span>
-                SafeTrade is a separate exchange. If you have an account there, add its API key to show your member details here. Skip this if you have never used it.
-            </div>
-            {% if safe_trade_server_ip %}
-            <div class="alert" style="margin-top: 1rem">
-                <span class="alert-icon"></span>
-                SafeTrade trusted IP to add: <strong>{{ safe_trade_server_ip }}</strong>
-            </div>
-            {% endif %}
-            <form method="post" action="{% url 'portfolio' %}">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="save_safetrade">
-                <div class="form-group">
-                    <label for="safe_trade_api_key">SafeTrade API key *</label>
-                    <input
-                        type="text"
-                        id="safe_trade_api_key"
-                        name="safe_trade_api_key"
-                        maxlength="255"
-                        required
-                        value="{% if safe_trade_credentials %}{{ safe_trade_credentials.api_key }}{% endif %}"
-                        placeholder="Enter your SafeTrade API key"
-                    >
+        <details class="wallet-extra"{% if safe_trade_credentials %} open{% endif %}>
+            <summary><strong>Connect SafeTrade</strong><small>Optional</small></summary>
+            <div class="wallet-extra-body">
+                <div class="alert">
+                    <span class="alert-icon"></span>
+                    SafeTrade is a separate exchange. If you have an account there, add its API key to show your member details here. Skip this if you have never used it.
                 </div>
-                <div class="form-group">
-                    <label for="safe_trade_api_secret">SafeTrade API secret {% if not safe_trade_credentials %}*{% endif %}</label>
-                    <input
-                        type="password"
-                        id="safe_trade_api_secret"
-                        name="safe_trade_api_secret"
-                        maxlength="255"
-                        {% if not safe_trade_credentials %}required{% endif %}
-                        placeholder="{% if safe_trade_credentials %}Leave blank to keep existing secret{% else %}Enter your SafeTrade API secret{% endif %}"
-                        autocomplete="off"
-                    >
-                    <small>{% if safe_trade_credentials %}Secret is already stored. Submit only if you want to rotate it.{% else %}Your secret is required to authenticate against SafeTrade.{% endif %}</small>
+                {% if safe_trade_server_ip %}
+                <div class="alert">
+                    <span class="alert-icon"></span>
+                    SafeTrade trusted IP to add: <strong>{{ safe_trade_server_ip }}</strong>
                 </div>
-                <div class="button-row">
-                    <button type="submit" class="btn">Save & sync SafeTrade</button>
-                </div>
-            </form>
-
-            {% if safe_trade_credentials %}
-            <form method="post" action="{% url 'portfolio' %}" style="margin-top: 1rem">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="refresh_safetrade">
-                <button type="submit" class="btn btn-secondary">Refresh SafeTrade info</button>
-            </form>
-            {% endif %}
-
-            {% if safe_trade_member_info %}
-            <div style="margin-top: 1.5rem">
-                <h3 style="margin-bottom: 0.5rem">SafeTrade member info</h3>
-                {% if safe_trade_credentials.last_synced_at %}
-                <p class="page-subtitle" style="margin-bottom: 1rem">Last synced: {{ safe_trade_credentials.last_synced_at|date:"F d, Y H:i:s" }}</p>
                 {% endif %}
-                <div class="member-grid">
-                    {% for key, value in safe_trade_member_info.items %}
-                    <div class="member-row">
-                        <div class="member-key">{{ key|title }}</div>
-                        <div class="member-value">{{ value }}</div>
+                <form method="post" action="{% url 'portfolio' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="save_safetrade">
+                    <div class="form-group">
+                        <label for="safe_trade_api_key">SafeTrade API key *</label>
+                        <input
+                            type="text"
+                            id="safe_trade_api_key"
+                            name="safe_trade_api_key"
+                            maxlength="255"
+                            required
+                            value="{% if safe_trade_credentials %}{{ safe_trade_credentials.api_key }}{% endif %}"
+                            placeholder="Enter your SafeTrade API key"
+                        >
                     </div>
-                    {% endfor %}
+                    <div class="form-group">
+                        <label for="safe_trade_api_secret">SafeTrade API secret {% if not safe_trade_credentials %}*{% endif %}</label>
+                        <input
+                            type="password"
+                            id="safe_trade_api_secret"
+                            name="safe_trade_api_secret"
+                            maxlength="255"
+                            {% if not safe_trade_credentials %}required{% endif %}
+                            placeholder="{% if safe_trade_credentials %}Leave blank to keep existing secret{% else %}Enter your SafeTrade API secret{% endif %}"
+                            autocomplete="off"
+                        >
+                        <small>{% if safe_trade_credentials %}Secret is already stored. Submit only if you want to rotate it.{% else %}Your secret is required to authenticate against SafeTrade.{% endif %}</small>
+                    </div>
+                    <div class="button-row">
+                        <button type="submit" class="btn">Save & sync SafeTrade</button>
+                    </div>
+                </form>
+
+                {% if safe_trade_credentials %}
+                <form method="post" action="{% url 'portfolio' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="refresh_safetrade">
+                    <button type="submit" class="btn btn-secondary">Refresh SafeTrade info</button>
+                </form>
+                {% endif %}
+
+                {% if safe_trade_member_info %}
+                <div>
+                    <h3>SafeTrade member info</h3>
+                    {% if safe_trade_credentials.last_synced_at %}
+                    <p class="muted">Last synced: {{ safe_trade_credentials.last_synced_at|date:"F d, Y H:i:s" }}</p>
+                    {% endif %}
+                    <div class="member-grid">
+                        {% for key, value in safe_trade_member_info.items %}
+                        <div class="member-row">
+                            <div class="member-key">{{ key|title }}</div>
+                            <div class="member-value">{{ value }}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
                 </div>
+                {% endif %}
             </div>
-            {% endif %}
         </details>
     </div>
 {% endblock %}
