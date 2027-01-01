@@ -74,3 +74,26 @@ class UserMembership(models.Model):
 
     def __str__(self):
         return f"UserMembership(user={self.user.username}, plan={self.plan.code}, status={self.status})"
+
+
+class Alert(models.Model):
+    """One kind of trouble that staff have been told about, so that they are told once and not every few minutes.
+
+    Settings/alerts.py keeps these. A row stays for good and is switched on again when the same trouble comes back.
+    """
+
+    key = models.CharField(max_length=120, unique=True)
+    message = models.TextField()
+    active = models.BooleanField(default=True, db_index=True)
+    first_seen_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+    # Empty while nobody has been told yet, for instance because no email could be sent.
+    last_emailed_at = models.DateTimeField(null=True, blank=True)
+    emails_sent = models.PositiveIntegerField(default=0)
+    cleared_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-active', '-last_seen_at']
+
+    def __str__(self):
+        return f"Alert({self.key}, {'active' if self.active else 'cleared'})"

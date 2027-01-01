@@ -131,6 +131,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `purge_expired_swap_offers` | Hourly |
 | `reconcile_channel --channel <key>` | 15 minutes |
 | `reconcile_dec_channel` | 15 minutes |
+| `check_alerts` | 15 minutes, with or without a node |
 | Backups | Daily |
 
 `deploy/jobs.py` runs all of these, each for both networks, as soon as that network's node has caught up.
@@ -138,6 +139,30 @@ Docker runs it as a program of its own, and `runserver` and `public_site.py` run
 start the site in another way, run `python deploy/jobs.py` yourself. Without it, games, refunds and payments
 wait until somebody opens their page, and slot machines don't refill. By hand, each job but `refresh_quibloom`,
 `refresh_lucky` and `refresh_frontier` takes `--network`.
+
+## Alerts
+
+Staff get an email when something needs a person, through the email settings the site already uses:
+
+- payments and trades stuck for more than `ALERT_STUCK_MINUTES` (60 by default): swaps still settling, order
+  fills with no outcome, Lightning sales, purchases and payouts that don't finish, asset mints and practice-area
+  transactions that aren't confirmed;
+- rows that wait for a person whatever their age: Lightning sales in `attention`, poker hands in
+  `reconciliation_required`, and open channel reconciliation issues of severity error or critical;
+- scheduled jobs that have not reported for 30 minutes, a job that failed 3 times in a row, the site's node not
+  ready for an hour (so its jobs don't run), a daily backup that failed or is more than 26 hours old, and a
+  background worker (`run_lightning`) that stopped.
+
+The background worker and `deploy/jobs.py` both check every 15 minutes, so each notices when the other stops. If
+both stop, nothing can send an email; the daily checks below still apply. Each problem is emailed once, again every
+`ALERT_REPEAT_HOURS` (12 by default) while it lasts, and once more when it has been gone for 30 minutes. Everything
+found in one check goes in one email.
+
+- Who gets them: `ALERT_EMAILS` (comma-separated), or every active staff member with an email address.
+- `python manage.py check_alerts --dry-run` lists what is wrong now without sending anything.
+- The admin lists every alert under Settings > Alerts. `ALERTS_ENABLED=False` switches the emails off.
+- The jobs write what they did to `jobs-status.json` beside the database, where the site reads it. If you run
+  `deploy/jobs.py` yourself outside Docker, set the same `JOBS_STATUS_FILE` for it and for the site.
 
 ## Daily checks
 

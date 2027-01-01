@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import MembershipPlan, UserMembership, UserProfile
+from .models import Alert, MembershipPlan, UserMembership, UserProfile
 
 # Register your models here.
 @admin.register(UserProfile)
@@ -33,3 +33,18 @@ class UserMembershipAdmin(admin.ModelAdmin):
     list_filter = ('status', 'plan', 'starts_at', 'expires_at')
     search_fields = ('user__username', 'user__email', 'plan__code', 'plan__name')
     readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(Alert)
+class AlertAdmin(admin.ModelAdmin):
+    """What staff were emailed about. Settings/alerts.py keeps these; nobody edits them by hand."""
+    list_display = ('key', 'active', 'first_seen_at', 'last_seen_at', 'last_emailed_at', 'emails_sent', 'cleared_at')
+    list_filter = ('active',)
+    search_fields = ('key', 'message')
+    readonly_fields = [field.name for field in Alert._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

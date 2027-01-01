@@ -2,6 +2,7 @@
 
 In Docker this is a program of its own. Without Docker, runserver and public_site.py start it beside the site.
 """
+import json
 import os
 import sqlite3
 import subprocess
@@ -35,6 +36,10 @@ SHARED_JOBS = [
     (['refresh_frontier'], 5 * MINUTE),
     (['refresh_exchange'], 5 * MINUTE),
 ]
+# These need no node. check_alerts emails staff when payments are stuck or these jobs or the backups stop.
+ALWAYS_JOBS = [
+    (['check_alerts'], 15 * MINUTE),
+]
 DATABASES = [
     Path('/data/db.sqlite3'),
     Path('/data/evrmore_auth.sqlite3'),
@@ -44,6 +49,31 @@ BACKUPS = Path('/backups')
 KEEP_DAYS = 14
 MANAGE = Path(__file__).resolve().parent.parent / 'Tome' / 'manage.py'
 log_file = None
+# What the jobs last did, for the site's alerts (Tome/Settings/alerts.py). It sits beside the site's database, which
+# the site can read in Docker too, where the jobs are a program of their own. JOBS_STATUS_FILE puts it elsewhere.
+STATUS_NAME = 'jobs-status.json'
+status = {}
+
+
+def now_text():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def status_path():
+    return Path(os.environ.get('JOBS_STATUS_FILE') or DATABASES[0].parent / STATUS_NAME)
+
+
+def save_status(**changes):
+    """Write down what has just happened. A note that can't be written waits for the next one."""
+    status.update(changes, heartbeat_at=now_text())
+    path = status_path()
+    partial = path.with_name(path.name + '.partial')
+    try:
+        partial.write_text(json.dumps(status, indent=1), encoding='utf-8')
+        # On Windows this fails while the site reads the file; the next note replaces it.
+        partial.replace(path)
+    except OSError:
+        pass
 
 
 def log(message):
@@ -70,6 +100,7 @@ def back_up(databases=None, folder=None):
     folder.mkdir(parents=True, exist_ok=True)
     # These hold people's wallets, so only the owner of the site may read them.
     today.mkdir(mode=0o700, exist_ok=True)
+    copied = []
     for source in databases or DATABASES:
         if not source.exists():
             continue
@@ -82,21 +113,34 @@ def back_up(databases=None, folder=None):
         ):
             live.backup(copy)
         partial.replace(target)
+        copied.append(source)
         log(f'backed up {source.name}')
     dated = sorted(path for path in folder.glob('????-??-??') if path.is_dir())
     for old in dated[:-KEEP_DAYS]:
         for file in old.iterdir():
             file.unlink()
         old.rmdir()
+    return copied
 
 
 def back_up_if_due():
     if (BACKUPS / f'{datetime.now(timezone.utc):%Y-%m-%d}' / DATABASES[0].name).exists():
+        if not (status.get('backup') or {}).get('ok_at'):
+            save_status(backup={'ok_at': now_text(), 'failed_at': None, 'error': ''})
         return
     try:
-        back_up()
+        copied = back_up()
     except (OSError, sqlite3.Error) as exc:
         log(f'BACKUP FAILED: {exc}')
+        save_status(backup={**status.get('backup', {}), 'failed_at': now_text(), 'error': str(exc)[:300]})
+        return
+    if DATABASES[0] in copied:
+        save_status(backup={'ok_at': now_text(), 'failed_at': None, 'error': ''})
+    else:
+        # The main database was not where it should be, so there is nothing worth keeping.
+        error = f'{DATABASES[0]} was not found'
+        log(f'BACKUP FAILED: {error}')
+        save_status(backup={**status.get('backup', {}), 'failed_at': now_text(), 'error': error})
 
 
 def run_due(jobs, next_run, *options):
@@ -109,7 +153,18 @@ def run_due(jobs, next_run, *options):
         worked, line = manage(*command, *options)
         # Until the swap or poker channel exists there is nothing to reconcile.
         outcome = 'ok' if worked else 'skipped' if 'No active' in line else 'FAILED'
-        log(f'{" ".join([command[0], *options[1:]])}: {outcome}. {line}')
+        name = " ".join([command[0], *options[1:]])
+        log(f'{name}: {outcome}. {line}')
+        record = status.setdefault('jobs', {}).get(name, {})
+        failed = outcome == 'FAILED'
+        status['jobs'][name] = {
+            'last_run_at': now_text(),
+            'outcome': outcome,
+            'line': line[:300],
+            'failures_in_a_row': record.get('failures_in_a_row', 0) + 1 if failed else 0,
+            'last_ok_at': record.get('last_ok_at') if failed else now_text(),
+        }
+        save_status()
 
 
 def start_beside_site(databases, backups, log_path):
@@ -135,8 +190,11 @@ def keep_running():
 def main():
     next_run, waiting = {}, set()
     log('started')
+    status.clear()
+    save_status(started_at=now_text(), jobs={}, waiting={})
     while True:
         back_up_if_due()
+        save_status()
         # A node that is behind would report finished swaps as missing.
         # Waiting first also gives a restarted node time to hear of new blocks.
         time.sleep(2 * MINUTE)
@@ -145,14 +203,18 @@ def main():
             synced, reason = manage('site_status', '--synced', '--network', network)
             if synced:
                 waiting.discard(network)
+                status['waiting'].pop(network, None)
                 ready.append(network)
                 run_due(CHAIN_JOBS, next_run, '--network', network)
             elif network not in waiting:
                 # Said once: a site that never uses one of the networks has no node for it.
                 waiting.add(network)
+                status['waiting'][network] = {'since': now_text(), 'reason': reason[:300]}
                 log(f'waiting for the {network} node: {reason}')
+        save_status()
         if ready:
             run_due(SHARED_JOBS, next_run)
+        run_due(ALWAYS_JOBS, next_run)
 
 
 if __name__ == '__main__':

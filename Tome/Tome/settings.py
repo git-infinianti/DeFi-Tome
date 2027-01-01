@@ -258,6 +258,18 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='') or (
     EMAIL_HOST_USER if '@' in EMAIL_HOST_USER else 'no-reply@defitome.com'
 )
 
+# Alerts (Settings/alerts.py): staff get an email when payments or trades are stuck, or when the scheduled jobs or
+# backups stop. They go out through the email settings above. Empty ALERT_EMAILS = every active staff member with an
+# email address.
+ALERTS_ENABLED = config('ALERTS_ENABLED', default=True, cast=bool)
+ALERT_EMAILS = _csv('ALERT_EMAILS')
+# How long a payment or trade may wait before it counts as stuck.
+ALERT_STUCK_MINUTES = config('ALERT_STUCK_MINUTES', default=60, cast=int)
+# How often a problem that lasts is mentioned again.
+ALERT_REPEAT_HOURS = config('ALERT_REPEAT_HOURS', default=12, cast=int)
+# Where deploy/jobs.py writes what it last did. Empty = beside the database, where it writes by default.
+JOBS_STATUS_FILE = config('JOBS_STATUS_FILE', default='')
+
 # Which network the site is on is not a setting here: an admin chooses it on the Settings page.
 # Operator gates applied to every transaction-submitting RPC call.
 CHAIN_BROADCAST_PAUSED = config('CHAIN_BROADCAST_PAUSED', default=False, cast=bool)

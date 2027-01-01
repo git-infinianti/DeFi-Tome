@@ -116,14 +116,18 @@ class DeployScriptTests(SimpleTestCase):
 
         def stop(_seconds):
             # The first wait ends the first round, and the jobs go on in the second.
-            if len(done) == 2:
+            if len(done) == 3:
                 raise SystemExit
         def manage(*command):
             done.append(command)
             return False, 'no node'
         with patch.object(jobs.time, 'sleep', stop), patch.object(jobs, 'manage', manage):
             jobs.start_beside_site([source], self.folder / 'backups', log).join(10)
-        self.assertEqual(done, [('site_status', '--synced', '--network', name) for name in ('testnet', 'mainnet')])
+        self.assertEqual(done, [
+            *[('site_status', '--synced', '--network', name) for name in ('testnet', 'mainnet')],
+            # Staff hear of trouble even while no node is ready.
+            ('check_alerts',),
+        ])
         self.assertIn('waiting for the mainnet node: no node', log.read_text())
         copies = list((self.folder / 'backups').glob('*/db.sqlite3'))
         self.assertEqual(len(copies), 1)
