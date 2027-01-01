@@ -54,7 +54,8 @@ USUAL_PART, MOST_PART = Fraction(1, 10_000), Fraction(1, 100)
 # What a new wheel starts with, in smallest bets, and how likely each is out of STARTER_WEIGHT. The rest is nothing.
 STARTER = ((5, 250), (10, 170), (20, 80), (50, 30), (100, 10))
 # The same for the quibs of each level. No common ones: an ordinary egg costs the same and can hold more than that.
-STARTER_QUIBS = (0, 100, 50, 25, 5)
+# They are few, because whoever has many accounts wins the most: an account costs about as much as an egg (scripts/quib_economy).
+STARTER_QUIBS = (0, 40, 10, 3, 0)
 STARTER_WEIGHT = 1000
 CLAIM_DAYS, MOST_QUIBS = 30, 1000
 # How long a claim still holds after a payment for it failed, however late that was.

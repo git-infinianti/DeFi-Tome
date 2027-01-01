@@ -27,7 +27,7 @@ from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
 from .options import COIN as COIN_OPTION
-from .options import PERCENT, WHOLE, Option, OptionError
+from .options import PERCENT, WHOLE, YES_NO, Option, OptionError
 from .turn import SATS, TownError, plain, read_sats
 
 # What somebody gets who pays off a part of a loan, in percent of what they paid.
@@ -44,16 +44,19 @@ LEVELS = ('common', 'uncommon', 'rare', 'epic', 'ultra')
 
 OPTIONS = (
     *(Option(f'quib_worth_{level}', 'Loans', f'What {name} quib counts for as security', COIN_OPTION, worth, 0, 1_000_000_000,
-             help='Set this below what such a quib really sells for. Otherwise people borrow and never pay back.' if level == 'common' else '')
-      for level, name, worth in zip(LEVELS, ('a common', 'an uncommon', 'a rare', 'an epic', 'an ultra rare'), (100, 200, 500, 1500, 5000))),
+             help='Set this below what such a quib really sells for, and so that half of it is worth less than 5 EVR, which a new quib costs. '
+                  'Otherwise people borrow and never pay back.' if level == 'common' else '')
+      for level, name, worth in zip(LEVELS, ('a common', 'an uncommon', 'a rare', 'an epic', 'an ultra rare'), (50, 100, 250, 750, 2500))),
     Option('borrow_percent', 'Loans', 'How much of the security can be borrowed', PERCENT, 50, 1, 90),
     Option('limit_percent', 'Loans', 'A loan is in trouble when more than this part of the security is owed', PERCENT, 75, 2, 95),
     Option('repay_first', 'Loans', 'How much of what a borrower earns goes to their loans first', PERCENT, 100, 0, 100,
            help='Wages, rewards, bonuses, treasure, and what they get for goods and quibs that they sell.'),
     Option('loan_days', 'Loans', 'Days until a loan has to be paid back', WHOLE, 30, 0, 3650,
            help='After that it is in trouble until it is paid. 0 for never.'),
-    Option('pledge_percent', 'Loans', 'How much of a good can be security in all, compared with what lies in its stall', PERCENT, 50, 1, 100,
+    Option('pledge_percent', 'Loans', 'How much of a good can be security in all, compared with what lies in its stall', PERCENT, 10, 1, 100,
            help='What is behind loans has to be sold when they are not paid, and a small market can\'t take a lot.'),
+    Option('pledge_later', 'Loans', 'That limit also counts for goods that are added to a loan later', YES_NO, True, missing=False,
+           help='Otherwise one player could use up the limit alone, and nobody else could borrow on that good.'),
     Option('sale_hours', 'Loans', 'Hours in which the price of a quib falls to what is owed', WHOLE, 24, 1, 720),
     Option('least_loan', 'Loans', 'Smallest loan', COIN_OPTION, 1, 0, 1_000_000),
     Option('small_loan', 'Loans', 'Others can pay off all of a loan up to this size at once', COIN_OPTION, 20, 0, 1_000_000,
@@ -398,6 +401,8 @@ def add_security(turn, data):
         raise TownError('Choose what to add.')
     if resident and loan.resident:
         raise TownError('There is already a quib in this loan. Add goods, or pay some of it back.')
+    if turn.rules['pledge_later'] and not _in_trouble(turn, Books(turn), loan, _pledged(turn, [loan])[loan.pk], _prices(turn)):
+        _check_market(turn, goods)
     _give(turn, loan, goods, resident)
     loan.save()
     turn.note('add_security', loan=loan.pk, resident=resident and resident.pk)

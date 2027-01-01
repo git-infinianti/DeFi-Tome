@@ -90,8 +90,8 @@ it can have been sold at the lodge. If fees rose above that, the wallet pays ins
 
 All numbers are defaults. An admin can change them when opening a town, and they are fixed after that.
 
-- **A trip** lasts 1, 4 or 8 hours. What it brings is set aside from the wild when it starts. In a day, all quibs together find 1.2% of
-  the berries, 0.5% of the timber and 0.1% of the crystals that are left, so the wild never runs dry. That is shared by strength, and
+- **A trip** lasts 1, 4 or 8 hours. What it brings is set aside from the wild when it starts. In a day, all quibs together find 0.3% of
+  the berries, 0.12% of the timber and 0.03% of the crystals that are left, so the wild never runs dry. That is shared by strength, and
   never by fewer than 100 average quibs. Longer trips bring a little less per hour. Lunch costs berries and brings more.
 - **Everybody starts with a free helper**, a quarter as strong as an average quib. It can only gather. All helpers together count as at
   most 10 average quibs, so many accounts gain nothing.
@@ -99,7 +99,7 @@ All numbers are defaults. An admin can change them when opening a town, and they
   quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
 - The weather of a day follows from the hash of an Evrmore block that nobody had found yet when that day was planned, so no site can choose it or know it before. The page shows the block afterwards.
 - **Buildings** have 5 levels: the cabin (room for quibs), the cart (+8% haul a level) and shutters (15% less storm damage a level). The first
-  level costs 200 timber, 50 crystals and 20 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
+  level costs 80 timber, 20 crystals and 10 coins, each further one 2.2 times as much. Goods go back to the wild, coins to the chest.
 
 See `work.py` and `build.py`.
 
@@ -134,6 +134,10 @@ There is one stall for each good, with coins and goods in it. The price is the o
 stocks the stalls with 10% of the chest and never takes that out, so there is always somebody to trade with. First prices: berry 0.02,
 timber 0.05, crystal 0.25.
 
+**The town buys too:** each half hour it spends a little of the chest at every stall, 0.2% of the chest a day in all (option `town_buys`), and the goods
+go back to the wild. Without it everybody only sells. In a simulation of 60 days prices then fell by 84 to 95%. See [the simulation](QUIB_ECONOMY.md).
+A town that was opened before this option buys nothing.
+
 A trade costs 1%. Four fifths of that stay in the stall for those who stock it, a tenth goes to the chest and a tenth to the guild that
 holds the region. Whoever stocks a stall can get back less than they would have by keeping their goods, and the game says so.
 
@@ -157,20 +161,20 @@ keeps a tenth of it, savers get the rest. A loan that nothing covers any more is
 
 **Prices for loans** can't be moved by one player in a hurry (`watch.safe_price`, `watch.held_price`). For borrowing counts the lowest of the last
 hour's average, what scouts said, and a price that rises by at most 10% a day. For an open loan counts the higher of the averages of the last hour and
-the last day. All security of one good together can be at most half of what lies in its stall.
+the last day. All security of one good together can be at most a tenth of what lies in its stall.
 
-What a quib counts for (100, 200, 500, 1,500 and 5,000 coins by rarity) is set by the admin. **Set it below what such quibs really sell for.**
-Otherwise people borrow, never pay back, and the savers pay for it.
+What a quib counts for (50, 100, 250, 750 and 2,500 coins by rarity) is set by the admin. **Set it below what such quibs really sell for.**
+Otherwise people borrow, never pay back, and the savers pay for it. A new quib costs 5 EVR, whatever its rarity, so these numbers are only safe while a coin is worth less than about 0.06 EVR.
 
 See `granary.py` and `lodge.py`.
 
 ## Guards and scouts
 
 **Guards** protect everybody who is outside in a storm, by up to 60%, depending on how strong they are compared with those who gather. All guards
-together get 0.3% of the chest a day. Leaving takes 24 hours.
+together get 0.1% of the chest a day. Leaving takes 24 hours.
 
 **Scouts** report prices, in rounds of 4 hours. Each puts 5 coins behind the report. When at least three players report, those within 5% of the
-middle share 0.1% of the chest, a quarter of it at most for one player. Whoever is more than 15% off loses half of the 5 coins, but never
+middle and of the market share 0.01% of the chest, a quarter of it at most for one player. Whoever is more than 15% off loses half of the 5 coins, but never
 with a report that is within 15% of the market. Reports stay secret until the round is over.
 
 See `watch.py`.
@@ -202,7 +206,7 @@ A round lasts 3 days. Members put coins under a banner in a region. Coins count 
 of them come back** a day after the round. The guild with the most holds the region in the next round and gets its fees: 70% for the members by
 their banners, 30% for the guild.
 
-Once a week the council votes which stall gets 0.5% of the chest as a bonus over the next week. A vote counts by the strength of one's guards.
+Once a week the council votes which stall gets 0.1% of the chest as a bonus over the next week. A vote counts by the strength of one's guards.
 
 See `guilds.py`.
 

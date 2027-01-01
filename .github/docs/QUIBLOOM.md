@@ -102,6 +102,8 @@ out of one, bring it into another. Its look, level, luck and stats stay the same
 - **Growing up** earns no bonus for a baby that moved to another game, not even after it moved back.
 - **Swapping:** with a quib in the game and another in the wallet, a player can change them in one transaction. Both
   move, or neither does. What was set aside for the one that goes out comes back.
+- **Another player:** what a quib earned on a day (UTC) counts for the next player too. Lights and diminishing rewards go on where
+  the player before stopped, so one quib can't earn a whole day for each of many accounts.
 - **Not possible** for quibs of another copy of DeFi-Tome: this site can't check their stats, and doesn't hold the
   address that they would play at. Players of another copy can play here as [guests](CASINO.md#quibloom-and-holdem). They can take
   their quib home to their own wallet, and bring it back to a game on this site later.

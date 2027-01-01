@@ -28,8 +28,8 @@ from .turn import SATS, TownError, plain, read_number, read_sats
 GROUP = 'Artisans and runes'
 OPTIONS = (
     *(Option(f'rune_{good}', GROUP, f'{name} for a small rune', AMOUNT, Decimal(amount), Decimal('0.00000001'), help=text) for good, name, amount, text in (
-        (BERRY, 'Berries', 200, 'A good one takes twice as much and a grand one four times. Repairs take a part of it.'), (TIMBER, 'Timber', 80, ''),
-        (CRYSTAL, 'Crystal', 20, ''),
+        (BERRY, 'Berries', 50, 'A good one takes twice as much and a grand one four times. Repairs take a part of it.'), (TIMBER, 'Timber', 20, ''),
+        (CRYSTAL, 'Crystal', 5, ''),
     )),
     Option('rune_least_evr', GROUP, 'Least EVR to fund a small rune', EVR_AMOUNT, Decimal(1), Decimal('0.01'),
            help='All of it goes to the players who bring the goods. A good one takes at least twice as much and a grand one four times.'),

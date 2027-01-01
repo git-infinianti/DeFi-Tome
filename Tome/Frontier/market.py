@@ -4,6 +4,9 @@ A stall holds coins and goods, and its price is the one divided by the other. A 
 stall can't be emptied. Whoever puts in both, in the proportion of the stall, owns a share of all that lies in it. Every trade
 pays a fee. Most of it stays in the stall, so the shares are worth more. The rest goes to the chest and to whoever holds the region.
 
+The town is a customer too: every half hour it buys a little of each good for coins of the chest, and brings it back to the wild.
+Otherwise everybody would only sell, and prices would fall until nothing is worth gathering. See _buy.
+
 A bonus from the chest lies at 'bonus:GOOD' and is paid out over a week, so that nobody gets it for a share of one minute.
 """
 from decimal import Decimal
@@ -25,6 +28,8 @@ BONUS_LASTS = clock.WEEK
 # See _slow. In percent a day.
 RISES, FALLS = 10, 50
 TOGETHER = 10 * clock.MINUTE
+# After an outage, the town buys for at most so many half hours.
+MOST_TOGETHER = 48
 
 OPTIONS = (
     Option('stall_seed', 'Market', 'Part of the chest that goes into the three stalls at the start', PERCENT, 10, 1, 50,
@@ -34,6 +39,8 @@ OPTIONS = (
       for good, price in (('berry', '0.02'), ('timber', '0.05'), ('crystal', '0.25'))),
     Option('stall_fee', 'Market', 'Fee of a trade', PERCENT, Decimal(1), 0, 10, places=2,
            help='Four fifths stay in the stall for those who stock it. A tenth goes to the chest, and a tenth to the guild that holds the region.'),
+    Option('town_buys', 'Market', 'What the town spends on goods, in percent of the chest a day', PERCENT, Decimal('0.2'), 0, 5, places=2, missing=Decimal(0),
+           help='A third for each good, a little every half hour. The goods go back to the wild. Without it there are more sellers than buyers, and prices fall.'),
 )
 
 
@@ -368,10 +375,31 @@ def begin(turn):
 
 
 def tick(turn):
-    """Only the chart goes on by itself. A bonus is counted when somebody's shares change."""
+    """The chart goes on, and the town buys. A bonus is counted when somebody's shares change."""
     for stall in Stall.objects.filter(land=turn.land, next_point__lte=turn.now):
+        times = (turn.now - stall.next_point) // POINT_EVERY + 1
         _draw_points(stall, turn.now)
-        stall.save(update_fields=['history', 'next_point'])
+        if _buy(turn, stall, times):
+            stall.save()
+        else:
+            stall.save(update_fields=['history', 'next_point'])
+
+
+def _buy(turn, stall, times):
+    """What the town buys at a stall in so many half hours, all at once if nobody looked for a while. It pays no fee, as it would pay itself. So little
+    each time that it moves the price by less than the fee of everybody else, and nobody can gain by trading around it."""
+    percent = Fraction(turn.rules['town_buys'])
+    sats = int(turn.balance('chest') * percent * min(times, MOST_TOGETHER) * POINT_EVERY / (100 * clock.DAY * len(GOODS)))
+    coins, goods = _holds(turn.land, stall.good)
+    get = work_out(coins, goods, 'buy', sats, 0)['get'] if sats else 0
+    if not get:
+        return False
+    place = f'stall:{stall.good}'
+    turn.move('chest', place, COIN, sats)
+    turn.move(place, 'wild', stall.good, get)
+    _sample(stall, turn.now)
+    turn.note('town_bought', settler=None, good=stall.good)
+    return True
 
 
 def hand_on(turn, good, source, target, some):

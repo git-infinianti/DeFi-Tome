@@ -377,7 +377,7 @@ class DailyWheel(models.Model):
     # The most chips that it gives away in a day, and the most spins of all players together.
     chips_a_day_sats = models.BigIntegerField(default=0)
     spins_a_day = models.PositiveIntegerField(default=200)
-    quibs_a_day = models.PositiveIntegerField(default=3)
+    quibs_a_day = models.PositiveIntegerField(default=1)
     # The Quibloom game whose quibs can be won while the one of the casino isn't open, or where it has none.
     garden = models.ForeignKey('Quibloom.Garden', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)

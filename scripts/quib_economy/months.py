@@ -1,0 +1,251 @@
+"""Months of ordinary play in a town, with the game's own rules (see world.py).
+
+    python scripts/quib_economy/months.py --days 90 --players 300
+    python scripts/quib_economy/months.py --players 60 --strong 4 --set food_percent=25 --set gather_berry=0.4
+
+--strong 4 makes each quib count as four, so that fewer players move as much as many would, and it runs faster.
+It prints what matters every ten days, and at the end what each kind of player earned.
+"""
+import argparse
+import json
+import statistics
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from world import COIN, DAY, GOODS, HOUR, SATS, World  # noqa: E402
+
+from Frontier import build, work  # noqa: E402
+from Frontier.models import Loan, Weather  # noqa: E402
+
+# kind -> (part of all players in percent, hours between two visits, hours of a trip, feeds its quibs)
+KINDS = {
+    'daily': (30, 24, 8, True), 'daily, hungry': (10, 24, 8, False), 'often': (25, 8, 8, True), 'often, hungry': (5, 8, 8, False),
+    'program': (5, 4, 4, True), 'guard': (8, 24, 0, True), 'scout': (4, 4, 0, True), 'sailor': (3, 24, 0, True), 'only the helper': (10, 24, 8, True),
+}
+
+
+def plan(players):
+    """A kind for each player, in the order in which they come."""
+    left = {kind: players * part / 100 for kind, (part, *_rest) in KINDS.items()}
+    found = []
+    while len(found) < players:
+        kind = max(left, key=lambda one: left[one] / KINDS[one][0])
+        left[kind] -= 1
+        found.append(kind)
+    return found
+
+
+class Life:
+    COINS = 50  # what somebody comes with
+
+    def __init__(self, world, args):
+        self.world, self.args, self.random = world, args, world.random
+        self.people, self.value_at_start = [], {}
+        self.has_food = 'food_percent' in world.land.rules and world.land.rules['food_percent'] > 0
+        self.has_wear = world.land.rules.get('wear_hours', 0) > 0
+        self.tools = [build.CART, *([build.TOOLS] if hasattr(build, 'TOOLS') else [])]
+
+    def arrive(self, kind, quibs):
+        world = self.world
+        one = world.newcomer(0 if kind == 'only the helper' else quibs, coin=self.COINS)
+        one.kind, one.came = kind, world.day
+        one.quibs = [(quib.pk, quib.talent, quib.power * self.args.strong) for quib in one.residents.filter(quib__isnull=False)]
+        if self.args.strong > 1:
+            for pk, _talent, power in one.quibs:
+                one.residents.filter(pk=pk).update(power=power)
+        one.helper = one.residents.get(quib=None).pk
+        one.next = self.random.randrange(KINDS[kind][1])
+        self.people.append(one)
+
+    # What anybody can see at a glance
+    def look_around(self):
+        world = self.world
+        day, half = world.time // DAY, world.time % DAY // work.HALF_DAY
+        secret = Weather.objects.filter(land=world.land, day=day).values_list('secret', flat=True).first()
+        rules = world.land.rules
+        percent = {work.CALM: 100, work.BLOOM: rules['bloom_percent'], work.SHORTAGE: rules['shortage_percent']}
+        self.prices = {good: world.price(good) for good in GOODS}
+        wild = world.accounts()['wild']
+        self.worth = {
+            good: self.prices[good] * wild[good] * float(rules[f'gather_{good}'])
+            * (percent[work.condition(secret, half, good)] if secret else 100) for good in GOODS}
+
+    def best(self, talent):
+        return max(GOODS, key=lambda good: self.worth[good] * (1.25 if good == talent else 1) * self.random.uniform(0.9, 1.1))
+
+    def purse(self, one):
+        found = dict(self.world.land.accounts.filter(owner=one.owner).values_list('unit', 'sats'))
+        return {unit: found.get(unit, 0) for unit in (COIN, *GOODS)}
+
+    def get(self, one, good, sats):
+        """Buy what is missing, with a little to spare."""
+        coins = int(sats * self.prices[good] * 1.03) + 1000
+        self.world.tries(one, 'trade', good=good, side='buy', amount=f'{coins / SATS:.8f}', least='0.00000001')
+
+    def feed(self, one):
+        if not self.has_food or not KINDS[one.kind][3] or not one.quibs:
+            return
+        from Frontier import upkeep
+        world = self.world
+        with world.reading(one) as turn:
+            eaters = [quib for quib in upkeep._eaters(turn) if quib.job not in upkeep.FED_THERE and upkeep._fed_until(turn, quib) < world.time + DAY]
+            meals = upkeep._meals(turn, eaters)
+            cost = sum(upkeep._cost(turn, quib, meals[quib.pk], 1) for quib in eaters)
+        if not eaters:
+            return
+        short = cost - self.purse(one)['berry']
+        if short > 0:
+            self.get(one, 'berry', short)
+        world.tries(one, 'feed', residents='all', days=1)
+
+    def repair(self, one):
+        if not self.has_wear or not any(one.buildings.values()) or self.random.random() > 0.1:
+            return
+        from Frontier import upkeep
+        with self.world.reading(one) as turn:
+            price = upkeep._sum(upkeep._repairs(turn, upkeep._worn(turn)).values())
+        has = self.purse(one)
+        for good, sats in price.items():
+            if sats > has[good]:
+                self.get(one, good, sats - has[good])
+        self.world.tries(one, 'repair', what='all')
+
+    def build(self, one):
+        """What pays for itself in about two months."""
+        if not one.quibs or self.random.random() > 0.15:
+            return
+        one.refresh_from_db()
+        what = min(self.tools, key=lambda tool: build.level(one, tool))
+        if build.level(one, what) >= 5:
+            return
+        cost = build.price(self.world.land, build.level(one, what))
+        coins = sum(sats * (1 if unit == COIN else self.prices[unit]) for unit, sats in cost.items()) / SATS
+        if coins > one.earns * 0.08 * 60:
+            return
+        has = self.purse(one)
+        if has[COIN] / SATS < coins * 1.3:
+            return
+        for good in ('timber', 'crystal'):
+            if cost[good] > has[good]:
+                self.get(one, good, cost[good] - has[good])
+        if self.world.tries(one, 'build', what=what):
+            one.refresh_from_db()
+
+    def sell(self, one):
+        has = self.purse(one)
+        for good in GOODS:
+            keep = has[good] // 10 if self.random.random() < 0.5 else 0
+            if (has[good] - keep) * self.prices[good] > SATS / 20:
+                self.world.tries(one, 'trade', good=good, side='sell', amount=f'{(has[good] - keep) / SATS:.8f}', least='0.00000001')
+
+    def spend(self, one):
+        """Once a week some save, and some take coins home."""
+        coins = self.purse(one)[COIN] // 2
+        if coins < SATS * 10 or self.random.random() > KINDS[one.kind][1] / 168:
+            return
+        if one.pk % 3 == 0:
+            self.world.tries(one, 'save', amount=f'{coins / SATS:.8f}')
+        elif one.pk % 3 == 1:
+            self.world.take_out(one, COIN, coins // 100 * 100)
+
+    def visit(self, one):
+        world, kind = self.world, one.kind
+        _part, every, hours, _feeds = KINDS[kind]
+        one.next += every
+        if not hasattr(one, 'earns'):
+            one.earns = 0
+        world.tries(one, 'collect_all')
+        self.feed(one)
+        if kind == 'guard':
+            for pk, _talent, _power in one.quibs:
+                world.tries(one, 'guard', resident=pk)
+            world.tries(one, 'collect_wages')
+        elif kind == 'scout':
+            for pk, _talent, _power in one.quibs:
+                world.tries(one, 'scout', resident=pk, prices={good: f'{price:.8f}' for good, price in self.prices.items()})
+        elif kind == 'sailor' and one.quibs:
+            done = world.tries(one, 'voyage_open', route='near', coins='50', residents=[pk for pk, _talent, _power in one.quibs])
+            if done is None:
+                world.tries(one, 'voyage_open', route='near', residents=[])
+        else:
+            for pk, talent, _power in one.quibs:
+                world.tries(one, 'gather', resident=pk, good=self.best(talent), hours=hours)
+        world.tries(one, 'gather', resident=one.helper, good=self.best('berry'), hours=8)
+        self.repair(one)
+        self.build(one)
+        self.sell(one)
+        self.spend(one)
+
+    def hour(self):
+        self.world.wait(HOUR)
+        self.look_around()
+        now = int(self.world.day * 24)
+        for one in self.people:
+            if one.next <= now:
+                self.visit(one)
+        if now % 24 == 0:
+            for one in self.people:
+                one.earns = self.net(one) / max(1, self.world.day - one.came)
+
+    def net(self, one):
+        """In coins, with what it took home and its savings, less what it came with."""
+        has, taken = self.purse(one), -self.world.of_player[one.pk, 'out', COIN]
+        saved = -self.world.of_player[one.pk, 'save', COIN]
+        return (has[COIN] + taken + saved) / SATS - self.COINS + sum(has[good] * self.prices[good] for good in GOODS) / SATS
+
+    def report(self):
+        found, land = self.world.accounts(), self.world.land
+        goods = {good: sum(has.get(good, 0) for owner, has in found.items() if owner.partition(':')[0] in ('stall', 'settler')) for good in GOODS}
+        mine = [has.get(COIN, 0) / SATS for owner, has in found.items() if owner.startswith('settler:')]
+        return {
+            'day': round(self.world.day), 'price': {good: round(self.prices[good], 5) for good in GOODS},
+            'goods with people': {good: f'{goods[good] / (goods[good] + found["wild"].get(good, 0)):.0%}' for good in GOODS},
+            'chest': round(found['chest'].get(COIN, 0) / SATS), 'with players': round(sum(mine)),
+            'taken home': round(sum(-sats for (_pk, kind, unit), sats in self.world.of_player.items() if kind == 'out' and unit == COIN) / SATS),
+            'idle savings': round(found['granary'].get(COIN, 0) / SATS), 'loans': Loan.objects.filter(land=land, status__in=Loan.RUNNING).count(),
+        }
+
+    def who_earned(self):
+        rows = {}
+        for kind in KINDS:
+            some = [one for one in self.people if one.kind == kind]
+            if some:
+                each = [self.net(one) / (self.world.day - one.came) / max(1, sum(power for *_rest, power in one.quibs) / 10_000) for one in some]
+                rows[kind] = {'players': len(some), 'coins a day for each average quib': round(statistics.mean(each), 3)}
+        return rows
+
+
+def main():
+    read = argparse.ArgumentParser()
+    for name, default in (('days', 90), ('players', 300), ('quibs', 2), ('strong', 1), ('seed', 1), ('every', 10), ('supply', 1_000_000)):
+        read.add_argument(f'--{name}', type=int, default=default)
+    read.add_argument('--set', action='append', default=[])
+    args = read.parse_args()
+    began = time.time()
+    with World(args.seed, dict(one.split('=') for one in args.set), {COIN: args.supply}) as world:
+        life, kinds = Life(world, args), plan(args.players)
+        print(json.dumps({'run': vars(args)}), flush=True)
+        # Half are there from the start, and the others come one by one.
+        for kind in kinds[:args.players // 2]:
+            life.arrive(kind, args.quibs)
+        waiting = kinds[args.players // 2:]
+        for hour in range(args.days * 24):
+            while waiting and len(life.people) < args.players * (0.5 + hour / (args.days * 24)):
+                life.arrive(waiting.pop(0), args.quibs)
+            life.hour()
+            if (hour + 1) % (24 * args.every) == 0:
+                print(json.dumps(life.report()), flush=True)
+        world.check()
+        print(json.dumps(life.who_earned(), indent=1))
+        top = sorted(((kind, source, target, unit, round(sats / SATS)) for (kind, source, target, unit), sats in world.flows.items() if kind not in ('opened', 'collect')),
+                     key=lambda row: -row[4] * (1 if row[3] == COIN else 0.05 if row[3] != 'crystal' else 0.25))
+        for row in top[:22]:
+            print(*row)
+        print('refused', dict(sorted(world.refused.items(), key=lambda row: -row[1])[:12]), 'seconds', round(time.time() - began))
+
+
+if __name__ == '__main__':
+    main()
