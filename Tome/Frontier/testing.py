@@ -1,4 +1,5 @@
 """What the tests of every part start from: an open town without a network behind it, and players with grown quibs."""
+import sys
 from hashlib import sha256
 from itertools import count
 from unittest.mock import patch
@@ -57,6 +58,63 @@ def _quib(turn, data):
     return resident
 
 
+@deeds.deed('test_state')
+def _state(turn, data):
+    """What a shortcut of a test left behind, put in place as it was. Only tests write this deed, see shortcut_deeds()."""
+    from Wallet.models import WalletAddress
+    land = Land.objects.get(pk=turn.land.pk)
+    with connection.cursor() as cursor:
+        for model in deeds.tables():
+            if model is not Land:
+                cursor.execute(f'DELETE FROM "{model._meta.db_table}"')
+    for model in deeds.tables():
+        rows = data['town'].get(model._meta.model_name, [])
+        made = [model(**{field.attname: field.to_python(row[field.attname]) for field in model._meta.concrete_fields if field.attname in row}) for row in rows]
+        for one in made:
+            if model is Land:
+                one.pot_id = land.pot_id if WalletAddress.objects.filter(pk=land.pot_id).exists() else one.pot_id
+                one.created_by_id = land.created_by_id
+            elif model is Settler:
+                deeds._nobody(one.pk)
+                one.user_id = one.pk
+        if model is Land:
+            for one in made:
+                Land.objects.filter(pk=one.pk).update(**{
+                    field.attname: getattr(one, field.attname) for field in Land._meta.concrete_fields
+                    if field.attname in data['town']['land'][0] and not field.primary_key})
+            continue
+        model.objects.bulk_create(made)
+    with connection.cursor() as cursor:
+        for name, seq in data['numbers'].items():
+            cursor.execute('UPDATE sqlite_sequence SET seq = %s WHERE name = %s', [seq, name])
+            if not cursor.rowcount:
+                cursor.execute('INSERT INTO sqlite_sequence (name, seq) VALUES (%s, %s)', [name, seq])
+
+
+def _from_a_test():
+    """Whether the turn that is being written down was started by a test itself, not by the game."""
+    frame, seen = sys._getframe(), False
+    while frame:
+        name = frame.f_code.co_filename
+        if frame.f_code.co_name == 'take_turn' and name.endswith('turn.py'):
+            seen = True
+        elif seen and not name.endswith('contextlib.py'):
+            return '/tests/' in name.replace('\\', '/')
+        frame = frame.f_back
+    return False
+
+
+def shortcut_deeds(write):
+    """deeds._write for tests. A test that changes the town in a turn of its own, as a shortcut, leaves a deed that no rule can do
+    again. Then the whole record of that test could not be checked. So such a turn is written as the town that it left behind instead.
+    A turn that the game itself starts without saying what it is still stays 'unnamed', so that the check below finds it."""
+    def written(land, last, body):
+        if body.get('what') == 'unnamed' and _from_a_test():
+            body = {**body, 'what': 'test_state', 'data': {'town': deeds.snapshot(land), 'numbers': deeds._sequences()}, 'result': deeds.digest(deeds.pack([]))}
+        return write(land, last, body)
+    return written
+
+
 def check_record(case, land):
     """Do everything that was written down again, in an empty town, and compare everything."""
     texts = list(Deed.objects.filter(land=land).order_by('number').values_list('body', 'digest'))
@@ -95,6 +153,7 @@ class TownCase(TestCase):
         self.touched = Touched()
         for target, value in (
             ('Frontier.clock.now', lambda land: self.time), ('Quibloom.uptime.ensure', lambda: None), ('Frontier.draws.look', self.draws),
+            ('Frontier.deeds._write', shortcut_deeds(deeds._write)),
         ):
             patcher = patch(target, value)
             patcher.start()
@@ -191,7 +250,10 @@ class TownCase(TestCase):
             for source, target, unit, sats in Line.objects.filter(land=land, unit__in=CARGO).values_list('source', 'target', 'unit', 'sats'):
                 expected[unit] += sats * (not source) - sats * (not target)
             self.assertEqual(turns.totals(land), expected)
-            if self.touched.sql or not self.is_real or Deed.objects.filter(land=land, body__contains='"what":"unnamed"').exists():
+            self.assertFalse(
+                Deed.objects.filter(land=land, body__contains='"what":"unnamed"').exists(),
+                'The game changed something in a turn that does not say what it was, so no other site can do it again.')
+            if self.touched.sql or not self.is_real:
                 continue
             self.touched.is_done = True
             check_record(self, land)

@@ -162,6 +162,17 @@ class LookingUpTests(SimpleTestCase):
         with self.assertRaisesMessage(deeds.Broken, 'did not come in'):
             self.look('come_in', {'txid': 'in', 'unit': 'coin', 'sats': 6 * SATS})
 
+    def test_rent_of_the_helper_and_of_the_night_district(self):
+        """Also a guarded town rents out its helper and gets rent from its casino. Each is a payment that must really be there."""
+        for what in ('helper_hired', 'night_rent'):
+            self.paid.clear()
+            self.look(what, {'txid': 'in', 'unit': 'coin', 'sats': 5 * SATS, 'shipment': 1})
+            self.assertEqual(self.paid, ['in'])
+            with self.subTest(what), self.assertRaisesMessage(deeds.Broken, 'did not come in'):
+                self.look(what, {'txid': 'in', 'unit': 'coin', 'sats': 6 * SATS, 'shipment': 1})
+        # Opening or closing the district moves nothing that the rules don't decide.
+        self.look('night', {'open': True, 'name': 'Casino'})
+
     def test_change_is_no_payment(self):
         with self.assertRaisesMessage(deeds.Broken, 'did not come in'):
             self.look('come_in', {'txid': 'out', 'unit': 'coin', 'sats': 99 * SATS})

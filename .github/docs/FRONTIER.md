@@ -273,7 +273,9 @@ the same coin on the same network, and a town has at most one. Then:
 - Whoever has a loan running in the town can't bet there, bring coins or buy into Hold'em until it is paid. Moving chips back into town always works.
 - Once a day the casino's bank pays the town a rent: a part of all chips bet on games that pay chips (0.5% unless the admin chose otherwise,
   at most 5%). The town gives 30% of it to the guild that holds the **Night Market**, a sixth region, 50% to the tip jar, and the rest to the chest.
-  The admin who joined the two pays the network fee.
+  The admin who joined the two pays the network fee. The payment carries its proof in its metadata: which rounds it is for, the chips bet
+  in each and the percent, so anybody can compare it with the proofs of the seats. Without file storage (IPFS) no rent is paid, and the
+  next day's payment covers the same rounds.
 - Grown quibs can work a **night shift** of 4 or 8 hours. Quibs on shift share the tip jar hour by hour by power, the way guards share their
   wages. It shows in the game as a Night tab in the market.
 - Slot machines that pay a good of the town take their rate from the town's market where no pool of this site trades that good.
@@ -341,7 +343,8 @@ A town of one site is as safe as that site. An admin can share control with 2 to
    all coins and goods move to an address that all these sites hold together. This can't be taken back.
 3. From then on more than half of the sites, counting that of the town, have to sign what leaves. A guard signs only when every entry
    so far came out the same, when the payment is exactly what the player had, and when it goes to the address that the player had when
-   they came. If the player has a new wallet, the old key agrees, or the guards wait for 7 days.
+   they came. If the player has a new wallet, the old key agrees, or the guards wait for 7 days. Every payment into the town, also the
+   rent of the helper and of the night district, is looked up on the guard's own node and counted once.
 
 A payment that waits for signatures goes on by itself. If its network fee can't be paid any more, it is made again and spends the same
 coins of the town, so that only one of the two can ever count. The questions go over the relays, so no guard needs a public address.

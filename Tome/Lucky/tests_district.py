@@ -17,7 +17,8 @@ from Frontier.turn import take_turn
 from Chain.actions import fail_action
 from Chain.chain import EVR, ChainError, to_sats
 from Chain.models import ChainAction
-from Quibloom.test_coin import APPLES
+from Media.asset_metadata import StorageUnavailable
+from Quibloom.test_coin import APPLES, CID
 
 from . import bank, district, play
 from .models import District, Entry, House, Transfer
@@ -35,6 +36,7 @@ class DistrictCase(BankTestCase, NetworkCase):
         self.land = self.open_town(wares=MIXED)
         self.give_wallet(self.staff, self.land, COIN, 3000)
         self.house = self.open_house(House.FROM_WALLET, coin=APPLES, deposit='2000')
+        self.enterContext(patch('Lucky.district.store_asset_metadata', self.store))
 
     def confirm(self):
         ChainAction.objects.filter(status='sent').update(status='confirmed')
@@ -278,6 +280,13 @@ class RentTests(DistrictCase):
         self.assertEqual(self.in_town(night.JAR), Decimal('0.05'))
         self.assertEqual(self.in_town('chest') - chest, Decimal('0.02'))
         self.assertEqual(Transfer.objects.get(action=action).kind, Transfer.KIND_RENT)
+        # Proof of game: the payment carries which rounds it is for, and the bets from which it follows.
+        statement = self.stored[-1]
+        *_rest, message, _expires = list(self.signed.values())[-1].moves[0]
+        self.assertEqual((message, Transfer.objects.get(action=action).proof['statement'], Shipment.objects.get(action=action).statement_cid), (CID,) * 3)
+        self.assertEqual((statement['night_rent'], statement['to'], statement['rent_percent']), (1, self.land.pot.address, '1'))
+        self.assertEqual((len(statement['rounds']), statement['bets'], statement['due'], statement['paid']), (10, '10', '0.1', '0.1'))
+        self.assertEqual([number for number, _bet in statement['rounds']], sorted(number for number, _bet in statement['rounds']))
         self.check_books(self.house)
         NetworkCase.check_books(self, self.land)
         # Once a day, and only for new bets.
@@ -297,6 +306,13 @@ class RentTests(DistrictCase):
         action = district.pay_rent(self.house)
         fail_action(action, 'no')
         self.assertEqual(House.objects.get(pk=self.house.pk).bank_sats, bank_before)
+        self.assertEqual(district.rent_due(District.objects.get(pk=self.joined.pk))[0], to_sats('0.1'))
+        self.assertIsNotNone(district.pay_rent(self.house))
+
+    def test_no_rent_without_file_storage(self):
+        """A rent without its proof is not paid. The next run pays it, for the same rounds."""
+        with patch('Lucky.district.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.assertIsNone(district.pay_rent(self.house))
         self.assertEqual(district.rent_due(District.objects.get(pk=self.joined.pk))[0], to_sats('0.1'))
         self.assertIsNotNone(district.pay_rent(self.house))
 
