@@ -1,0 +1,58 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags %}
+{% block title %}Make the keeper's marks{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}">{% if current.is_waiting %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% block content %}
+<div class="container quibloom">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'quib_assets' %}">← Evrmore in the quib games</a>
+        <h1>Make the keeper's marks</h1>
+        <p class="lead">Four steps, one transaction each: the badge, then its three levels. Each level is made with the badge, so each step waits for the one before to be in a block.</p>
+    </div></div>
+
+    {% if node_problem %}<p class="info-box">{{ node_problem }}</p>{% endif %}
+    {% if no_issuer %}<p class="info-box">The Counting House is not set up yet. Its main asset holds the marks, so set it up first.</p>{% endif %}
+
+    {% if steps %}
+    <ol class="quib-steps" aria-label="Steps">
+        {% for step in steps %}<li class="{% if step.is_made %}is-done{% elif step.is_next or step.is_waiting %}is-now{% endif %}"{% if step.is_next or step.is_waiting %} aria-current="step"{% endif %}>{{ step.number }}. {{ step.title }}{% if step.is_made %} ✓{% endif %}</li>{% endfor %}
+    </ol>
+
+    {% if current %}
+    <section class="panel">
+        <h2>Step {{ current.number }} of {{ steps|length }}: {{ current.title }}</h2>
+        {% if current.is_waiting %}
+        <p><code>{{ current.name }}</code> is on its way. The network needs about a minute, and this page looks again by itself. Step {{ current.number|add:1 }} opens once it is in a block.</p>
+        {% else %}
+        <dl class="quib-facts">
+            <div><dt>Name on Evrmore</dt><dd><code>{{ current.name }}</code></dd></div>
+            <div><dt>Kind</dt><dd>{% if current.days %}Sub-qualifier (a level under the badge), for {{ current.days }} good days{% else %}Qualifier (a badge){% endif %}</dd></div>
+            <div><dt>Held by</dt><dd>The Counting House of this site</dd></div>
+            <div><dt>What Evrmore destroys</dt><dd>{{ current.cost|amount }} {% evr %}, plus the network fee, from your wallet</dd></div>
+        </dl>
+        <h3>Its metadata</h3>
+        <dl class="quib-facts">
+            <div><dt>Name</dt><dd>{{ current.details.name }}</dd></div>
+            <div><dt>Description</dt><dd>{{ current.details.description }}</dd></div>
+            <div><dt>What it is for here</dt><dd>{{ current.details.use }}</dd></div>
+            {% for key, value in current.details.terms.items %}<div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+        </dl>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="step" value="{{ current.name }}">
+            <input type="hidden" name="number" value="{{ current.number }}">
+            <p class="muted">Evrmore destroys the {{ current.cost|amount }} {% evr %}, so it can't be given back. The name can't be used again.</p>
+            <button type="submit" class="btn-primary" name="do" value="set_up">Make step {{ current.number }}</button>
+        </form>
+        {% endif %}
+    </section>
+    {% else %}
+    <section class="panel">
+        <h2>All {{ steps|length }} steps are done</h2>
+        <p>Players can now ask for their mark on <a href="{% url 'quib_assets' %}#marks">Evrmore in the quib games</a>.</p>
+    </section>
+    {% endif %}
+
+    <p class="muted">All four together: {{ total_cost|amount }} {% evr %}. Still to make: {{ left_cost|amount }} {% evr %}. {{ done }} of {{ steps|length }} done.</p>
+    {% endif %}
+</div>
+{% endblock %}
