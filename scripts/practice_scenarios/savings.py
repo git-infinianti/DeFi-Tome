@@ -24,7 +24,7 @@ def redeem(world, account, bond, expect):
 
 
 def open_desk(world, coin):
-    from Practice.models import SavingsDesk
+    from Frontier.house.models import SavingsDesk
     world.post(world.operator, 'open_savings_desk', {'coin': coin, **RATES}, expect='savings are open')
     return SavingsDesk.objects.get(coin=coin)
 
@@ -36,13 +36,13 @@ def refused_by_network():
 
 def make_due(bond):
     from django.utils import timezone
-    from Practice.models import SavingsBond
+    from Frontier.house.models import SavingsBond
     SavingsBond.objects.filter(pk=bond.pk).update(matures_at=timezone.now() - timedelta(minutes=1))
 
 
 def fixed_rate(world):
     from django.urls import reverse
-    from Practice.models import SavingsBond, SavingsDesk
+    from Frontier.house.models import SavingsBond, SavingsDesk
     node, seller, buyer = world.node, world.seller, world.buyer
 
     response = world.client(seller).post(reverse('open_savings_desk'), {'coin': 'APPLES', **RATES})
@@ -140,7 +140,7 @@ def fixed_rate(world):
 
 
 def fixed_rate_evr(world):
-    from Practice.models import SavingsBond
+    from Frontier.house.models import SavingsBond
     node, seller = world.node, world.seller
     desk = open_desk(world, 'EVR')
     vault = desk.vault.address
@@ -165,8 +165,8 @@ def race(world):
     """Two people are promised the same interest at the same moment: only one gets it."""
     from Practice.chain import AtomicTransaction, PracticeError
     from Tome.rpc_client import using_network_mode
-    from Practice.models import SavingsBond, SavingsDesk
-    from Practice.savings import buy_bond
+    from Frontier.house.models import SavingsBond, SavingsDesk
+    from Frontier.house.savings import buy_bond
     desk = SavingsDesk.objects.get(coin='APPLES')
     funds = world.node.asset(desk.vault.address, 'APPLES')
     fund(world, world.operator, desk, str(Decimal('3.69') - funds))
@@ -194,8 +194,8 @@ def race(world):
 
 
 def changing_rate(world):
-    from Practice.lending import SETTINGS
-    from Practice.models import LendingMarket
+    from Frontier.house.lending import SETTINGS
+    from Frontier.house.models import LendingMarket
     node, seller = world.node, world.seller
     market = LendingMarket.objects.filter(coin='TICKETS').first()
     if market is None:

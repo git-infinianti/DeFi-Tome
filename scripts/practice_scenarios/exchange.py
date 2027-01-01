@@ -239,11 +239,11 @@ def more_and_handing_over(floor, company):
 def betting(floor, company):
     """Borrow, sell, buy back cheaper, pay back."""
     from Exchange.models import Bet
-    from Practice.models import LendingMarket, Loan
+    from Frontier.house.models import LendingMarket, Loan
     world = floor.world
     prices = {'EVR': Decimal(1), COIN: Decimal(2)}
-    with patch('Practice.lending._price', side_effect=lambda coin, market=None: prices[coin]), \
-            patch('Practice.lending._price_range', side_effect=lambda coin, market=None: (prices[coin], prices[coin])):
+    with patch('Frontier.house.lending._price', side_effect=lambda coin, market=None: prices[coin]), \
+            patch('Frontier.house.lending._price_range', side_effect=lambda coin, market=None: (prices[coin], prices[coin])):
         form = {'coin': COIN, 'step': 'confirm', **{name: LendingMarket._meta.get_field(name).default for name in (
             'base_rate', 'optimal_use', 'slope_low', 'slope_high', 'borrow_limit', 'liquidation_limit', 'liquidation_bonus',
         )}}
@@ -251,7 +251,7 @@ def betting(floor, company):
             world.post(world.operator, 'open_lending_market', form, expect='The lending pot is being made')
             world.confirm('lending_open')
         market = LendingMarket.objects.get(coin=COIN, is_open=True)
-        from Practice import lending
+        from Frontier.house import lending
         lending.deposit(world.seller.user, market, Decimal(500))
         world.mine()
         from Practice.actions import refresh_actions

@@ -13,12 +13,19 @@ from django.utils import timezone
 from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 
-from . import savings
-from .actions import fail_action
-from .chain import NodeUnavailable, Party, PracticeError
-from .models import ChainAction, LendingMarket, PracticeIssuer, SavingsBond, SavingsDesk
+from Frontier.house import savings
+from Frontier.house.models import LendingMarket, SavingsBond, SavingsDesk
+from Practice.actions import fail_action
+from Practice.chain import NodeUnavailable, Party, PracticeError
+from Practice.models import ChainAction, PracticeIssuer
 
 UNITS = {'APPLES': 2, 'EVR': 8}
+
+
+def _where(target):
+    """The full name of what a test replaces: the Counting House, or the transactions that every game shares."""
+    module = target.partition('.')[0]
+    return f'Frontier.house.{target}' if module in ('savings', 'savings_views', 'lending', 'pools', 'prices') else f'Practice.{target}'
 
 
 class SavingsTestCase(TestCase):
@@ -45,7 +52,7 @@ class SavingsTestCase(TestCase):
             'savings._resolve_burn_address': lambda key: 'burn',
             'savings.user_addresses': lambda user: [user.username],
         }.items():
-            patcher = patch(f'Practice.{target}', stand_in)
+            patcher = patch(_where(target), stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -101,8 +108,8 @@ class DeskTests(SavingsTestCase):
         self.assertEqual(savings.read_rates(savings.DEFAULT_RATES), savings.DEFAULT_RATES)
 
     def test_one_desk_for_each_coin(self):
-        with patch('Practice.savings.normalize_coin', side_effect=str), \
-                patch('Practice.savings.new_vault', return_value=self.address('second')):
+        with patch('Frontier.house.savings.normalize_coin', side_effect=str), \
+                patch('Frontier.house.savings.new_vault', return_value=self.address('second')):
             self.refuses('already a savings desk', savings.open_desk, self.staff, 'APPLES', savings.DEFAULT_RATES)
             desk = savings.open_desk(self.staff, 'EVR', savings.DEFAULT_RATES)
         self.assertEqual(desk.vault.address, 'second')
@@ -115,7 +122,7 @@ class DeskTests(SavingsTestCase):
         self.bond(status=SavingsBond.STATUS_REDEEMED, close_action=action)
         self.bond(status=SavingsBond.STATUS_FAILED)
         self.assertEqual(savings.promised(self.desk), Decimal('2007.38'))
-        with patch('Practice.savings.confirmations', return_value=0):
+        with patch('Frontier.house.savings.confirmations', return_value=0):
             self.assertEqual(savings.promised(self.desk), Decimal('1003.69'))
 
     def test_interest_left_is_never_negative(self):
@@ -166,7 +173,7 @@ class BuyTests(SavingsTestCase):
 
     def test_someone_else_buying_first_is_noticed(self):
         self.funds = Decimal('4')
-        with patch('Practice.savings.publish_metadata', side_effect=lambda *args, **kwargs: self.bond() and 'cid'):
+        with patch('Frontier.house.savings.publish_metadata', side_effect=lambda *args, **kwargs: self.bond() and 'cid'):
             self.refuses('just ahead of you', savings.buy_bond, self.user, self.desk, '1000', '30')
         self.assertEqual(SavingsBond.objects.count(), 1)
 
@@ -188,7 +195,7 @@ class BuyTests(SavingsTestCase):
 
 class RedeemTests(SavingsTestCase):
     def redeem(self, bond, user=None, held=True):
-        with patch('Practice.savings.holds', return_value=held):
+        with patch('Frontier.house.savings.holds', return_value=held):
             return savings.redeem_bond(user or self.user, bond)
 
     def test_the_holder_is_paid_and_gives_up_the_certificate(self):
@@ -236,7 +243,7 @@ class PageTests(SavingsTestCase):
             'savings.call': lambda method, address: self.held.get(address),
             'lending.list_markets': lambda user=None: [self.state],
         }.items():
-            patcher = patch(f'Practice.{target}', stand_in)
+            patcher = patch(_where(target), stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -257,15 +264,15 @@ class PageTests(SavingsTestCase):
         self.assertContains(response, 'what borrowers pay')
 
     def test_one_part_that_cannot_be_read(self):
-        with patch('Practice.savings.desk_funds', side_effect=PracticeError('No answer about the desk.')), \
-                patch('Practice.lending.list_markets', side_effect=PracticeError('No answer about lending.')):
+        with patch('Frontier.house.savings.desk_funds', side_effect=PracticeError('No answer about the desk.')), \
+                patch('Frontier.house.lending.list_markets', side_effect=PracticeError('No answer about lending.')):
             response = self.client.get(reverse('rates_marketplace'))
         self.assertContains(response, 'No answer about the desk.')
         self.assertContains(response, 'No answer about lending.')
         self.assertContains(response, '4.5% a year')
 
     def test_node_off(self):
-        with patch('Practice.savings_views.call', side_effect=NodeUnavailable('The node is off.')):
+        with patch('Frontier.house.savings_views.call', side_effect=NodeUnavailable('The node is off.')):
             response = self.client.get(reverse('rates_marketplace'))
         self.assertContains(response, 'The node is off.')
         self.assertContains(response, 'What is the difference?')
@@ -320,15 +327,15 @@ class PageTests(SavingsTestCase):
         LendingMarket.objects.create(
             pk=7, coin='EVR', receipt_asset='PRACTICE/LEND_1', vault=self.vault, opened_by=self.staff, open_action=action,
         )
-        with patch('Practice.lending.quote_deposit', return_value=(self.state, Decimal(10), Decimal(8))):
+        with patch('Frontier.house.lending.quote_deposit', return_value=(self.state, Decimal(10), Decimal(8))):
             response, _shown = self.post('open_variable_savings', {'market': 7, 'amount': '10', 'step': 'preview'})
         self.assertContains(response, 'name="min_receipts" value="7.99200000"')
-        with patch('Practice.lending.deposit', return_value=action) as deposit:
+        with patch('Frontier.house.lending.deposit', return_value=action) as deposit:
             self.post('open_variable_savings', {
                 'market': 7, 'amount': '10', 'min_receipts': '7.992', 'step': 'confirm',
             })
         self.assertEqual(deposit.call_args.kwargs, {'min_receipts': Decimal('7.992')})
-        with patch('Practice.lending.withdraw', return_value=action) as withdraw:
+        with patch('Frontier.house.lending.withdraw', return_value=action) as withdraw:
             self.post('withdraw_variable_savings', {'everything': '1', 'step': 'confirm'}, args=[7])
             self.post('withdraw_variable_savings', {'amount': '3', 'step': 'confirm'}, args=[7])
         self.assertEqual([call.kwargs['everything'] for call in withdraw.call_args_list], [True, False])

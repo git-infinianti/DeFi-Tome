@@ -23,7 +23,8 @@ from Wallet.models import UserWallet, WalletAddress
 from . import elsewhere
 from .actions import Prepared
 from .chain import Party, PracticeError
-from .models import ChainAction, OutsidePerson, OutsideRequest, SharedItem, TokenPool
+from .models import ChainAction, OutsidePerson, OutsideRequest, SharedItem
+from Frontier.house.models import TokenPool
 
 KEY = nostr.new_key()
 SITE = nostr.public_key(KEY)
@@ -169,10 +170,10 @@ class PageTests(SharedTestCase):
             self.item(data)
         self.client.force_login(self.user)
         with (
-            patch('Practice.pools.balance', return_value=Decimal(100)), patch('Practice.pools.outstanding', return_value=Decimal(50)),
-            patch('Practice.lending.balance', return_value=Decimal(100)), patch('Practice.lending.outstanding', return_value=Decimal(50)),
+            patch('Frontier.house.pools.balance', return_value=Decimal(100)), patch('Frontier.house.pools.outstanding', return_value=Decimal(50)),
+            patch('Frontier.house.lending.balance', return_value=Decimal(100)), patch('Frontier.house.lending.outstanding', return_value=Decimal(50)),
             patch('Practice.chain.coin_data', side_effect=lambda coin: {'name': coin, 'units': 2}),
-            patch('Practice.page.held_coins', return_value=[]), patch('Practice.prices.live_pool_price', return_value=None),
+            patch('Practice.page.held_coins', return_value=[]), patch('Frontier.house.prices.live_pool_price', return_value=None),
         ):
             for name in ('liquidity', 'lending_home', 'price_feeds'):
                 response = self.client.get(reverse(name))

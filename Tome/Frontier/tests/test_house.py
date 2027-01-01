@@ -5,8 +5,9 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from DeFi.moved import new_path
+from Frontier.house.models import LendingMarket, TokenPool
 from Frontier.models import COIN
-from Practice.models import ChainAction, LendingMarket, TokenPool
+from Practice.models import ChainAction
 from Quibloom.test_coin import APPLES
 
 from .network import NetworkCase

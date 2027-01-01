@@ -494,7 +494,7 @@ def one_block(play, lou):
 
 def ordinary_coin(play):
     """Spark in a token pool against EVR, bought there, spent in the game, sent on, and used for another game."""
-    from Practice.models import TokenPool
+    from Frontier.house.models import TokenPool
     from Quibloom import coin
     world, seller, buyer = play.world, play.world.seller, play.world.buyer
     play.credit(seller, 2000)

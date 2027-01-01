@@ -14,9 +14,9 @@ from django.utils import timezone
 from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import _resolve_burn_address
 
-from . import elsewhere
-from .actions import perform, undo_for
-from .chain import (
+from Practice import elsewhere
+from Practice.actions import perform, undo_for
+from Practice.chain import (
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     PracticeError,
@@ -33,8 +33,9 @@ from .chain import (
     user_party,
     vault_party,
 )
-from .issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
-from .models import ChainAction, SavingsBond, SavingsDesk
+from Frontier.house.models import SavingsBond, SavingsDesk
+from Practice.issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
+from Practice.models import ChainAction
 
 # Days -> yearly rate in percent that a new desk starts with.
 DEFAULT_RATES = {'30': '4.5', '90': '5.2', '180': '6.0', '365': '7.5'}

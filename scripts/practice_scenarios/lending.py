@@ -24,9 +24,9 @@ class Clock:
 def run(world):
     prices, clock = {'EVR': Decimal(1), 'APPLES': Decimal(2), 'TICKETS': Decimal(10), FIXED: Decimal(2)}, Clock()
     with (
-        patch('Practice.lending._price', side_effect=lambda coin, market=None: prices[coin]),
-        patch('Practice.lending._price_range', side_effect=lambda coin, market=None: (prices[coin], prices[coin])),
-        patch('Practice.lending.timezone', SimpleNamespace(now=clock.now)),
+        patch('Frontier.house.lending._price', side_effect=lambda coin, market=None: prices[coin]),
+        patch('Frontier.house.lending._price_range', side_effect=lambda coin, market=None: (prices[coin], prices[coin])),
+        patch('Frontier.house.lending.timezone', SimpleNamespace(now=clock.now)),
     ):
         market = _open(world, 'APPLES')
         _lend(world, market)
@@ -45,7 +45,7 @@ def refused():
 
 
 def _open(world, coin):
-    from Practice.models import LendingMarket
+    from Frontier.house.models import LendingMarket
     issuer = world.set_up_practice()
     form = {'coin': coin, 'step': 'confirm', **{
         name: LendingMarket._meta.get_field(name).default for name in (
@@ -97,7 +97,7 @@ def _lend(world, market):
 
 
 def _borrow(world, market, clock):
-    from Practice.models import Loan
+    from Frontier.house.models import Loan
     node, buyer = world.node, world.buyer
     form = {'market': market.pk, 'amount': '600', 'collateral_coin': 'EVR', 'collateral_amount': '2000'}
     world.post(buyer, 'borrow_funds', {**form, 'collateral_amount': '1999', 'step': 'preview'}, expect='at most 599.7 APPLES')
@@ -183,7 +183,7 @@ def _pay_back(world, market, loan, clock):
 
 
 def _pay_off_unsafe(world, market, prices):
-    from Practice.models import Loan
+    from Frontier.house.models import Loan
     node, seller, buyer, other = world.node, world.seller, world.buyer, world.other
     world.post(seller, 'borrow_funds', {
         'market': market.pk, 'amount': '300', 'collateral_coin': 'TICKETS', 'collateral_amount': '100',
@@ -239,7 +239,7 @@ def _take_out_everything(world, market):
 
 def _lend_evr(world, prices):
     """The network's own coin is stored differently from assets, so it gets its own loan."""
-    from Practice.models import Loan
+    from Frontier.house.models import Loan
     from Wallet.models import AssetCreationRequest
     node, seller, buyer = world.node, world.seller, world.buyer
     market = _open(world, 'EVR')

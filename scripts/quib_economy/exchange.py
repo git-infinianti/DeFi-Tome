@@ -66,9 +66,10 @@ from Exchange import companies, earnings, fees, rules, trade, work  # noqa: E402
 from Exchange.models import Company, Effort, Job, Notice, Payout, Purchase, Term, TradeFee  # noqa: E402
 from Exchange.tests.network import APPLES, ExchangeCase  # noqa: E402
 from Listings.models import LimitOrder, OrderExecution  # noqa: E402
-from Practice import lending  # noqa: E402
+from Frontier.house import lending
+from Frontier.house.models import LendingMarket, Loan, PriceReport, PriceSource
 from Practice.chain import EVR, Output, Party, PracticeError, to_amount, to_sats  # noqa: E402
-from Practice.models import ChainAction, LendingMarket, Loan, PriceReport, PriceSource  # noqa: E402
+from Practice.models import ChainAction
 from Quibloom import draw, rewards, options as quib_options  # noqa: E402
 from Quibloom.care import EVOLVED_FORMS, baby_of  # noqa: E402
 from Quibloom.models import Keeper, Quib  # noqa: E402
@@ -120,14 +121,14 @@ class World(ExchangeCase):
             'Wallet.rpc._get_fee_floor_evr_per_kb': lambda: (D('0.01'), {}),
             'Exchange.rules.random.SystemRandom': Dice,
             'Practice.chain.AtomicTransaction.build': lambda tx: world.build(tx),
-            'Practice.lending.user_party': lambda user: Party({user.username: 'key'}, user.username),
-            'Practice.lending.user_addresses': lambda user: [user.username] if user else [],
-            'Practice.lending.new_vault': lambda: self.address(f'escrow{next(self.addresses)}'),
-            'Practice.lending.publish_metadata': lambda *_args, **_options: 'cid',
-            'Practice.lending._resolve_burn_address': lambda key: 'burn',
-            'Practice.lending.call': self.call,
-            'Practice.issuer.call': self.call, 'Practice.lending.coin_units': lambda coin: self.units.get(coin, 8),
-            'Practice.lending.holds': lambda addresses, asset: any(self.held(address, asset) for address in addresses),
+            'Frontier.house.lending.user_party': lambda user: Party({user.username: 'key'}, user.username),
+            'Frontier.house.lending.user_addresses': lambda user: [user.username] if user else [],
+            'Frontier.house.lending.new_vault': lambda: self.address(f'escrow{next(self.addresses)}'),
+            'Frontier.house.lending.publish_metadata': lambda *_args, **_options: 'cid',
+            'Frontier.house.lending._resolve_burn_address': lambda key: 'burn',
+            'Frontier.house.lending.call': self.call,
+            'Practice.issuer.call': self.call, 'Frontier.house.lending.coin_units': lambda coin: self.units.get(coin, 8),
+            'Frontier.house.lending.holds': lambda addresses, asset: any(self.held(address, asset) for address in addresses),
         }.items():
             patcher = patch(target, stand_in)
             patcher.start()
@@ -593,7 +594,7 @@ def looks():
             got = w.got('staff') + w.got('twin0')
             term = company.company_terms.exclude(ended_at=None).first()
             print(f'  Cheat with 0.99% of the coins, {text}: {f(got)} of {f(w.total("holder"))} EVR ({f(got / w.total("holder") * 100)}%), {term.looks} looks')
-    print('  Borrowing for the last look (Practice.lending, 2 to 81% a year): 1,000 coins for 10 minutes at 81% cost '
+    print('  Borrowing for the last look (the lending of the Counting House, 2 to 81% a year): 1,000 coins for 10 minutes at 81% cost '
           f'{f(D(1000) * 81 / 100 * 10 / (365 * 24 * 60), 5)} coins, and count as if they had been owned for 1 look of about 19.')
     for daily_volume in (100, 1000, 10_000):
         part = D(daily_volume) * 7 / 100 * D('0.6') / D('19.6') / 100_000

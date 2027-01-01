@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from Listings.models import MarketFillSettlement
 from Listings.views import MarketExecutionError, _check_stop_loss_triggers, _execute_market_order, _opposite_orders
-from Practice import lending
+from Frontier.house import lending
 from Practice.chain import (
     EVR,
     PracticeError,
@@ -18,7 +18,8 @@ from Practice.chain import (
     to_amount,
     user_addresses,
 )
-from Practice.models import ChainAction, LendingMarket, Loan
+from Frontier.house.models import LendingMarket, Loan
+from Practice.models import ChainAction
 
 from . import fees
 from .earnings import market_of

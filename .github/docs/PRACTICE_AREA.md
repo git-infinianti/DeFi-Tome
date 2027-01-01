@@ -50,8 +50,8 @@ A loan ticket or savings certificate costs the person who gets it 5 EVR. Wait fo
 block (about a minute) after each step. Borrowing needs a price from the last 24 hours for
 both coins; EVR itself is always 1.
 
-People who are not staff can report prices with the permissions `Practice.add_pricereport`
-and `Practice.change_pricesource`. The older `DeFi` price permissions no longer count.
+People who are not staff can report prices with the permissions `CountingHouse.add_pricereport`
+and `CountingHouse.change_pricesource` (called `Practice.…` before January 2027; people who had them keep them). The older `DeFi` price permissions no longer count.
 
 ## Limits to know about
 

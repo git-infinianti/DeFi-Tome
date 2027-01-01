@@ -7,9 +7,10 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from Casino.limits import set_daily_cap, take_break
+from Frontier.house.models import TokenPool
 from Practice.actions import fail_action
 from Practice.chain import EVR, NodeUnavailable, PracticeError, to_sats
-from Practice.models import ChainAction, TokenPool
+from Practice.models import ChainAction
 
 from . import bank, cashier, counter, machines, play, refill
 from .games import BY_SLUG, GAMES

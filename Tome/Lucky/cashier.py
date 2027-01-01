@@ -22,8 +22,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from Casino.limits import limits_for
+from Frontier.house.models import TokenPool
 from Practice.chain import EVR, PracticeError
-from Practice.models import ChainAction, TokenPool
+from Practice.models import ChainAction
 from Practice.page import announce, attempt, practice_view
 from Quibloom.network import evr_name
 from User.password_check import password_required
