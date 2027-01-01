@@ -24,7 +24,7 @@ from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import clock, hire, play, rune_wharf, runes, specialty, wharf
+from . import clock, economy as economies, hire, play, rune_wharf, runes, specialty, wharf
 from . import open as open_town
 from .api import _land
 from .clock import DAY, HOUR
@@ -99,7 +99,7 @@ def frame(request, land_id):
     # Other pages of the site that the game can open. site.go('wharf').
     pages = {
         'wharf': reverse('frontier_wharf', args=[land.pk]), 'caravan': reverse('frontier_caravan', args=[land.pk]), 'how': reverse('frontier_how', args=[land.pk]),
-        'guild': reverse('frontier_guild', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
+        'guild': reverse('frontier_guild', args=[land.pk]), 'economy': reverse('frontier_economy', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
         'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}',
     }
     night = _night(land, None)
@@ -402,6 +402,14 @@ def how(request, land_id):
             .order_by().values_list('unit').annotate(Sum('sats'))
         ],
     })
+
+
+@require_GET
+def economy(request, land_id):
+    """Prices, money, taxes, land, insurance and activity of a town in figures, for anybody. It only reads: no turn, no deed."""
+    land = _land(land_id)
+    found = economies.figures(land)
+    return render(request, 'frontier/economy.html', {'land': land, 'e': found, **economies.page(found)})
 
 
 def _unit_name(unit, names):

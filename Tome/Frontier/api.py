@@ -1,6 +1,7 @@
 """What the game in the browser asks of the site, as JSON.
 
 GET  api/state/                -> the town, see play._state
+GET  api/economy/              -> the economy of the town in figures, for anybody and other copies (economy.py). Only reads
 POST api/act/  {do, key, ...}  -> the same after doing something, with result. key: new for each thing a player does. The same key
                                   again does nothing and gives the same result, for when an answer got lost
 
@@ -13,11 +14,12 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
+from API.limits import rate_limited
 from Lucky.api import _problem, json_object
 from Lucky.guests import require_here
 from Chain.chain import ChainError
 
-from . import play
+from . import economy as economies, play
 from .models import Land
 from .turn import TownError
 
@@ -59,3 +61,12 @@ def act(request, land_id):
         return JsonResponse({'ok': True, **play.act(_land(land_id), request.user, data['do'], data)})
     except (TownError, ChainError) as exc:
         return JsonResponse({'ok': False, 'problem': str(exc)})
+
+
+@require_GET
+@rate_limited('frontier-economy', 'API_PUBLIC_REQUESTS_PER_MINUTE')
+def economy(request, land_id):
+    """The figures of the economy dashboard. Nobody needs to sign in, and looking changes nothing in the town."""
+    response = JsonResponse({'ok': True, **economies.figures(_land(land_id))})
+    response['Access-Control-Allow-Origin'] = '*'
+    return response

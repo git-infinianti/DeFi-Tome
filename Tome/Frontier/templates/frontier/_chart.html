@@ -1,0 +1,15 @@
+{% load site_tags frontier_tags %}{# A chart that economy.line_chart or bar_chart worked out: chart. The table or the figures next to it have the same numbers. #}
+<figure class="econ-chart">
+    <div class="econ-axis" aria-hidden="true"><span>{{ chart.high|figure }}</span>{% if chart.bars %}<span>0</span>{% elif chart.high != chart.low %}<span>{{ chart.low|figure }}</span>{% endif %}</div>
+    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-label="{{ chart.label }}, from {{ chart.first }} to {{ chart.last }}{% if chart.bars %}, up to {{ chart.high|figure }}{% else %}, between {{ chart.low|figure }} and {{ chart.high|figure }}{% endif %}.">
+        {% if chart.bars %}
+        {% for bar in chart.bars %}<g><title>{{ bar.name }}: {{ bar.value|figure }}</title><rect class="econ-bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.tall }}" rx="2"/></g>{% endfor %}
+        {% else %}
+        <path class="econ-grid" d="M0 {{ chart.top }}H{{ chart.width }}M0 {{ chart.bottom }}H{{ chart.width }}"/>
+        <path class="econ-line" d="{{ chart.path }}"/>
+        {% for dot in chart.dots %}<g><title>{{ dot.name }}: {{ dot.value|figure }}</title><circle class="econ-hit" cx="{{ dot.x }}" cy="{{ dot.y }}" r="10"/></g>{% endfor %}
+        {% endif %}
+    </svg>
+    <div class="econ-ends" aria-hidden="true"><span>{{ chart.first }}</span><span>{{ chart.last }}</span></div>
+    <figcaption>{{ chart.label }}.</figcaption>
+</figure>

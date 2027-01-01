@@ -229,3 +229,23 @@ body.in-arcade:has(.container.town) {
 
 .town-choice { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; }
 .town-choice input { width: 1.4rem; height: 1.4rem; flex: none; }
+
+/* ---------- Economy dashboard ---------- */
+
+.econ-good + .econ-good { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--town-line); }
+.econ-good h3, .econ h3 { margin: 1rem 0 0.5rem; }
+.econ-specialty { padding: 0.75rem 1rem; border-radius: var(--app-radius-sm); background: var(--app-accent-soft); }
+.econ-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem 1.5rem; margin: 1rem 0; }
+.econ-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.75rem; margin: 0; }
+.econ-chart svg { width: 100%; height: 140px; }
+.econ-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+.econ-axis, .econ-ends, .econ-chart figcaption { color: var(--app-muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.econ-ends { grid-column: 2; display: flex; justify-content: space-between; gap: 1rem; }
+.econ-chart figcaption { grid-column: 1 / -1; }
+.econ-grid { stroke: var(--town-line); stroke-width: 1; fill: none; vector-effect: non-scaling-stroke; }
+.econ-line { stroke: var(--town-lamp); stroke-width: 2; fill: none; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.econ-bar { fill: var(--town-leaf); }
+.econ-hit { fill: transparent; }
+.econ-statements { margin: 0; padding: 0; list-style: none; }
+.econ-statements li { margin: 0 0 0.25rem; }
+.econ .town-table td, .econ .town-table th { font-variant-numeric: tabular-nums; }
