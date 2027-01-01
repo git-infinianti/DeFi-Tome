@@ -3,7 +3,7 @@ from django.db import models
 
 from .models import GOODS, Land, Settler, WholeField
 
-__all__ = ('Guild', 'GuildMember', 'GuildRequest', 'War', 'Front', 'Banner', 'Council', 'CouncilVote')
+__all__ = ('Guild', 'GuildMember', 'GuildRequest', 'War', 'Front', 'Banner', 'Council', 'CouncilVote', 'GuildBadge')
 
 
 class Guild(models.Model):
@@ -149,3 +149,10 @@ class CouncilVote(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('council', 'settler'), name='frontier_one_vote_per_settler')]
+
+
+class GuildBadge(models.Model):
+    """Which badge on Evrmore a guild uses. Of this site alone: it changes nothing in the town. See badges.py."""
+
+    guild = models.OneToOneField(Guild, on_delete=models.CASCADE, related_name='badge')
+    club = models.ForeignKey('Clubs.Club', on_delete=models.CASCADE, related_name='+')

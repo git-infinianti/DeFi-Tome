@@ -228,6 +228,20 @@ because of an older version goes on after an update with **Check again** on its 
 
 What is missing: a guard can't be exchanged, and if half of the sites or more are gone for good, nothing leaves the town any more.
 
+## Guild badges
+
+A guild can have a badge on Evrmore (`badges.py`, `/arcade/frontier/<town>/guild/`). It is optional, and nothing in the town depends on it.
+The badge shows on the network itself who belongs to the guild, other sites and wallets can check it, and a
+[members-only coin](CLUBS_AND_BADGES.md) can ask for it.
+
+- The leader makes one for 1000 EVR, which Evrmore destroys, or uses one that they have. Guilds in several towns can share one.
+- Members get it themselves for 0.1 EVR and the network fee. The leader is not asked each time, and pays nothing.
+- It goes to an address, so anybody can see which address belongs to the guild. That of a guest goes to their address at home.
+- Whoever leaves the guild keeps it until the leader takes it back. Nobody else pays for that, so the site can't do it by itself.
+- It belongs to whoever made it. If somebody else leads the guild later, they choose another one.
+
+Which badge a guild uses is not in the record of the town, because it changes nothing there.
+
 ## Other copies of DeFi Tome
 
 Open towns are listed in the arcades of other copies, and people there can play them as guests, like [the casino](CASINO.md). A guest wallet on

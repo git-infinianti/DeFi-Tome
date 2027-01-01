@@ -27,6 +27,8 @@ Only ordinary addresses can have a badge. An address that several keys control t
 A badge can't move. After someone gets a new wallet, the site names the badges left at the old one, so that they can ask
 for them again.
 
+A guild of Quib Frontier can use a badge too. See [FRONTIER.md](FRONTIER.md), "Guild badges".
+
 ## Members-only coins (`/clubs/coins/`)
 
 - Made with the usual form under **Create a coin or item**. The rule asks for all of some badges or for one of them.

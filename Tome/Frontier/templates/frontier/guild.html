@@ -1,0 +1,91 @@
+{% extends "site/base.html" %}
+{% load static site_tags quibloom_tags market_tags %}
+{% block title %}Badge of the guild{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/frontier.css' %}"><script src="{% static 'js/frontier-wharf.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="container town" data-wharf="{% if open_actions %}waiting{% endif %}">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'frontier' land.pk %}">← {{ land.title }}</a>
+        <h1>{% if member %}Badge of {{ member.guild.name }}{% else %}Guild badges{% endif %}</h1>
+        <p class="lead">A badge shows on Evrmore itself that you belong to a guild. It can't be sold or copied, and every site can check it.</p>
+    </div></div>
+    {% for action in open_actions %}<p class="town-note is-warning">{{ action.summary }}. The network needs about a minute, and this page looks again by itself.</p>{% endfor %}
+
+    {% if not member %}
+    <section class="town-card is-lamp">
+        <h2>You are not in a guild here</h2>
+        <p>Join one or found your own in the town. Then you can get its badge here.</p>
+        <div class="town-actions"><a class="btn btn-primary" href="{% url 'frontier' land.pk %}">Go to town</a></div>
+    </section>
+    {% elif node_problem %}
+    <p class="town-note is-warning">{{ node_problem }}</p>
+    {% elif wallet_problem %}
+    <section class="town-card is-lamp">
+        <h2>The badge goes to your wallet</h2>
+        <p>{{ wallet_problem }}</p>
+        <div class="town-actions"><a class="btn btn-primary" href="{% url 'portfolio' %}">My wallet</a></div>
+    </section>
+    {% else %}
+    <section class="town-card is-lamp">
+        {% if not club %}
+        <h2>No badge yet</h2>
+        <p>{% if member.is_leader %}Your guild does fine without one. If you want one, make it below.{% else %}The leader of the guild can make one. You need none to play.{% endif %}</p>
+        {% elif not is_ready %}
+        <h2>{{ club.badge }}</h2><p>The badge is being made. Members can get it after the next block, in about a minute.</p>
+        {% elif has_it %}
+        <h2>You have {{ club.badge }}</h2>
+        <p>It is on your {% if is_guest %}own address at home{% else %}wallet address{% endif %}, and stays there until you give it back or the leader takes it.</p>
+        {% else %}
+        <h2>Get {{ club.badge }}</h2>
+        <dl class="quib-facts">
+            <div><dt>What Evrmore charges</dt><dd>{{ cost|amount }} {% evr %}</dd></div>
+            <div><dt>Network fee</dt><dd>A small part of 1 {% evr %}</dd></div>
+        </dl>
+        <form method="post" class="town-ask">{% csrf_token %}<button type="submit" class="btn-primary" name="do" value="collect"{% if open_actions %} disabled{% endif %}>Get the badge</button></form>
+        <p class="town-note">Anybody can then see that your {% if is_guest %}own address at home{% else %}wallet address{% endif %} belongs to this guild. Nothing in the town depends on it.</p>
+        {% endif %}
+        {% if club and is_ready %}
+        {% if coins %}<h3>Coins for members only</h3><ul class="town-list">{% for coin in coins %}<li><a href="{% url 'member_coin' coin %}">{{ coin|asset_label }}</a></li>{% endfor %}</ul>{% endif %}
+        <div class="town-actions"><a class="btn" href="{% url 'club' club.pk %}">See its page</a>{% if member.is_leader and not is_guest %}<a class="btn" href="{% url 'asset_creation_wizard' %}">Make a coin for members only</a>{% endif %}</div>
+        {% endif %}
+    </section>
+
+    {% if club and is_ready and holders %}
+    <section class="town-card">
+        <h2>Who has it</h2>
+        <ul class="town-list">{% for one in holders %}<li><div><a href="{% url 'explorer_address' one.address %}"><code>{{ one.address }}</code></a>{% if one.is_stray %}<small>Not in the guild now</small>{% endif %}</div>
+            {% if one.is_stray and member.is_leader and not is_guest %}<form method="post">{% csrf_token %}<input type="hidden" name="address" value="{{ one.address }}"><button type="submit" class="btn-secondary" name="do" value="take" aria-label="Take the badge back from {{ one.address }}"{% if open_actions %} disabled{% endif %}>Take back</button></form>{% endif %}</li>{% endfor %}</ul>
+        {% if count > holders|length %}<p class="town-note">These are {{ holders|length }} of {{ count|amount }}.</p>{% endif %}
+        {% if member.is_leader %}<p class="town-note">Whoever leaves the guild keeps the badge until you take it back. That costs you only the network fee.</p>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if member.is_leader and not is_guest %}
+    {% if badges %}
+    <section class="town-card is-sea">
+        <h2>Use a badge that you have</h2>
+        <p>This costs nothing. Guilds in several towns can share one badge.</p>
+        <form method="post" class="town-ask">{% csrf_token %}
+            <label for="badge">Badge</label>
+            <select id="badge" name="badge">{% for name in badges %}<option>{{ name }}</option>{% endfor %}</select>
+            <button type="submit" class="btn-secondary" name="do" value="choose">Use this badge</button>
+        </form>
+    </section>
+    {% endif %}
+    {% if not club %}
+    <section class="town-card is-sea">
+        <h2>Make a badge</h2>
+        <form method="post" class="town-ask">{% csrf_token %}
+            <label for="name">Its name on Evrmore</label>
+            <input type="text" id="name" name="name" maxlength="31" required placeholder="Such as TIDERIDERS" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <p class="town-note">3 to 30 letters and numbers. Nobody else can use the same name, and it can't be changed.</p>
+            <p class="town-note is-warning">This costs <strong>{{ badge_cost|amount }} {% evr %}</strong> plus a small network fee. Evrmore destroys the {{ badge_cost|amount }} {% evr %}, so you can't get it back.</p>
+            <button type="submit" class="btn-primary" name="do" value="make"{% if open_actions %} disabled{% endif %}>Make the badge</button>
+        </form>
+        <p class="town-note">The badge is yours. Members get it without asking you each time, and pay for that themselves. If somebody else leads the guild later, they choose a badge of their own.</p>
+    </section>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}
