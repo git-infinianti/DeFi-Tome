@@ -1,0 +1,81 @@
+{% extends "frontier/house/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Lending{% endblock %}
+{% block heading %}Lending{% endblock %}
+{% block lead %}Lend coins to earn interest, or borrow coins by locking up something worth more.{% endblock %}
+{% block house %}
+<details class="explain">
+    <summary>How does this work without a bank?</summary>
+    <div>
+        <p>Everyone who lends a coin puts it in one shared pot and gets receipt coins for their part of it. Borrowers take coins from the pot and pay interest into it, so each receipt coin becomes worth more over time.</p>
+        <p>A borrower first locks up other coins that are worth more than the loan. They get a loan ticket, an item in their wallet. Whoever holds the ticket can pay the loan back and take the locked coins.</p>
+        <p>If the locked coins lose too much value, anyone can pay off the loan and is rewarded with some of them. That way the people who lent get their coins back. If prices fall very fast, the locked coins can become worth less than the loan, and then the people who lent can lose part of their coins.</p>
+        <p>Receipts and tickets are assets on the Evrmore network, and each one carries its terms. The rules on prices and rates are checked by this site before it signs a transaction.</p>
+    </div>
+</details>
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
+<div class="onchain-grid">
+    <a href="{% url 'deposit_funds' %}" class="action-card"><h2>Lend</h2><p>Put coins in a pot and earn interest</p></a>
+    <a href="{% url 'borrow_funds' %}" class="action-card"><h2>Borrow</h2><p>Lock up one coin and get another</p></a>
+    <a href="{% url 'manage_positions' %}" class="action-card"><h2>My lending</h2><p>Take out coins or pay back a loan</p></a>
+</div>
+{% if not node_problem %}
+<h2>Coins you can lend and borrow</h2>
+{% if markets %}
+<div class="onchain-grid">
+    {% for state, price in markets %}
+    <section class="panel">
+        <h3>{{ state.market.coin|asset_label }}</h3>
+        {% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}
+        {% if state.is_ready %}
+        <dl>
+            <div><dt>Savers earn about</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
+            <div><dt>Borrowers pay</dt><dd>{{ state.borrow_rate|floatformat:2 }}% a year</dd></div>
+            <div><dt>Ready to borrow or take out</dt><dd>{{ state.cash|amount }}</dd></div>
+            <div><dt>Lent out, with interest due</dt><dd>{{ state.lent|amount }} ({{ state.use_percent|floatformat:1 }}%)</dd></div>
+            <div><dt>Price of one</dt><dd>{% if price is None %}No current price{% else %}{{ price|amount }} EVR{% endif %}</dd></div>
+            {% if state.user_receipts %}<div><dt>Your part</dt><dd>{{ state.user_value|amount }}</dd></div>{% endif %}
+        </dl>
+        {% if state.market.is_open %}
+        <a class="btn" href="{% url 'deposit_funds' %}?market={{ state.market.ref }}">Lend</a>
+        <a class="btn btn-secondary" href="{% url 'borrow_funds' %}?market={{ state.market.ref }}">Borrow</a>
+        {% else %}<p>Closed for new lending and new loans.</p>{% endif %}
+        <p><small>Receipt coin: <a href="{% url 'explorer_asset_detail' state.market.receipt_asset %}">{{ state.market.receipt_asset|asset_label }}</a></small></p>
+        {% else %}
+        <p>Ready after the next block, in about a minute.</p>
+        {% endif %}
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<div class="panel no-data"><p>No coin can be lent yet.{% if not user.is_staff %} The people who run this site choose the first one.{% endif %}</p></div>
+{% endif %}
+{% if user.is_staff and is_set_up %}<p><a class="btn btn-secondary" href="{% url 'open_lending_market' %}">Start lending another coin</a></p>{% endif %}
+
+<section class="panel">
+    <h2>Unsafe loans</h2>
+    <p>The coins locked up for these loans lost value. Pay off a loan and you get locked coins of the same value, plus a reward.</p>
+    {% if unsafe_loans %}
+    <div class="onchain-grid">
+        {% for state in unsafe_loans %}
+        <form method="post" action="{% url 'liquidate_loan' state.loan.ref %}">
+            {% csrf_token %}
+            <input type="hidden" name="step" value="preview">
+            {% include "site/_elsewhere_place.html" with item=state.loan.elsewhere %}
+            <dl>
+                <div><dt>To pay</dt><dd>{{ state.debt|amount }} {{ state.loan.market.coin|market_symbol }}</dd></div>
+                <div><dt>Locked up</dt><dd>{{ state.loan.collateral_amount|amount }} {{ state.loan.collateral_coin|market_symbol }}</dd></div>
+                <div><dt>Safety</dt><dd>{{ state.health|floatformat:2 }}</dd></div>
+                <div><dt>Reward</dt><dd>{{ state.loan.market.liquidation_bonus|amount }}%</dd></div>
+            </dl>
+            <button type="submit" class="btn">See what you get</button>
+        </form>
+        {% endfor %}
+    </div>
+    <p><small>Safety below 1 means the loan can be paid off by anyone.</small></p>
+    {% else %}
+    <p>There are none right now. Loans with a coin that has no current price can't be checked.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
-from Practice.chain import to_sats
+from Chain.chain import to_sats
 from Wallet.models import UserWallet, WalletAddress
 
 from . import fund, game, options, proof, rewards, upkeep

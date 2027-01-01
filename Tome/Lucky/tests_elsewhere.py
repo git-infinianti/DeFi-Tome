@@ -14,9 +14,9 @@ from django.utils import timezone
 
 from DeFi import shared_swaps
 from Lightning import nostr
-from Practice.actions import fail_action
-from Practice.chain import EVR, Party, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, Party, to_sats
+from Chain.models import ChainAction
 from Wallet.rpc import TRANSACTION_ABSENT, TRANSACTION_FOUND
 
 from . import bank, elsewhere, guests, letters

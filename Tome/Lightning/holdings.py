@@ -1,5 +1,5 @@
 """What a person can put up for sale, and what the asset page shows about it."""
-from Practice.chain import NodeUnavailable, call, user_addresses
+from Chain.chain import NodeUnavailable, call, user_addresses
 from Tome.rpc_client import get_current_network_mode
 from Wallet.asset_names import normalize_asset_name
 from Wallet.asset_tracking import classify_asset_type

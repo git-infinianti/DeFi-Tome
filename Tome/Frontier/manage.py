@@ -9,11 +9,11 @@ from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
 from Media.kubo_api import storage_is_ready
-from Practice.actions import refresh_actions
-from Practice.chain import EVR, PracticeError, to_amount
-from Practice.issuer import get_issuer
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.actions import refresh_actions
+from Chain.chain import EVR, ChainError, to_amount
+from Chain.issuer import get_issuer
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom.forms import held_coins
 from Quibloom.network import evr_name
 from User.password_check import password_required
@@ -64,7 +64,7 @@ def _numbers(land):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage(request):
     lands = list(_lands())
     for land in lands:
@@ -82,12 +82,12 @@ def _is_confirmed(request):
 
 @admins_only
 @password_required('open this town', recent_ok=True, when=_is_confirmed)
-@practice_view
+@chain_view
 def create(request):
     """Fill in, check, then confirm. Nothing is sent before the last step, and nothing typed gets lost."""
     try:
         held, problem = held_coins(request.user), ''
-    except PracticeError as exc:
+    except ChainError as exc:
         held, problem = [], str(exc)
     typed = request.POST if request.method == 'POST' else None
     if problem and typed:
@@ -119,7 +119,7 @@ def create(request):
 
 
 def _quote(user, form):
-    """What the admin agrees to, and what the first day looks like. Raises PracticeError."""
+    """What the admin agrees to, and what the first day looks like. Raises ChainError."""
     plan, evr = form.plan, evr_name()
     price, first = opening.cost(user, plan.wares), opening.rehearse(user, plan)
     names = {ware.unit: ware.name for ware in plan.wares}
@@ -150,7 +150,7 @@ def _money(land):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage_land(request, land_id):
     land = _get(land_id)
     refresh(land)
@@ -163,7 +163,7 @@ def manage_land(request, land_id):
             money = _money(land)
         elif left:
             price = opening.cost(request.user, left)
-    except PracticeError:
+    except ChainError:
         is_down = True
     shipments, passages = wharf.on_the_way(land)
     from .guarding import guards_of
@@ -184,7 +184,7 @@ def _continuing(request):
 @admins_only
 @require_POST
 @password_required('go on opening this town', recent_ok=True, summarize=_continuing)
-@practice_view
+@chain_view
 def go_on(request, land_id):
     land = _get(land_id)
     refresh(land)
@@ -217,7 +217,7 @@ def _supplying(request):
 @admins_only
 @require_POST
 @password_required('give this to the town', recent_ok=True, summarize=_supplying)
-@practice_view
+@chain_view
 def supply(request, land_id):
     land = _get(land_id)
     shipment = attempt(request, opening.supply, land, request.user, request.POST.get('unit'), request.POST.get('amount'))

@@ -13,9 +13,9 @@ from django.test import override_settings
 
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action
-from Practice.chain import EVR, AtomicTransaction, NodeUnavailable, to_amount, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, AtomicTransaction, NodeUnavailable, to_amount, to_sats
+from Chain.models import ChainAction
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from . import coin, draw, game, options, proof, quibs, upkeep
@@ -206,10 +206,10 @@ class AdoptTests(QuibTestCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 quibs.adopt(self.garden, self.anna, 'x')
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow):
+        with patch('Chain.chain.AtomicTransaction.build', slow):
             self.refuses('already being made', quibs.adopt, self.garden, self.anna, 'x')
         self.assertEqual((self.payers, Quib.objects.count()), (['anna'], 1))
 
@@ -239,10 +239,10 @@ class BurnTests(QuibTestCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 self.assertEqual(quibs.burn_departed(), 1)
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow):
+        with patch('Chain.chain.AtomicTransaction.build', slow):
             self.assertEqual(quibs.burn_departed(), 0)
         self.assertEqual(QuibMove.objects.filter(kind='burn').count(), 1)
 
@@ -634,10 +634,10 @@ class UpkeepTests(QuibTestCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 upkeep.pay_from_earned(self.garden, self.anna, 'day', 1)
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow):
+        with patch('Chain.chain.AtomicTransaction.build', slow):
             self.refuses('just used for upkeep', coin.collect, self.garden, self.anna)
         self.assertEqual((self.earned(self.anna), self.held('anna')), (15, 1000))
         payout = coin.collect(self.garden, self.anna)

@@ -121,7 +121,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `finish_dealer_hands` | 2 minutes |
 | `reconcile_swap_settlements` | 5 minutes |
 | `reconcile_market_fills` | 5 minutes |
-| `refresh_practice` | 5 minutes |
+| `refresh_chain` | 5 minutes |
 | `pay_welcome_gifts` | 5 minutes |
 | `refresh_quibloom` | 5 minutes |
 | `refresh_lucky` | 5 minutes |
@@ -145,15 +145,16 @@ wait until somebody opens their page, and slot machines don't refill. By hand, e
 Staff get an email when something needs a person, through the email settings the site already uses:
 
 - payments and trades stuck for more than `ALERT_STUCK_MINUTES` (60 by default): swaps still settling, order
-  fills with no outcome, Lightning sales, purchases and payouts that don't finish, asset mints and practice-area
+  fills with no outcome, Lightning sales, purchases and payouts that don't finish, asset mints and other
   transactions that aren't confirmed;
 - rows that wait for a person whatever their age: Lightning sales in `attention`, poker hands in
   `reconciliation_required`, and open channel reconciliation issues of severity error or critical;
 - scheduled jobs that have not reported for 30 minutes, a job that failed 3 times in a row, the site's node not
   ready for an hour (so its jobs don't run), a daily backup that failed or is more than 26 hours old, and a
   background worker (`run_lightning`) that stopped;
-- open practice-area loans whose coins have too few current price reports, and running Quib Frontier loans secured
-  by goods that have no price in their town (see "Prices for lending").
+- open loans of the Counting House whose coins have too few current price reports, and running Quib Frontier loans secured
+  by goods that have no price in their town (see "Prices for lending");
+- sending paused by an admin in Settings, for as long as it lasts.
 
 The background worker and `deploy/jobs.py` both check every 15 minutes, so each notices when the other stops. If
 both stop, nothing can send an email; the daily checks below still apply. Each problem is emailed once, again every
@@ -179,15 +180,15 @@ found in one check goes in one email.
 
 ## Prices for lending
 
-Lending in the practice area needs a current price for the borrowed and the locked coin. Without one, nobody can
+Lending at the Counting House needs a current price for the borrowed and the locked coin. Without one, nobody can
 borrow them or pay off an unsafe loan, and lenders lose what its locked coins stop covering.
 
-- When the alert names coins, ask the price sources to report them (`/defi/oracle/`), or add a source.
-- `PRACTICE_MIN_PRICE_SOURCES` sets how many sources a coin needs. Raising it stops borrowing and paying off for
+- When the alert names coins, ask the price sources to report them (`/arcade/frontier/counting-house/prices/`), or add a source.
+- `COUNTING_HOUSE_MIN_PRICE_SOURCES` (formerly `PRACTICE_MIN_PRICE_SOURCES`, which still works) sets how many sources a coin needs. Raising it stops borrowing and paying off for
   coins with fewer, so check the price page first.
-- `PRACTICE_LIQUIDATION_WAIT_MINUTES` (60 by default) is how long a loan must be unsafe at every price before
+- `COUNTING_HOUSE_LIQUIDATION_WAIT_MINUTES` (60 by default) is how long a loan must be unsafe at every price before
   someone else may pay it off. Lower it if lenders matter more to you than protection from one wrong report.
-- A loan sold for less than it owed shows its shortfall in the admin (Practice > Loans). That is what the lenders
+- A loan sold for less than it owed shows its shortfall in the admin (Counting House of Quib Frontier > Loans). That is what the lenders
   of that coin lost.
 
 Quib Frontier's loans are separate: a town's goods are priced by its own market and scouts (`Frontier/watch.py`).
@@ -204,10 +205,21 @@ password alone and set it up again in Settings.
 
 ## Pausing all broadcasts
 
-Set `CHAIN_BROADCAST_PAUSED=True` and restart every app process and scheduled
-job. Reading, browsing and login keep working; nothing new is sent to the chain.
-Transactions sent before the pause can still confirm. Set it back to `False` and
-restart to resume, after reconciling.
+In an emergency, an admin opens **Settings** and presses **Pause sending**, with a
+reason if there is time. Every app process and scheduled job follows at once, with
+no restart. Reading, browsing and login keep working; nothing new is sent to the
+chain. Transactions sent before the pause can still confirm. Every staff member
+gets an alert email while it lasts and when it is over. Pausing needs no password,
+so it is fast; **Start sending again** asks for the admin's password.
+
+1. Pause, and say why in the reason.
+2. Find out what happened: the log, "Stuck swaps" and "Uncertain orders" below, and
+   the admin's Transactions > Chain actions.
+3. Reconcile what was sent before the pause, then start sending again.
+
+`CHAIN_BROADCAST_PAUSED=True` in `.env` does the same when the site's database is
+unreachable or the pages are down, but needs a restart of every app process and
+scheduled job, and again to resume.
 
 Real coins have their own emergency switch: with `MAINNET_BROADCAST_ENABLED=False`
 nothing is sent on Mainnet, and Testnet goes on. Open games and trades then can't pay

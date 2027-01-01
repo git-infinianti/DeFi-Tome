@@ -8,10 +8,10 @@ from decimal import Decimal
 from django.utils import timezone
 
 from Listings.dec_views import _can_manage_dec_admin
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     AtomicTransaction,
-    PracticeError,
+    ChainError,
     balance,
     call,
     coin_data,
@@ -20,7 +20,7 @@ from Practice.chain import (
     user_addresses,
     user_party,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Quibloom.coin import MAX_SUPPLY, _is_making_more, _with_new_supply, is_reissuable
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
@@ -112,9 +112,9 @@ def found_new(user, name, supply, units, title, about, trade, terms):
 
 def _require_manager(user, company):
     if user.pk != company.manager_id:
-        raise PracticeError('Only whoever runs this company can do that.')
+        raise ChainError('Only whoever runs this company can do that.')
     if company.status != Company.OPEN:
-        raise PracticeError('This company is closing.')
+        raise ChainError('This company is closing.')
 
 
 def change(user, company, about, terms):
@@ -128,15 +128,15 @@ def change(user, company, about, terms):
 def close_down(user, company):
     """Only the founder. Everything earned until then is paid out on the next earnings day."""
     if user.pk != company.founder_id:
-        raise PracticeError('Only the founder can close the company.')
+        raise ChainError('Only the founder can close the company.')
     if not Company.objects.filter(pk=company.pk, status=Company.OPEN).update(status=Company.CLOSING):
-        raise PracticeError('This company is closing already.')
+        raise ChainError('This company is closing already.')
 
 
 def step_down(user, company):
     """Whoever took a company over gives it back to its founder."""
     if user.pk != company.manager_id or user.pk == company.founder_id:
-        raise PracticeError('Only somebody who took this company over can give it back.')
+        raise ChainError('Only somebody who took this company over can give it back.')
     Company.objects.filter(pk=company.pk).update(manager=company.founder, stepped_down=user, next_terms={})
     tell(company, [company.founder_id], f'back-{timezone.now():%Y%m%d%H%M%S}', f'You run {company.title} again. Whoever had taken it over gave it back.', urgent=True)
 
@@ -144,7 +144,7 @@ def step_down(user, company):
 def step_up(user, company):
     """The same person wants it after all. The next earnings day decides, as for everybody."""
     if user.pk != company.stepped_down_id:
-        raise PracticeError('You have not given this company back.')
+        raise ChainError('You have not given this company back.')
     Company.objects.filter(pk=company.pk).update(stepped_down=None)
 
 
@@ -156,11 +156,11 @@ def can_claim(user, company):
 def claim(user, company):
     """Whoever owns the coin now becomes the founder of its company."""
     if not can_claim(user, company):
-        raise PracticeError(f'Only whoever has the administrator token {company.coin}! can do that.')
+        raise ChainError(f'Only whoever has the administrator token {company.coin}! can do that.')
     old = company.founder_id
     manager = {'manager': user, 'next_terms': {}} if company.manager_id == old else {}
     if not Company.objects.filter(pk=company.pk, founder=old).update(founder=user, **manager):
-        raise PracticeError('This was just changed. Look again.')
+        raise ChainError('This was just changed. Look again.')
     tell(company, [old], f'claim-{timezone.now():%Y%m%d%H%M%S}', f'{company.coin} has a new owner, who is the founder of {company.title} from now on.', urgent=True)
 
 
@@ -176,14 +176,14 @@ def heir(company):
 def hand_over(user, company, address, typed):
     """Give the administrator token of the coin away, for good. address: the one that the owner was shown."""
     if user.pk != company.founder_id:
-        raise PracticeError('Only the founder can hand the coin over.')
+        raise ChainError('Only the founder can hand the coin over.')
     new = heir(company)
     if new is None or public_address(new, company.network_mode) != address:
-        raise PracticeError('Somebody else has the most coins now, or nobody has more than half. Look again.')
+        raise ChainError('Somebody else has the most coins now, or nobody has more than half. Look again.')
     if str(typed or '').strip().upper() != company.coin:
-        raise PracticeError(f'Type {company.coin} to confirm. This can\'t be undone.')
+        raise ChainError(f'Type {company.coin} to confirm. This can\'t be undone.')
     if not owns_coin(user, company.coin):
-        raise PracticeError(f'The administrator token {company.coin}! is not in your wallet, so you can\'t hand it over.')
+        raise ChainError(f'The administrator token {company.coin}! is not in your wallet, so you can\'t hand it over.')
     payer = user_party(user)
     build = AtomicTransaction(payer)
     build.move(payer, address, f'{company.coin}!', 1)
@@ -191,7 +191,7 @@ def hand_over(user, company, address, typed):
     def record(action):
         changed = Company.objects.filter(pk=company.pk, founder=user).update(founder=new, manager=new, stepped_down=None, **({} if company.manager_id == new.pk else {'next_terms': {}}))
         if not changed:
-            raise PracticeError('This was just handed over.')
+            raise ChainError('This was just handed over.')
         Handover.objects.create(company=company, old=user, new=new, action=action)
     action = perform(user, 'exchange_handover', f'Handed over {company.coin}! to {address}', build, record=record)
     tell(company, [new.pk], f'heir-{action.pk}', (
@@ -225,14 +225,14 @@ def make_more(user, company, amount, typed):
     data = coin_data(company.coin)
     supply = Decimal(str(data['amount']))
     if why := why_not_more(user, company, supply):
-        raise PracticeError(why)
+        raise ChainError(why)
     amount = parse_amount(amount, company.coin)
     if supply + amount > MAX_SUPPLY:
-        raise PracticeError(f'There can be at most {MAX_SUPPLY:,} of a coin.')
+        raise ChainError(f'There can be at most {MAX_SUPPLY:,} of a coin.')
     if str(typed or '').strip().upper() != company.coin:
-        raise PracticeError(f'Type {company.coin} to confirm. This can\'t be undone.')
+        raise ChainError(f'Type {company.coin} to confirm. This can\'t be undone.')
     if _is_making_more(company.coin) or _under_way(company.coin).exists():
-        raise PracticeError('More are being made right now. Wait for the next block.')
+        raise ChainError('More are being made right now. Wait for the next block.')
     holders = {holder for _address, holder, _sats in earnings.people(earnings.shareholders(company))}
     payer = user_party(user)
     cid = _with_new_supply(data, supply + amount, True)
@@ -241,7 +241,7 @@ def make_more(user, company, amount, typed):
 
     def record(action):
         if _under_way(company.coin).exclude(pk=action.pk).exists():
-            raise PracticeError('Someone was just ahead of you. Look again and retry.')
+            raise ChainError('Someone was just ahead of you. Look again and retry.')
         if cid:
             Garden.objects.here().filter(coin=company.coin).exclude(metadata_cid='').update(metadata_cid=cid)
     plain = f'{amount.normalize():f}'
@@ -272,12 +272,12 @@ def _under_way(coin):
 def vote(user, company, growth_percent, chief):
     """What a shareholder wants. How much it counts is looked up on the earnings day."""
     if not company.is_running:
-        raise PracticeError('This company is closed.')
+        raise ChainError('This company is closed.')
     if str(growth_percent) not in ('0', '25', '50', '75', '100'):
-        raise PracticeError('Choose how much should go into growth.')
+        raise ChainError('Choose how much should go into growth.')
     if not any(name == company.coin for name, _amount in held_coins(user)):
-        raise PracticeError(f'Only shareholders vote. Have some {company.coin} in your wallet first.')
+        raise ChainError(f'Only shareholders vote. Have some {company.coin} in your wallet first.')
     job = company.jobs.filter(ended_at=None, kind=Job.WORK, quib_id=chief if str(chief).isdecimal() else None).first()
     if chief and job is None:
-        raise PracticeError('That quib does not work here any more.')
+        raise ChainError('That quib does not work here any more.')
     return Ballot.objects.update_or_create(company=company, user=user, defaults={'growth_percent': int(growth_percent), 'chief': job and job.quib})

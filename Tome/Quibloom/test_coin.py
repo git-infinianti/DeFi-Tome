@@ -10,11 +10,11 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action, refresh_actions
-from Practice.chain import (
-    EVR, ISSUE_COSTS, AtomicTransaction, NodeUnavailable, Output, Party, PracticeError, to_amount, to_sats,
+from Chain.actions import fail_action, refresh_actions
+from Chain.chain import (
+    EVR, ISSUE_COSTS, AtomicTransaction, NodeUnavailable, Output, Party, ChainError, to_amount, to_sats,
 )
-from Practice.models import ChainAction, PracticeIssuer
+from Chain.models import ChainAction, MainAsset
 from Wallet.models import UserWallet, WalletAddress
 from Wallet.rpc import TRANSACTION_ABSENT, BroadcastUncertain, TransactionRejected
 
@@ -36,7 +36,7 @@ class CoinTestCase(TestCase):
         self.ben = User.objects.create_user('ben')
         self.staff = User.objects.create_user('staff', is_staff=True)
         self.site = UserWallet.objects.create(user=User.objects.create_user('site'), name='site', entropy='00' * 16)
-        PracticeIssuer.objects.create(root_name='PRACTICE', treasury=self.address('treasury'))
+        MainAsset.objects.create(root_name='PRACTICE', treasury=self.address('treasury'))
         self.units = {APPLES: 2}
         # Coins that more can be made of, and coin -> CID and CID -> metadata.
         self.reissuable, self.cids, self.published = set(), {}, {}
@@ -61,12 +61,12 @@ class CoinTestCase(TestCase):
             return {'txid': txid, 'signed': txid, 'fee': FEE}
 
         for target, stand_in in {
-            'Practice.chain.AtomicTransaction.build': build,
-            'Practice.chain.spendable_outputs': self.outputs,
-            'Practice.chain.call': self.call,
-            'Practice.actions.submit_signed_transaction': self.submit,
-            'Practice.actions.lookup_transaction': lambda txid: TRANSACTION_ABSENT,
-            'Practice.actions.confirmations': lambda txid: None,
+            'Chain.chain.AtomicTransaction.build': build,
+            'Chain.chain.spendable_outputs': self.outputs,
+            'Chain.chain.call': self.call,
+            'Chain.actions.submit_signed_transaction': self.submit,
+            'Chain.actions.lookup_transaction': lambda txid: TRANSACTION_ABSENT,
+            'Chain.actions.confirmations': lambda txid: None,
             'Quibloom.coin.spendable_outputs': self.outputs,
             'Quibloom.coin.user_party': lambda user: Party({user.username: 'key'}, user.username),
             'Quibloom.coin.user_addresses': lambda user: [user.username],
@@ -193,11 +193,11 @@ class CoinTestCase(TestCase):
 
     def resolve_later(self):
         """Look again at open transactions, long after they were sent."""
-        with patch('Practice.actions.STILL_SENDING', timedelta(minutes=-1)):
+        with patch('Chain.actions.STILL_SENDING', timedelta(minutes=-1)):
             refresh_actions()
 
     def refuses(self, text, function, *args):
-        with self.assertRaisesMessage(PracticeError, text):
+        with self.assertRaisesMessage(ChainError, text):
             function(*args)
 
 
@@ -287,9 +287,9 @@ class CreateTests(CoinTestCase):
         self.refuses('could not be set up', coin.collect, failed, self.anna)
         self.assertEqual(self.create().title, 'Meadow')
 
-    def test_only_a_new_coin_needs_the_practice_area(self):
-        PracticeIssuer.objects.all().delete()
-        self.refuses('practice area is not set up', self.create)
+    def test_only_a_new_coin_needs_the_main_asset(self):
+        MainAsset.objects.all().delete()
+        self.refuses('Counting House is not set up', self.create)
         self.assertEqual(self.orchard().coin, APPLES)
 
     def test_stats(self):
@@ -449,10 +449,10 @@ class CollectTests(CoinTestCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 meanwhile()
             return build(transaction)
-        return patch('Practice.chain.AtomicTransaction.build', slow)
+        return patch('Chain.chain.AtomicTransaction.build', slow)
 
     def test_collecting_twice_at_once_pays_once(self):
         self.earn(self.anna, 50)
@@ -527,7 +527,7 @@ class CollectTests(CoinTestCase):
             if addresses == ['anna'] and asset == SPARK:
                 return [Output('small', index, 'anna', SPARK, to_sats(10)) for index in range(150)]
             return outputs(addresses, asset)
-        with patch('Quibloom.coin.spendable_outputs', pieces), patch('Practice.chain.spendable_outputs', pieces):
+        with patch('Quibloom.coin.spendable_outputs', pieces), patch('Chain.chain.spendable_outputs', pieces):
             coin.collect(self.garden, self.anna)
         moves = [(sender.change, to, sats) for sender, to, _coin, sats, *_rest in list(self.signed.values())[-1].moves]
         self.assertEqual(moves, [('pot1', 'anna', to_sats(50)), ('anna', 'anna', to_sats(1000))])
@@ -591,7 +591,7 @@ class FeeTests(CoinTestCase):
         self.assertTrue(all(0 < fee < FEE * 5 / 4 for fee in shown.values()))
 
     def test_no_answer_from_the_node_is_not_a_missing_fee(self):
-        with patch('Practice.chain.spendable_outputs', side_effect=NodeUnavailable('no answer')):
+        with patch('Chain.chain.spendable_outputs', side_effect=NodeUnavailable('no answer')):
             self.refuses('no answer', coin.collect, self.garden, self.anna)
 
 
@@ -683,7 +683,7 @@ class BuyTests(CoinTestCase):
             self.staff, title='New', coin_choice='existing', coin=APPLES, deposit='5', options=values,
         )
         self.buy(self.anna, {'cloth': 1})
-        with patch('Practice.actions.confirmations', return_value=1):
+        with patch('Chain.actions.confirmations', return_value=1):
             out = StringIO()
             call_command('refresh_quibloom', stdout=out)
         garden.refresh_from_db()

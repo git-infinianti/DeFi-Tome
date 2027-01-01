@@ -1,0 +1,58 @@
+{% extends "frontier/house/base.html" %}
+{% load market_tags site_tags lightning_tags %}
+{% block title %}Swap coins{% endblock %}
+{% block heading %}Swap coins{% endblock %}
+{% block lead %}Give one coin and get another from a shared pool, in a single step.{% endblock %}
+{% block house %}
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
+{% if selected %}{% with pool=selected.pool %}
+<section class="panel">
+    <h2>Swap {{ pool.coin_a|asset_label }} and {{ pool.coin_b|asset_label }}</h2>
+    {% include "site/_elsewhere_place.html" with item=pool.elsewhere %}
+    <dl>
+        <div><dt>Price now</dt><dd>1 {{ pool.coin_b|market_symbol }} = {{ selected.price|amount }} {{ pool.coin_a|market_symbol }}</dd></div>
+        <div><dt>In the pool</dt><dd>{{ selected.reserve_a|amount }} {{ pool.coin_a|market_symbol }} and {{ selected.reserve_b|amount }} {{ pool.coin_b|market_symbol }}</dd></div>
+        <div><dt>You have</dt><dd>{{ have_a|amount }} {{ pool.coin_a|market_symbol }} and {{ have_b|amount }} {{ pool.coin_b|market_symbol }}</dd></div>
+        <div><dt>The pool's address</dt><dd class="hash-value">{{ pool.vault.address }}</dd></div>
+    </dl>
+    <form method="post" action="{% url 'swap' %}#quote">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="preview">
+        <input type="hidden" name="pool" value="{{ pool.ref }}">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="coin">You give</label>
+                <select name="coin" id="coin" required>
+                    <option value="{{ pool.coin_a }}">{{ pool.coin_a|market_symbol }}, to get {{ pool.coin_b|market_symbol }}</option>
+                    <option value="{{ pool.coin_b }}"{% if form.coin == pool.coin_b %} selected{% endif %}>{{ pool.coin_b|market_symbol }}, to get {{ pool.coin_a|market_symbol }}</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="amount">How much</label>
+                <input type="number" name="amount" id="amount" step="any" min="0" inputmode="decimal" value="{{ form.amount }}" placeholder="0" required>
+            </div>
+        </div>
+        <button type="submit" class="btn">See what you get</button>
+        <p><small>Nothing is sent yet. The network also charges a small fee in EVR.</small></p>
+    </form>
+    {% bitcoin_trade pool.coin_a %}
+    {% bitcoin_trade pool.coin_b %}
+</section>
+{% endwith %}{% elif is_ready and not node_problem %}
+<section class="panel">
+    <h2>Nothing to swap with yet</h2>
+    <p>{% if pools %}That pool has no coins in it, or is still being opened. Choose another one below, or put coins in.{% else %}There are no pools yet. Open one, put two coins in, and swapping can start.{% endif %}</p>
+</section>
+{% endif %}
+{% if is_ready and not node_problem %}
+<section class="panel">
+    <h2>All pools</h2>
+    {% if pools %}{% include "frontier/house/_pools.html" with link="swap" %}{% endif %}
+    {% if is_set_up %}<p><a href="{% url 'open_pool' %}">Open a new pool</a></p>{% endif %}
+</section>
+<details class="explain">
+    <summary>How is the price set?</summary>
+    <div><p>By what is in the pool. When someone takes apples out, fewer are left, so the next apple costs a little more. A large swap in a small pool moves the price a lot, which is why you see the numbers before you agree. If the price gets worse in the meantime than the "at least" amount, the swap doesn't happen.</p></div>
+</details>
+{% endif %}
+{% endblock %}

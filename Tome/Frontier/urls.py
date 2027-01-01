@@ -1,8 +1,9 @@
-from django.urls import path
+from django.urls import include, path
 
 from . import api, badges, caravans, guarding, manage, views
 
 urlpatterns = [
+    path('counting-house/', include('Frontier.house_urls')),
     path('manage/', manage.manage, name='frontier_manage'),
     path('manage/new/', manage.create, name='frontier_create'),
     path('manage/<int:land_id>/', manage.manage_land, name='frontier_manage_land'),
@@ -24,6 +25,7 @@ urlpatterns = [
     path('<int:land_id>/wharf/take/', views.take, name='frontier_take'),
     path('<int:land_id>/wharf/quib-in/', views.settle, name='frontier_settle'),
     path('<int:land_id>/wharf/quib-out/', views.leave, name='frontier_leave'),
+    path('<int:land_id>/wharf/helper/', views.hire_helper, name='frontier_hire'),
     path('<int:land_id>/wharf/rune-out/', views.rune_out, name='frontier_rune_out'),
     path('<int:land_id>/wharf/rune-in/', views.rune_in, name='frontier_rune_in'),
     path('<int:land_id>/caravan/', caravans.page, name='frontier_caravan'),

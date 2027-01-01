@@ -7,9 +7,9 @@ from Frontier import build as building, open as opening, wharf
 from Frontier.models import BERRY, COIN, Line, Passage, Resident, Settler, Shipment
 from Frontier.turn import take_turn
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action
-from Practice.chain import EVR, AtomicTransaction, PracticeError, to_sats
-from Practice.models import ChainAction
+from Chain.actions import fail_action
+from Chain.chain import EVR, AtomicTransaction, ChainError, to_sats
+from Chain.models import ChainAction
 from Quibloom import care, proof, quibs
 from Quibloom.models import Quib
 from Quibloom.test_coin import APPLES, CID, FEE
@@ -174,10 +174,10 @@ class ShipmentTests(WharfCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 wharf.take(self.land, self.anna, COIN, 10)
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow):
+        with patch('Chain.chain.AtomicTransaction.build', slow):
             self.refuses('still on its way', wharf.take, self.land, self.anna, COIN, 10)
         self.assertEqual((self.held('anna', APPLES), self.in_town(self.land, self.anna)), (10, 0))
         self.check_books(self.land)
@@ -296,11 +296,11 @@ class QuibTests(WharfCase):
         build = AtomicTransaction.build
 
         def slow(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 wharf.settle_quib(self.land, self.anna, quib.asset)
             self.add('anna', quib.asset, to_sats(1))
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow):
+        with patch('Chain.chain.AtomicTransaction.build', slow):
             self.refuses('already brought in', quibs.bring_in, self.garden, self.anna, quib.asset)
         self.add('anna', quib.asset, -to_sats(1))
         self.confirm()
@@ -309,11 +309,11 @@ class QuibTests(WharfCase):
         other = self.grown(self.ben)
 
         def slow_again(transaction):
-            with patch('Practice.chain.AtomicTransaction.build', build):
+            with patch('Chain.chain.AtomicTransaction.build', build):
                 quibs.bring_in(self.garden, self.ben, other.asset)
             self.add('ben', other.asset, to_sats(1))
             return build(transaction)
-        with patch('Practice.chain.AtomicTransaction.build', slow_again):
+        with patch('Chain.chain.AtomicTransaction.build', slow_again):
             self.refuses('somewhere else', wharf.settle_quib, self.land, self.ben, other.asset)
         self.assertFalse(Resident.objects.filter(quib=other).exists())
         self.assertEqual(self.status(other), 'playing')
@@ -410,7 +410,7 @@ class QuibTests(WharfCase):
             Resident.objects.filter(pk=resident.pk).update(**values)
             self.refuses(text, wharf.leave_town, self.land, self.anna, resident.pk)
         for wrong in (None, 'x', -1, 1.5, [], '9' * 40, 10 ** 30, True):
-            with self.subTest(wrong), self.assertRaises(PracticeError):
+            with self.subTest(wrong), self.assertRaises(ChainError):
                 wharf.leave_town(self.land, self.anna, wrong)
         helper = resident.settler.residents.get(quib=None)
         self.refuses('helper', wharf.leave_town, self.land, self.anna, helper.pk)

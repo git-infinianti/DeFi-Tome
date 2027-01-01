@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from Frontier import open as opening, wharf
 from Frontier.models import COIN, GOODS, UNITS, Account, Land
-from Practice.chain import EVR, Party, balance, to_amount, to_sats
-from Practice.models import ChainAction
+from Chain.chain import EVR, Party, balance, to_amount, to_sats
+from Chain.models import ChainAction
 from Quibloom.care import GROWS_INTO
 from Quibloom.models import Keeper, Quib
 from Quibloom.quibs import take_out
@@ -54,6 +54,8 @@ class NetworkCase(QuibTestCase):
         )
 
     def open_town(self, title='Harbour Town', wares=None, **options):
+        # Players start at once with the free helper, as in towns from before, unless a test asks for a grown quib first (test_hire.py).
+        options.setdefault('start_grown', False)
         land = opening.create_land(self.staff, title, wares or {}, options)
         self.confirm()
         opening.refresh_land(land)

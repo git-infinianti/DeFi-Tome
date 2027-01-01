@@ -11,7 +11,7 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.utils.cache import add_never_cache_headers
 
-from Practice.chain import EVR, PracticeError, call, to_amount, to_sats, user_addresses
+from Chain.chain import EVR, ChainError, call, to_amount, to_sats, user_addresses
 from Tome.rpc_client import NETWORK_MAINNET, get_current_network_mode
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
@@ -75,7 +75,7 @@ def look(user):
     gift = user.welcome_gift
     if gift.network_mode == NETWORK_MAINNET != get_current_network_mode():
         # Test EVR is free, and must not open a wallet that got real EVR.
-        raise PracticeError('This opens with real EVR, so it can only be checked while the site is on Mainnet.')
+        raise ChainError('This opens with real EVR, so it can only be checked while the site is on Mainnet.')
     amount = from_outside(user)
     if amount < NEEDED:
         return True, amount
@@ -91,7 +91,7 @@ def opened_words_required(view):
         if is_locked:
             try:
                 is_locked, amount = look(request.user)
-            except PracticeError as exc:
+            except ChainError as exc:
                 problem = str(exc)
         if not is_locked:
             return view(request, *args, **kwargs)

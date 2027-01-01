@@ -1,0 +1,97 @@
+{% extends "frontier/house/base.html" %}
+{% load site_tags market_tags %}
+{% block title %}Price of {{ coin|market_symbol }}{% endblock %}
+{% block heading %}Price of {{ coin|asset_label }}{% endblock %}
+{% block lead %}Every price that was reported for this coin, and a way to check each one yourself.{% endblock %}
+{% block house %}
+{% if not node_problem %}
+{% if checked %}
+<section class="panel" id="check" aria-label="Check on the network">
+    <h2>{% if check_problem %}This report can't be checked right now{% elif check_ok %}This report matches the network{% else %}This report does not match the network{% endif %}</h2>
+    {% if check_problem %}
+    <p>{{ check_problem }}</p>
+    {% else %}
+    <p>We just read the transaction from the Evrmore node, and the report's file from public file storage (IPFS). {% if check_ok %}Everything is the same as on this site.{% else %}Don't rely on the price shown here.{% endif %}</p>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>What</th><th>On this site</th><th>On the network</th><th>Same?</th></tr></thead>
+            <tbody>{% for finding in findings %}
+                <tr>
+                    <td>{{ finding.label }}</td>
+                    <td class="check-value">{{ finding.here }}</td>
+                    <td class="check-value">{{ finding.found }}</td>
+                    <td>{% if finding.matches %}Yes{% else %}<strong>No</strong>{% endif %}</td>
+                </tr>
+            {% endfor %}</tbody>
+        </table>
+    </div>
+    {% endif %}
+</section>
+{% endif %}
+<section class="panel">
+    <h2>Combined price</h2>
+    {% if summary.reports %}
+    <p class="price-now">{{ summary.price|amount }} EVR</p>
+    <p>{{ summary.confidence }}</p>
+    {% else %}
+    <p>No price right now. Nobody reported one in the last 24 hours.</p>
+    {% endif %}
+    {% if chart %}
+    <figure class="price-chart">
+        <div class="price-axis" aria-hidden="true"><span>{{ chart.high|amount }}</span>{% if chart.high != chart.low %}<span>{{ chart.low|amount }}</span>{% endif %}</div>
+        <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-labelledby="chart-title">
+            <title id="chart-title">Combined price of {{ coin }} in EVR since {{ chart.start|date:"M j, Y H:i" }}, between {{ chart.low|amount }} and {{ chart.high|amount }}. The table below has every report.</title>
+            <path class="price-grid" d="M0 {{ chart.top }}H{{ chart.width }}M0 {{ chart.bottom }}H{{ chart.width }}"/>
+            <path class="price-line" d="{{ chart.path }}"/>
+            {% for point in chart.points %}<g><title>{{ point.change.at|date:"M j, Y H:i" }}: {{ point.change.price|amount }} EVR</title><circle class="price-hit" cx="{{ point.x }}" cy="{{ point.y }}" r="14"/><circle class="price-point" cx="{{ point.x }}" cy="{{ point.y }}" r="4"/></g>{% endfor %}
+        </svg>
+        <div class="price-times" aria-hidden="true"><span>{{ chart.start|date:"M j, H:i" }}</span><span>Now</span></div>
+        <figcaption>EVR for one coin. There is no line for times without a valid report. Sources that are off are left out.</figcaption>
+    </figure>
+    {% endif %}
+</section>
+<section class="panel">
+    <h2>Reports</h2>
+    {% if reports %}
+    <div class="table-wrap price-reports">
+        <table>
+            <thead><tr><th>When</th><th>Price source</th><th>Reported</th><th>Combined after it</th><th>Counts until</th><th>Transaction</th><th>Proof</th></tr></thead>
+            <tbody>
+            {% for report in reports %}
+                <tr>
+                    <td>{{ report.created_at|date:"M j, Y H:i" }}</td>
+                    <td>{{ report.source.name }}{% if not report.source.is_active %} (off){% endif %}</td>
+                    <td>{{ report.price_evr|amount }} EVR</td>
+                    <td>{% if report.combined %}{{ report.combined|amount }} EVR{% else %}Not counted{% endif %}</td>
+                    <td>{% if report.expires_at <= now %}Ran out {% endif %}{{ report.expires_at|date:"M j, Y H:i" }}</td>
+                    <td><a class="hash-value" href="{% url 'transaction_detail' report.action.txid %}">{{ report.action.txid|slice:":12" }}…</a></td>
+                    <td><a rel="nofollow" href="{% url 'price_history' coin %}?check={{ report.pk }}#check">Check on the network</a></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p>Nobody has reported a price for this coin.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'price_feeds' %}" class="back-link">← Back to Coin prices</a>{% endblock %}
+{% block styles %}
+<style>
+    .price-now { margin: 0 0 0.5rem; font: 600 1.6rem var(--app-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .check-value { overflow-wrap: anywhere; min-width: 10rem; }
+    .price-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.75rem; margin: 1.5rem 0 0; }
+    .price-chart svg { width: 100%; height: auto; }
+    .price-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+    .price-axis, .price-times, .price-chart figcaption { color: var(--app-muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+    .price-times { grid-column: 2; display: flex; justify-content: space-between; }
+    .price-chart figcaption { grid-column: 1 / -1; margin-top: 0.5rem; }
+    .price-grid { stroke: var(--app-line); stroke-width: 1; fill: none; }
+    .price-reports td:not(:last-child) { white-space: nowrap; }
+    .price-line { vector-effect: non-scaling-stroke; stroke: var(--app-accent); stroke-width: 2; fill: none; stroke-linejoin: round; }
+    .price-point { fill: var(--app-accent); stroke: var(--app-surface); stroke-width: 2; }
+    .price-hit { fill: transparent; }
+</style>
+{% endblock %}

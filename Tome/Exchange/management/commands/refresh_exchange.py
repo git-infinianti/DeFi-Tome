@@ -6,7 +6,7 @@ from django.db.models import Q
 
 from Exchange import earnings, notices
 from Exchange.models import Company
-from Practice.actions import refresh_actions
+from Chain.actions import refresh_actions
 from Settings.networks import site_network
 from Tome.rpc_client import using_network_mode
 

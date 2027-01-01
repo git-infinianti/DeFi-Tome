@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django import forms
 
-from Practice.chain import EVR, PracticeError, coin_units, held_coins, normalize_coin, parse_amount
+from Chain.chain import EVR, ChainError, coin_units, held_coins, normalize_coin, parse_amount
 from User.templatetags.site_tags import amount as shown_amount
 from Wallet.asset_details import AssetDetailsForm
 from Wallet.asset_display import short_name
@@ -144,7 +144,7 @@ class GameForm(forms.Form):
     def _checked(self, function, *args):
         try:
             return function(*args)
-        except PracticeError as exc:
+        except ChainError as exc:
             raise forms.ValidationError(str(exc)) from exc
 
     def clean(self):
@@ -184,14 +184,14 @@ class GameForm(forms.Form):
                                           f'{shown_amount(self.held.get(EVR, 0))} in your wallet.')
         try:
             data['new_supply'] = money._whole(data.get('new_supply'), 'This', 1, money.MAX_SUPPLY)
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('new_supply', str(exc))
         try:
             self.coin, units, self.fund = money._read_new_coin(
                 money.require_issuer(), data.get('new_name'), data.get('new_supply') or 1, data.get('new_units') or 0,
             )
             return units
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('new_name', str(exc))
 
     def _clean_existing_coin(self, data):
@@ -201,14 +201,14 @@ class GameForm(forms.Form):
         try:
             self.coin = normalize_coin(data['coin'])
             units = coin_units(self.coin)
-        except PracticeError as exc:
+        except ChainError as exc:
             self.add_error('coin', str(exc))
             return None
         try:
             self.fund = parse_amount(data.get('deposit'), self.coin, 'This')
             if self.fund > self.held[self.coin]:
-                raise PracticeError(f'You have {shown_amount(self.held[self.coin])} {self.coin} in your wallet.')
-        except PracticeError as exc:
+                raise ChainError(f'You have {shown_amount(self.held[self.coin])} {self.coin} in your wallet.')
+        except ChainError as exc:
             self.add_error('deposit', str(exc))
         return units
 

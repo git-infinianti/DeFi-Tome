@@ -1,0 +1,78 @@
+{% extends "frontier/house/base.html" %}
+{% load market_tags site_tags %}
+{% block title %}Borrow{% endblock %}
+{% block heading %}Borrow against what you own{% endblock %}
+{% block lead %}Lock up one coin and receive another, without selling anything.{% endblock %}
+{% block house %}
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
+{% if markets %}
+<section class="panel">
+    <h2>{% if quote %}Change the loan{% else %}Plan your loan{% endif %}</h2>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="preview">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="market">Coin to borrow</label>
+                <select name="market" id="market" required>
+                    {% for state in markets %}
+                    <option value="{{ state.market.ref }}"{% if form.market == state.market.ref %} selected{% endif %}>{{ state.market.coin|market_symbol }}, {{ state.cash|amount }} left{% if state.market.elsewhere %} (on another site){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="amount">Amount to borrow</label>
+                <input type="text" inputmode="decimal" name="amount" id="amount" value="{{ form.amount }}" required>
+            </div>
+            <div class="form-group">
+                <label for="collateral_coin">Coin to lock up</label>
+                <select name="collateral_coin" id="collateral_coin" required>
+                    {% for coin in collateral_coins %}
+                    <option value="{{ coin }}"{% if form.collateral_coin == coin %} selected{% endif %}>{{ coin|market_symbol }}</option>
+                    {% endfor %}
+                </select>
+                <small>Only coins with a <a href="{% url 'price_feeds' %}">current price</a> can be used, and not the coin you borrow.</small>
+            </div>
+            <div class="form-group">
+                <label for="collateral_amount">Amount to lock up</label>
+                <input type="text" inputmode="decimal" name="collateral_amount" id="collateral_amount" value="{{ form.collateral_amount }}" required>
+            </div>
+        </div>
+        <button type="submit" class="btn">See the terms</button>
+    </form>
+</section>
+<section class="panel">
+    <h2>Rates and limits now</h2>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Coin</th><th>Yearly rate before your loan</th><th>You can borrow up to</th><th>Unsafe above</th><th>Reward for paying off</th></tr></thead>
+            <tbody>
+            {% for state in markets %}
+                <tr>
+                    <td>{{ state.market.coin|asset_label }}{% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}</td>
+                    <td>{{ state.borrow_rate|floatformat:2 }}%</td>
+                    <td>{{ state.market.borrow_limit|amount }}% of what you lock up</td>
+                    <td>{{ state.market.liquidation_limit|amount }}%</td>
+                    <td>{{ state.market.liquidation_bonus|amount }}%</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+<div class="info-box">
+    <h3>How it works</h3>
+    <p>The coins you lock up wait at an address of their own. You get a loan ticket, a one-of-a-kind item with the terms written in it. Creating it costs 5 {% if user_network_mode == 'testnet' %}test {% endif %}EVR.</p>
+    <p>How much you can borrow is worked out with the least favourable prices of the last 24 hours, so that one wrong report can't empty the pot.</p>
+    <p>There is no end date. Interest builds up every second at the rate you start with. Pay part of it back, or all of it, whenever you like.</p>
+    <p>Look after the ticket. Whoever holds it can pay the loan back and take the locked coins, so you can also sell or give it to someone.</p>
+</div>
+<div class="warning-box">
+    <h3>What can go wrong</h3>
+    <p>If the coins you locked up lose value, or the loan grows too large compared to them, anyone can pay off the loan and take locked coins worth the loan plus a reward. You keep the coins you borrowed and get what is left of the locked ones.</p>
+</div>
+{% elif not node_problem %}
+<div class="panel no-data"><p>No coin can be borrowed right now.</p></div>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'lending_home' %}" class="back-link">← Back to Lending</a>{% endblock %}

@@ -4,7 +4,7 @@ A machine that pays chips keeps the bets, and the casino keeps a little of all b
 is above its target goes to the bank, and the bank helps a pool that runs low, up to a limit a day.
 
 On a machine that pays another coin, the chips that were bet are traded for that coin in the pool of the two coins on
-this site (Practice.pools), at its price. The admin who opened the machine pays the network fee. Someone could bend the
+this site (the Counting House, Frontier.house.pools), at its price. The admin who opened the machine pays the network fee. Someone could bend the
 price of a small pool to make the casino pay too much, so trades are small, few a day, and wait while the price is far
 from what it was in the days before. Without such a pool, the machine trades with players itself (counter.py). No coins are ever made to refill a pool.
 In a night district (district.py), the market of the town says what its goods are worth where no pool trades them.
@@ -18,10 +18,11 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from Practice import pools
-from Practice.actions import perform, undo_for
-from Practice.chain import PracticeError, to_sats
-from Practice.models import ChainAction, TokenPool
+from Frontier.house import pools
+from Frontier.house.models import TokenPool
+from Chain.actions import perform, undo_for
+from Chain.chain import ChainError, to_sats
+from Chain.models import ChainAction
 
 from . import bank, counter, machines, play
 from .models import House, Machine, Transfer
@@ -157,7 +158,7 @@ def _follow(machine, price):
     rate = _tidy(min(max(wanted, rate * (1 - RATE_STEP)), rate * (1 + RATE_STEP)))
     try:
         machines.set_terms(machine, min_bet=machine.terms['min_bet'], max_bet=machine.terms['max_bet'], rate=plain(rate))
-    except PracticeError as exc:
+    except ChainError as exc:
         # The pool is too small for higher prizes.
         logger.info('The rate of slot machine %s stays: %s', machine.pk, exc)
 
@@ -174,7 +175,7 @@ def _trade(house, machine, state, usual):
         return None
     try:
         quote = pools.quote_swap(state, chip, amount)
-    except PracticeError:
+    except ChainError:
         # Too little to buy the smallest part of the other coin.
         return None
     if quote.receive < amount * usual * WORSE:
@@ -188,7 +189,7 @@ def _trade(house, machine, state, usual):
     def record(action):
         _house, locked = machines._locked(machine)
         if locked.trade_sats < to_sats(amount):
-            raise PracticeError('The machine changed in the meantime. Try again.')
+            raise ChainError('The machine changed in the meantime. Try again.')
         locked.trade_sats -= to_sats(amount)
         play.save(locked, 'trade_sats')
         Transfer.objects.create(
@@ -229,5 +230,5 @@ def run(house=None):
             else:
                 look_after(machine.house, machine)
             yield machine, ''
-        except PracticeError as exc:
+        except ChainError as exc:
             yield machine, str(exc)

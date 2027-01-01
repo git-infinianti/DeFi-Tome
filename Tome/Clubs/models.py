@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
-from Practice.models import AMOUNT_FIELD, ChainAction, NetworkQuerySet, Placed, network_field
+from Chain.models import AMOUNT_FIELD, ChainAction, NetworkQuerySet, Placed, network_field
 
 
 class Club(Placed, models.Model):

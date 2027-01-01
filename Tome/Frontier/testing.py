@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.test import TestCase
 
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Quibloom import draw
 from Quibloom.care import baby_of
 from Quibloom.models import Garden, Keeper, Quib
@@ -49,9 +49,12 @@ def _give(turn, data):
 
 @deeds.deed('test_quib')
 def _quib(turn, data):
+    from . import hire
     deeds.add_quib(data['quib'])
-    return Resident.objects.create(
+    resident = Resident.objects.create(
         land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.HERE, power=data['power'], talent=data['talent'])
+    hire.grown_arrived(turn, resident)
+    return resident
 
 
 def check_record(case, land):
@@ -79,6 +82,8 @@ class TownCase(TestCase):
         'gather_berry': '1.2', 'gather_timber': '0.5', 'gather_crystal': '0.1', 'wage_percent': '0.3', 'scout_percent': '0.1', 'council_percent': '0.5',
         'pledge_percent': 50, 'town_buys': 0, 'quib_worth_common': 100, 'quib_worth_uncommon': 200, 'quib_worth_rare': 500, 'quib_worth_epic': 1500,
         'quib_worth_ultra': 5000, 'rune_berry': 200, 'rune_timber': 80, 'rune_crystal': 20, 'build_timber': 200, 'build_crystal': 50, 'build_coin': 20,
+        # Players start at once, as in towns from before. test_hire.py has the other way.
+        'start_grown': False,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out

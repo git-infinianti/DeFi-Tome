@@ -9,18 +9,18 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 
 from API.models import MessageChannelPolicy
-from Practice.actions import perform
-from Practice.chain import (
+from Chain.actions import perform
+from Chain.chain import (
     EVR,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     spendable_outputs,
     to_amount,
     user_party,
 )
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
 from Wallet.models import WalletProfile
 from Wallet.rpc import _resolve_fee_satoshis
@@ -78,15 +78,15 @@ def send_back(user, instance):
     """Send what is left to the admin who made the table. The admin who asks pays the network fee."""
     network = get_current_network_mode()
     if instance.network_mode != network:
-        raise PracticeError(f'This table belongs to {instance.network_mode}, and the site is on another network now.')
+        raise ChainError(f'This table belongs to {instance.network_mode}, and the site is on another network now.')
     left = leftovers(instance)
     if not left['any']:
-        raise PracticeError('Nothing is left in this vault that can go back.')
+        raise ChainError('Nothing is left in this vault that can go back.')
     vault = _vault_party(instance)
     try:
         target, _wif = _primary_address_and_wif(instance.creator, network)
     except ValueError as exc:
-        raise PracticeError(f'{instance.creator.username} has no wallet to send this to.') from exc
+        raise ChainError(f'{instance.creator.username} has no wallet to send this to.') from exc
     build = AtomicTransaction(user_party(user))
     sent = {instance.reward_asset_name: left['coins'], EVR: left['evr']}
     for coin, amount in sent.items():

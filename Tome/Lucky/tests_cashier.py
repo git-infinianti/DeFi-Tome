@@ -7,9 +7,10 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from Casino.limits import set_daily_cap, take_break
-from Practice.actions import fail_action
-from Practice.chain import EVR, NodeUnavailable, PracticeError, to_sats
-from Practice.models import ChainAction, TokenPool
+from Frontier.house.models import TokenPool
+from Chain.actions import fail_action
+from Chain.chain import EVR, NodeUnavailable, ChainError, to_sats
+from Chain.models import ChainAction
 
 from . import bank, cashier, counter, machines, play, refill
 from .games import BY_SLUG, GAMES
@@ -97,7 +98,7 @@ class CashierTests(PageCase):
                 least, found = cashier._least_chips(house)
                 self.assertEqual(found, sharing)
                 bank.split_sale(bank.evr_for(house, least))
-                with self.assertRaises(PracticeError):
+                with self.assertRaises(ChainError):
                     bank.split_sale(bank.evr_for(house, least - Decimal('0.01')))
 
     def test_nonsense_is_refused_in_words(self):

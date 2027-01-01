@@ -12,7 +12,7 @@ from django.utils import timezone
 from DeFi.models import OfferHold
 from Lightning import buyer, chain, lnd, nostr, offers, seller, steps, worker
 from Lightning.models import LightningListing, LightningNode, LightningPurchase, LightningSale, SharedOffer
-from Practice.chain import PracticeError
+from Chain.chain import ChainError
 from Tome.rpc_client import BroadcastBlockedError
 from Wallet.management.commands.rotate_wallet_encryption import ENCRYPTED_FIELDS
 from Wallet.replacement import wallet_commitments
@@ -37,9 +37,9 @@ class ListingTests(TradeTestCase):
         for options in ({'price': 0}, {'low': 0}, {'low': 6}, {'high': 11}, {'price': 9_000_000}, {'price': 1.5}):
             with self.subTest(options), self.assert_refused():
                 self.create(**options)
-        with patch('DeFi.holds.check', side_effect=PracticeError('You need 1.1 EVR.')), self.assert_refused('EVR'):
+        with patch('DeFi.holds.check', side_effect=ChainError('You need 1.1 EVR.')), self.assert_refused('EVR'):
             self.create()
-        with patch('DeFi.holds.deposit', side_effect=PracticeError('Refused.')), self.assert_refused('Refused'):
+        with patch('DeFi.holds.deposit', side_effect=ChainError('Refused.')), self.assert_refused('Refused'):
             self.create()
         self.assertFalse(LightningListing.objects.exists())
 

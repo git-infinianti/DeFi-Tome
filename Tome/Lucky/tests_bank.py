@@ -10,10 +10,11 @@ from django.utils import timezone
 
 from Casino.limits import set_daily_cap, take_break
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import fail_action
-from Practice.chain import EVR, Party, PracticeError, to_sats
-from Practice import pools
-from Practice.models import ChainAction, TokenPool
+from Frontier.house import pools
+from Frontier.house.models import TokenPool
+from Chain.actions import fail_action
+from Chain.chain import EVR, Party, ChainError, to_sats
+from Chain.models import ChainAction
 from Quibloom.test_coin import APPLES, CID, FEE, CoinTestCase
 
 from . import bank, counter, machines, options, play, proof, refill
@@ -114,10 +115,10 @@ class OpeningTests(BankTestCase):
 
     def test_bank_from_a_wallet_can_be_taken_out_while_paused(self):
         house = self.open_house(House.FROM_WALLET, coin=APPLES, deposit='500')
-        with self.assertRaisesMessage(PracticeError, 'Pause the casino first'):
+        with self.assertRaisesMessage(ChainError, 'Pause the casino first'):
             bank.withdraw(self.staff, house, '100')
         bank.set_paused(house, True)
-        with self.assertRaisesMessage(PracticeError, 'The bank has 500'):
+        with self.assertRaisesMessage(ChainError, 'The bank has 500'):
             bank.withdraw(self.staff, house, '501')
         bank.withdraw(self.staff, house, '100')
         self.confirm()
@@ -127,7 +128,7 @@ class OpeningTests(BankTestCase):
     def test_bank_of_a_new_coin_stays(self):
         house = self.open_house()
         bank.set_paused(house, True)
-        with self.assertRaisesMessage(PracticeError, 'only there to pay players'):
+        with self.assertRaisesMessage(ChainError, 'only there to pay players'):
             bank.withdraw(self.staff, house, '100')
 
     def test_deposit_counts_once_it_is_in_a_block(self):
@@ -204,7 +205,7 @@ class ChipTests(BankTestCase):
         self.give(self.house, 100)
         self.spin(self.house, 10)
         first = bank.cash_out(self.house, self.anna, 5)
-        with self.assertRaisesMessage(PracticeError, 'still on its way'):
+        with self.assertRaisesMessage(ChainError, 'still on its way'):
             bank.cash_out(self.house, self.anna, 5)
         self.spin(self.house, 10)
         fail_action(first.action, 'no')
@@ -234,7 +235,7 @@ class ChipTests(BankTestCase):
     def test_what_does_not_fit_in_one_payment_stays_for_the_next(self):
         self.give(self.house, 100)
         with patch('Lucky.bank.fits_at_once', return_value=Decimal(60)):
-            with self.assertRaisesMessage(PracticeError, 'At most 60 fits'):
+            with self.assertRaisesMessage(ChainError, 'At most 60 fits'):
                 bank.cash_out(self.house, self.anna, 61)
             self.assertEqual(bank.cash_out(self.house, self.anna).amount, 60)
             self.confirm()
@@ -244,7 +245,7 @@ class ChipTests(BankTestCase):
 
     def test_ipfs_off(self):
         self.give(self.house, 100)
-        with patch('Lucky.bank.store_asset_metadata', side_effect=StorageUnavailable), self.assertRaisesMessage(PracticeError, 'still at your seat'):
+        with patch('Lucky.bank.store_asset_metadata', side_effect=StorageUnavailable), self.assertRaisesMessage(ChainError, 'still at your seat'):
             bank.cash_out(self.house, self.anna)
         self.assertEqual(self.seat(self.house).balance_sats, to_sats(100))
 
@@ -252,11 +253,11 @@ class ChipTests(BankTestCase):
         self.ledger['anna', EVR] = to_sats(100)
         set_daily_cap(self.anna, Decimal(1))
         bank.buy(self.house, self.anna, 60)
-        with self.assertRaisesMessage(PracticeError, 'daily limit'):
+        with self.assertRaisesMessage(ChainError, 'daily limit'):
             bank.buy(self.house, self.anna, 60)
         self.confirm()
         take_break(self.anna, 'day')
-        with self.assertRaisesMessage(PracticeError, 'taking a break'):
+        with self.assertRaisesMessage(ChainError, 'taking a break'):
             bank.buy(self.house, self.anna, 10)
         with self.assertRaisesMessage(play.LuckyError, 'taking a break'):
             self.spin(self.house)
@@ -267,12 +268,12 @@ class ChipTests(BankTestCase):
         bank.set_paused(self.house, True)
         with self.assertRaisesMessage(play.LuckyError, 'paused'):
             self.spin(self.house)
-        with self.assertRaisesMessage(PracticeError, 'paused'):
+        with self.assertRaisesMessage(ChainError, 'paused'):
             bank.buy(self.house, self.anna, 10)
         bank.cash_out(self.house, self.anna)
 
     def test_evr_is_never_what_a_casino_pays(self):
-        with self.assertRaisesMessage(PracticeError, 'made on Evrmore'):
+        with self.assertRaisesMessage(ChainError, 'made on Evrmore'):
             self.open_house(House.FROM_WALLET, 'River', coin=EVR, deposit='200')
 
     def test_a_fifth_goes_to_the_admins_and_the_rest_is_the_jackpot(self):
@@ -281,7 +282,7 @@ class ChipTests(BankTestCase):
         self.give(self.house, 50)
         self.assertEqual((self.ledger['staff', EVR] - before, self.ledger['casino-till1', EVR]), (to_sats('0.05'), to_sats('0.4')))
         self.check_books(self.house)
-        with self.assertRaisesMessage(PracticeError, 'at least 0.01 EVR'):
+        with self.assertRaisesMessage(ChainError, 'at least 0.01 EVR'):
             bank.split_sale(Decimal('0.009'))
 
     def test_the_account_of_the_site_is_no_admin(self):
@@ -299,7 +300,7 @@ class ChipTests(BankTestCase):
         self.assertEqual((round.jackpot_sats, again.jackpot_sats), (to_sats(8), 0))
         self.check_books(self.house)
         # A jackpot that the secrets don't give is found out.
-        with self.assertRaisesMessage(PracticeError, 'don\'t add up'):
+        with self.assertRaisesMessage(ChainError, 'don\'t add up'):
             bank.cash_out(self.house, self.anna, coin=EVR)
         before = self.ledger['anna', EVR]
         with patch('Lucky.proof.hits_jackpot', return_value=True):
@@ -398,7 +399,7 @@ class MachineTests(MachineCase):
         self.confirm()
         # Filled again it opens with the same settings.
         machine.refresh_from_db()
-        with self.assertRaisesMessage(PracticeError, 'at least 150'):
+        with self.assertRaisesMessage(ChainError, 'at least 150'):
             machines.fill(self.staff, self.house, machine, 20)
         machines.fill(self.staff, self.house, machine, 200)
         self.assertFalse(list(machines.return_all()))
@@ -421,7 +422,7 @@ class MachineTests(MachineCase):
         for user, one, amount, reason in (
             (self.ben, machine, 100, 'only they can fill it'), (self.staff, machine, 10 ** 6, 'you have'), (self.staff, chips, 10 ** 10, 'The bank has'),
         ):
-            with self.assertRaisesMessage(PracticeError, reason):
+            with self.assertRaisesMessage(ChainError, reason):
                 machines.fill(user, self.house, one, amount)
             one.refresh_from_db()
             self.assertFalse(one.ran_empty)
@@ -452,7 +453,7 @@ class MachineTests(MachineCase):
         machine = machines.set_terms(machine, min_bet='1', max_bet='2', rate='0.8')
         self.assertEqual((machine.past_terms[0]['terms']['rate'], round.rate), ('0.5', '0.5'))
         self.assertEqual(self.play(machine).rate, '0.8')
-        with self.assertRaisesMessage(PracticeError, 'at least 6000'):
+        with self.assertRaisesMessage(ChainError, 'at least 6000'):
             machines.set_terms(machine, min_bet='2', max_bet='2', rate='10')
 
     def test_what_is_refused(self):
@@ -460,7 +461,7 @@ class MachineTests(MachineCase):
             ({'coin': EVR}, 'not EVR'), ({'game': 'wheel'}, 'one of the slot'), ({'amount': '100'}, 'at least 150'),
             ({'rate': '0'}, 'more than 0'), ({'rate': 'x'}, 'as a number'),
         ):
-            with self.assertRaisesMessage(PracticeError, reason):
+            with self.assertRaisesMessage(ChainError, reason):
                 self.open(**values)
         machine = self.open()
         machines.set_paused(machine, True)
@@ -527,7 +528,7 @@ class RefillTests(MachineCase):
         def state(pool, user=None):
             return pools.PoolState(pool=pool, reserve_a=Decimal(self.ledger['market', APPLES]) / 10**8, reserve_b=Decimal(self.ledger['market', CHIP]) / 10**8,
                                    units_a=2, units_b=0, shares_out=Decimal(1), is_ready=True)
-        patcher = patch('Practice.pools.load_state', state)
+        patcher = patch('Frontier.house.pools.load_state', state)
         patcher.start()
         self.addCleanup(patcher.stop)
         return pool
@@ -576,10 +577,10 @@ class RefillTests(MachineCase):
         self.check_books(self.house)
         machine.refresh_from_db()
         self.assertEqual((machine.sale_sats, machine.trade_sats), (to_sats(200), to_sats(210)))
-        with self.assertRaisesMessage(PracticeError, 'for sale right now'):
+        with self.assertRaisesMessage(ChainError, 'for sale right now'):
             counter.buy(self.house, self.anna, machine, 201)
         self.assertEqual(counter.sell(self.house, self.anna, machine, 100), 190)
-        with self.assertRaisesMessage(PracticeError, 'You have 0'):
+        with self.assertRaisesMessage(ChainError, 'You have 0'):
             counter.sell(self.house, self.anna, machine, 1)
         self.check_books(self.house)
         transfer = bank.cash_out(self.house, self.anna, 5)
@@ -652,7 +653,7 @@ class PlayTests(BankTestCase):
                 break
         with self.assertRaisesMessage(play.LuckyError, 'Finish your last round'):
             self.spin(self.house, '0.01')
-        with self.assertRaisesMessage(PracticeError, 'Finish your round'):
+        with self.assertRaisesMessage(ChainError, 'Finish your round'):
             bank.cash_out(self.house, self.anna)
         self.assertGreater(play.at_risk(self.house), 0)
         seat = self.seat(self.house)

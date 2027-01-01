@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 
 COIN, BERRY, TIMBER, CRYSTAL = 'coin', 'berry', 'timber', 'crystal'
 GOODS = (BERRY, TIMBER, CRYSTAL)
@@ -161,6 +161,8 @@ class Settler(models.Model):
     # The key of the last thing that the player did, and its result. If the answer got lost, the game sends the same again.
     last_key = models.CharField(max_length=40, blank=True)
     last_result = models.JSONField(default=dict)
+    # Whether a grown quib of their own arrived, in a town where a player starts with one (hire.py).
+    started = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     seen_at = models.DateTimeField(null=True, blank=True)
 
@@ -176,7 +178,7 @@ class Settler(models.Model):
 
 
 class Resident(models.Model):
-    """A grown quib in a town, or the helper that everybody starts with, which is no asset."""
+    """A grown quib in a town, or the town helper, which is no asset: free for everybody in older towns, rented for EVR in newer ones."""
 
     ARRIVING, HERE, LEAVING, GONE = 'arriving', 'here', 'leaving', 'gone'
     STATUS_CHOICES = ((ARRIVING, 'On its way here'), (HERE, 'In town'), (LEAVING, 'On its way to a wallet'), (GONE, 'Gone'))
@@ -208,6 +210,8 @@ class Resident(models.Model):
     # What only the part that gave the job reads.
     job_data = models.JSONField(default=dict)
     hold = models.CharField(max_length=8, choices=HOLDS, default=FREE, blank=True)
+    # Only for a rented helper: the town time when its rent ends (hire.py). Empty for the free helper and for quibs.
+    until = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

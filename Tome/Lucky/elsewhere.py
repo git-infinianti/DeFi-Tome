@@ -23,10 +23,10 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from DeFi import shared_swaps
 from Lightning import nostr, relays
-from Practice.actions import perform, refresh_actions
-from Practice.chain import EVR, PracticeError, user_party
-from Practice.models import ChainAction
-from Practice.page import practice_view
+from Chain.actions import perform, refresh_actions
+from Chain.chain import EVR, ChainError, user_party
+from Chain.models import ChainAction
+from Chain.page import chain_view
 from Quibloom.coin import GameTransaction
 from Quibloom.network import evr_name
 from Settings.networks import site_network
@@ -185,7 +185,7 @@ def _back(casino, action):
 @require_GET
 @login_required
 @never_cache
-@practice_view
+@chain_view
 def visit(request, casino_id):
     """What there is to know before somebody goes there."""
     casino = get_object_or_404(SharedCasino, pk=casino_id, network_mode=get_current_network_mode())
@@ -198,7 +198,7 @@ def visit(request, casino_id):
                 'to': casino.url, 'house': casino.number, 'network': casino.network_mode, 'address': party.change,
                 'home': letters.clean_url(request.build_absolute_uri('/'), any_scheme=True), 'at': int(time.time() * 1000),
             }, party.keys[party.change])
-        except PracticeError as exc:
+        except ChainError as exc:
             problem = str(exc)
     return render(request, 'lucky/elsewhere.html', {
         'casino': casino, 'door': letters.door(casino.url), 'pass': pass_, 'problem': problem, 'is_here': open_elsewhere().filter(pk=casino.pk).exists(),
@@ -231,7 +231,7 @@ def _read_bill(request):
         raise letters.LetterError('This bill is too old. Go back to the casino and ask for a new one. Nothing was paid.')
     try:
         address = user_party(request.user).change
-    except PracticeError as exc:
+    except ChainError as exc:
         raise letters.LetterError(str(exc)) from exc
     if content['address'] != address:
         raise letters.LetterError('This bill is for another wallet. Go to the casino again from the arcade here. Nothing was paid.')
@@ -253,7 +253,7 @@ def _in_words(casino, sums):
 def _paying(request):
     try:
         casino, content = _read_bill(request)
-    except (letters.LetterError, PracticeError) as exc:
+    except (letters.LetterError, ChainError) as exc:
         return str(exc)
     return f'{_in_words(casino, _sums(content))} from your wallet to {casino.title} at {letters.place_name(casino.url)}, plus a small network fee.'
 
@@ -262,7 +262,7 @@ def _paying(request):
 @require_http_methods(['GET', 'POST'])
 @never_cache
 @password_required('pay this', recent_ok=True, summarize=_paying)
-@practice_view
+@chain_view
 def pay(request):
     """A bill from a casino elsewhere. Nothing is paid before the player agrees to it here, with their password."""
     try:
@@ -276,7 +276,7 @@ def pay(request):
     if request.method == 'POST':
         try:
             return redirect(_back(casino, _send(request.user, casino, content, sums)))
-        except PracticeError as exc:
+        except ChainError as exc:
             messages.error(request, str(exc))
     wallet = bank.fees(House(coin=casino.coin, network_mode=casino.network_mode), request.user)
     return render(request, 'lucky/bill.html', {
@@ -295,7 +295,7 @@ def _send(user, casino, content, sums):
 
         def record(action):
             if ChainAction.objects.filter(kind=KIND, details__token=content['token']).exclude(pk=action.pk).exclude(status=ChainAction.STATUS_FAILED).exists():
-                raise PracticeError('This bill was paid already.')
+                raise ChainError('This bill was paid already.')
         return perform(
             user, KIND, f'Paid {_in_words(casino, sums)} to {casino.title} at {letters.place_name(casino.url)}', build,
             details={'casino': casino.pk, 'token': content['token'], 'evr': plain(sums.get(EVR, Decimal(0)))}, record=record,

@@ -22,9 +22,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from Casino.limits import limits_for
-from Practice.chain import EVR, PracticeError
-from Practice.models import ChainAction, TokenPool
-from Practice.page import announce, attempt, practice_view
+from Frontier.house.models import TokenPool
+from Chain.chain import EVR, ChainError
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
@@ -134,7 +135,7 @@ def _places(house):
 @login_required
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def cashier(request, house_id):
     """Also during a break: whatever somebody has here, they can always take it out."""
     house = _house(house_id)
@@ -147,7 +148,7 @@ def cashier(request, house_id):
             guest_fee = guests.fee_for(house, house.coin)
         else:
             fees = bank.fees(house, request.user)
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     waiting, payments = _payments(house, seat)
     limits = limits_for(request.user)
@@ -189,7 +190,7 @@ def _buying(request):
     evr = bank.evr_for(house, amount)
     try:
         admins = sum(bank.split_sale(evr).values())
-    except PracticeError as exc:
+    except ChainError as exc:
         return str(exc)
     parts = f'{shown_amount(admins)} goes to the admins of this site and {shown_amount(evr - admins)} into the jackpot. ' if admins else ''
     return (
@@ -232,7 +233,7 @@ def _guests_pay_at_home(kind):
             house = _house(house_id)
             address = _try(request, guests.send_to_pay, house, request.user, kind, request.POST.get('amount', ''))
             return redirect(address) if address else redirect('lucky_cashier', house.pk)
-        return practice_view(wrapped)
+        return chain_view(wrapped)
     return decorator
 
 
@@ -244,7 +245,7 @@ def _is_no_guest(request):
 @require_POST
 @_guests_pay_at_home(Transfer.KIND_BUY)
 @password_required('buy chips', recent_ok=True, summarize=_buying)
-@practice_view
+@chain_view
 def buy(request, house_id):
     house = _house(house_id)
     transfer = _try(request, bank.buy, house, request.user, request.POST.get('amount', ''))
@@ -257,7 +258,7 @@ def buy(request, house_id):
 @require_POST
 @_guests_pay_at_home(Transfer.KIND_BRING)
 @password_required('bring chips to the casino', recent_ok=True, summarize=_bringing)
-@practice_view
+@chain_view
 def bring(request, house_id):
     house = _house(house_id)
     transfer = _try(request, bank.bring, house, request.user, request.POST.get('amount', ''))
@@ -269,7 +270,7 @@ def bring(request, house_id):
 @login_required
 @require_POST
 @password_required('move this to your wallet', recent_ok=True, when=_is_no_guest, summarize=_leaving)
-@practice_view
+@chain_view
 def cash_out(request, house_id):
     """Also open to somebody on a break, and while the casino is paused."""
     house, coin = _house(house_id), request.POST.get('coin') or None
@@ -358,7 +359,7 @@ def _pools(house):
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def coin_page(request, house_id):
     """All numbers are the site's own books, so the page never waits for the network."""
     house = _house(house_id)
@@ -443,7 +444,7 @@ def _machine_odds(machine):
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def odds(request, house_id):
     house = _house(house_id)
     risk, games = play.at_risk(house), []

@@ -2,12 +2,12 @@
 {% load l10n market_tags site_tags %}
 {% block title %}{{ club.title }}{% endblock %}
 {% block heading %}{{ club.title }}{% endblock %}
-{% block lead %}<span class="badge-name">{{ club.badge }}</span>{% include "practice/_place.html" with item=club.elsewhere %}{% endblock %}
+{% block lead %}<span class="badge-name">{{ club.badge }}</span>{% include "site/_elsewhere_place.html" with item=club.elsewhere %}{% endblock %}
 {% block actions %}{% if is_owner %}<a class="btn" href="{% url 'club_manage' club.pk %}">Manage</a>{% endif %}{% endblock %}
 {% block club %}
 {% if club.about %}<div class="panel club-about">{{ club.about }}</div>{% endif %}
 {% if not node_problem %}
-<div class="practice-grid">
+<div class="onchain-grid">
     <section class="panel">
         {% if not is_ready %}
         <h2>Almost open</h2><p>The badge is being made. People can join after the next block, in about a minute.</p>

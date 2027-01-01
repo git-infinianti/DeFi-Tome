@@ -45,7 +45,8 @@ func draw_state() -> void:
 	var idle: Dictionary = _work().get("idle", {})
 	var out: Dictionary = _work().get("out", {})
 	if Town.me().is_empty():
-		body.add_child(UiTheme.label("Sign in, and a town helper starts working for you at once. It is free."))
+		body.add_child(UiTheme.label("Sign in, and bring a quib that you raised to maturity in Quibloom. It starts working here." if Town.starts_grown()
+			else "Sign in, and a town helper starts working for you at once. It is free."))
 		return
 	var shown := Town.quibs().filter(func(one: Dictionary) -> bool: return idle.has(_id(one)) or out.has(_id(one)))
 	if shown.is_empty():

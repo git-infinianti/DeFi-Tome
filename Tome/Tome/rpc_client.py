@@ -60,6 +60,11 @@ def assert_broadcast_allowed(method_name, network_mode):
         raise BroadcastBlockedError(
             'Sending real coins is switched off on this site (MAINNET_BROADCAST_ENABLED=False in .env).'
         )
+    # The admin's switch in Settings, which needs no restart.
+    from Settings.pause import blocked_reason
+    reason = blocked_reason()
+    if reason:
+        raise BroadcastBlockedError(reason)
 
 
 def normalize_network_mode(network_mode):

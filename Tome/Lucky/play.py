@@ -12,8 +12,8 @@ from django.utils import timezone
 
 from Casino.limits import SpendingLimitReached, check_player
 
-from Practice.chain import EVR
-from Practice.models import ChainAction
+from Chain.chain import EVR
+from Chain.models import ChainAction
 
 from . import bought, counter, quib_link, refill
 from .games import BY_SLUG, GAMES

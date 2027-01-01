@@ -28,11 +28,12 @@ from django.views.decorators.http import require_GET, require_POST
 from Listings.dec_views import _can_manage_dec_admin
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable, storage_is_ready
-from Practice.actions import refresh_actions
-from Practice.chain import EVR, ISSUE_COSTS, NodeUnavailable, PracticeError, parse_amount, to_amount
-from Practice.issuer import get_issuer
-from Practice.models import ChainAction, LendingMarket, TokenPool
-from Practice.page import announce, attempt, practice_view
+from Frontier.house.models import LendingMarket, TokenPool
+from Chain.actions import refresh_actions
+from Chain.chain import EVR, ISSUE_COSTS, NodeUnavailable, ChainError, parse_amount, to_amount
+from Chain.issuer import get_issuer
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
@@ -134,7 +135,7 @@ def frame(request, garden_id):
 @login_required
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def wallet(request, garden_id):
     """What the network says about this player's coins and quibs. Also hands out what was just paid for."""
     garden = _game(garden_id)
@@ -151,7 +152,7 @@ def wallet(request, garden_id):
             fees = _fees(garden, request.user)
             movable = quibs.movable(garden, request.user)
             _tidy(garden)
-    except PracticeError as exc:
+    except ChainError as exc:
         answer['problem'] = str(exc)
         # Nobody can pay for a quib now, so those that are due get more time.
         _now_and_then(garden, 'unpaid', lambda: quibs.leave_unpaid_quibs(garden, limit=VISITED_AT_ONCE))
@@ -197,7 +198,7 @@ def _look_at_fund(garden):
     def look():
         try:
             interest.look_at_funds(garden)
-        except PracticeError as exc:
+        except ChainError as exc:
             logger.info('The fund of Quibloom game %s could not be read: %s', garden.pk, exc)
     _now_and_then(garden, 'fund', look)
 
@@ -222,7 +223,7 @@ def _try(request, function, *args):
 
 @login_required
 @require_POST
-@practice_view
+@chain_view
 def collect(request, garden_id):
     garden = _game(garden_id)
     payout = _try(request, coin.collect, garden, request.user)
@@ -233,7 +234,7 @@ def collect(request, garden_id):
 
 @login_required
 @require_POST
-@practice_view
+@chain_view
 def collect_interest(request, garden_id):
     garden = _game(garden_id)
     payout = _try(request, coin.collect_interest, garden, request.user)
@@ -256,11 +257,11 @@ def _chosen(request):
         if not typed:
             continue
         if not typed.isdecimal() or len(typed) > 3 or int(typed) > rules.most(item):
-            raise PracticeError(f'{name}: choose a number from 0 to {rules.most(item)}.')
+            raise ChainError(f'{name}: choose a number from 0 to {rules.most(item)}.')
         if int(typed):
             items[item] = int(typed)
     if not items:
-        raise PracticeError('Choose something to buy first.')
+        raise ChainError('Choose something to buy first.')
     return items
 
 
@@ -269,7 +270,7 @@ def _basket(request):
     garden = _game(request.resolver_match.kwargs['garden_id'])
     try:
         items = _chosen(request)
-    except PracticeError:
+    except ChainError:
         return ''
     names = ', '.join(f'{count} × {rules.ITEMS[item][0]}' for item, count in items.items())
     return f'{names}. Total: {_amount(garden, sum(garden.price(item) * count for item, count in items.items()))}.'
@@ -278,7 +279,7 @@ def _basket(request):
 @login_required
 @require_POST
 @password_required('buy this for your pet', recent_ok=True, summarize=_basket)
-@practice_view
+@chain_view
 def buy(request, garden_id):
     garden = _game(garden_id)
     order = _try(request, lambda: coin.buy(garden, request.user, _chosen(request)))
@@ -493,7 +494,7 @@ def _new_quib(request):
 @login_required
 @never_cache
 @password_required('pay for a new quib', recent_ok=True, when=_has_agreed, summarize=_new_quib)
-@practice_view
+@chain_view
 def new_quib(request, garden_id):
     """All that a player has to know before paying for a quib, and then paying for it."""
     garden = _game(garden_id)
@@ -512,7 +513,7 @@ def new_quib(request, garden_id):
         cost = quibs.cost(garden, request.user)
         movable = quibs.movable(garden, request.user)
         fees = _fees(garden, request.user) if movable else None
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     return render(request, 'quibloom/new_quib.html', {
         **_new_quib_terms(garden, quib, cost), 'word': quib.word or word, 'has_forgotten': has_forgotten,
@@ -549,7 +550,7 @@ def _burning(request):
 @login_required
 @never_cache
 @password_required('burn your quib for a new one', when=_has_agreed, summarize=_burning)
-@practice_view
+@chain_view
 def reroll(request, garden_id):
     """What a player loses and gets when they burn their quib for a new one, and then doing so."""
     garden = _game(garden_id)
@@ -567,7 +568,7 @@ def reroll(request, garden_id):
     cost, problem = None, ''
     try:
         cost = quibs.cost(garden, request.user, old)
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     return render(request, 'quibloom/new_quib.html', {
         **_new_quib_terms(garden, quib, cost), 'word': quib.word or word, 'has_forgotten': has_forgotten,
@@ -607,7 +608,7 @@ def _paying(request):
 @login_required
 @require_POST
 @password_required('pay for your quib', recent_ok=True, when=_is_from_wallet, summarize=_paying)
-@practice_view
+@chain_view
 def pay_upkeep(request, garden_id):
     garden = _game(garden_id)
     pay = quibs.pay_upkeep if _is_from_wallet(request) else upkeep.pay_from_earned
@@ -632,7 +633,7 @@ SAVED_WITH_IT = 'Its age, its needs, how it grew and what is paid for it are sav
 @login_required
 @require_POST
 @password_required('take your quib out of the game', recent_ok=True, summarize=lambda request: SAVED_WITH_IT)
-@practice_view
+@chain_view
 def take_out(request, garden_id):
     garden = _game(garden_id)
     quib = _try(request, quibs.take_out, garden, request.user)
@@ -644,7 +645,7 @@ def take_out(request, garden_id):
 @login_required
 @require_POST
 @password_required('bring this quib into the game', recent_ok=True)
-@practice_view
+@chain_view
 def bring_in(request, garden_id):
     garden = _game(garden_id)
     quib = _try(request, quibs.bring_in, garden, request.user, request.POST.get('asset', ''))
@@ -656,7 +657,7 @@ def bring_in(request, garden_id):
 @login_required
 @require_POST
 @password_required('swap your quib', recent_ok=True, summarize=lambda request: SAVED_WITH_IT)
-@practice_view
+@chain_view
 def swap(request, garden_id):
     garden = _game(garden_id)
     quib = _try(request, quibs.swap, garden, request.user, request.POST.get('asset', ''))
@@ -803,7 +804,7 @@ def _places(garden):
 
 
 @require_GET
-@practice_view
+@chain_view
 def coin_page(request, garden_id):
     garden = _game(garden_id)
     context = {
@@ -814,7 +815,7 @@ def coin_page(request, garden_id):
     if context['is_ready']:
         try:
             context['stats'], context['supply'] = coin.garden_stats(garden), _supply(garden)
-        except PracticeError:
+        except ChainError:
             context['no_numbers'] = True
     return render(request, 'quibloom/coin.html', context)
 
@@ -889,7 +890,7 @@ def _stats(gardens):
             except NodeUnavailable:
                 # Asking for the next game would only wait as long again.
                 is_down = True
-            except PracticeError:
+            except ChainError:
                 pass
         pairs.append((garden, stats))
     return pairs, is_down
@@ -897,7 +898,7 @@ def _stats(gardens):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage(request):
     gardens = list(_games().exclude(status=Garden.STATUS_FAILED))
     for garden in gardens:
@@ -934,24 +935,24 @@ def _sending(request):
 
 
 def _more_quote(request, garden):
-    """What an admin agrees to when they make more of a coin. Raises PracticeError when it can't be done."""
+    """What an admin agrees to when they make more of a coin. Raises ChainError when it can't be done."""
     supply, is_final = _supply(garden, request.user), _is_final(request)
     if not supply['can_make_more']:
-        raise PracticeError(supply['why_not'] or f'There is already as much {garden.coin_name} as there can be.')
+        raise ChainError(supply['why_not'] or f'There is already as much {garden.coin_name} as there can be.')
     typed = request.POST.get('amount', '').strip()
     amount = Decimal(0) if is_final and typed in ('', '0') else parse_amount(typed, garden.coin)
     total = supply['supply'] + amount
     if total > coin.MAX_SUPPLY:
-        raise PracticeError(f'There can be at most {coin.MAX_SUPPLY:,} of a coin. There are {shown_amount(supply["supply"])} now.')
+        raise ChainError(f'There can be at most {coin.MAX_SUPPLY:,} of a coin. There are {shown_amount(supply["supply"])} now.')
     held, needed = coin.fee_estimates(garden, request.user)['wallet_evr'], supply['cost'] + supply['fee']
     if held < needed:
-        raise PracticeError(f'You need about {shown_amount(needed)} {evr_name()} for this, and you have {shown_amount(held)}.')
+        raise ChainError(f'You need about {shown_amount(needed)} {evr_name()} for this, and you have {shown_amount(held)}.')
     return {'amount': amount, 'typed': proofs.plain(amount), 'total': total, 'is_final': is_final, 'supply': supply}
 
 
 @admins_only
 @password_required('add coins to this game', recent_ok=True, when=_sends_coins, summarize=_sending)
-@practice_view
+@chain_view
 def manage_garden(request, garden_id):
     garden = _game(garden_id)
     if request.method == 'POST':
@@ -977,7 +978,7 @@ def manage_garden(request, garden_id):
     if stats:
         try:
             supply = _supply(garden, request.user)
-        except PracticeError:
+        except ChainError:
             is_down = True
     return render(request, 'quibloom/manage_garden.html', {
         'supply': supply,
@@ -998,12 +999,12 @@ def _pause(request, garden, paused):
 
 @admins_only
 @password_required('open this game', recent_ok=True, when=lambda request: request.POST.get('step') == 'confirm')
-@practice_view
+@chain_view
 def create(request):
     """Fill in, check, then confirm. Nothing is sent before the last step, and nothing typed gets lost."""
     try:
         held, problem = held_coins(request.user), ''
-    except PracticeError as exc:
+    except ChainError as exc:
         held, problem = [], str(exc)
     typed = request.POST if request.method == 'POST' else None
     if problem and typed:
@@ -1038,7 +1039,7 @@ def _reissuable(coins):
     for name in coins:
         try:
             found[name] = coin.is_reissuable(name)
-        except PracticeError:
+        except ChainError:
             break
     return found
 
@@ -1050,7 +1051,7 @@ def _more_text(form, is_new):
         return 'Only by the network itself'
     try:
         can_grow = coin.is_reissuable(form.coin)
-    except PracticeError:
+    except ChainError:
         return 'Not known right now'
     return f'Whoever has {form.coin}! can make more' if can_grow else 'No more can ever be made'
 

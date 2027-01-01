@@ -17,11 +17,11 @@ from django.views.decorators.http import require_GET, require_POST
 from Listings.dec_views import _can_manage_dec_admin
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import storage_is_ready
-from Practice.actions import refresh_actions
-from Practice.chain import EVR, NodeUnavailable, PracticeError
-from Practice.issuer import get_issuer
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.actions import refresh_actions
+from Chain.chain import EVR, NodeUnavailable, ChainError
+from Chain.issuer import get_issuer
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom.forms import held_coins
 from Quibloom.network import evr_name
 from User.password_check import password_required
@@ -171,7 +171,7 @@ def _sold(house):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage(request):
     houses = list(_houses())
     for house in houses:
@@ -194,13 +194,13 @@ def _is_confirmed(request):
 
 @admins_only
 @password_required('open this casino', recent_ok=True, when=_is_confirmed)
-@practice_view
+@chain_view
 def create(request):
     """Fill in, check, then confirm. Nothing is sent before the last step, and nothing typed gets lost."""
     try:
         held, problem = held_coins(request.user), ''
         gardens = shared_gardens(dict(held))
-    except PracticeError as exc:
+    except ChainError as exc:
         held, gardens, problem = [], [], str(exc)
     typed = request.POST if request.method == 'POST' else None
     if problem and typed:
@@ -259,7 +259,7 @@ def _quote(form):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage_house(request, house_id):
     house = _house(house_id)
     _settle(house)
@@ -297,7 +297,7 @@ def _of_house(request):
 @admins_only
 @require_POST
 @password_required('add to the bank', recent_ok=True, summarize=_of_house)
-@practice_view
+@chain_view
 def deposit(request, house_id):
     house = _house(house_id)
     action = attempt(request, bank.deposit, request.user, house, request.POST.get('amount'))
@@ -309,7 +309,7 @@ def deposit(request, house_id):
 @admins_only
 @require_POST
 @password_required('take from the bank', recent_ok=True, summarize=_of_house)
-@practice_view
+@chain_view
 def withdraw(request, house_id):
     house = _house(house_id)
     action = attempt(request, bank.withdraw, request.user, house, request.POST.get('amount'))
@@ -340,7 +340,7 @@ def _rates(house, held):
             rate = refill.rate_for(house, coin)
         except NodeUnavailable:
             raise
-        except PracticeError:
+        except ChainError:
             # A pool that nobody can trade in right now.
             continue
         if rate:
@@ -350,7 +350,7 @@ def _rates(house, held):
 
 @admins_only
 @password_required('open this slot machine', recent_ok=True, when=_is_confirmed)
-@practice_view
+@chain_view
 def new_machine(request, house_id):
     house = _house(house_id)
     if not _is_ready(house):
@@ -360,7 +360,7 @@ def new_machine(request, house_id):
     try:
         held = [one for one in held_coins(request.user) if one[0] != house.coin]
         rates = _rates(house, [one for one in held if one[0] != EVR])
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     form = MachineForm(request.POST if request.method == 'POST' and not problem else None, house=house, held=held, rates=rates,
                        initial=dict(request.POST.items()) if request.method == 'POST' else None)
@@ -373,7 +373,7 @@ def new_machine(request, house_id):
     if request.POST.get('step') in ('check', 'confirm') and not problem:
         try:
             is_valid = form.is_valid()
-        except PracticeError as exc:
+        except ChainError as exc:
             is_valid, context['problem'] = False, str(exc)
         if is_valid and form.is_new and not context['is_stored']:
             # The page says so, next to the details of the coin.
@@ -412,7 +412,7 @@ def _machine_quote(form, machine):
 
 @admins_only
 @require_GET
-@practice_view
+@chain_view
 def manage_machine(request, machine_id):
     machine = _machine(machine_id)
     _settle(machine.house)
@@ -474,7 +474,7 @@ def _from_a_wallet(request):
 @admins_only
 @require_POST
 @password_required('fill this slot machine', recent_ok=True, when=_from_a_wallet, summarize=_of_machine)
-@practice_view
+@chain_view
 def fill_machine(request, machine_id):
     machine = _machine(machine_id)
 
@@ -492,13 +492,13 @@ def fill_machine(request, machine_id):
 
 @admins_only
 @require_POST
-@practice_view
+@chain_view
 def set_terms(request, machine_id):
     machine = _machine(machine_id)
     typed = {name: request.POST.get(name, '').strip() for name in ('min_bet', 'max_bet', 'rate')}
     try:
         machines.set_terms(machine, min_bet=typed['min_bet'], max_bet=typed['max_bet'], rate=typed['rate'] or machine.terms['rate'])
-    except PracticeError as exc:
+    except ChainError as exc:
         messages.error(request, str(exc))
         return _show_machine(request, machine_id, {**typed, 'follows': 'follows_price' in request.POST})
     if not machine.pays_chips:
@@ -527,7 +527,7 @@ def _return(request, machine):
 @admins_only
 @require_POST
 @password_required('close this slot machine', recent_ok=True, when=_from_a_wallet)
-@practice_view
+@chain_view
 def close_machine(request, machine_id):
     machine = _machine(machine_id)
     machines.close(machine)
@@ -541,7 +541,7 @@ def close_machine(request, machine_id):
 @admins_only
 @require_POST
 @password_required('send back what is left', recent_ok=True)
-@practice_view
+@chain_view
 def return_rest(request, machine_id):
     machine = _machine(machine_id)
 

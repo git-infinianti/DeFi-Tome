@@ -182,7 +182,7 @@ what is left of closed ones. `deploy/jobs.py` runs it every 5 minutes. A page th
 `python manage.py test Lucky` needs no node. The checks of the app itself are in its README. With real transactions on a private network:
 
 ```
-python scripts/e2e_practice.py --evrmored <path> --only casino,elsewhere
+python scripts/e2e_chain.py --evrmored <path> --only casino,elsewhere
 ```
 
 `elsewhere` starts a second copy of the site, whose player buys chips here, plays and moves them out.

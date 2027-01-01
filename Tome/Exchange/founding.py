@@ -16,13 +16,13 @@ from django.utils import timezone
 
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     CHANGE_COST,
     EVR,
     ISSUE_COSTS,
     AtomicTransaction,
-    PracticeError,
+    ChainError,
     balance,
     call,
     coin_data,
@@ -32,8 +32,8 @@ from Practice.chain import (
     user_party,
     vault_party,
 )
-from Practice.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
-from Practice.models import ChainAction
+from Chain.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
+from Chain.models import ChainAction
 from Quibloom.coin import COIN_NAME, MAX_SUPPLY, _whole
 from Quibloom.models import Garden
 from Tome.rpc_client import get_current_network_mode
@@ -62,7 +62,7 @@ def fee_address():
         return address
     issuer = get_issuer()
     if issuer is None:
-        raise PracticeError('Starting a company is not possible yet. A site admin has to set up the site\'s main asset first.')
+        raise ChainError('Starting a company is not possible yet. A site admin has to set up the site\'s main asset first.')
     return issuer.treasury.address
 
 
@@ -107,9 +107,9 @@ def setting_up(company):
 def read_text(title, about):
     title, about = ' '.join(str(title or '').split()), ' '.join(str(about or '').split())
     if not 3 <= len(title) <= 60 or not title.isprintable():
-        raise PracticeError('Give the company a name of 3 to 60 letters.')
+        raise ChainError('Give the company a name of 3 to 60 letters.')
     if len(about) > 280 or not about.isprintable() and about:
-        raise PracticeError('Describe the company in at most 280 letters.')
+        raise ChainError('Describe the company in at most 280 letters.')
     return title, about
 
 
@@ -117,12 +117,12 @@ def read_new_coin(issuer, name, supply, units):
     """The full name, the supply and the decimal places of a coin that does not exist yet."""
     name = str(name or '').strip().upper()
     if not COIN_NAME.fullmatch(name) or name.endswith('_') or '__' in name:
-        raise PracticeError('For the name of the coin, use 2 to 13 letters, numbers and single underscores, starting with a letter.')
+        raise ChainError('For the name of the coin, use 2 to 13 letters, numbers and single underscores, starting with a letter.')
     supply = _whole(supply, 'The number of coins', 1, MAX_SUPPLY)
     units = _whole(units, 'The number of decimal places', 0, 8)
     coin = f'{issuer.root_name}/{name}'
     if call('getassetdata', coin):
-        raise PracticeError(f'{coin} already exists. Choose another name.')
+        raise ChainError(f'{coin} already exists. Choose another name.')
     return coin, supply, units
 
 
@@ -130,9 +130,9 @@ def _company(user, coin, units, title, about, trade, terms):
     """A company that is not saved yet, with its first term, once everything typed is right."""
     title, about = read_text(title, about)
     if trade not in dict(Company.TRADES):
-        raise PracticeError('Choose what its quibs do.')
+        raise ChainError('Choose what its quibs do.')
     if Company.objects.here().filter(coin=coin).exclude(status=Company.CLOSED).exists():
-        raise PracticeError(f'{coin} has a company already.')
+        raise ChainError(f'{coin} has a company already.')
     company = Company(coin=coin, units=units, title=title, about=about, trade=trade, founder=user, manager=user, vault=new_vault())
     terms = {key: terms.get(key, '') for key in (one.key for one in rules.TERMS)}
     if not str(terms['lunch']).strip():
@@ -144,7 +144,7 @@ def _company(user, coin, units, title, about, trade, terms):
 def _payer(user):
     payer = user_party(user)
     if None in payer.keys.values():
-        raise PracticeError('Start a company with a wallet of this site. On your own site you can start one there.')
+        raise ChainError('Start a company with a wallet of this site. On your own site you can start one there.')
     return payer
 
 
@@ -173,7 +173,7 @@ def found_new(user, name, supply, units, title, about, trade, terms):
     try:
         metadata = build_asset_metadata(coin, details)
     except ValueError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
     cid = _store({**metadata, 'practice': {
         'version': METADATA_VERSION, 'network': get_current_network_mode(), 'agreement': AGREEMENT,
         'supply': f'{supply}', 'more_can_be_made': True,
@@ -196,11 +196,11 @@ def found_existing(user, coin, title, about, trade, terms, may_found):
     """
     coin = normalize_coin(coin)
     if coin == EVR:
-        raise PracticeError('Nobody owns EVR, so it can have no company.')
+        raise ChainError('Nobody owns EVR, so it can have no company.')
     if not may_found(user, coin):
-        raise PracticeError(f'Only the creator of {coin} can start its company. The administrator token {coin}! has to be in your wallet.')
+        raise ChainError(f'Only the creator of {coin} can start its company. The administrator token {coin}! has to be in your wallet.')
     if why := why_not_coin(coin):
-        raise PracticeError(why)
+        raise ChainError(why)
     data = coin_data(coin)
     company, first = _company(user, coin, int(data.get('units') or 0), title, about, trade, terms)
     payer = _payer(user)
@@ -226,7 +226,7 @@ def _owner(payer, coin):
     holders = [address for address, amount in (call('listaddressesbyasset', token) or {}).items() if amount]
     held = WalletAddress.objects.filter(address__in=holders, wallet__user__username='system', network_mode=get_current_network_mode()).first()
     if held is None:
-        raise PracticeError(f'The administrator token {token} is not in a wallet of this site.')
+        raise ChainError(f'The administrator token {token} is not in a wallet of this site.')
     return vault_party(held)
 
 
@@ -236,7 +236,7 @@ def _merged(coin, before, company):
         try:
             metadata = fetch_metadata_json(before)
         except ValueError as exc:
-            raise PracticeError(
+            raise ChainError(
                 f'The details that {coin} has now could not be read from file storage (IPFS), and they have to stay. '
                 'Nothing was sent. Try again later.'
             ) from exc
@@ -246,7 +246,7 @@ def _merged(coin, before, company):
         try:
             metadata = build_asset_metadata(coin, {'name': company.title, 'type': 'Tokens', **({'description': company.about} if company.about else {})})
         except ValueError as exc:
-            raise PracticeError(str(exc)) from exc
+            raise ChainError(str(exc)) from exc
     terms = metadata.get('practice') if isinstance(metadata.get('practice'), dict) else {}
     return {**metadata, 'practice': {
         'version': METADATA_VERSION, 'network': get_current_network_mode(), 'agreement': AGREEMENT, **terms,
@@ -258,7 +258,7 @@ def _store(metadata):
     try:
         return store_asset_metadata(metadata)
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'The details of the company could not be written into the coin, because file storage (IPFS) is off. '
             'Nothing was sent. Try again later.'
         ) from exc

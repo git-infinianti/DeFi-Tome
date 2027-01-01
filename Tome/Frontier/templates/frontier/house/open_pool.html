@@ -1,0 +1,37 @@
+{% extends "frontier/house/base.html" %}
+{% load site_tags %}
+{% block title %}Open a pool{% endblock %}
+{% block heading %}Open a pool{% endblock %}
+{% block lead %}Start a shared pot for two coins, so that anyone can swap one for the other.{% endblock %}
+{% block house %}
+{% if not node_problem and is_ready %}
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="confirm">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="first">First coin</label>
+                <input type="text" name="first" id="first" list="coins" data-picks maxlength="31" value="{{ form.first|default:'EVR' }}" autocomplete="off" required>
+            </div>
+            <div class="form-group">
+                <label for="second">Second coin</label>
+                <input type="text" name="second" id="second" list="coins" data-picks maxlength="31" value="{{ form.second }}" placeholder="Its name on Evrmore" autocomplete="off" required>
+            </div>
+            <div class="form-group">
+                <label for="fee">Swap fee in percent</label>
+                <input type="number" name="fee" id="fee" min="{{ min_fee }}" max="{{ max_fee }}" step="0.01" value="{{ form.fee|default:default_fee }}" required>
+                <small>From {{ min_fee|amount }} to {{ max_fee|amount }}. It goes to the people who fill the pool.</small>
+            </div>
+        </div>
+        <datalist id="coins"><option value="EVR"></option>{% for coin in coins %}<option value="{{ coin }}"></option>{% endfor %}</datalist>
+        <p>Evrmore charges 100 EVR to create the pool's share coin. It comes from your own wallet, plus a small network fee. The coins and the fee can't be changed later.</p>
+        <button type="submit" class="btn">Open it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
+    </form>
+</section>
+<section class="panel">
+    <h2>What happens next</h2>
+    <p>The pool starts empty and is ready after the next block, in about a minute. Then you put in the first coins, which sets the starting price. There can be one pool for each pair of coins.</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -20,7 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
 from DeFi import holds
-from Practice.chain import PracticeError, explain
+from Chain.chain import ChainError, explain
 from Tome.qr import build_qr_data_uri
 from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode, using_network_mode
 from User.password_check import password_recently_confirmed, password_required
@@ -36,7 +36,7 @@ from .models import LightningListing, LightningNode, LightningPurchase, Lightnin
 
 MAX_UNPAID_PURCHASES = 3
 REFUSALS = (
-    LightningError, PracticeError, BroadcastBlockedError, BroadcastUncertain, InsufficientSpendableBalance,
+    LightningError, ChainError, BroadcastBlockedError, BroadcastUncertain, InsufficientSpendableBalance,
     TransactionRejected,
 )
 

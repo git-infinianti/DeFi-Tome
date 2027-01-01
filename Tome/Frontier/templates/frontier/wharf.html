@@ -77,6 +77,17 @@
     </section>
     {% endif %}
 
+    {% if house %}
+    <section class="town-card" id="counting-house" aria-labelledby="house-title">
+        <h2 id="house-title">At the Counting House</h2>
+        <p>Once they are in your wallet, these can also be swapped, lent or saved on the network itself, where shares, receipts and certificates are assets of your own.</p>
+        <ul class="town-list">{% for one in house %}
+            <li><div><strong>{{ one.ware.name }}</strong><small>{{ one.ware.asset }}</small></div>
+            <div class="town-actions">{% if one.pools %}<a class="btn" href="{% url 'swap' %}">Swap</a>{% endif %}{% if one.market %}<a class="btn" href="{% url 'lending_home' %}">Lend or borrow</a>{% endif %}{% if one.desk %}<a class="btn" href="{% url 'rates_marketplace' %}">Save</a>{% endif %}</div></li>
+        {% endfor %}</ul>
+    </section>
+    {% endif %}
+
     <section class="town-card is-leaf" id="quibs" aria-labelledby="quibs-title">
         <h2 id="quibs-title">Your quibs in town</h2>
         {% if here %}
@@ -90,8 +101,20 @@
             </li>
         {% endfor %}</ul>
         <p class="town-note">The {% evr %} that came along with a quib pays the network fee of its way back. What is left of it goes to you.</p>
+        {% elif helper %}<p>None yet. You start in this town with a quib of your own: raise one to maturity in Quibloom and bring it in below.</p>
         {% else %}<p>None yet. A grown quib of your own works much better than the free town helper.</p>{% endif %}
     </section>
+
+    {% if helper %}
+    <section class="town-card is-leaf" id="helper" aria-labelledby="helper-title">
+        <h2 id="helper-title">Town helper</h2>
+        <p>The town helper gathers at {{ helper.power }}% of an average quib. It only gathers, and never eats. Rent it for {{ helper.days }} day{{ helper.days|pluralize }} for {{ helper.price|amount }} {% evr %}. The {% evr %} goes from your wallet to the town, and the players whose quibs are out gathering then share it, since the helper gathers from the same wild.</p>
+        {% if helper.days_left is not None %}<p><strong>Your helper works for {{ helper.days_left }} more day{{ helper.days_left|pluralize }}.</strong> Paying again adds {{ helper.days }} day{{ helper.days|pluralize }}.</p>{% endif %}
+        {% if helper.why_not %}<p class="town-note">{{ helper.why_not }}</p>
+        {% else %}<form method="post" action="{% url 'frontier_hire' land.pk %}">{% csrf_token %}<button type="submit" class="btn-primary"{% if not is_open %} disabled{% endif %}>{% if helper.days_left is not None %}Pay {{ helper.days }} more day{{ helper.days|pluralize }}{% else %}Rent the helper{% endif %} for {{ helper.price|amount }} {% evr %}</button></form>{% endif %}
+        <p class="town-note">It starts once the payment is in a block, about a minute. {% if fees %}You also pay a small network fee, about {{ fees.bring|amount }} {% evr %}. {% endif %}When its time is up it finishes its trip and leaves.</p>
+    </section>
+    {% endif %}
 
     {% if not problem %}
     <section class="town-card is-leaf" aria-labelledby="arriving-title">

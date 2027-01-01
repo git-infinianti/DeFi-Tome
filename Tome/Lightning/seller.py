@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from DeFi import holds
 from DeFi.models import OfferHold, SwapFundingLock
-from Practice.chain import PracticeError, balance, user_addresses, user_party
+from Chain.chain import ChainError, balance, user_addresses, user_party
 from Tome.rpc_client import NETWORK_MAINNET, BroadcastBlockedError, assert_broadcast_allowed, get_current_network_mode
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
@@ -68,7 +68,7 @@ def _holding(user, asset):
     """What a person can still sell of an asset: without what other trades already need."""
     try:
         held = balance(user_addresses(user), asset)
-    except PracticeError as exc:
+    except ChainError as exc:
         raise LightningError(str(exc)) from exc
     promised = LightningSale.objects.here().filter(
         listing__seller=user, listing__hold=None, asset_name=asset, status=LightningSale.WAITING,
@@ -87,7 +87,7 @@ def _left(listing):
         return 0
     try:
         held = holds.held(listing.hold, listing.asset_name)
-    except PracticeError as exc:
+    except ChainError as exc:
         raise LightningError(str(exc)) from exc
     promised = listing.sales.filter(status=LightningSale.WAITING).aggregate(total=Sum('quantity'))['total'] or 0
     return max(0, int(held - promised))
@@ -101,7 +101,7 @@ def _check_evr(listing, bundle):
         ready = balance(user_addresses(listing.seller), 'EVR')
         if listing.hold:
             ready += holds.held(listing.hold, 'EVR')
-    except PracticeError as exc:
+    except ChainError as exc:
         raise LightningError(str(exc)) from exc
     if ready < needed:
         raise LightningError(f'The seller needs {needed} EVR to send this and has {ready.normalize():f} EVR.')
@@ -192,11 +192,11 @@ def create_listing(user, asset_name, price_sats, min_quantity, max_quantity, not
             listing.save()
         try:
             holds.deposit(listing.hold)
-        except PracticeError:
+        except ChainError:
             # Nothing was sent, and nobody has seen this listing yet.
             listing.delete()
             raise
-    except PracticeError as exc:
+    except ChainError as exc:
         raise LightningError(str(exc)) from exc
     return listing
 

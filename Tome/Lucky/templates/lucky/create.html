@@ -76,7 +76,7 @@
             </div>
             {% endif %}
             <div class="lucky-if-new">
-                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'practice_setup' %}">Set it up first</a>.</p>{% endif %}
+                {% if not issuer %}<p class="quib-error">A new coin is made under the main asset of this site, which isn't there yet. <a href="{% url 'house_setup' %}">Set it up first</a>.</p>{% endif %}
                 <div class="quib-grid">
                     {% include "quibloom/_field.html" with field=form.new_name unit="" %}
                     {% include "quibloom/_field.html" with field=form.new_supply unit="" %}

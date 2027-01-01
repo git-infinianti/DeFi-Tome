@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.test import TestCase
 
-from Practice.models import ChainAction
+from Chain.models import ChainAction
 
 from . import game, proof, test_proof, upkeep
 from .care import DAY, GONE, HOUR

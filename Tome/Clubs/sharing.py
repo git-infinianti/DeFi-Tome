@@ -1,16 +1,16 @@
 """Clubs of other copies of the site, and what those copies can ask about the clubs here.
 
-Clubs are listed in the same notes as pools (Practice/elsewhere.py), and joining or leaving one takes the same way: the copy
+Clubs are listed in the same notes as pools (Chain/elsewhere.py), and joining or leaving one takes the same way: the copy
 with the club makes the transaction, and the person's own copy checks and signs it. Asking to join is a quick question
 (DeFi/calls.py), because no coins move.
 """
 from decimal import Decimal
 
 from DeFi import calls
-from Practice import elsewhere
-from Practice.chain import EVR, Party, PracticeError, to_amount, to_sats
-from Practice.elsewhere import doer
-from Practice.models import ChainAction, SharedItem
+from Chain import elsewhere
+from Chain.chain import EVR, Party, ChainError, to_amount, to_sats
+from Chain.elsewhere import doer
+from Chain.models import ChainAction, SharedItem
 from Tome.rpc_client import get_current_network_mode
 from Wallet.models import WalletAddress
 
@@ -55,7 +55,7 @@ def find_club(ref):
         return club_of(elsewhere.find(SharedItem.CLUB, ref, missing))
     club = Club.objects.here().select_related('vault', 'action', 'owner').filter(pk=int(ref)).first() if str(ref).isdecimal() else None
     if club is None:
-        raise PracticeError(missing)
+        raise ChainError(missing)
     return club
 
 
@@ -73,7 +73,7 @@ def join_there(user, club, addresses):
     from .services import join_cost, without
     addresses = without(club.badge, addresses)
     if not addresses:
-        raise PracticeError('You are in this club already.')
+        raise ChainError('You are in this club already.')
     return _change_there(user, club, addresses, remove=False, cost=join_cost(club, addresses))
 
 
@@ -82,7 +82,7 @@ def leave_there(user, club, addresses):
     missing = without(club.badge, addresses)
     addresses = [address for address in addresses if address not in missing]
     if not addresses:
-        raise PracticeError('You don\'t have the badge of this club.')
+        raise ChainError('You don\'t have the badge of this club.')
     # One at a time, because the address itself has to pay: that is how the other copy knows whose it is.
     return _change_there(user, club, addresses[:1], remove=True, cost=Decimal(0))
 
@@ -94,7 +94,7 @@ def ask_there(club, addresses, note):
             'do': 'ask_to_join', 'club': item.key, 'network': item.network_mode, 'addresses': addresses, 'note': note,
         })
     except calls.CallError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
 
 
 # ---------- Answering other copies ----------
@@ -102,7 +102,7 @@ def ask_there(club, addresses, note):
 def _posted_addresses(addresses):
     from .services import read_address
     if not isinstance(addresses, list) or not 1 <= len(addresses) <= MAX_BADGE_ADDRESSES:
-        raise PracticeError('That request could not be read. The other site may have another version.')
+        raise ChainError('That request could not be read. The other site may have another version.')
     return list(dict.fromkeys(map(read_address, addresses)))
 
 
@@ -112,7 +112,7 @@ def _named(values):
 
 def _own_club(key):
     if elsewhere.is_ref(key):
-        raise PracticeError('This club is not here any more.')
+        raise ChainError('This club is not here any more.')
     return find_club(key)
 
 
@@ -121,7 +121,7 @@ def _club_join(user, key, values):
     from .services import join
     price = values.get('price', '')
     if not elsewhere._is_number(price):
-        raise PracticeError('The price has changed. Look again and retry.')
+        raise ChainError('The price has changed. Look again and retry.')
     return join(user, _own_club(key), _named(values), to_amount(to_sats(price)))
 
 
@@ -142,7 +142,7 @@ def answer(site, body):
         raise calls.Refused('The other site is on another network or has another version.')
     try:
         ask_to_join(_own_club(body.get('club')), _posted_addresses(body.get('addresses')), clean_note(note), site=site)
-    except PracticeError as exc:
+    except ChainError as exc:
         raise calls.Refused(str(exc)) from exc
     return {}
 

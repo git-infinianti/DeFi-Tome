@@ -18,8 +18,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 
-from Practice.actions import refresh_actions
-from Practice.page import practice_view
+from Chain.actions import refresh_actions
+from Chain.page import chain_view
 from Quibloom.network import evr_name
 
 from . import bank, play
@@ -160,7 +160,7 @@ def _purses(seat):
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def home(request, house_id):
     """The casino as plain pages, for browsers and readers that the app is nothing for. The app is in app.py."""
     house = _house(house_id)

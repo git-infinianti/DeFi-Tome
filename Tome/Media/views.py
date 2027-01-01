@@ -108,8 +108,9 @@ def media_upload(request):
                     'uploaded_cid_qr_data_uri': build_qr_data_uri(upload_result.cid),
                 },
             )
-        except Exception as e:
-            messages.error(request, f'Error uploading file: {str(e)}')
+        except Exception:
+            logger.exception('An IPFS upload failed.')
+            messages.error(request, 'The file could not be uploaded to IPFS. Try again later.')
             return render(request, 'media/upload.html')
     
     return render(request, 'media/upload.html')
@@ -183,8 +184,9 @@ def media_delete(request, pk):
             else:
                 messages.success(request, f'File "{file_name}" deleted successfully.')
             
-        except Exception as e:
-            messages.error(request, f'Error deleting file: {str(e)}')
+        except Exception:
+            logger.exception('Deleting an IPFS upload failed.')
+            messages.error(request, 'The file could not be deleted. Try again later.')
         
         return redirect('media_list')
     

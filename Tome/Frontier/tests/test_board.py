@@ -76,7 +76,7 @@ class GivingTests(BoardCase):
         self.do(self.ann, 'give', player=self.ben.pk, what='berry', amount='12.5')
         self.do(self.ann, 'give', player=self.ben.pk, what='coin', amount='1')
         self.assertEqual((self.has(self.ben, 'berry'), self.has(self.ben)), (1250 * SATS // 100, 5001 * SATS))
-        self.assertEqual(self.do(self.ann, 'look_up_player', player=self.ben.pk)['result'], {'player': self.ben.pk, 'guild': '', 'quibs': 0})
+        self.assertEqual(self.do(self.ann, 'look_up_player', player=self.ben.pk)['result'], {'player': self.ben.pk, 'address': '', 'guild': '', 'quibs': 0})
         self.adds_up(self.ann, self.ben)
 
     def test_savings_keep_what_was_put_in(self):
@@ -173,3 +173,47 @@ class OfferTests(BoardCase):
             self.do(self.ann, 'board_offer', what='berry', amount='30', price='1')
         with self.assertRaises(TownError):
             self.do(self.ann, 'board_offer', what='coin', amount='30', price='1')
+
+
+class AddressTests(TownCase):
+    """Players know each other by their public address, whose last characters the board shows."""
+    ANN, BEN = 'EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z', 'EbQ4tYp1Rkz8NvW5mH2cXsJ7uLd3AaF6e9'
+
+    def setUp(self):
+        super().setUp()
+        from unittest.mock import patch
+        addresses = iter((self.ANN, self.BEN, 'E' + 'x' * 21 + self.BEN[-12:]))
+        with patch('Frontier.wharf.home_of', lambda user: next(addresses)):
+            self.ann, self.ben = self.player('ann', coin=100), self.player('ben', coin=100)
+
+    def test_offers_show_the_address(self):
+        self.give(self.ann, berry=10)
+        self.do(self.ann, 'board_offer', what='berry', amount='5', price='6')
+        board = self.see(self.ben)['board']
+        self.assertEqual((board['offers'][0]['address'], board['address']), (self.ANN, self.BEN))
+
+    def test_giving_by_the_end_of_an_address(self):
+        who = self.do(self.ann, 'look_up_player', player=self.BEN[-12:])['result']
+        self.assertEqual((who['player'], who['address']), (self.ben.pk, self.BEN))
+        got = self.do(self.ann, 'give', player=self.BEN[-12:], what='coin', amount='7')['result']
+        self.assertEqual(got, {'player': self.ben.pk, 'address': self.BEN})
+        self.assertEqual(self.has(self.ben), 107 * SATS)
+        self.do(self.ann, 'give', player=self.BEN, what='coin', amount='1')
+        self.assertEqual(self.has(self.ben), 108 * SATS)
+
+    def test_what_is_not_enough(self):
+        with self.assertRaisesMessage(TownError, 'at least the last 12 characters'):
+            self.do(self.ann, 'look_up_player', player=self.BEN[-6:])
+        with self.assertRaisesMessage(TownError, 'Nobody in this town'):
+            self.do(self.ann, 'look_up_player', player='Ezzzzzzzzzzzzzzz')
+        with self.assertRaisesMessage(TownError, 'That is you'):
+            self.do(self.ann, 'look_up_player', player=self.ANN[-12:])
+        from unittest.mock import patch
+        with patch('Frontier.wharf.home_of', lambda user: 'E' + 'x' * 21 + self.BEN[-12:]):
+            self.player('cat')
+        with self.assertRaisesMessage(TownError, 'Type all of it'):
+            self.do(self.ann, 'look_up_player', player=self.BEN[-12:])
+        self.assertEqual(self.do(self.ann, 'look_up_player', player=self.BEN)['result']['player'], self.ben.pk)
+
+    def test_numbers_still_work(self):
+        self.assertEqual(self.do(self.ann, 'look_up_player', player=self.ben.pk)['result']['address'], self.BEN)

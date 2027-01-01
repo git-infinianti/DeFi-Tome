@@ -8,7 +8,7 @@
         <img src="{% static 'images/frontier/town.png' %}" alt="" width="640" height="270">
         <div>
             <h2>{{ land.title }}</h2>
-            <p>Run a small trading town with your grown quibs. Gather goods, trade them, save your {{ land.coin_name }}, or lend it to others.{% if land.has_helper %} Everybody gets a free helper to start with.{% endif %} Prices move, and loans and expeditions can go wrong.</p>
+            <p>Run a small trading town with your grown quibs. Gather goods, trade them, save your {{ land.coin_name }}, or lend it to others.{% if land.has_helper %} Everybody gets a free helper to start with.{% elif land.starts_grown %} You start with a quib that you raised to maturity in Quibloom.{% endif %} Prices move, and loans and expeditions can go wrong.</p>
             <div class="page-actions">
                 <a class="btn btn-primary" href="{% url 'frontier' land.pk %}" aria-label="Go to town: {{ land.title }}">Go to town</a>
                 <a class="btn" href="{% url 'frontier_how' land.pk %}" aria-label="How {{ land.title }} works">How it works</a>
@@ -33,3 +33,8 @@
     {% endif %}
 </section>
 {% endif %}
+<section class="panel town-lobby town-house" aria-labelledby="counting-house-title">
+    <h2 id="counting-house-title">Counting House</h2>
+    <p>Token pools, lending, savings and prices of Quib Frontier, on the Evrmore network itself. Shares, loan tickets and savings certificates are assets in your own wallet, and you can send or swap them.</p>
+    <div class="page-actions"><a class="btn" href="{% url 'counting_house' %}">Go to the Counting House</a></div>
+</section>

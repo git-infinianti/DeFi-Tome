@@ -27,7 +27,7 @@ from django.views.decorators.http import require_GET
 from Listings.dec_views import _can_manage_dec_admin
 from Poker import services as poker
 from Poker.models import PokerTable
-from Practice.page import practice_view
+from Chain.page import chain_view
 from Quibloom.network import evr_name
 
 from . import bank, daily, daily_pages, guests, holdem, play, quib_link
@@ -53,7 +53,7 @@ def _place(request):
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def page(request, house_id):
     house = _house(house_id)
     return render(request, 'lucky/app.html', {

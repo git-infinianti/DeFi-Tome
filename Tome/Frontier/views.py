@@ -15,18 +15,18 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from Listings.dec_views import _can_manage_dec_admin
-from Practice.chain import PracticeError, to_amount
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import ChainError, to_amount
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom import art
 from Quibloom.models import Quib
 from Quibloom.network import evr_name
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import play, rune_wharf, runes, wharf
+from . import clock, hire, play, rune_wharf, runes, wharf
 from .api import _land
-from .clock import HOUR
+from .clock import DAY, HOUR
 from .forms import described
 from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment
 from .residents import is_grown, name_of
@@ -81,7 +81,7 @@ PLACES = (
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def page(request, land_id):
     land = _land(land_id)
     return render(request, 'frontier/play.html', {'land': land, 'can_manage': _can_manage_dec_admin(request.user)})
@@ -143,7 +143,7 @@ def _payment(shipment, land):
     return {
         'shipment': shipment, 'amount': to_amount(shipment.sats), 'name': land.cargo[shipment.unit].name,
         'failed': shipment.action.status == ChainAction.STATUS_FAILED and not shipment.raw, 'is_signed': bool(shipment.action.signed_tx),
-        'is_out': shipment.kind == Shipment.OUT,
+        'is_out': shipment.kind == Shipment.OUT, 'is_hire': shipment.kind == Shipment.HIRE,
     }
 
 
@@ -154,7 +154,7 @@ def _travel(passage):
 @login_required
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def wharf_page(request, land_id):
     """Between a wallet and the town. Also while the town is paused: what somebody has here, they can always take out."""
     land = _land(land_id)
@@ -165,7 +165,7 @@ def wharf_page(request, land_id):
         rune_cost, rune_wallet = rune_wharf.cost(land), rune_wharf.wallet_runes(land, request.user)
         fees = wharf.fees(land, request.user)
         arriving = wharf.wallet_quibs(land, request.user)
-    except PracticeError as exc:
+    except ChainError as exc:
         problem = str(exc)
     shipments, passages = wharf.on_the_way(land, settler) if settler else ((), ())
     here = wharf.quibs_of(settler) if settler else ()
@@ -181,8 +181,40 @@ def wharf_page(request, land_id):
                       for one in rune_wharf.on_the_way(land, settler)] if settler else (),
         'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
-        'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler),
+        'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler), 'house': _at_the_house(land),
+        'helper': _helper(land, settler),
     })
+
+
+def _helper(land, settler):
+    """The town helper that can be rented, for the page of the wharf, or None where it is not for rent."""
+    if not hire.price(land.rules):
+        return None
+    rented = hire.rented_helper(settler) if settler else None
+    left = None
+    if rented is not None:
+        left = max(0, rented.until - clock.now(land))
+    return {
+        'price': to_amount(hire.price(land.rules)), 'days': land.rules['helper_rent_days'], 'power': land.rules['helper_power'],
+        'why_not': hire.why_not_rent(land, settler), 'days_left': None if left is None else round(left / DAY, 1),
+    }
+
+
+def _at_the_house(land):
+    """What the Counting House has for the coin and goods of the town: pools, lending and savings on the network."""
+    from django.db.models import Q
+
+    from Frontier.house.models import LendingMarket, SavingsDesk, TokenPool
+
+    found = []
+    for ware in land.ware_set.all():
+        confirmed = {'network_mode': land.network_mode, 'open_action__status': ChainAction.STATUS_CONFIRMED}
+        pools = TokenPool.objects.filter(Q(coin_a=ware.asset) | Q(coin_b=ware.asset), **confirmed).exists()
+        market = LendingMarket.objects.filter(coin=ware.asset, is_open=True, **confirmed).exists()
+        desk = SavingsDesk.objects.filter(network_mode=land.network_mode, coin=ware.asset, is_open=True).exists()
+        if pools or market or desk:
+            found.append({'ware': ware, 'pools': pools, 'market': market, 'desk': desk})
+    return found
 
 
 def _night(land, settler):
@@ -291,6 +323,24 @@ def settle(request, land_id):
     return _go(request, land, wharf.settle_quib, request.POST.get('asset'), say=lambda one: f'{name_of(one.resident)} is on its way into town.')
 
 
+def _hiring(request):
+    land = _land(request.resolver_match.kwargs['land_id'])
+    days = land.rules['helper_rent_days']
+    return (f'{plain(hire.price(land.rules))} {evr_name(land.network_mode)} from your wallet to {land.title}, for the town helper for {days} '
+            f'day{"s" * (days != 1)}, plus a small network fee.')
+
+
+@login_required
+@require_POST
+@password_required('rent the town helper', recent_ok=True, summarize=_hiring)
+def hire_helper(request, land_id):
+    land = _land(land_id)
+    days = land.rules['helper_rent_days']
+    return _go(request, land, wharf.hire_helper, say=lambda one: (
+        f'Your rent for the town helper is on its way. It starts work for {days} day{"s" * (days != 1)} once that is in a block.'
+    ))
+
+
 @login_required
 @require_POST
 @password_required('move this quib to your wallet', recent_ok=True, summarize=_leaving)
@@ -335,7 +385,7 @@ def _where_it_is(land):
 
 
 @require_GET
-@practice_view
+@chain_view
 def how(request, land_id):
     """How a town works, and what somebody can lose in it. Open to everybody."""
     land = _land(land_id)

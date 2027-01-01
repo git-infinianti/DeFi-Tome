@@ -281,6 +281,33 @@
                     </form>
                     {% endif %}
                 </div>
+                {% if user.is_superuser %}
+                <div class="settings-item" id="sending-pause">
+                    <div>
+                        <label>Sending to the network</label>
+                        <div class="description">
+                            {% if sending_pause.is_paused %}
+                                Paused{% if sending_pause.changed_by %} by {{ sending_pause.changed_by.username }}{% endif %} since {{ sending_pause.changed_at|date:"M j, H:i" }}{% if sending_pause.reason %}: {{ sending_pause.reason }}{% endif %}. Nothing new is sent until you start it again.
+                            {% elif env_paused %}
+                                Paused by CHAIN_BROADCAST_PAUSED in .env. Change it there and restart to send again.
+                            {% else %}
+                                In an emergency, pause it here. Reading and signing in keep working, and nothing new is sent. Every process follows at once.
+                            {% endif %}
+                        </div>
+                    </div>
+                    <form method="post" action="{% url 'sending_pause' %}" class="network-toggle-form">
+                        {% csrf_token %}
+                        {% if sending_pause.is_paused %}
+                            <input type="hidden" name="action" value="resume">
+                            <button type="submit" class="btn">Start sending again</button>
+                        {% else %}
+                            <input type="hidden" name="action" value="pause">
+                            <input type="text" name="reason" maxlength="200" placeholder="Why (optional)" aria-label="Why sending is paused">
+                            <button type="submit" class="btn btn-danger">Pause sending</button>
+                        {% endif %}
+                    </form>
+                </div>
+                {% endif %}
                 <div class="settings-item">
                     <div>
                         <label>Language</label>

@@ -13,10 +13,10 @@ from Casino import shared_games
 from Casino.models import SharedGame
 from Listings import shared_markets
 from Listings.models import TradingPair
-from Practice import lending
-from Practice.chain import EVR, NodeUnavailable, PracticeError, balance, coin_data, to_amount, user_addresses
-from Practice.issuer import get_issuer
-from Practice.page import announce, attempt, practice_view
+from Frontier.house import lending
+from Chain.chain import EVR, NodeUnavailable, ChainError, balance, coin_data, to_amount, user_addresses
+from Chain.issuer import get_issuer
+from Chain.page import announce, attempt, chain_view
 from Quibloom.coin import fee_for
 from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
@@ -53,7 +53,7 @@ def _plain(done, coin, side):
 # ---------- The floor ----------
 
 @require_GET
-@practice_view
+@chain_view
 def home(request):
     rows = [_row(company) for company in Company.objects.here().exclude(status=Company.CLOSED)]
     mine = {}
@@ -125,7 +125,7 @@ def how(request):
 # ---------- A company ----------
 
 @require_GET
-@practice_view
+@chain_view
 def company(request, company_id):
     one = _company(company_id)
     row = _row(one)
@@ -148,7 +148,7 @@ def company(request, company_id):
             context.update(_mine(request.user, one, row['term']))
     except NodeUnavailable as exc:
         context['node_problem'] = str(exc)
-    except PracticeError:
+    except ChainError:
         if not context['setting_up']:
             raise
         context['node_problem'] = 'Its new coin is on the network after the next block.'
@@ -258,7 +258,7 @@ def vote(request, company_id):
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-@practice_view
+@chain_view
 @password_required('borrow for this bet', recent_ok=True)
 def fall(request, company_id):
     one = _company(company_id)
@@ -317,7 +317,7 @@ def _founding(request):
 @login_required
 @require_http_methods(['GET', 'POST'])
 @password_required('start a company', recent_ok=True, summarize=_founding)
-@practice_view
+@chain_view
 def found(request):
     post = request.POST
     if request.method == 'POST':
@@ -345,14 +345,14 @@ def found(request):
         context['costs']['fee_address'] = founding.fee_address()
     except NodeUnavailable as exc:
         context['node_problem'] = str(exc)
-    except PracticeError as exc:
+    except ChainError as exc:
         context['cannot'] = str(exc)
     return render(request, 'exchange/found.html', context)
 
 
 @login_required
 @require_GET
-@practice_view
+@chain_view
 def run(request, company_id):
     one = _company(company_id)
     user = request.user

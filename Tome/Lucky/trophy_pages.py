@@ -7,9 +7,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from Practice.chain import PracticeError
-from Practice.models import ChainAction
-from Practice.page import announce, attempt, practice_view
+from Chain.chain import ChainError
+from Chain.models import ChainAction
+from Chain.page import announce, attempt, chain_view
 from Quibloom.network import evr_name
 from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
@@ -47,7 +47,7 @@ def _shown(trophy):
 
 
 @require_GET
-@practice_view
+@chain_view
 def trophies(request, house_id):
     house = get_object_or_404(House.objects.here().exclude(status=House.STATUS_FAILED), pk=house_id)
     making.settle()
@@ -63,7 +63,7 @@ def trophies(request, house_id):
 
 @require_GET
 @never_cache
-@practice_view
+@chain_view
 def trophy_page(request, trophy_id):
     trophy = _visible(request, trophy_id)
     house, round, is_mine = trophy.house, trophy.round, _is_mine(request, trophy)
@@ -84,7 +84,7 @@ def _before_paying(request, trophy):
     context = {'why_not': making.why_not_now(trophy), 'cost': None, 'problem': ''}
     try:
         context['cost'] = making.cost(trophy.house, request.user)
-    except PracticeError as exc:
+    except ChainError as exc:
         context['problem'] = str(exc)
     return context
 
@@ -95,7 +95,7 @@ def _check(trophy):
     if check is None:
         try:
             check = making.check_asset(trophy.house, trophy)
-        except PracticeError:
+        except ChainError:
             return None
         # A bad answer is looked at again: it may have been the network's.
         if check and check[0] is not False:

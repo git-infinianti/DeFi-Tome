@@ -23,8 +23,9 @@ from .turn import TownError, plain
 
 WORK, WEATHER = 'Work', 'Weather'
 OPTIONS = (
-    Option('helper_power', WORK, 'What the free helper of a new player gathers', PERCENT, 25, 0, 100,
-           help='An average quib gathers 100. With 0 nobody gets a helper, and a player needs a grown quib from the start.'),
+    Option('helper_power', WORK, 'What the town helper gathers', PERCENT, 25, 0, 100,
+           help='An average quib gathers 100. Where players start with a grown quib, the helper is rented for EVR. Otherwise it is free, '
+                'and with 0 nobody gets one.'),
     Option('helpers_together', WORK, 'All free helpers together count as at most this many average quibs', WHOLE, 10, 1, 10_000,
            help='So that nobody gains from opening many accounts. When more helpers are out than that, they share it.'),
     *(Option(f'gather_{good}', WORK, f'{name} that can be gathered in a day', PERCENT, Decimal(share), Decimal('0.01'), 5, places=2,

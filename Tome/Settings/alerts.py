@@ -127,11 +127,12 @@ def stuck_items(now=None):
         return _stuck('stuck:mints', rows, 'created_at', ('asset mint has', 'asset mints have'),
                       f'not been confirmed for {minutes}')
 
-    def practice():
-        from Practice.models import ChainAction
+    def transactions():
+        from Chain.models import ChainAction
         rows = ChainAction.objects.filter(status__in=ChainAction.OPEN_STATUSES, created_at__lte=cutoff)
+        # The key stays as it was, so that a problem that was already emailed is not emailed again.
         return _stuck('stuck:practice', rows, 'created_at',
-                      ('practice-area transaction has', 'practice-area transactions have'),
+                      ('transaction of the Counting House or a game has', 'transactions of the Counting House or the games have'),
                       f'not been confirmed for {minutes}')
 
     def poker_hands():
@@ -150,7 +151,7 @@ def stuck_items(now=None):
                       'open in the admin')
 
     checks = [swaps, market_fills, lightning_sales, lightning_attention, lightning_purchases, payouts, mints,
-              practice, poker_hands, channel_issues]
+              transactions, poker_hands, channel_issues]
     problems = []
     for check in checks:
         try:
@@ -256,15 +257,30 @@ def background_worker(now=None):
     ))]
 
 
+def sending_paused(now=None):
+    """Every staff member hears when sending is paused, and again when it is over, so nobody forgets it."""
+    from .pause import current
+    pause = current()
+    if pause is None or not pause.is_paused:
+        return []
+    who = f' by {pause.changed_by.username}' if pause.changed_by else ''
+    why = f': {pause.reason}' if pause.reason else ''
+    return [Problem('sending:paused', (
+        f'Sending to the network has been paused{who} since {_when(pause.changed_at)}{why}. Swaps, payouts and '
+        'other transactions wait until an admin starts it again in Settings.'
+    ))]
+
+
 def lending_prices(now=None):
-    """Open practice-area loans whose coins have too few current price reports.
+    """Open loans of the Counting House whose coins have too few current price reports.
 
     Without a price nobody can pay off an unsafe loan or borrow, and lenders lose what its locked coins stop covering.
     Only the site's own records are read, not the node.
     """
-    from Practice.chain import EVR
-    from Practice.models import ChainAction, Loan
-    from Practice.prices import live_reports, sources_needed
+    from Chain.chain import EVR
+    from Chain.models import ChainAction
+    from Frontier.house.models import Loan
+    from Frontier.house.prices import live_reports, sources_needed
     from Tome.rpc_client import using_network_mode
 
     by_network = {}
@@ -323,7 +339,7 @@ def frontier_loan_prices(now=None):
 def find_problems(now=None):
     now = now or timezone.now()
     problems = []
-    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices, frontier_loan_prices):
+    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices, frontier_loan_prices, sending_paused):
         try:
             problems.extend(check(now))
         except Exception:

@@ -7,7 +7,7 @@ always read from the network. These tables hold the terms, who works where, and 
 from django.conf import settings
 from django.db import models
 
-from Practice.models import NetworkQuerySet, network_field
+from Chain.models import NetworkQuerySet, network_field
 
 USER = settings.AUTH_USER_MODEL
 
@@ -205,11 +205,11 @@ class Purchase(models.Model):
 
 
 class Bet(models.Model):
-    """A bet on a falling price: coins that were borrowed (Practice.Loan) to sell now and buy back later."""
+    """A bet on a falling price: coins that were borrowed (a loan of the Counting House in Quib Frontier) to sell now and buy back later."""
 
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='bets')
     user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='exchange_bets')
-    loan = models.OneToOneField('Practice.Loan', on_delete=models.CASCADE, related_name='exchange_bet')
+    loan = models.OneToOneField('CountingHouse.Loan', on_delete=models.CASCADE, related_name='exchange_bet')
     # What was sold and bought back so far, and for how much EVR, fees included.
     sold = models.DecimalField(max_digits=20, decimal_places=8, default=0)
     got_evr = models.DecimalField(max_digits=20, decimal_places=8, default=0)

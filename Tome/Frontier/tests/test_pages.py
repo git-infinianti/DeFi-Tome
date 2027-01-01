@@ -7,8 +7,8 @@ from django.urls import reverse
 
 from Frontier import open as opening, options, wharf
 from Frontier.models import COIN, Land, Resident, Shipment
-from Practice.chain import EVR, NodeUnavailable, to_sats
-from Practice.models import ChainAction
+from Chain.chain import EVR, NodeUnavailable, to_sats
+from Chain.models import ChainAction
 from Quibloom.test_coin import APPLES
 from Tome.rpc_client import using_network_mode
 
@@ -286,7 +286,7 @@ class AdminPages(PageCase):
         def second_fails(*args):
             sent.append(1)
             if len(sent) == 2:
-                raise opening.PracticeError('The network said no.')
+                raise opening.ChainError('The network said no.')
             return real(*args)
         with patch('Frontier.open._send', second_fails):
             self.assertContains(self.send('confirm'), 'The network said no.')

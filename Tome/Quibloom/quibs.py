@@ -24,14 +24,14 @@ from django.utils import timezone
 from Frontier.models import Resident
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
-from Practice.actions import perform, undo_for
-from Practice.chain import (
+from Chain.actions import perform, undo_for
+from Chain.chain import (
     EVR,
     ISSUE_COSTS,
     MAX_INPUTS_PER_COIN,
     AtomicTransaction,
     Party,
-    PracticeError,
+    ChainError,
     balance,
     call,
     new_vault,
@@ -41,8 +41,8 @@ from Practice.chain import (
     user_addresses,
     user_party,
 )
-from Practice.issuer import holds, require_issuer, treasury_party
-from Practice.models import ChainAction, PracticeIssuer
+from Chain.issuer import holds, require_issuer, treasury_party
+from Chain.models import ChainAction, MainAsset
 from Settings.networks import site_network
 from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import _resolve_burn_address
@@ -71,7 +71,7 @@ MAX_TURNS = 1000
 TRIES = 5
 
 
-class NoReserve(PracticeError):
+class NoReserve(ChainError):
     """The EVR in a vault is too little for the network fee."""
 
 
@@ -109,7 +109,7 @@ def offer(garden, user):
             _set(quib, status=Quib.STATUS_OFFERED)
             return quib
         if quib is None or quib.status != Quib.STATUS_OFFERED:
-            raise PracticeError('You already look after a quib in this game.')
+            raise ChainError('You already look after a quib in this game.')
         return quib
 
 
@@ -163,7 +163,7 @@ def adopt(garden, user, word=''):
     def record(action):
         keeper = game.locked_keeper(garden, user)
         if not Quib.objects.filter(pk=quib.pk, status=Quib.STATUS_OFFERED).update(status=Quib.STATUS_MAKING):
-            raise PracticeError('Your quib is already being made.')
+            raise ChainError('Your quib is already being made.')
         QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_MAKE, keeper=keeper, action=action)
 
     def send():
@@ -207,9 +207,9 @@ def offer_reroll(garden, user):
         _check_moves_done(keeper)
         old = game.current_quib(keeper)
         if old is None or old.status != Quib.STATUS_PLAYING:
-            raise PracticeError('You have no quib in this game that you could burn for a new one.')
+            raise ChainError('You have no quib in this game that you could burn for a new one.')
         if keeper.pet['stage'] == EGG:
-            raise PracticeError('Your egg has not hatched yet. Hatch it first, so that you know what you burn.')
+            raise ChainError('Your egg has not hatched yet. Hatch it first, so that you know what you burn.')
         return old, _next_quib(keeper)
 
 
@@ -223,11 +223,11 @@ def reroll(garden, user, asset, word=''):
     issuer = require_issuer()
     old, quib = offer_reroll(garden, user)
     if old.asset != asset:
-        raise PracticeError('This is not the quib that you play with now, so nothing was burned. Look again and retry.')
+        raise ChainError('This is not the quib that you play with now, so nothing was burned. Look again and retry.')
     price = cost(garden, user, old)
     if not price['enough']:
         # Before the draw, which can be read on IPFS from then on.
-        raise PracticeError(f'You need up to {proof.plain(price["total"])} EVR for this, and have {proof.plain(price["wallet"])}.')
+        raise ChainError(f'You need up to {proof.plain(price["total"])} EVR for this, and have {proof.plain(price["wallet"])}.')
     quib = _fix_draw(quib, issuer, word)
     _publish(quib)
     _give_vault(quib, issuer)
@@ -240,7 +240,7 @@ def reroll(garden, user, asset, word=''):
         try:
             cid = store_asset_metadata(document)
         except StorageUnavailable as exc:
-            raise PracticeError(
+            raise ChainError(
                 'The record of your quib could not be saved, because file storage (IPFS) is off. Nothing was burned or paid.'
             ) from exc
         vault = Party(keys={old.vault.address: old.vault.wif}, change=player.change)
@@ -262,16 +262,16 @@ def reroll(garden, user, asset, word=''):
             _check_moves_done(keeper)
             current = game.current_quib(keeper)
             if current != old:
-                raise PracticeError('This quib is not in the game any more.')
+                raise ChainError('This quib is not in the game any more.')
             pet = _stop(keeper, at=stats['taken_out'], even_leaving=True)
             if proof.stats_record(current, pet, stats['taken_out']) != stats:
-                raise PracticeError('Something happened to your quib in the meantime. Please try again.')
+                raise ChainError('Something happened to your quib in the meantime. Please try again.')
             _set(
                 current, pet=pet, status=Quib.STATUS_LEFT, left_reason=Quib.LEFT_REROLL,
                 left_at=upkeep._moment(stats['taken_out']), burn_proof=document, burn_proof_cid=cid,
             )
             if not Quib.objects.filter(pk=quib.pk, status=Quib.STATUS_NEXT).update(status=Quib.STATUS_MAKING):
-                raise PracticeError('Your new quib is already being made.')
+                raise ChainError('Your new quib is already being made.')
             QuibMove.objects.create(quib=current, kind=QuibMove.KIND_BURN, keeper=keeper, action=action)
             QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_MAKE, keeper=keeper, action=action)
         return perform(user, 'quibloom_reroll', f'Burned {old.asset} for a new quib in {garden.title}', build, record=record)
@@ -317,7 +317,7 @@ def _fix_draw(quib, issuer, word):
                 return quib
             except IntegrityError:
                 continue  # Another quib looks like this already.
-    raise PracticeError('No look was found that is not taken yet. Try again later.')
+    raise ChainError('No look was found that is not taken yet. Try again later.')
 
 
 def _asset_name(quib, issuer):
@@ -326,7 +326,7 @@ def _asset_name(quib, issuer):
         name = f'{issuer.root_name}#QUIB-{quib.commitment[start:start + 8].upper()}'
         if not Quib.objects.filter(asset=name).exists() and not call('getassetdata', name):
             return name
-    raise PracticeError('No free name was found for your quib. Try again later.')
+    raise ChainError('No free name was found for your quib. Try again later.')
 
 
 def _give_vault(quib, issuer):
@@ -334,7 +334,7 @@ def _give_vault(quib, issuer):
         return
     with transaction.atomic():
         # One at a time. Two players at once could get the same new address, and with it each other's EVR.
-        PracticeIssuer.objects.filter(pk=issuer.pk).update(root_name=issuer.root_name)
+        MainAsset.objects.filter(pk=issuer.pk).update(root_name=issuer.root_name)
         quib.refresh_from_db()
         if quib.vault_id is None:
             _set(quib, vault=new_vault())
@@ -367,7 +367,7 @@ def _publish(quib):
         metadata['quibloom'] = record
         cid = store_asset_metadata(metadata)
     except (OSError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL) as exc:
-        raise PracticeError(
+        raise ChainError(
             'Your quib could not be drawn, because file storage (IPFS) is off. Nothing was paid. Try again later.'
         ) from exc
     _set(quib, image_cid=image, metadata_cid=cid)
@@ -383,7 +383,7 @@ def _record_of(quib):
     if turn is None:
         # The lists of things to wear were changed after the draw. The player keeps what was drawn, so no new draw.
         logger.error('The draw of quib %s cannot be repeated any more.', quib.pk)
-        raise PracticeError('Your quib was drawn by an older version of this site and cannot be made. Please tell the site admin.')
+        raise ChainError('Your quib was drawn by an older version of this site and cannot be made. Please tell the site admin.')
     return {
         'version': METADATA_VERSION, 'game': quib.home.title,
         'rarity': quib.rarity, 'rarity_name': RARITIES[quib.rarity], 'traits': quib.traits,
@@ -475,7 +475,7 @@ def _pay_upkeep(garden, user, quib, period, count):
         keeper = game.locked_keeper(garden, user)
         _check_moves_done(keeper)
         if game.current_quib(keeper) != quib:
-            raise PracticeError('This quib is not in the game any more.')
+            raise ChainError('This quib is not in the game any more.')
         _quote(keeper, quib, period, count)
         Upkeep.objects.create(
             quib=quib, keeper=keeper, period=period, count=count, amount=amount, coin_amount=in_coin, action=action,
@@ -492,7 +492,7 @@ def _quote(keeper, quib, period, count):
     try:
         return upkeep.quote(keeper, quib, period, count)[:2]
     except game.GameError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
 
 
 def _settle_upkeep(payment):
@@ -549,7 +549,7 @@ def leave_unpaid_quibs(garden=None, limit=20):
             continue
         try:
             fund = _fund_that_can_be_used(one)
-        except (PracticeError, BroadcastBlockedError) as exc:
+        except (ChainError, BroadcastBlockedError) as exc:
             logger.warning('Nobody can pay for a quib in Quibloom game %s now, so none leaves: %s', one.pk, exc)
             fund = None
         left += sum(_let_leave(one, quib, fund) for quib in due)
@@ -609,7 +609,7 @@ def burn_departed(garden=None, limit=20):
         try:
             _burn(quib.garden, quib)
             sent += 1
-        except (PracticeError, StorageUnavailable) as exc:
+        except (ChainError, StorageUnavailable) as exc:
             logger.warning('Quib %s left and could not be burned yet: %s', quib.asset, exc)
     return sent
 
@@ -619,7 +619,7 @@ def _burn(garden, quib):
     document = proof.leaving_proof(quib)
     ok, findings = proof.check_leaving(document)
     if not ok:
-        raise PracticeError(f'the record does not show that it left: {findings}')
+        raise ChainError(f'the record does not show that it left: {findings}')
     user = quib.keeper.user
     build = VaultTransaction(quib, user_party(user).change)
     if balance(quib.vault.address, EVR) < CRUMB:
@@ -632,7 +632,7 @@ def _burn(garden, quib):
         keeper = game.locked_keeper(garden, user)
         is_waiting = Quib.objects.filter(pk=quib.pk, status=Quib.STATUS_LEFT).exists()
         if not is_waiting or _live_moves().filter(quib=quib, kind=QuibMove.KIND_BURN).exists():
-            raise PracticeError('This quib was already burned.')
+            raise ChainError('This quib was already burned.')
         _set(quib, burn_proof=document, burn_proof_cid=cid)
         QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_BURN, keeper=keeper, action=action)
     # When this never happens, only the move fails and the quib is still waiting: there is nothing to undo.
@@ -676,12 +676,12 @@ def _record_out(action, keeper, quib, stats, cid):
     """Take a quib out of the game of a locked keeper, with the record of its stats."""
     _check_moves_done(keeper)
     if game.current_quib(keeper) != quib:
-        raise PracticeError('This quib is not in the game any more.')
+        raise ChainError('This quib is not in the game any more.')
     current = game.current_quib(keeper)
     # Refuses when it is about to leave.
     pet = _stop(keeper, at=stats['taken_out'])
     if proof.stats_record(current, pet, stats['taken_out']) != stats:
-        raise PracticeError('Something happened to your quib in the meantime. Please try again.')
+        raise ChainError('Something happened to your quib in the meantime. Please try again.')
     _set(quib, pet=pet, status=Quib.STATUS_OUT, saved=stats, saved_cid=cid)
     QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_TAKE_OUT, keeper=keeper, action=action)
 
@@ -693,7 +693,7 @@ def _stats_stored(garden, user):
     try:
         return quib, stats, store_asset_metadata(stats)
     except StorageUnavailable as exc:
-        raise PracticeError(
+        raise ChainError(
             'The stats of your quib could not be saved, because file storage (IPFS) is off. '
             'Nothing was sent, and your quib is still in the game. Try again later.'
         ) from exc
@@ -707,7 +707,7 @@ def _stats_now(garden, user, even_leaving=False):
         at, quib = game.bring_up_to_date(keeper), game.current_quib(keeper)
         problem = '' if even_leaving and quib else game.why_not_out(keeper, quib)
         if problem:
-            raise PracticeError(problem)
+            raise ChainError(problem)
         proof.seal_care(keeper)
         return quib, proof.stats_record(quib, keeper.pet, at)
 
@@ -803,9 +803,9 @@ def _incoming(garden, user, asset):
         garden__network_mode=garden.network_mode, asset=str(asset),
     ).select_related('garden', 'origin', 'vault').first()
     if quib is None:
-        raise PracticeError('That is not a quib that can come into this game.')
+        raise ChainError('That is not a quib that can come into this game.')
     if not holds(user_addresses(user), quib.asset):
-        raise PracticeError('This quib is not in your wallet. Only the person who holds it can bring it in.')
+        raise ChainError('This quib is not in your wallet. Only the person who holds it can bring it in.')
     return quib, user_party(user)
 
 
@@ -828,10 +828,10 @@ def _record_in(action, keeper, quib, arrival, is_swap=False):
     if not is_swap:
         _check_moves_done(keeper, quib)
     if not game.needs_quib(keeper):
-        raise PracticeError('You already look after a quib in this game. You can only have one at a time.')
+        raise ChainError('You already look after a quib in this game. You can only have one at a time.')
     current = in_wallets().filter(pk=quib.pk).select_related('garden').first()
     if current is None or upkeep.on_arrival(current, keeper.garden) != arrival:
-        raise PracticeError('This quib was already brought in.')
+        raise ChainError('This quib was already brought in.')
     _drop_offer(keeper)
     QuibMove.objects.create(quib=quib, kind=QuibMove.KIND_BRING_IN, keeper=keeper, action=action)
     if arrival:
@@ -886,7 +886,7 @@ def _stop(keeper, at, even_leaving=False):
     try:
         return game.stop_quib(keeper, at=at, even_leaving=even_leaving)
     except game.GameError as exc:
-        raise PracticeError(str(exc)) from exc
+        raise ChainError(str(exc)) from exc
 
 
 def _taken_back(keeper):
@@ -916,7 +916,7 @@ def _look_at_fund(garden):
     """After a payment there may be more to promise, and with one more quib to pay for, the fund may last for less time."""
     try:
         interest.look_at_funds(garden)
-    except PracticeError as exc:
+    except ChainError as exc:
         logger.info('The fund of Quibloom game %s could not be read: %s', garden.pk, exc)
 
 
@@ -931,9 +931,9 @@ def _check_moves_done(keeper, quib=None):
         Q(keeper=keeper) | Q(quib=quib) if quib else Q(keeper=keeper), action__status__in=ChainAction.OPEN_STATUSES,
     ).exclude(kind=QuibMove.KIND_BURN).exists()
     if is_moving:
-        raise PracticeError('Your quib is still on its way. Try again in about a minute.')
+        raise ChainError('Your quib is still on its way. Try again in about a minute.')
     if Upkeep.objects.filter(keeper=keeper, action__status__in=ChainAction.OPEN_STATUSES).exists():
-        raise PracticeError('Your last upkeep payment is still on its way. Try again in about a minute.')
+        raise ChainError('Your last upkeep payment is still on its way. Try again in about a minute.')
 
 
 def _moves_of(action):
@@ -952,6 +952,6 @@ def _in_turn(send):
     for left in reversed(range(TRIES)):
         try:
             return send()
-        except PracticeError as exc:
+        except ChainError as exc:
             if not left or 'ahead of you' not in str(exc):
                 raise

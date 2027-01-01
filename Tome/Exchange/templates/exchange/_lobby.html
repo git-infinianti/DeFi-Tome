@@ -1,7 +1,7 @@
 {% load static %}
 <section class="panel" id="exchange-games" aria-label="Quib Exchange">
     <h2>Quib Exchange</h2>
-    <p>A stock market where every company is run by quibs and every stock is a coin that already does something. The more a coin is traded, the more its company earns for everybody who has it. Prices can fall, and you can lose money.</p>
+    <p>A stock market where every company is run by quibs and every stock is a coin. The more a coin is traded, the more its company earns for everybody who has it. Prices can fall, and you can lose money.</p>
     {% if not companies %}<p>No company is open on this site yet. If you made a coin, you can start the first one.</p>{% endif %}
     <div class="page-actions">
         <a class="btn btn-primary" href="{% url 'exchange' %}">Go to the exchange</a>

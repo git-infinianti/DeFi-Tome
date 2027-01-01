@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from django.db.models import F, Sum
 
-from Practice.chain import balance, to_sats
+from Chain.chain import balance, to_sats
 
 from . import rewards, uptime
 from .care import DAY, EGG, EVOLVED, HOUR

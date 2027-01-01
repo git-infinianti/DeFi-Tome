@@ -5,7 +5,7 @@ from functools import cached_property
 from django import forms
 
 from Lucky.models import House
-from Practice.chain import EVR, PracticeError
+from Chain.chain import EVR, ChainError
 from Quibloom import options as option_kinds
 from Quibloom.forms import HeldCoins, _option_field, _text
 from Quibloom.models import Garden
@@ -148,7 +148,7 @@ class TownForm(forms.Form):
     def create(self):
         """Open the town. Everything is checked once more on the way."""
         if self.plan is None:
-            raise PracticeError('Something in the form needs another look. Nothing was sent.')
+            raise ChainError('Something in the form needs another look. Nothing was sent.')
         data = self.cleaned_data
         return opening.create_land(self.user, data['title'], {unit: self.ware_values(unit) for unit in UNITS}, self.plan.options)
 

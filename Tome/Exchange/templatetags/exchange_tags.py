@@ -3,7 +3,7 @@ from django import template
 from Casino.models import SharedGame
 from Exchange import fees
 from Exchange.models import Company, Notice
-from Practice.chain import EVR
+from Chain.chain import EVR
 
 register = template.Library()
 

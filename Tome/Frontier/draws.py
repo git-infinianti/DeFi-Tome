@@ -9,7 +9,7 @@ A turn never asks the node itself, as the whole site waits while it lasts. look(
 import time
 from dataclasses import dataclass, field
 
-from Practice.chain import PracticeError, call
+from Chain.chain import ChainError, call
 
 from .network import on_its_network
 
@@ -51,5 +51,5 @@ def look(land):
         if time.time() - int(call('getblock', call('getblockhash', tip))['time']) > STALE:
             return NONE
         return Draws(tip, {height: str(call('getblockhash', height)) for height in waiting(land) if height + DEPTH <= tip})
-    except (PracticeError, TypeError, ValueError):
+    except (ChainError, TypeError, ValueError):
         return NONE
