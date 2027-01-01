@@ -34,7 +34,7 @@ def run(world):
         _pay_back(world, market, loan, clock)
         _pay_off_unsafe(world, market, prices)
         _take_out_everything(world, market)
-        _lend_evr(world)
+        _lend_evr(world, prices)
     return 'every balance matched to the last digit'
 
 
@@ -237,7 +237,7 @@ def _take_out_everything(world, market):
     check(node.asset(market.vault.address, market.receipt_asset) == 1_000_000_000, 'receipts are missing')
 
 
-def _lend_evr(world):
+def _lend_evr(world, prices):
     """The network's own coin is stored differently from assets, so it gets its own loan."""
     from Practice.models import Loan
     from Wallet.models import AssetCreationRequest
@@ -258,7 +258,26 @@ def _lend_evr(world):
     world.post(buyer, 'repay_loan', {'loan': loan.pk, 'everything': '1'}, expect=f'got 25.01 {FIXED} back')
     world.confirm('repay')
     check(node.evr(market.vault.address) == 100, 'the pot is wrong')
+
+    # The locked coins fall below the debt. 25.01 QUINCES at 1 EVR, without the 10% reward, cover 22.73636364 EVR.
+    world.post(buyer, 'borrow_funds', {**form, 'collateral_coin': FIXED}, expect='Borrowed 30 EVR')
+    world.confirm('borrow')
+    loan = Loan.objects.get(market=market, status='active')
+    prices[FIXED] = Decimal(1)
+    page = world.client(seller).post(f'/defi/lending/liquidate/{loan.pk}/', {'step': 'preview'}).content.decode()
+    check('Lost to the lenders' in page and '7.26363636' in page, 'the shortfall is not shown')
+    evr, held = node.evr(seller.address), node.asset(seller.address, FIXED)
+    world.post(seller, 'liquidate_loan', {'step': 'confirm', 'min_receive': '25.01'}, args=[loan.pk], expect='all that was locked up')
+    action = world.confirm('liquidate')
+    check(node.evr(seller.address) == evr - Decimal('22.73636364') - action.fee_evr, 'the buyer paid the wrong amount')
+    check(node.asset(seller.address, FIXED) == held + Decimal('25.01'), 'the buyer did not get all that was locked up')
+    check(node.evr(market.vault.address) == Decimal('92.73636364'), 'the pot is wrong')
+    loan.refresh_from_db()
+    check((loan.status, loan.shortfall) == ('liquidated', Decimal('7.26363636')), f'the shortfall is {loan.shortfall}')
+    prices[FIXED] = Decimal(2)
+
+    # The pot no longer counts the lost part, so the lender takes out what is there.
     evr = node.evr(seller.address)
-    world.post(seller, 'withdraw_deposit', {'market': market.pk, 'everything': '1'}, expect='Took out 100 EVR')
+    world.post(seller, 'withdraw_deposit', {'market': market.pk, 'everything': '1'}, expect='Took out 92.73636364 EVR')
     action = world.confirm('lend_withdraw')
-    check(node.evr(seller.address) == evr + 100 - action.fee_evr, 'the coins did not come out')
+    check(node.evr(seller.address) == evr + Decimal('92.73636364') - action.fee_evr, 'the coins did not come out')

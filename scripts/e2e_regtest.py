@@ -194,6 +194,8 @@ def configure_django(node, workdir):
         )},
         'MAINNET_BROADCAST_ENABLED': str(MODE == 'mainnet'),
         'RPC_TIMEOUT_SECONDS': '60',
+        # The scenarios report a price and pay off a loan with it at once. Practice/tests_lending.py checks the wait.
+        'PRACTICE_LIQUIDATION_WAIT_MINUTES': '0',
         # Never a public relay in a test.
         'EVRLIGHT_RELAYS': 'off',
         'IPFS_PUBLIC_GATEWAY_URLS': 'http://127.0.0.1:1/ipfs/',

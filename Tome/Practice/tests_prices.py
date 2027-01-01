@@ -223,6 +223,49 @@ class TrustedPriceTests(PriceTestCase):
         with using_network_mode('mainnet'), self.assertRaises(PracticeError):
             prices.price_range('GOLD')
 
+    def test_paying_off_counts_every_price_since_the_start_of_the_wait(self):
+        def report(user, price, minutes_ago):
+            made = self.report(user, price)
+            at = timezone.now() - timedelta(minutes=minutes_ago)
+            PriceReport.objects.filter(pk=made.pk).update(created_at=at, expires_at=at + timedelta(hours=24))
+        report(self.anna, '9', 300)
+        report(self.anna, '4', 90)
+        report(self.anna, '2', 30)
+        report(self.anna, '2.5', 5)
+        since = timezone.now() - timedelta(minutes=60)
+        # 4 still counted an hour ago, 9 no longer did.
+        self.assertEqual(prices.price_range('GOLD', since=since), (Decimal(2), Decimal(4)))
+        self.assertEqual(prices.price_range('GOLD', since=timezone.now() - timedelta(minutes=10)), (Decimal(2), Decimal('2.5')))
+        # A second source changes the combined price, not the newest report alone.
+        report(self.ben, '3', 20)
+        self.assertEqual(prices.price_range('GOLD', since=since), (Decimal(2), Decimal(4)))
+        self.assertEqual(prices.trusted_price('GOLD'), Decimal('2.75'))
+
+    def test_a_report_that_ran_out_during_the_wait_still_counted(self):
+        made = self.report(self.anna, '7')
+        at = timezone.now() - timedelta(hours=24, minutes=30)
+        PriceReport.objects.filter(pk=made.pk).update(created_at=at, expires_at=at + timedelta(hours=24))
+        self.report(self.ben, '2')
+        self.assertEqual(prices.price_range('GOLD', since=timezone.now() - timedelta(hours=1)), (Decimal(2), Decimal(7)))
+        self.assertEqual(prices.price_range('GOLD', since=timezone.now() - timedelta(minutes=10)), (Decimal(2), Decimal(2)))
+
+    def test_lending_can_need_several_sources(self):
+        self.report(self.anna, '2')
+        with self.settings(PRACTICE_MIN_PRICE_SOURCES=2):
+            with self.assertRaisesMessage(PracticeError, 'Only 1 of the 2 price sources'):
+                prices.trusted_price('GOLD')
+            with self.assertRaisesMessage(PracticeError, 'Only 1 of the 2'):
+                prices.price_range('GOLD')
+            self.assertEqual(prices.trusted_price('EVR'), 1)
+            self.report(self.ben, '4')
+            self.assertEqual(prices.trusted_price('GOLD'), Decimal(3))
+            # Two reports of one source count once.
+            prices.set_source_active(self.sources[1], False)
+            self.report(self.anna, '3')
+            with self.assertRaisesMessage(PracticeError, 'Only 1 of the 2'):
+                prices.trusted_price('GOLD')
+        self.assertEqual(prices.trusted_price('GOLD'), Decimal(3))
+
     def test_history_follows_reports_and_their_end(self):
         start = timezone.now() - timedelta(hours=60)
         for user, price, hours in ((self.anna, '2', 0), (self.ben, '4', 10), (self.anna, '6', 50)):
