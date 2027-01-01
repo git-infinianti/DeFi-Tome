@@ -4,6 +4,7 @@ Anyone can read it. A signed-in player also sees what they hold of each kind, an
 """
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
@@ -52,7 +53,6 @@ def page(request):
     context = {'rows': asset_guide.rows(), 'can_manage': _can_manage_dec_admin(request.user), 'good_day_hours': int(marks.GOOD_DAY // 3600)}
     user = request.user
     try:
-        context['setup'] = marks.setup_state() if context['can_manage'] else None
         if user.is_authenticated:
             context['held'] = _held(user)
             context['marks'] = marks.look(user)
@@ -69,7 +69,7 @@ def page(request):
 def _summary(request):
     return {
         'claim': 'Get your keeper\'s mark and pay what Evrmore destroys for it, with the network fee',
-        'set_up': 'Make the next part of the keeper\'s marks and pay what Evrmore destroys for it',
+        'set_up': f'Make {request.POST.get("step", "")[:32]} for the keeper\'s marks and pay what Evrmore destroys for it',
     }.get(request.POST.get('do'), 'Keeper\'s marks')
 
 
@@ -83,10 +83,36 @@ def act(request):
         action = attempt(request, marks.claim, request.user)
         if action:
             announce(request, action, 'Your keeper\'s mark is on its way, with the proof of your care.')
-    elif do == 'set_up' and _can_manage_dec_admin(request.user):
-        action = attempt(request, marks.set_up_next, request.user)
-        if action:
-            announce(request, action, 'The next part of the keeper\'s marks is being made.')
     else:
         messages.error(request, 'Choose what to do.')
     return redirect('quib_assets')
+
+
+@login_required
+@never_cache
+@password_required('make the keeper\'s marks', recent_ok=True, summarize=_summary)
+@chain_view
+def wizard(request):
+    """Making the keeper's marks, one step at a time: the badge, then each level. Each step is its own transaction."""
+    if not _can_manage_dec_admin(request.user):
+        raise Http404
+    if request.method == 'POST':
+        if request.POST.get('do') == 'set_up':
+            action = attempt(request, marks.set_up_next, request.user, request.POST.get('step', ''))
+            if action:
+                announce(request, action, f'Step {request.POST.get("number", "")} is on its way.')
+        return redirect('quib_assets_marks')
+    context = {}
+    try:
+        steps = marks.setup_state()
+    except NodeUnavailable as exc:
+        steps, context['node_problem'] = None, str(exc)
+    if steps is not None:
+        context |= {
+            'steps': steps, 'current': next((step for step in steps if step['is_next'] or step['is_waiting']), None),
+            'done': sum(step['is_made'] for step in steps), 'total_cost': sum(step['cost'] for step in steps),
+            'left_cost': sum(step['cost'] for step in steps if not step['is_made']),
+        }
+    elif 'node_problem' not in context:
+        context['no_issuer'] = True
+    return render(request, 'quibloom/marks_wizard.html', context)

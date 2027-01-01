@@ -230,3 +230,67 @@ class PageTests(TestCase):
         with patch('Quibloom.showcase.marks.claim') as claim:
             self.client.post(reverse('quib_assets_act'), {'do': 'claim'})
         claim.assert_not_called()
+
+
+class WizardTests(TestCase):
+    """Making the keeper's marks step by step."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.core.cache import cache
+        cache.clear()
+        self.admin = get_user_model().objects.create_user('ada', password='pass12345', is_staff=True)
+        self.issuer = SimpleNamespace(root_name='ROOT', treasury=SimpleNamespace(address='treasury'))
+        self.made = set()
+        for target, stand_in in {
+            'Quibloom.marks.get_issuer': lambda: self.issuer,
+            'Quibloom.marks.require_issuer': lambda: self.issuer,
+            'Quibloom.marks.call': lambda method, name: {'name': name} if name in self.made else None,
+            'Quibloom.marks.publish_metadata': lambda asset, **kw: 'QmDetails',
+            'Quibloom.marks.user_party': lambda user: 'admin-party',
+            'Quibloom.marks.treasury_party': lambda issuer: 'treasury-party',
+        }.items():
+            self.enterContext(patch(target, stand_in))
+        self.build = self.enterContext(patch('Quibloom.marks.AtomicTransaction'))
+        self.perform = self.enterContext(patch('Quibloom.marks.perform', return_value=SimpleNamespace(status='sent', summary='x')))
+
+    def states(self):
+        return [(step['name'].rpartition('/')[2] or step['name'], step['is_made'], step['is_waiting'], step['is_next']) for step in marks.setup_state()]
+
+    def test_one_step_is_next_at_a_time(self):
+        from Chain.models import ChainAction
+        self.assertEqual([one[1:] for one in self.states()], [(False, False, True)] + [(False, False, False)] * 3)
+        ChainAction.objects.create(user=self.admin, kind=marks.SET_UP, summary='x', status=ChainAction.STATUS_SENT, details={'name': '#ROOT_KEEP'})
+        self.assertEqual([one[1:] for one in self.states()], [(False, True, False)] + [(False, False, False)] * 3)
+        ChainAction.objects.update(status=ChainAction.STATUS_CONFIRMED)
+        self.made.add('#ROOT_KEEP')
+        self.assertEqual([one[1:] for one in self.states()], [(True, False, False), (False, False, True), (False, False, False), (False, False, False)])
+
+    def test_a_step_that_was_not_shown_is_not_made(self):
+        self.made.add('#ROOT_KEEP')
+        with self.assertRaisesMessage(ChainError, 'Nothing was made'):
+            marks.set_up_next(self.admin, '#ROOT_KEEP')
+        self.perform.assert_not_called()
+        marks.set_up_next(self.admin, '#ROOT_KEEP/#STEADY')
+        self.perform.assert_called_once()
+
+    def test_the_page_shows_the_current_step_and_its_metadata(self):
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse('quib_assets_marks'))
+        for text in ('Step 1 of 4', '#ROOT_KEEP', '1,000', 'value="set_up"', 'name="step" value="#ROOT_KEEP"', '1,300'):
+            self.assertContains(page, text)
+        self.made = {name for name, _days, _title in marks.pieces(self.issuer)}
+        self.assertContains(self.client.get(reverse('quib_assets_marks')), 'All 4 steps are done')
+
+    def test_only_admins_and_only_with_a_password(self):
+        from django.contrib.auth import get_user_model
+        from User.testing import confirm_password_recently
+        player = get_user_model().objects.create_user('pip', password='pass12345')
+        self.client.force_login(player)
+        self.assertEqual(self.client.get(reverse('quib_assets_marks')).status_code, 404)
+        self.client.force_login(self.admin)
+        self.client.post(reverse('quib_assets_marks'), {'do': 'set_up', 'step': '#ROOT_KEEP', 'number': '1'})
+        self.perform.assert_not_called()
+        confirm_password_recently(self.client)
+        self.client.post(reverse('quib_assets_marks'), {'do': 'set_up', 'step': '#ROOT_KEEP', 'number': '1'})
+        self.perform.assert_called_once()

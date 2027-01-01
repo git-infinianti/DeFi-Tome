@@ -177,45 +177,66 @@ def _open(kind, **where):
     return ChainAction.objects.here().filter(kind=kind, status__in=ChainAction.OPEN_STATUSES, **where)
 
 
-def set_up_next(user):
-    """Make the next missing piece: the badge, then each level. One transaction each, paid by the admin. Returns its ChainAction."""
+def _details(name, days, title):
+    """What the metadata of one piece says. The wizard shows it before anything is made."""
+    is_level = bool(days)
+    return {
+        'kind': 'sub_qualifier' if is_level else 'qualifier', 'name': title, 'type': 'Access',
+        'description': (
+            f'{title}: whoever has it looked after quibs in Quibloom well on at least {days} days, each with {int(GOOD_DAY // HOUR)} '
+            'hours of good care, which the site played again before it gave the mark.' if is_level else
+            'The keeper\'s mark of Quibloom. It only goes on an address with one of its levels, each given for proven months of good care.'
+        ),
+        'use': 'A level of the keeper\'s mark, for proven good care of quibs.' if is_level else 'The keeper\'s mark, proof of months of good care.',
+        'terms': {'good_day_hours': str(int(GOOD_DAY // HOUR)), **({'good_days_needed': str(days)} if is_level else {})},
+    }
+
+
+def set_up_next(user, expected=''):
+    """Make the next missing piece: the badge, then each level. One transaction each, paid by the admin. Returns its ChainAction.
+
+    expected: the name that the wizard showed as the next step. If another piece is next by now (the page was old, or the form was
+    sent twice), nothing is made, so nobody pays for a step that they did not see.
+    """
     issuer = require_issuer()
     if _open(SET_UP).exists():
-        raise ChainError('The last part is still on its way. Make the next one after the next block.')
+        raise ChainError('The last step is still on its way. The next one opens after the next block, in about a minute.')
     missing = [piece for piece in pieces(issuer) if not _exists(piece[0])]
     if not missing:
         raise ChainError('The keeper\'s marks are all made.')
     name, days, title = missing[0]
-    is_level = bool(days)
-    about = (
-        f'{title}: whoever has it looked after quibs in Quibloom well on at least {days} days, each with {int(GOOD_DAY // HOUR)} hours '
-        'of good care, which the site played again before it gave the mark.' if is_level else
-        'The keeper\'s mark of Quibloom. It only goes on an address with one of its levels, each given for proven months of good care.'
-    )
+    if expected and expected != name:
+        raise ChainError(f'The next step is {name} now, not {expected}. Nothing was made; look at it again.')
+    about = _details(name, days, title)
     cid = publish_metadata(
-        name, name=title, description=about, type='Access', kind='sub_qualifier' if is_level else 'qualifier', game=asset_guide.QUIBLOOM,
-        use='A level of the keeper\'s mark, for proven good care of quibs.' if is_level else 'The keeper\'s mark, proof of months of good care.',
-        terms={'good_day_hours': str(int(GOOD_DAY // HOUR)), **({'good_days_needed': str(days)} if is_level else {})},
+        name, name=about['name'], description=about['description'], type=about['type'], kind=about['kind'], game=asset_guide.QUIBLOOM,
+        use=about['use'], terms=about['terms'],
     )
     build = AtomicTransaction(user_party(user))
-    treasury = treasury_party(issuer)
-    if is_level:
-        build.issue_asset('sub_qualifier', name, issuer.treasury.address, metadata_cid=cid, owner=treasury)
+    if days:
+        build.issue_asset('sub_qualifier', name, issuer.treasury.address, metadata_cid=cid, owner=treasury_party(issuer))
     else:
         build.issue_asset('qualifier', name, issuer.treasury.address, metadata_cid=cid)
     return perform(user, SET_UP, f'Made {name} for the keeper\'s marks', build, details={'name': name})
 
 
 def setup_state():
-    """For the page: each piece and whether it is on the network yet."""
+    """The steps of the wizard: each piece, whether it is made or on its way, and which one is next. None without a Counting House."""
     issuer = get_issuer()
     if issuer is None:
         return None
     waiting = set(_open(SET_UP).values_list('details__name', flat=True))
-    return [{
-        'name': name, 'days': days, 'title': title, 'is_made': _exists(name), 'is_waiting': name in waiting,
-        'cost': to_amount(ISSUE_COSTS['sub_qualifier' if days else 'qualifier'][1]),
-    } for name, days, title in pieces(issuer)]
+    steps, found_next = [], False
+    for number, (name, days, title) in enumerate(pieces(issuer), 1):
+        is_made = _exists(name)
+        is_waiting = not is_made and name in waiting
+        is_next = not (is_made or is_waiting or found_next or waiting - {name})
+        found_next = found_next or is_next or is_waiting
+        steps.append({
+            'number': number, 'name': name, 'days': days, 'title': title, 'is_made': is_made, 'is_waiting': is_waiting, 'is_next': is_next,
+            'cost': to_amount(ISSUE_COSTS['sub_qualifier' if days else 'qualifier'][1]), 'details': _details(name, days, title),
+        })
+    return steps
 
 
 # ---------- Asking for a mark ----------
