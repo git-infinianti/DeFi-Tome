@@ -12,6 +12,7 @@ from collections import defaultdict
 from decimal import Decimal
 from fractions import Fraction
 
+from .bought import won_back
 from .games import BY_SLUG, fingerprint
 from .games.base import SLOTS, IllegalMove
 from .games.fair import Draw, commitment
@@ -47,6 +48,8 @@ def build_proof(seat, coin, amount_sats, to_address):
         'start': _of_each(seat, 'carried_sats'),
         # Every chip bet on a slot machine wins the jackpot with a chance of one in so many. 0 where there is none.
         'jackpot_odds': house.rules['jackpot_odds'] if house.till_id else 0,
+        # Only chips bought with EVR take part in the jackpot: how many of the chips were at the start and are at the end.
+        'bought': {'start': plain(coins(seat.carried_bought_sats)), 'end': plain(coins(seat.bought_sats))},
         'other': [
             {'kind': entry.kind, 'amount': plain(coins(entry.amount_sats)), **({'coin': entry.coin} if entry.coin else {}), **entry.data} for entry in open_entries(seat)
         ],
@@ -62,6 +65,8 @@ def build_proof(seat, coin, amount_sats, to_address):
                 ],
                 # Number of the round and what it won in EVR. 0 when the jackpot was still too small to be won.
                 'jackpots': [list(one) for one in book.rounds.filter(jackpot_sats__isnull=False).order_by('number').values_list('number', 'jackpot_sats')],
+                # Number of a spin and how much of its bet was bought chips, each one chance at the jackpot. Spins that aren't here had none.
+                'bought': [list(one) for one in book.rounds.filter(bought_sats__gt=0).order_by('number').values_list('number', 'bought_sats')],
             }
             for book in open_books(seat)
         ],
@@ -102,6 +107,9 @@ def _findings(document):
         return
     books, wrong, count, net = document['books'], [], 0, defaultdict(int)
     are_jackpots_right = True
+    # Proofs from before the rule that only bought chips count have no 'bought': every chip of a spin was a chance then.
+    has_bought = 'bought' in document
+    bought_used = bought_back = 0
     kept = [book for book in books if commitment(book['secret']) == book['commitment']]
     yield (
         'Secrets', 'Each secret is the one whose fingerprint was shown before the first bet.' if len(kept) == len(books)
@@ -109,16 +117,25 @@ def _findings(document):
     )
     for book in books:
         hits = []
+        chances = _chances_of(book) if has_bought else None
         for number, (slug, bet, moves, staked, paid, *other) in enumerate(book['rounds'], start=1):
             count += 1
-            if BY_SLUG[slug].kind == SLOTS and document['jackpot_odds'] and hits_jackpot(
-                    book['secret'], book['word'], number, bet, document['jackpot_odds']):
-                hits.append(number)
+            is_slot = BY_SLUG[slug].kind == SLOTS
             paid_coin, rate = other or (document['coin'], '1')
+            tickets = bet if chances is None else chances.pop(number, 0)
+            if chances is not None and (not is_slot and tickets or tickets > bet):
+                raise ValueError('More chances than chips were bet.')
+            if has_bought and is_slot:
+                bought_used += tickets
+                bought_back += won_back(bet, tickets, paid) if paid_coin == document['coin'] else 0
+            if is_slot and document['jackpot_odds'] and hits_jackpot(book['secret'], book['word'], number, tickets, document['jackpot_odds']):
+                hits.append(number)
             net[document['coin']] -= staked
             net[paid_coin] += paid
             if not is_round_right(book['secret'], book['word'], number, slug, bet, moves, staked, paid, rate):
                 wrong.append(count)
+        if chances:
+            raise ValueError('Chances for a round that isn\'t there.')
         are_jackpots_right &= [number for number, _sats in book['jackpots']] == hits and all(sats >= 0 for _number, sats in book['jackpots'])
         net['EVR'] += sum(sats for _number, sats in book['jackpots'])
     yield (
@@ -130,6 +147,8 @@ def _findings(document):
             'Jackpot', 'It was won exactly in the rounds that the secrets decide.' if are_jackpots_right
             else 'The rounds that won the jackpot are not the ones that the secrets decide.', are_jackpots_right,
         )
+    if document['jackpot_odds'] and has_bought:
+        yield _bought_finding(document, bought_used, bought_back)
     spins = [entry for entry in document['other'] if entry['kind'] == Entry.KIND_WHEEL]
     if spins:
         by_commitment = {book['commitment']: book for book in kept}
@@ -153,6 +172,37 @@ def _findings(document):
             coin, f'{plain(begin)} at the start{came} and {plain(coins(net[coin]))} from the rounds make {plain(left)}.'
                   + (f' {plain(out)} of it was paid out.' if out else '') if adds_up else 'The amounts don\'t add up.', adds_up,
         )
+
+
+def _chances_of(book):
+    """{number: bought chips bet} of a book, in a proof that has them."""
+    chances = {}
+    for number, sats in book['bought']:
+        if type(number) is not int or type(sats) is not int or sats <= 0 or number in chances:
+            raise ValueError('Chances that can\'t be read.')
+        chances[number] = sats
+    return chances
+
+
+def _bought_finding(document, used, back):
+    """Bought chips only ever come from buying them, or back from spins that used them. Every other way they leave."""
+    start, end = (Decimal(document['bought'][key]) for key in ('start', 'end'))
+    bought_in = sum((Decimal(entry['amount']) for entry in document['other'] if entry['kind'] == Entry.KIND_BUY), Decimal(0))
+    chips_at_end = Decimal(document['end'].get(document['coin'], 0))
+    is_right = start >= 0 and 0 <= end <= chips_at_end and coins(used) + end <= start + bought_in + coins(back)
+    return (
+        'Jackpot chips', f'{plain(coins(used))} chips took part in the jackpot. None came from anywhere but buying them with EVR, or winning them back with bought chips.'
+        if is_right else 'More chips took part in the jackpot than were bought.', is_right,
+    )
+
+
+def bought_taken(document):
+    """The bought chips that a payment of chips took along, in satoshis: those that were more than the chips left after it."""
+    if document['paid_coin'] != document['coin']:
+        return 0
+    end = int(Decimal(document['bought']['end']) * SATS)
+    left = int((Decimal(document['end'].get(document['coin'], 0)) - Decimal(document['amount'])) * SATS)
+    return max(end - max(left, 0), 0)
 
 
 def is_round_right(secret, word, number, slug, bet, moves, staked, paid, rate='1'):
