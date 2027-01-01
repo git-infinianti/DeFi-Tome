@@ -99,6 +99,7 @@ INSTALLED_APPS = [
     'Frontier',
     'Frontier.house',
     'Exchange',
+    'Quibery',
     'Clubs',
     'Settings',
     'User',

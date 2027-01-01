@@ -11,7 +11,7 @@
         <a href="{% url 'dec_poker_lobby' %}">← Arcade</a>
         <nav aria-label="Town">
             {% if user.is_authenticated %}<a href="{% url 'frontier_wharf' land.pk %}">Wharf</a> <a href="{% url 'frontier_caravan' land.pk %}">Caravans</a>{% endif %}
-            {% if not user.casino_guest %}<a href="{% url 'counting_house' %}">Counting House</a> <a href="{% url 'exchange' %}">Quib Exchange</a>{% endif %}
+            {% if not user.casino_guest %}<a href="{% url 'quibery' %}">The Quibery</a> <a href="{% url 'exchange' %}">Quib Exchange</a>{% endif %}
             <a href="{% url 'frontier_how' land.pk %}">How it works</a>
             <a href="{% url 'frontier_frame' land.pk %}">Full screen</a>
             {% if can_manage %}<a href="{% url 'frontier_manage_land' land.pk %}">Manage</a>{% endif %}
