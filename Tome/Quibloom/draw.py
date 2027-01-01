@@ -47,10 +47,34 @@ def chances(values):
 
 
 def chances_of(quib):
-    """What a quib is drawn with, in percent for each level: that of its game, or its level for certain when it was won."""
-    if quib.won_level is None:
-        return chances(quib.home.rules)
-    return [100 if level == quib.won_level else 0 for level in range(len(RARITIES))]
+    """What a quib is drawn with, in percent for each level: that of its game, or its level for certain when it was won.
+
+    An egg of two grown quibs leans toward their levels (family_chances).
+    """
+    if quib.won_level is not None:
+        return [100 if level == quib.won_level else 0 for level in range(len(RARITIES))]
+    if quib.parent_a_id:
+        return family_chances(chances(quib.home.rules), [parent.rarity for parent in quib.parents])
+    return chances(quib.home.rules)
+
+
+# The rule of family_chances, which the metadata of an egg names, so that a later rule never changes an old check.
+FAMILY_RULE = 'family-1'
+
+
+def family_chances(base, parent_levels):
+    """The chances of an egg of two quibs: each level above common is a quarter more likely for each parent at it or above.
+
+    Two epic parents make uncommon, rare and epic quibs half again as likely, and leave ultra rare as it is. Two common
+    parents change nothing. Nothing is ever certain, and common takes what is left. Should the rarer levels come to more
+    than 100, the rarest keep theirs first. Rounded down, in whole percent.
+    """
+    raised = [base[level] * (4 + sum(parent >= level for parent in parent_levels)) // 4 for level in range(1, len(base))]
+    left = 100
+    for index in reversed(range(len(raised))):
+        raised[index] = min(raised[index], left)
+        left -= raised[index]
+    return [100 - sum(raised), *raised]
 
 
 def draw(secret, word, asset, chances, turn=0):
@@ -165,9 +189,10 @@ def check_draw(record, asset):
     Returns (whether all is right, [(what, detail, whether it is right)]).
     """
     findings = []
-    for label, check in (
-        ('Fixed beforehand', _check_commitment), ('Name', _check_name), ('Chances', _check_chances), ('Look', _check_look),
-    ):
+    checks = [('Fixed beforehand', _check_commitment), ('Name', _check_name), ('Chances', _check_chances), ('Look', _check_look)]
+    if isinstance(record, dict) and 'family' in record:
+        checks.insert(3, ('Family', _check_family))
+    for label, check in checks:
         try:
             detail, ok = check(record, asset)
         except Exception:  # Anyone can write anything in an asset.
@@ -202,6 +227,20 @@ def _check_chances(record, asset):
     if not fair:
         return 'The chances do not add up to 100.', False
     return ', '.join(f'{name} {chance}%' for name, chance in zip(RARITIES, chances)) + '.', True
+
+
+def _check_family(record, asset):
+    """An egg of two quibs: its chances must follow from those of its game and the levels of its parents."""
+    family = record['family']
+    if family['rule'] != FAMILY_RULE:
+        return f'It was drawn under a rule for families that this site does not know ({family["rule"]}).', False
+    parents, levels = family['parents'], family['parent_levels']
+    if len(parents) != 2 or len(set(parents)) != 2 or any('#QUIB-' not in parent for parent in parents):
+        return 'An egg has two different quibs as its parents.', False
+    if family_chances(family['base_chances'], levels) != record['chances']:
+        return 'The chances do not follow from those of its game and the levels of its parents.', False
+    names = ' and '.join(f'{parent} ({RARITIES[level].lower()})' for parent, level in zip(parents, levels))
+    return f'Its parents are {names}, which gives the chances above.', True
 
 
 def _check_look(record, asset):

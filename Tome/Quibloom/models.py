@@ -145,6 +145,7 @@ class Quib(models.Model):
     STATUS_LEFT = 'left'
     STATUS_BURNED = 'burned'
     STATUS_OUT = 'out'
+    STATUS_RETIRED = 'retired'
     STATUS_CHOICES = (
         (STATUS_OFFERED, 'Not paid for yet'),
         (STATUS_NEXT, 'Not paid for yet, while another one plays'),
@@ -153,6 +154,7 @@ class Quib(models.Model):
         (STATUS_LEFT, 'Left, about to be burned'),
         (STATUS_BURNED, 'Left and burned'),
         (STATUS_OUT, 'In a wallet'),
+        (STATUS_RETIRED, 'Retired as a keepsake'),
     )
     # Nobody paid for these, so nothing about them is public.
     UNPAID_STATUSES = (STATUS_OFFERED, STATUS_NEXT)
@@ -191,10 +193,13 @@ class Quib(models.Model):
     # The care in which it left, which is played again before the asset is burned.
     left_entry = models.ForeignKey('ProofEntry', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     # What it left for. Empty while it has not.
-    LEFT_NEGLECT, LEFT_UNPAID, LEFT_REROLL = 'neglect', 'unpaid', 'reroll'
+    LEFT_NEGLECT, LEFT_UNPAID, LEFT_REROLL, LEFT_RETIRED = 'neglect', 'unpaid', 'reroll', 'retired'
     left_reason = models.CharField(
         max_length=7, blank=True,
-        choices=((LEFT_NEGLECT, 'Neglect'), (LEFT_UNPAID, 'Unpaid upkeep'), (LEFT_REROLL, 'Its player burned it for a new one')),
+        choices=(
+            (LEFT_NEGLECT, 'Neglect'), (LEFT_UNPAID, 'Unpaid upkeep'), (LEFT_REROLL, 'Its player burned it for a new one'),
+            (LEFT_RETIRED, 'It retired and its holder burned it for a reward'),
+        ),
     )
     # Until when its upkeep is paid, in seconds since 1970. Empty for an egg, and where nothing has to be paid.
     paid_until = models.FloatField(null=True, blank=True)
@@ -209,6 +214,16 @@ class Quib(models.Model):
     saved = models.JSONField(default=dict)
     burn_proof_cid = models.CharField(max_length=100, blank=True)
     burn_proof = models.JSONField(default=dict)
+    # An egg that two grown quibs had (families.py). Fixed before its draw, whose chances they change.
+    parent_a = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    parent_b = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    # The record of the family, with its price, which the transfers of both parents carry.
+    family = models.JSONField(default=dict)
+    family_cid = models.CharField(max_length=100, blank=True)
+    # When and how it retired (retirement.py), with the record that its last transfer carries.
+    retired_at = models.DateTimeField(null=True, blank=True)
+    retired = models.JSONField(default=dict)
+    retired_cid = models.CharField(max_length=100, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -227,6 +242,17 @@ class Quib(models.Model):
     def home(self):
         """The game it was made in, whose chances its draw used."""
         return self.origin or self.garden
+
+    @property
+    def parents(self):
+        """The two quibs that it hatched from, or () for one that somebody simply paid for."""
+        return tuple(parent for parent in (self.parent_a, self.parent_b) if parent) if self.parent_a_id else ()
+
+    def children(self):
+        """Its eggs that were paid for, oldest first. An egg whose payment failed for good is none of them."""
+        return Quib.objects.filter(models.Q(parent_a=self) | models.Q(parent_b=self)).exclude(
+            status__in=self.UNPAID_STATUSES,
+        ).order_by('id')
 
 
 class Upkeep(models.Model):
@@ -260,8 +286,12 @@ class QuibMove(models.Model):
     KIND_BURN = 'burn'
     KIND_TAKE_OUT = 'take_out'
     KIND_BRING_IN = 'bring_in'
+    # Its holder kept it as a keepsake. A parent moves with this kind too, when it has an egg.
+    KIND_RETIRE = 'retire'
+    KIND_PARENT = 'parent'
     KIND_CHOICES = (
         (KIND_MAKE, 'Made'), (KIND_BURN, 'Burned'), (KIND_TAKE_OUT, 'Taken out'), (KIND_BRING_IN, 'Brought in'),
+        (KIND_RETIRE, 'Retired as a keepsake'), (KIND_PARENT, 'Had an egg'),
     )
 
     quib = models.ForeignKey(Quib, on_delete=models.PROTECT, related_name='moves')

@@ -297,7 +297,7 @@ def _pet_of(quib):
     """The pet of a quib as it was seen last."""
     if quib.status == Quib.STATUS_PLAYING:
         return quib.keeper.pet
-    if quib.status == Quib.STATUS_OUT or quib.left_reason == Quib.LEFT_REROLL:
+    if quib.status in (Quib.STATUS_OUT, Quib.STATUS_RETIRED) or quib.left_reason in (Quib.LEFT_REROLL, Quib.LEFT_RETIRED):
         return quib.pet
     if quib.status not in (Quib.STATUS_LEFT, Quib.STATUS_BURNED):
         return {}
@@ -317,6 +317,7 @@ HATCHED = (
     Q(status__in=(Quib.STATUS_LEFT, Quib.STATUS_BURNED))
     | Q(status=Quib.STATUS_PLAYING, keeper__pet__stage__gte=BABY)
     | Q(status=Quib.STATUS_OUT, pet__stage__gte=BABY)
+    | Q(status=Quib.STATUS_RETIRED)
 )
 
 
@@ -687,6 +688,8 @@ def quib_page(request, quib_id):
             kind=QuibMove.KIND_BURN, action__status__in=(ChainAction.STATUS_SENT, ChainAction.STATUS_CONFIRMED),
         ).first(),
     }
+    from .views_families import family_tree
+    context['family'] = family_tree(quib)
     if not shown['is_egg']:
         context.update(
             traits=[(label, name, level, rules.RARITIES[level]) for label, name, level in art.describe(quib.traits)],
@@ -696,6 +699,9 @@ def quib_page(request, quib_id):
         context['saved'] = _saved(quib)
     if quib.left_reason == Quib.LEFT_REROLL:
         context['document'] = json.dumps(quib.burn_proof, indent=1, sort_keys=True)
+    elif quib.retired_at:
+        # Its holder retired it (retirement.py): its record, not a proof that it left.
+        context['retired_document'] = json.dumps(quib.retired, indent=1, sort_keys=True)
     elif quib.left_at:
         document = quib.burn_proof or proofs.leaving_proof(quib)
         context['leaving'] = cache.get_or_set(

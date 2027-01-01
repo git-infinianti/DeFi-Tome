@@ -11,6 +11,7 @@ games, and the long runs of Quibloom and the casino call their formulas from a s
     python scripts/quib_economy/crafts.py                                           # what runes cost and bring
     python scripts/quib_economy/quibloom_casino.py --only hop
     python scripts/quib_economy/exchange.py looks
+    python scripts/quib_economy/families.py                                         # eggs of two quibs and retirement, 3 years
 
 Run `months.py` after any change to a default of a town. Prices should stay within about half and double of where they start.
 
@@ -27,6 +28,7 @@ Run `months.py` after any change to a default of a town. Prices should stay with
 | 20 accounts won nearly all quibs of the daily wheel, with the same 100 EVR | A new wheel has 1 quib a day instead of 3, fewer good ones and no ultra rare ones |
 | Quib Exchange: one voter could take all dividends, a founder could mint coins just before earnings day, and more | Fixed with PR 120 |
 | A town short of berries, with 30% less of them a day, saw berries rise to 2.2 times their first price in 60 days | Towns are rich in one good and short of another by 25% (`rich_percent`, `poor_percent`) |
+| An egg of two epic quibs with each rarer level twice as likely would earn 36% more than a plain quib on average | A quarter more per parent: two epic parents earn 17% more on average, for 20 EVR and 1,000 coins instead of 5 EVR. With made-up players, quibs level off near 4,300 for 300 players once retirement starts after a year, and eggs of two are about a third of new quibs |
 
 Options are fixed when a town, game or wheel opens, so what is open already keeps its numbers.
 

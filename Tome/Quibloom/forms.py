@@ -23,6 +23,7 @@ GROUP_TEXTS = {
     options.PET: 'How much looking after the pets need.',
     options.QUIBS: 'Every pet is an asset of its own, a quib, with a look that no other has. Players pay 5 {evr} for one, which the network destroys. Here you choose how rare the special looks are.',
     options.UPKEEP: 'What players pay to keep their quib, for as long as they choose: {evr} and the coin of the game together. The {evr} goes to the interest fund, and the coin to the reward fund. Set 0 {evr} for a time that you don\'t want to offer. If the coin is EVR, only the {evr} price counts.',
+    options.FAMILIES: 'Two grown quibs can have an egg, and after a long life a quib can retire. An egg is meant to be expensive, like new money from a central bank: the {evr} goes to the interest fund, and of the coin part is destroyed and the rest goes to the reward fund. A retired quib is kept as a keepsake that earns nothing, or destroyed for a small reward from the fund.',
     options.INTEREST: 'A quib works like a savings deposit. While it is looked after well, its player earns interest on what was paid into it. The interest in {evr} comes from upkeep, and the interest in the coin from the reward fund, once that covers the rewards. Nothing is promised that isn\'t there.',
 }
 
@@ -273,8 +274,10 @@ def described(values, coin_name, has_interest=True):
             return 'Yes' if value else 'No'
         if option.key == 'care_hours' and not value:
             return 'No limit'
-        if option.key == 'fund_days' and not value:
+        if option.key in ('fund_days', 'retire_days') and not value:
             return 'Never'
+        if option.kind == options.EVR and option.key not in UPKEEP_PRICES:
+            return f'{shown_amount(value)} {evr_name()}'
         if option.kind == options.CHOICE:
             return dict(option.choices)[value]
         if option.key in UPKEEP_PRICES and not value:

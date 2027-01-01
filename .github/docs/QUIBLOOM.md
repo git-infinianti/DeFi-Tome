@@ -128,6 +128,43 @@ lost and the cost, and always asks for the password.
 - **The fund**: a new quib brings no second starter bag or daily gift, and what the player earned today still counts for the
   diminishing rewards. The growing-up reward has to be earned again with the whole time of good care.
 
+### Families: an egg of two quibs
+
+Two grown quibs in a player's wallet can have an egg (`families.py`), from **Get a quib > Choose two parents** or
+`/arcade/quibloom/<game>/family/`. It is a wizard in three steps: choose the parents, see the price and the chances, add the word
+and pay (with the password).
+
+- **Parents**: fully grown, in the player's wallet, not in a town, at a Quibery desk or working for a company (a quib is in one
+  place at a time). A parent rests `family_rest_days` (30) between eggs and has at most `family_eggs_most` (3) in its life.
+- **The egg** is the quib the player would get next in that game, so it needs room there like any new quib. Its draw was fixed
+  before anybody chose the parents, and the parents are fixed with the draw: a failed try can't be repeated with other parents,
+  and an egg drawn with parents can't be paid for as a plain quib (or the other way round).
+- **Chances** (`draw.family_chances`, rule `family-1`): each level above common is a quarter more likely for each parent at it or
+  above. Two epic parents: 34 / 37 / 19 / 9 / 1 instead of 55 / 25 / 13 / 6 / 1. Two common parents change nothing. The egg's
+  metadata (`quibloom.family`) names both parents, their levels and the game's chances, and `draw.check_draw` repeats it.
+- **Price**, central bank style, so new quibs stay hard to come by: `family_evr` (15 EVR) to the interest fund, `family_coin`
+  (1,000) of which `family_burn_percent` (50%) is destroyed and the rest goes to the reward fund, plus the 5 EVR that Evrmore
+  destroys for the asset, what is set aside for its leaving and the network fee. Each egg that the two parents already had (one
+  they had together counts once) doubles the price.
+- **One transaction** makes the egg, pays everything and moves both parents from the player to the player with the CID of the
+  family record (parents, their earlier eggs, the price, the rules fingerprint). The burn carries a statement of the money record
+  (`burn_record.py`, which uses `Chain/ledger.py` once that is part of the site).
+
+### Retirement
+
+After a long life a grown quib in a wallet can retire (`retirement.py`), from its page (**Retire it**):
+
+- **When**: `retire_days` (365) after the transaction that made it, which anyone can read on the network. Not while it is in a
+  town, at a desk or working for a company, and the game it last played in has to allow it (0 turns it off).
+- **Keepsake**: it stays in the wallet with its whole record. It earns nothing, can't play, live in a town, work or have eggs
+  again (`Quib.STATUS_RETIRED`). Its holder moves it to themselves with the CID of the retirement record.
+- **Burned for a reward**: the asset goes to the burn address with the record, and the holder gets `retire_reward` (200) of the
+  coin from the reward fund of its last game, in the same transaction. The reward shrinks with the pace of the fund and is never
+  more than the fund holds beyond what players earned and didn't collect. Nothing new is made for it.
+- Each burned quib balances a new one. `scripts/quib_economy/families.py` shows the balance over three years.
+
+Games opened before families and retirement existed have neither (`missing` in `options.py`): their rules stay as they opened.
+
 ## Rewards
 
 A reward is what the options say, times the power of the quib, less two kinds of damping. All of it can be changed
