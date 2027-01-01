@@ -193,6 +193,17 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
         </div>
 
         <div class="api-section">
+            <h2>Limits</h2>
+
+            <div class="api-endpoint">
+                <p class="endpoint-description">
+                    {% if public_per_minute %}Each visitor may make {{ public_per_minute }} requests a minute to the endpoints that need no key{% else %}The endpoints that need no key have no request limit{% endif %}{% if keyed_per_minute %}, and {{ keyed_per_minute }} a minute to those that need one{% endif %}.
+                    Past that, the answer is 429 with a Retry-After header. A page holds at most {{ max_page }} results.
+                </p>
+            </div>
+        </div>
+
+        <div class="api-section">
             <h2>API information</h2>
 
             <div class="api-endpoint">
@@ -403,7 +414,7 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                     <div class="param-item">
                         <span class="param-name">count</span>
                         <span class="param-type">integer</span>
-                        <span class="param-desc">Results per page (default: 50)</span>
+                        <span class="param-desc">Results per page, 1 to 100 (default: 50)</span>
                     </div>
                 </div>
             </div>

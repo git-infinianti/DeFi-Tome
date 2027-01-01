@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import render
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -13,6 +14,15 @@ from .models import (
 )
 from .rpc import evrmore_rpc
 from .authentication import api_key_required
+from .limits import (
+    MAX_PAGE,
+    BadQuery,
+    bad_query,
+    node_trouble,
+    rate_limited,
+    short_name,
+    whole_number,
+)
 from .message_channel_lib import (
     canonical_json,
     validate_channel_key,
@@ -46,6 +56,9 @@ def docs(request):
     context = {
         'user_has_api_key': user_has_api_key,
         'rpc_procedure_catalog': get_rpc_procedure_catalog(),
+        'public_per_minute': settings.API_PUBLIC_REQUESTS_PER_MINUTE,
+        'keyed_per_minute': settings.API_KEYED_REQUESTS_PER_MINUTE,
+        'max_page': MAX_PAGE,
     }
     return render(request, 'api/docs.html', context)
 
@@ -57,6 +70,7 @@ def _rpc_lockdown_response():
     }, status=403)
 
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def api_info(request):
     """
@@ -81,11 +95,8 @@ def api_info(request):
                 'rpc_execute': '/api/v1/rpc/execute/',
             }
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except Exception:
+        return node_trouble('api_info')
 
 
 # ============================================================
@@ -154,6 +165,7 @@ def contract_interact(request, contract_id):
 # ASSET MANAGEMENT VIEWS
 # ============================================================
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def assets_list(request):
     """
@@ -162,14 +174,14 @@ def assets_list(request):
     Query params:
         asset: Asset name filter (default: "*" for all)
         verbose: Include detailed info (default: false)
-        count: Results per page (default: 50)
+        count: Results per page, 1 to 100 (default: 50)
         start: Starting index (default: 0)
     """
     try:
-        asset = request.GET.get('asset', '*')
+        asset = short_name(request.GET.get('asset', '*'), 'asset')
         verbose = request.GET.get('verbose', 'false').lower() == 'true'
-        count = int(request.GET.get('count', 50))
-        start = int(request.GET.get('start', 0))
+        count = whole_number(request, 'count', default=50, lowest=1, highest=MAX_PAGE)
+        start = whole_number(request, 'start', default=0)
         
         assets = evrmore_rpc.list_assets(asset, verbose, count, start)
         
@@ -181,13 +193,13 @@ def assets_list(request):
                 'start': start,
             }
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except BadQuery as problem:
+        return bad_query(problem)
+    except Exception:
+        return node_trouble('assets_list')
 
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def asset_detail(request, asset_name):
     """
@@ -201,6 +213,7 @@ def asset_detail(request, asset_name):
         fields recognized from the Evrmore metadata spec
     """
     try:
+        short_name(asset_name, 'asset_name')
         asset_data = evrmore_rpc.get_asset_data(asset_name)
         response = {
             'success': True,
@@ -219,11 +232,10 @@ def asset_detail(request, asset_name):
             except ValueError as exc:
                 response['metadata'] = {'ipfs_cid': cid, 'error': str(exc)}
         return JsonResponse(response)
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except BadQuery as problem:
+        return bad_query(problem)
+    except Exception:
+        return node_trouble('asset_detail')
 
 
 @csrf_exempt
@@ -279,6 +291,11 @@ def asset_transfer(request):
 # BLOCKCHAIN QUERY VIEWS
 # ============================================================
 
+def _is_block_hash(text):
+    return len(text) == 64 and all(letter in '0123456789abcdefABCDEF' for letter in text)
+
+
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def blockchain_info(request):
     """Get general blockchain information"""
@@ -288,13 +305,11 @@ def blockchain_info(request):
             'success': True,
             'blockchain': info
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except Exception:
+        return node_trouble('blockchain_info')
 
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def block_info(request, block_hash):
     """
@@ -307,20 +322,22 @@ def block_info(request, block_hash):
         verbosity: Level of detail (default: 1)
     """
     try:
-        verbosity = int(request.GET.get('verbosity', 1))
+        if not _is_block_hash(block_hash):
+            raise BadQuery('block_hash must be 64 hexadecimal characters.')
+        verbosity = whole_number(request, 'verbosity', default=1, highest=2)
         block = evrmore_rpc.get_block(block_hash, verbosity)
         
         return JsonResponse({
             'success': True,
             'block': block
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except BadQuery as problem:
+        return bad_query(problem)
+    except Exception:
+        return node_trouble('block_info')
 
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def address_balance(request, address):
     """
@@ -330,6 +347,7 @@ def address_balance(request, address):
         address: Evrmore address
     """
     try:
+        short_name(address, 'address')
         balance = evrmore_rpc.get_address_balance(address)
         
         return JsonResponse({
@@ -337,13 +355,13 @@ def address_balance(request, address):
             'address': address,
             'balance': balance
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except BadQuery as problem:
+        return bad_query(problem)
+    except Exception:
+        return node_trouble('address_balance')
 
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def address_transactions(request, address):
     """
@@ -357,14 +375,12 @@ def address_transactions(request, address):
         end: End block height (optional)
     """
     try:
-        start = request.GET.get('start')
-        end = request.GET.get('end')
-        
-        if start:
-            start = int(start)
-        if end:
-            end = int(end)
-        
+        short_name(address, 'address')
+        start = whole_number(request, 'start')
+        end = whole_number(request, 'end')
+        if start is not None and end is not None and end < start:
+            raise BadQuery('end must not be before start.')
+
         txids = evrmore_rpc.get_address_txids([address], start, end)
         
         return JsonResponse({
@@ -372,13 +388,13 @@ def address_transactions(request, address):
             'address': address,
             'transactions': txids
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except BadQuery as problem:
+        return bad_query(problem)
+    except Exception:
+        return node_trouble('address_transactions')
 
 
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
 @require_http_methods(["GET"])
 def address_utxos(request, address):
     """
@@ -388,6 +404,7 @@ def address_utxos(request, address):
         address: Evrmore address
     """
     try:
+        short_name(address, 'address')
         utxos = evrmore_rpc.get_address_utxos([address])
         
         return JsonResponse({
@@ -395,11 +412,10 @@ def address_utxos(request, address):
             'address': address,
             'utxos': utxos
         })
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+    except BadQuery as problem:
+        return bad_query(problem)
+    except Exception:
+        return node_trouble('address_utxos')
 
 
 # ============================================================
@@ -445,6 +461,7 @@ def rpc_procedures(request):
 
 
 @csrf_exempt
+@rate_limited('keyed', 'API_KEYED_REQUESTS_PER_MINUTE')
 @api_key_required
 @require_http_methods(["POST"])
 def rpc_execute(request):
@@ -470,8 +487,8 @@ def rpc_execute(request):
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
     except ValueError as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=403)
-    except Exception as exc:
-        return JsonResponse({'success': False, 'error': str(exc)}, status=500)
+    except Exception:
+        return node_trouble('rpc_execute')
 
 
 @require_http_methods(["GET"])
