@@ -22,7 +22,7 @@ from Quibloom.rules import RARITIES
 from . import market, residents
 from .clock import HOUR
 from .models import BERRY, COIN, CRYSTAL, EVR, GOODS, TIMBER, Artisan, BoardOffer, Craft, Loan, Repair, Resident, Rune
-from .options import COIN as AMOUNT, EVR as EVR_AMOUNT, Option
+from .options import COIN as AMOUNT, EVR as EVR_AMOUNT, YES_NO, Option
 from .turn import SATS, TownError, plain, read_number, read_sats
 
 GROUP = 'Artisans and runes'
@@ -33,6 +33,9 @@ OPTIONS = (
     )),
     Option('rune_least_evr', GROUP, 'Least EVR to fund a small rune', EVR_AMOUNT, Decimal(1), Decimal('0.01'),
            help='All of it goes to the players who bring the goods. A good one takes at least twice as much and a grand one four times.'),
+    # Towns from before it kept the price of the last owner, until the new one changed it.
+    Option('rune_owner_price', GROUP, 'A new owner sets their own repair price', YES_NO, True, missing=False,
+           help='When a quib is sold or leaves town, it stops repairing for others until whoever has it then sets a price.'),
 )
 
 HARVEST, HASTE, SHELTER, GUARD, VOYAGE, CRAFT = 'harvest', 'haste', 'shelter', 'guard', 'voyage', 'craft'
@@ -200,9 +203,15 @@ def hand_on(turn, rune, target):
 
 
 def take_all_off(turn, resident):
-    """When a quib leaves town or gets another owner, its runes stay with the player that they belong to. resident: it, or its number."""
+    """When a quib leaves town or gets another owner, its runes stay with the player that they belong to. resident: it, or its number.
+
+    Its price for repairs was set by the owner it had, so it works for nobody else until the next one sets one (rune_owner_price).
+    """
     if Rune.objects.filter(on=resident).update(on=None):
         _changed(turn)
+    if turn.rules['rune_owner_price']:
+        quib = Resident.objects.filter(pk=getattr(resident, 'pk', resident)).values('quib')
+        Artisan.objects.filter(land=turn.land, quib__in=quib, repair_price__isnull=False).update(repair_price=None)
 
 
 # ---------- Runes of a player ----------
