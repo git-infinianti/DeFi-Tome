@@ -178,17 +178,18 @@ class Settler(models.Model):
 
 
 class Resident(models.Model):
-    """A grown quib in a town, or the town helper, which is no asset: free for everybody in older towns, rented for EVR in newer ones."""
+    """A grown quib in a town, or the town helper, which is no asset: free for everybody in older towns, rented for EVR in newer ones.
+    In a town with a daycare also an egg or a baby quib that is raised there (young)."""
 
     ARRIVING, HERE, LEAVING, GONE = 'arriving', 'here', 'leaving', 'gone'
     STATUS_CHOICES = ((ARRIVING, 'On its way here'), (HERE, 'In town'), (LEAVING, 'On its way to a wallet'), (GONE, 'Gone'))
     # What it is doing. '' is idle.
     IDLE, GATHER, SALVAGE, GUARD, STANDING_DOWN, SCOUT, VOYAGE = '', 'gather', 'salvage', 'guard', 'standing_down', 'scout', 'voyage'
-    CRAFT, REPAIR, SHIFT = 'craft', 'repair', 'shift'
+    CRAFT, REPAIR, SHIFT, NURSE = 'craft', 'repair', 'shift', 'nurse'
     JOBS = (
         (IDLE, 'Resting'), (GATHER, 'Gathering'), (SALVAGE, 'Salvaging in a storm'), (GUARD, 'On guard'),
         (STANDING_DOWN, 'Coming back from guard'), (SCOUT, 'Scouting prices'), (VOYAGE, 'On an expedition'), (CRAFT, 'Making a rune'), (REPAIR, 'Repairing a rune'),
-        (SHIFT, 'On a night shift'),
+        (SHIFT, 'On a night shift'), (NURSE, 'Caring for quiblings'),
     )
     # Whether it can leave town or work. Only lodge.py and rentals.py change this. While it is rented, settler is who rents it.
     FREE, PLEDGED, FOR_SALE, RENTED = '', 'pledged', 'for_sale', 'rented'
@@ -212,6 +213,10 @@ class Resident(models.Model):
     hold = models.CharField(max_length=8, choices=HOLDS, default=FREE, blank=True)
     # Only for a rented helper: the town time when its rent ends (hire.py). Empty for the free helper and for quibs.
     until = models.BigIntegerField(null=True, blank=True)
+    # An egg or a baby that came to be raised in the daycare (daycare.py). It can't work until it is grown.
+    young = models.BooleanField(default=False)
+    # How many quiblings it raised to maturity in the daycare of this town, which makes it a better caretaker.
+    raised = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -260,6 +265,7 @@ class Line(models.Model):
 
 # ---------- The tables of each part ----------
 from .models_board import *  # noqa: E402,F401,F403
+from .models_daycare import *  # noqa: E402,F401,F403
 from .models_deeds import *  # noqa: E402,F401,F403
 from .models_guilds import *  # noqa: E402,F401,F403
 from .models_runes import *  # noqa: E402,F401,F403

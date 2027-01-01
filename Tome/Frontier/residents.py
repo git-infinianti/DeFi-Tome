@@ -63,6 +63,8 @@ def mine_idle(turn, data, key='resident'):
 
 
 def check_free(resident):
+    from .daycare import check_young
+    check_young(resident)
     if resident.hold == Resident.FOR_SALE:
         raise TownError('This quib is for sale until your loan is safe again. Pay some of it back first.')
     if resident.job:
@@ -71,7 +73,8 @@ def check_free(resident):
 
 def give_job(turn, resident, job, ends=None, **data):
     """ends: town time, or None when it goes on until somebody ends it."""
-    from . import hire, rentals, upkeep
+    from . import daycare, hire, rentals, upkeep
+    daycare.check_young(resident)
     upkeep.before_job(turn, resident, job)
     rentals.before_job(turn, resident, job, ends)
     hire.before_job(turn, resident, job, ends)
@@ -93,7 +96,12 @@ def name_of(resident):
 
 
 def form_of(resident):
-    return 'solquib' if resident.is_helper else resident.quib.pet['form']
+    """A quibling shows as the baby that it is, also while it is an egg: that hatches when it arrives."""
+    if resident.is_helper:
+        return 'solquib'
+    if resident.young:
+        return resident.quibling.baby
+    return resident.quib.pet['form']
 
 
 def show(resident, now):
@@ -109,6 +117,8 @@ def show(resident, now):
         'lasts': None if resident.job_ends is None else resident.job_ends - resident.job_began,
         'doing': {key: value for key, value in resident.job_data.items() if not key.startswith('_')},
         'status': resident.status,
+        # An egg or a baby that the daycare raises. It can't work until it is grown.
+        'young': resident.young,
         # Seconds until the rent of a rented helper ends. None for the free helper and for quibs.
         'rent_left': None if resident.until is None else max(0, resident.until - now),
     }
