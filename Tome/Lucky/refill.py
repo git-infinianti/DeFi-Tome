@@ -4,7 +4,7 @@ A machine that pays chips keeps the bets, and the casino keeps a little of all b
 is above its target goes to the bank, and the bank helps a pool that runs low, up to a limit a day.
 
 On a machine that pays another coin, the chips that were bet are traded for that coin in the pool of the two coins on
-this site (Practice.pools), at its price. The admin who opened the machine pays the network fee. Someone could bend the
+this site (the Counting House, Frontier.house.pools), at its price. The admin who opened the machine pays the network fee. Someone could bend the
 price of a small pool to make the casino pay too much, so trades are small, few a day, and wait while the price is far
 from what it was in the days before. Without such a pool, the machine trades with players itself (counter.py). No coins are ever made to refill a pool.
 In a night district (district.py), the market of the town says what its goods are worth where no pool trades them.
@@ -18,10 +18,11 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from Practice import pools
+from Frontier.house import pools
+from Frontier.house.models import TokenPool
 from Practice.actions import perform, undo_for
 from Practice.chain import PracticeError, to_sats
-from Practice.models import ChainAction, TokenPool
+from Practice.models import ChainAction
 
 from . import bank, counter, machines, play
 from .models import House, Machine, Transfer

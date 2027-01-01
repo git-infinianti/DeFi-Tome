@@ -71,8 +71,8 @@ def snapshot(pool, *accounts):
 
 def run(world):
     from Tome.rpc_client import using_network_mode
-    from Practice.models import PoolEntry, TokenPool
-    from Practice.pools import list_pools, pool_price
+    from Frontier.house.models import PoolEntry, TokenPool
+    from Frontier.house.pools import list_pools, pool_price
     from Wallet.rpc import TransactionRejected
 
     node, seller, buyer = world.node, world.seller, world.buyer
@@ -207,7 +207,7 @@ def run(world):
     check(count == (node.evr(buyer.address), evr_pool.reserves()), 'a refused swap moved coins')
 
     # Two transactions worked out from the same amounts, in opposite directions: only one can happen.
-    from Practice import pools
+    from Frontier.house import pools
     from Practice.chain import PracticeError
     with using_network_mode(MODE):
         loaded = pools.load_state(evr_pool.pool)

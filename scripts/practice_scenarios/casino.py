@@ -549,7 +549,7 @@ def refilling(all_, night, kim):
     from Lucky.models import Transfer
     from Lucky.proof import coins
     from Practice.actions import refresh_actions
-    from Practice.models import TokenPool
+    from Frontier.house.models import TokenPool
     world, node, operator = all_.world, all_.node, all_.world.operator
     # An admin buys chips like anybody else, and gets a tenth back as one of the two.
     before = node.evr(operator.address)
@@ -625,7 +625,7 @@ def raising(looked_after):
 
 
 def state_of(pool):
-    from Practice.pools import load_state
+    from Frontier.house.pools import load_state
     state = load_state(pool.pool)
     return state.reserve_a, state.reserve_b
 

@@ -12,7 +12,7 @@ from .actions import refresh_actions
 from .chain import EVR, NodeUnavailable, PracticeError, explain, held_coins
 from .issuer import get_issuer
 from .models import ChainAction, OutsideRequest
-from .prices import suggested_coins
+from Frontier.house.prices import suggested_coins
 
 
 def practice_view(view):

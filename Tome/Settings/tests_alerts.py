@@ -98,7 +98,7 @@ class StuckItemTests(TestCase):
 
 class LendingPriceTests(TestCase):
     def setUp(self):
-        from Practice.models import LendingMarket, Loan, PriceReport, PriceSource
+        from Frontier.house.models import LendingMarket, Loan, PriceReport, PriceSource
         from Wallet.models import UserWallet, WalletAddress
         from hdwallet.entropies import BIP39Entropy
         self.user = User.objects.create_user('lender')

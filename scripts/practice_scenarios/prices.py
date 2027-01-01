@@ -36,8 +36,9 @@ def run(world):
     from django.utils import timezone
     from Practice.chain import PracticeError
     from Tome.rpc_client import using_network_mode
-    from Practice.models import ChainAction, PriceReport, PriceSource
-    from Practice.prices import trusted_price
+    from Practice.models import ChainAction
+    from Frontier.house.models import PriceReport, PriceSource
+    from Frontier.house.prices import trusted_price
     from Wallet.rpc import TransactionRejected
 
     node, coin = world.node, 'APPLES'

@@ -13,9 +13,9 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, InvalidOperation, localc
 
 from django.db import IntegrityError, transaction
 
-from . import elsewhere
-from .actions import perform, undo_for
-from .chain import (
+from Practice import elsewhere
+from Practice.actions import perform, undo_for
+from Practice.chain import (
     DUST,
     EVR,
     AtomicTransaction,
@@ -31,8 +31,9 @@ from .chain import (
     user_party,
     vault_party,
 )
-from .issuer import new_name, new_vault, publish_metadata, require_issuer, treasury_party
-from .models import ChainAction, OutsideEntry, PoolEntry, TokenPool
+from Frontier.house.models import PoolEntry, TokenPool
+from Practice.issuer import new_name, new_vault, publish_metadata, require_issuer, treasury_party
+from Practice.models import ChainAction, OutsideEntry
 
 SHARE_SUPPLY = 10_000_000
 FIRST_SHARES = Decimal(100)

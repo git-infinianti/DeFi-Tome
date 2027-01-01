@@ -13,11 +13,12 @@ from django.utils import timezone
 from Tome.rpc_client import using_network_mode
 from User.testing import confirm_password_recently
 
-from . import prices
-from .actions import fail_action
-from .chain import NodeUnavailable, Party, PracticeError
-from .models import ChainAction, PriceReport, PriceSource, TokenPool
-from .price_views import price_chart
+from Frontier.house import prices
+from Frontier.house.models import PriceReport, PriceSource, TokenPool
+from Frontier.house.price_views import price_chart
+from Practice.actions import fail_action
+from Practice.chain import NodeUnavailable, Party, PracticeError
+from Practice.models import ChainAction
 
 HOME = 'nHome'
 SECOND = 'nSecond'

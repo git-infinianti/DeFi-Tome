@@ -14,11 +14,12 @@ from User.testing import confirm_password_recently
 from Wallet.models import UserWallet, WalletAddress
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
-from . import lending
-from .actions import fail_action
-from .chain import NodeUnavailable, Party, PracticeError
-from .models import ChainAction, LendingMarket, Loan, PracticeIssuer
-from .page import coin_choices
+from Frontier.house import lending
+from Frontier.house.models import LendingMarket, Loan
+from Practice.actions import fail_action
+from Practice.chain import NodeUnavailable, Party, PracticeError
+from Practice.models import ChainAction, PracticeIssuer
+from Practice.page import coin_choices
 
 UNITS = {'APPLES': 2, 'TICKETS': 0, 'EVR': 8}
 # Before the tests replace it.
@@ -58,22 +59,22 @@ class LendingTestCase(TestCase):
         self.submit = self.patch('Practice.actions.submit_signed_transaction')
         self.patch('Practice.actions.assert_broadcast_allowed')
         self.patch('Practice.chain.coin_data', side_effect=lambda coin: {'name': coin, 'units': UNITS.get(coin, 8)})
-        self.patch('Practice.lending.AtomicTransaction', Recorder)
-        self.patch('Practice.lending.balance', side_effect=lambda _addresses, coin: self.balances.get(coin, Decimal(0)))
-        self.patch('Practice.lending.outstanding', side_effect=lambda *_args: self.outstanding)
-        self.patch('Practice.lending.user_party', side_effect=lambda user: Party(keys={}, change=f'{user} address'))
-        self.patch('Practice.lending.holds', side_effect=lambda *_args: self.holds_ticket)
-        self.patch('Practice.lending._price', side_effect=self.price)
+        self.patch('Frontier.house.lending.AtomicTransaction', Recorder)
+        self.patch('Frontier.house.lending.balance', side_effect=lambda _addresses, coin: self.balances.get(coin, Decimal(0)))
+        self.patch('Frontier.house.lending.outstanding', side_effect=lambda *_args: self.outstanding)
+        self.patch('Frontier.house.lending.user_party', side_effect=lambda user: Party(keys={}, change=f'{user} address'))
+        self.patch('Frontier.house.lending.holds', side_effect=lambda *_args: self.holds_ticket)
+        self.patch('Frontier.house.lending._price', side_effect=self.price)
         self.ranges = {}
-        self.patch('Practice.lending._price_range', side_effect=lambda coin, market=None: self.ranges.get(coin) or (self.price(coin),) * 2)
+        self.patch('Frontier.house.lending._price_range', side_effect=lambda coin, market=None: self.ranges.get(coin) or (self.price(coin),) * 2)
         # The lowest and highest price during the wait before paying off a loan.
         self.recent = {}
-        self.patch('Practice.lending._recent_range', side_effect=lambda coin, market=None: self.recent.get(coin) or (self.price(coin),) * 2)
-        self.patch('Practice.lending.new_vault', side_effect=self.vault)
-        self.patch('Practice.lending.publish_metadata', return_value='Qm')
-        self.patch('Practice.lending.new_name', side_effect=lambda _issuer, pattern: 'PRACTICE' + pattern.format(next(self.numbers)))
-        self.patch('Practice.lending._resolve_burn_address', return_value='burned')
-        self.patch('Practice.lending.call', return_value={'holder address': 1})
+        self.patch('Frontier.house.lending._recent_range', side_effect=lambda coin, market=None: self.recent.get(coin) or (self.price(coin),) * 2)
+        self.patch('Frontier.house.lending.new_vault', side_effect=self.vault)
+        self.patch('Frontier.house.lending.publish_metadata', return_value='Qm')
+        self.patch('Frontier.house.lending.new_name', side_effect=lambda _issuer, pattern: 'PRACTICE' + pattern.format(next(self.numbers)))
+        self.patch('Frontier.house.lending._resolve_burn_address', return_value='burned')
+        self.patch('Frontier.house.lending.call', return_value={'holder address': 1})
         self.holds_ticket = True
 
     def patch(self, target, *args, **kwargs):
@@ -205,7 +206,7 @@ class WithdrawTests(LendingTestCase):
 
     def test_nothing_is_priced_while_a_loan_may_or_may_not_exist(self):
         self.loan(open_action=self.action('borrow', status='sending'))
-        self.patch('Practice.lending.refresh_actions')
+        self.patch('Frontier.house.lending.refresh_actions')
         self.refuses('still being checked', lending.withdraw, self.user, self.market, '1')
 
 
@@ -244,14 +245,14 @@ class BorrowTests(LendingTestCase):
 
     def test_a_coin_that_its_creator_can_make_more_of_is_no_security(self):
         self.prices['PEARS'] = Decimal(1)
-        data = self.patch('Practice.lending.coin_data', return_value={'name': 'PEARS', 'reissuable': 1})
+        data = self.patch('Frontier.house.lending.coin_data', return_value={'name': 'PEARS', 'reissuable': 1})
         self.patch('Practice.chain.coin_units', return_value=8)
         self.refuses('can make more of it', lending.borrow, self.user, self.market, '1', 'PEARS', '100')
         # The site has the administrator token itself, or nobody can make more.
         type(self.wallet.user).objects.filter(pk=self.wallet.user_id).update(username='system')
-        self.patch('Practice.lending.call', return_value={self.vault().address: 1})
+        self.patch('Frontier.house.lending.call', return_value={self.vault().address: 1})
         self.assertEqual(lending.quote_borrow(self.market, '1', 'PEARS', '100').collateral_coin, 'PEARS')
-        self.patch('Practice.lending.call', return_value={'holder address': 1})
+        self.patch('Frontier.house.lending.call', return_value={'holder address': 1})
         data.return_value['reissuable'] = 0
         self.assertEqual(lending.quote_borrow(self.market, '1', 'PEARS', '100').collateral_coin, 'PEARS')
 
@@ -329,7 +330,7 @@ class RepayTests(LendingTestCase):
             self.assertEqual(self.debt.interest_from, self.start)
 
     def test_a_loan_that_changed_meanwhile_is_left_alone(self):
-        with patch('Practice.lending.interest_due', side_effect=self._change_and_answer):
+        with patch('Frontier.house.lending.interest_due', side_effect=self._change_and_answer):
             with self.assertRaisesMessage(PracticeError, 'just changed'):
                 lending.repay(self.user, self.debt, '50')
         self.assertEqual(self.state()[0], 90)
@@ -409,7 +410,7 @@ class LiquidationTests(LendingTestCase):
         ])
 
     def test_the_wait_reads_the_prices_since_its_start(self):
-        with patch('Practice.prices.price_range', return_value=(Decimal(1), Decimal(3))) as price_range:
+        with patch('Frontier.house.prices.price_range', return_value=(Decimal(1), Decimal(3))) as price_range:
             # Without a wait, the price now.
             self.assertEqual(RECENT_RANGE('APPLES', self.market), (2, 2))
             self.assertEqual(price_range.call_count, 0)
@@ -420,7 +421,7 @@ class LiquidationTests(LendingTestCase):
 
     def test_a_lost_ticket_leaves_the_rest_to_the_borrower(self):
         site = self.market.vault.address
-        with patch('Practice.lending.call', return_value={'burned': 1, site: 1}):
+        with patch('Frontier.house.lending.call', return_value={'burned': 1, site: 1}):
             self.assertEqual(lending._rest_address(self.debt), 'ann address')
 
     def test_without_a_price_nothing_is_sold(self):
@@ -462,8 +463,8 @@ class PageTests(LendingTestCase):
 
     def test_pages_work_without_a_node(self):
         self.log_in(self.staff)
-        self.patch('Practice.lending.balance', side_effect=NodeUnavailable('The node is off.'))
-        self.patch('Practice.lending.call', side_effect=NodeUnavailable('The node is off.'))
+        self.patch('Frontier.house.lending.balance', side_effect=NodeUnavailable('The node is off.'))
+        self.patch('Frontier.house.lending.call', side_effect=NodeUnavailable('The node is off.'))
         for page in self.pages:
             response = self.client.get(reverse(page))
             self.assertContains(response, 'The node is off.', msg_prefix=page)
@@ -495,8 +496,8 @@ class PageTests(LendingTestCase):
         self.assertContains(self.client.get(reverse('lending_home')), 'No current price')
         loan = self.loan()
         with (
-            patch('Practice.lending.user_addresses', return_value=['a']),
-            patch('Practice.lending.call', return_value={loan.ticket_asset: 1}),
+            patch('Frontier.house.lending.user_addresses', return_value=['a']),
+            patch('Frontier.house.lending.call', return_value={loan.ticket_asset: 1}),
         ):
             response = self.client.get(reverse('manage_positions'))
         self.assertContains(response, loan.ticket_asset)

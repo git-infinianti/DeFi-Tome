@@ -5,10 +5,11 @@ from django.shortcuts import redirect
 
 from User.password_check import password_required
 
-from . import elsewhere
-from . import issuer as issuers
-from .models import ChainAction, LendingMarket, OutsideRequest, PriceSource, SavingsDesk
-from .page import attempt, practice_page, practice_view
+from Frontier.house.models import LendingMarket, PriceSource, SavingsDesk
+from Practice import elsewhere
+from Practice import issuer as issuers
+from Practice.models import ChainAction, OutsideRequest
+from Practice.page import attempt, practice_page, practice_view
 
 
 @practice_view

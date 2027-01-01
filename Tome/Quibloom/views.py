@@ -28,10 +28,11 @@ from django.views.decorators.http import require_GET, require_POST
 from Listings.dec_views import _can_manage_dec_admin
 from Media.asset_metadata import read_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable, storage_is_ready
+from Frontier.house.models import LendingMarket, TokenPool
 from Practice.actions import refresh_actions
 from Practice.chain import EVR, ISSUE_COSTS, NodeUnavailable, PracticeError, parse_amount, to_amount
 from Practice.issuer import get_issuer
-from Practice.models import ChainAction, LendingMarket, TokenPool
+from Practice.models import ChainAction
 from Practice.page import announce, attempt, practice_view
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount

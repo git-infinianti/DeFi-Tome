@@ -48,7 +48,7 @@ Seasons compare the usual price of each company this week and the week before. T
 
 ## Betting on a fall
 
-Uses lending (`Practice.lending`): borrow the coin against EVR, sell, buy back, repay. It needs an open lending market for the coin and reported prices.
+Uses the lending of the Counting House in Quib Frontier (`Frontier.house.lending`): borrow the coin against EVR, sell, buy back, repay. It needs an open lending market for the coin and reported prices.
 Coins that their creator can make more of can't be locked up for a loan, unless the site keeps their administrator token (`lending._require_no_more_of`).
 Losses have no limit, and others may pay off an unsafe loan.
 
