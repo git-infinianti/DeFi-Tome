@@ -1,0 +1,31 @@
+{% load site_tags %}
+{# Who guards the coins of a town, and choosing them. guards: from guarding.guards_of. #}
+<section class="town-card is-sea" id="guards">
+    <h2>Who guards the coins</h2>
+    {% if guards.is_guarded %}
+    <p>{{ guards.keys }} sites hold the coins and goods of this town together, and <strong>{{ guards.needed }} of them have to sign</strong> whatever leaves it. This site is one of them.</p>
+    {% if guards.waiting %}<p class="town-note is-warning">{{ guards.waiting }} payment{{ guards.waiting|pluralize }} to players wait{{ guards.waiting|pluralize:"s," }} for signatures. They go on by themselves when enough sites answer.</p>{% endif %}
+    <ul class="town-list">{% for one in guards.rows %}
+        <li><div><strong>Site {{ one.code }}</strong>{% if one.url %}<small>{{ one.url }}</small>{% endif %}
+        {% if one.guard.problem %}<span class="is-failed">It signs nothing, because something did not come out right: {{ one.guard.problem }}</span>
+        {% elif one.behind %}<small>{{ one.behind|amount }} newer entries of the record are not checked yet.</small>{% else %}<small>It checked everything.</small>{% endif %}</div>
+        <span>{% if one.guard.seen_at %}Last heard {{ one.guard.seen_at|date:"M j, H:i" }} UTC{% else %}Not heard yet{% endif %}</span></li>
+    {% endfor %}</ul>
+    {% elif not guards.own %}<p>This site holds them alone. To share that with other sites, sharing with other sites has to be on in the settings of this one.</p>
+    {% else %}
+    <p>This site holds them alone. You can share that with {{ guards.least }} to {{ guards.most }} other sites. Then more than half of all of them have to sign before anything leaves the town, and nobody has to trust a single site with it.</p>
+    {% if guards.rows %}
+    <form method="post" action="{% url 'frontier_share' land.pk %}">
+        {% csrf_token %}
+        <ul class="town-list">{% for one in guards.rows %}
+            <li><label class="town-choice"><input type="checkbox" name="guard" value="{{ one.guard.pk }}"{% if not one.is_ready %} disabled{% endif %}> <span><strong>Site {{ one.code }}</strong>{% if one.url %}<small>{{ one.url }}</small>{% endif %}
+            {% if one.guard.problem %}<small class="is-failed">{{ one.guard.problem }}</small>{% elif one.is_ready %}<small>It checked the town and can start.</small>{% else %}<small>It is still checking the town.</small>{% endif %}</span></label></li>
+        {% endfor %}</ul>
+        <p class="town-note is-warning">Choose sites that different people run and keep running. <strong>This can't be taken back, and guards can't be exchanged later.</strong> If half of these sites or more were gone for good, nothing could leave the town any more.</p>
+        <button type="submit"{% if not guards.can_share %} disabled{% endif %}>Share control</button>
+        {% if not guards.can_share %}<p class="town-note">At least {{ guards.least }} sites have to be ready.</p>{% endif %}
+    </form>
+    {% else %}<p class="town-note">No site has offered to help yet. The admins of another copy of DeFi Tome can do that on their page of towns. The code of this site is <strong>{{ guards.own }}</strong>, so that they find the right one.</p>{% endif %}
+    {% endif %}
+    <div class="town-actions"><a class="btn" href="{% url 'frontier_record' land.pk %}">See the public record</a></div>
+</section>

@@ -17,30 +17,32 @@ from django.utils import timezone
 
 from Quibloom import uptime
 
-from . import residents
+from . import clock, deeds, draws, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'lodge', 'watch', 'voyages', 'guilds')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'board')
 
 
 def parts():
     return [(name, import_module(f'Frontier.{name}')) for name in PARTS]
 
 
-def settler_of(land, user):
-    settler, is_new = Settler.objects.get_or_create(land=land, user=user)
-    if is_new and land.rules['helper_power']:
-        residents.add_helper(settler)
+def settler_of(land, user, helper=True):
+    settler = Settler.objects.filter(land=land, user=user).first()
+    if settler is None:
+        from .wharf import home_of
+        data = {'home': home_of(user), 'helper': helper}
+        with take_turn(land, deed=('join', data)) as turn:
+            # Two requests of the same player can come at once.
+            settler = Settler.objects.filter(land=land, user=user).first() or deeds.join(turn, data, user)
     return settler
 
 
 def begin(land):
     """Set up a town whose coin and goods have arrived. Inside a turn of its own."""
-    with take_turn(land) as turn:
-        for _name, part in parts():
-            if hasattr(part, 'begin'):
-                part.begin(turn)
+    with take_turn(land, draws=draws.look(land), deed=('begin', {})) as turn:
+        deeds.begin(turn, {})
 
 
 def tick(turn):
@@ -51,40 +53,61 @@ def tick(turn):
             part.tick(turn)
 
 
+def pass_time(land):
+    """Let time catch up, whoever looks. Returns the turn."""
+    uptime.ensure()
+    with take_turn(land, draws=draws.look(land), deed=('tick', {})) as turn:
+        tick(turn)
+    return turn
+
+
+def time_of(land):
+    uptime.ensure()
+    return clock.now(land)
+
+
 def look(land, user=None):
     """Let time catch up, and show the town."""
     uptime.ensure()
     settler = settler_of(land, user) if user is not None and user.is_authenticated and land.status == Land.STATUS_OPEN else None
     if settler is None and user is not None and user.is_authenticated:
         settler = Settler.objects.filter(land=land, user=user).first()
-    with take_turn(land, settler) as turn:
-        tick(turn)
+    turn = pass_time(land)
+    with take_turn(land, settler, turn.now, draws=turn.draws) as turn:
         return _state(turn)
+
+
+def do_act(turn, data):
+    """What a player asked for. Returns the result."""
+    do = next((part.ACTIONS[data['do']] for _part, part in parts() if data['do'] in part.ACTIONS), None)
+    if do is None or turn.settler is None:
+        raise TownError('That is not something you can do here.')
+    if turn.land.status != Land.STATUS_OPEN:
+        raise TownError('This town is paused. What you have here is safe.')
+    result = do(turn, data) or {}
+    turn.finish()
+    if turn.repaid.get(turn.settler.pk):
+        result['to_loans'] = plain(turn.repaid[turn.settler.pk])
+    return result
 
 
 def act(land, user, name, data):
     """Do one thing. Returns what the screen gets: the state after it, with `result`."""
-    uptime.ensure()
-    do = next((part.ACTIONS[name] for _part, part in parts() if name in part.ACTIONS), None)
-    if do is None:
+    if not any(name in part.ACTIONS for _part, part in parts()):
         raise TownError('That is not something you can do here.')
     if land.status == Land.STATUS_OPEN:
         settler = settler_of(land, user)
     else:
         raise TownError('This town is paused. What you have here is safe.')
     # What time did stays, also when the thing itself is refused.
-    with take_turn(land) as turn:
-        tick(turn)
-    with take_turn(land, settler) as turn:
-        if turn.land.status != Land.STATUS_OPEN:
-            raise TownError('This town is paused. What you have here is safe.')
+    turn = pass_time(land)
+    asked = deeds.as_read({**{field: value for field, value in data.items() if field != 'key'}, 'do': name})
+    with take_turn(land, settler, turn.now, draws=turn.draws, deed=('act', asked)) as turn:
         key = str(data.get('key') or '')[:40]
         if not key or key != turn.settler.last_key:
-            result = do(turn, data) or {}
-            turn.finish()
-            if turn.repaid.get(settler.pk):
-                result['to_loans'] = plain(turn.repaid[settler.pk])
-            Settler.objects.filter(pk=settler.pk).update(last_key=key, last_result=result, seen_at=timezone.now())
+            result = do_act(turn, asked)
+            with deeds.aside(turn):
+                Settler.objects.filter(pk=settler.pk).update(last_key=key, last_result=result, seen_at=timezone.now())
         else:
             # The same thing sent again, because its answer got lost.
             result = turn.settler.last_result

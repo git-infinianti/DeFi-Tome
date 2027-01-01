@@ -1,0 +1,33 @@
+{
+ "terms": [
+  {
+   "days": 30,
+   "rate": "4.5",
+   "most": "1000000"
+  },
+  {
+   "days": 365,
+   "rate": "7.5",
+   "most": "49000.5"
+  }
+ ],
+ "promised": "120.5",
+ "mine": [
+  {
+   "id": 3,
+   "saved": "1000",
+   "interest": "36.98630136",
+   "days": 180,
+   "left": 950400,
+   "is_over": false
+  },
+  {
+   "id": 4,
+   "saved": "50",
+   "interest": "0.18493150",
+   "days": 30,
+   "left": 0,
+   "is_over": true
+  }
+ ]
+}

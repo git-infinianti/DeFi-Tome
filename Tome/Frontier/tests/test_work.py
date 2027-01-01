@@ -1,12 +1,12 @@
 from decimal import Decimal
 from fractions import Fraction
-from hashlib import sha256
 from unittest.mock import patch
 
 from Frontier import work
 from Frontier.clock import DAY, HOUR, MINUTE
+from Frontier.draws import AHEAD, NONE
 from Frontier.models import GOODS, Crowd, Event, Land, Resident, Sky, Weather
-from Frontier.testing import SATS, TownCase
+from Frontier.testing import BLOCK, SATS, TownCase, block_hash
 from Frontier.turn import TownError, plain, read_sats, take_turn
 
 
@@ -14,6 +14,7 @@ class WorkCase(TownCase):
     """Calm weather, no storm unless a test begins one with self.storm(), and no guards."""
 
     kind = work.CALM
+    is_real = False
 
     def setUp(self):
         for target, value in (
@@ -57,6 +58,7 @@ class GatherTests(WorkCase):
             self.do(ann, 'collect', resident=quib.pk)
 
     def test_what_changes_a_haul(self):
+        self.wait(20 * MINUTE)  # until the weather is drawn
         ann = self.player(berry=1000)
         quib = self.quib(ann)
         plain_one = self.expect('berry', 1, times='1.25')
@@ -216,7 +218,7 @@ class CrowdTests(WorkCase):
     def test_a_quiet_tick_is_quick(self):
         self.wait(1)
         with self.assertNumQueries(2), patch('Frontier.turn.lock', lambda land: land):
-            turn = type('Turn', (), {'land': self.land, 'now': self.time})
+            turn = type('Turn', (), {'land': self.land, 'now': self.time, 'draws': NONE})
             work.tick(turn)
 
 
@@ -313,15 +315,20 @@ class DrawTests(TownCase):
             self.assertGreater(said.count(kind) / len(said), 0.79)
 
     def test_the_secret_comes_after_the_day(self):
+        begun = self.time
         first = self.see()['work']['fairness']
+        self.assertEqual(first['block'], begun // BLOCK + AHEAD)
         self.assertIsNone(first['last'])
         self.wait(DAY)
         last = self.see()['work']['fairness']['last']
-        self.assertEqual((last['commitment'], last['day']), (first['commitment'], first['day']))
-        self.assertEqual(sha256(last['secret'].encode()).hexdigest(), first['commitment'])
+        self.assertEqual((last['block'], last['day']), (first['block'], first['day']))
+        self.assertEqual(last['secret'], block_hash(first['block']))
         self.wait(10 * DAY)
         self.assertEqual(Weather.objects.count(), 5)
+        self.assertEqual(Weather.objects.get(day=self.time // DAY).secret, '')
+        self.wait(HOUR)
         hidden = Weather.objects.get(day=self.time // DAY)
+        self.assertTrue(hidden.secret)
         self.assertNotIn(hidden.secret, str(self.see()))
 
     def test_storms_happen_by_themselves(self):

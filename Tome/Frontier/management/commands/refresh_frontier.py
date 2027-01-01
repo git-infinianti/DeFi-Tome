@@ -3,11 +3,9 @@ import logging
 
 from django.core.management.base import BaseCommand
 
-from Frontier import open as opening, play, wharf
+from Frontier import guards, open as opening, play, wharf
 from Frontier.models import Land
-from Frontier.turn import take_turn
 from Practice.actions import refresh_actions
-from Quibloom import uptime
 from Settings.networks import site_network
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET, using_network_mode
 
@@ -32,6 +30,7 @@ class Command(BaseCommand):
         with using_network_mode(site_network()):
             for land in Land.objects.here().filter(status=Land.STATUS_OPEN):
                 ticked += self.safely(f'The time in {land}', lambda: self.tick(land)) or 0
+            self.problems += self.safely('The towns that are guarded', guards.work) or 0
         self.stdout.write(f'Time passed in {ticked} towns. {self.problems} problems, which are in the log.')
 
     def safely(self, what, do):
@@ -47,7 +46,5 @@ class Command(BaseCommand):
         wharf.settle(land)
 
     def tick(self, land):
-        uptime.ensure()
-        with take_turn(land) as turn:
-            play.tick(turn)
+        play.pass_time(land)
         return 1

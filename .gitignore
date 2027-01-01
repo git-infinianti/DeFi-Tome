@@ -18,3 +18,6 @@ __pycache__/
 # Django migrations are application source and must be versioned.
 !Tome/**/migrations/
 !Tome/**/migrations/*.py
+
+# The towns of other sites that this one guards, one database each.
+Tome/guarded_towns/

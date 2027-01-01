@@ -11,7 +11,7 @@ var _shown := UiTheme.title("", 26, UiTheme.GOLD, true)
 var _done: Button
 
 
-func _init(heading: String, text: String, least: int, most: int) -> void:
+func _init(heading: String, text: String, least: int, most: int, has_all := true) -> void:
 	super(heading, text)
 	_least = least
 	_most = most
@@ -33,7 +33,10 @@ func _init(heading: String, text: String, least: int, most: int) -> void:
 		var sats := Money.to_sats(typed)
 		close()
 		chosen.emit(sats))
-	row.add_child(all)
+	if has_all:
+		row.add_child(all)
+	else:
+		all.free()
 	row.add_child(_done)
 	body.add_child(row)
 	_look()

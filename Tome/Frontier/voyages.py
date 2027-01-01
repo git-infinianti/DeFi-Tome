@@ -11,11 +11,10 @@ Why this can't be milked:
 - Goods in a treasure are what the crew would have gathered in that time at most. They only come if the ship does.
 - What a ship can find is set aside in voyage:ID when it sails, so that two ships never count on the same coins.
 
-Why nobody can choose the result: it follows from a secret, whose SHA-256 is shown before anybody pays, and from a word, which is
-the SHA-256 of the crew list and fixed when the ship sails. See outcome().
+Why nobody can choose the result, or know it first: it follows from a word, which is the SHA-256 of the crew list and fixed when the
+ship sails, and from the hash of a block that nobody has mined yet at that moment (draws.py). See outcome().
 """
 import re
-import secrets
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
@@ -213,10 +212,12 @@ def _wanted(data):
 
 
 def _check_player(turn):
-    """The same questions as before a bet, because coins can be lost here by a draw."""
-    from Casino.limits import SpendingLimitReached, check_player
+    """Whoever takes a break from betting brings no coins, because they can be lost here by a draw."""
+    if turn.is_replay:
+        return  # that is between the player and their own site
+    from Casino.limits import SpendingLimitReached, check_break
     try:
-        check_player(turn.settler.user)
+        check_break(turn.settler.user)
     except SpendingLimitReached as exc:
         raise TownError(str(exc)) from exc
 
@@ -252,12 +253,10 @@ def open_ship(turn, data):
     name = ' '.join(name[:80].split()) if isinstance(name, str) else ''
     if not 3 <= len(name) <= 24 or not NAME.fullmatch(name):
         raise TownError('The name of a ship has 3 to 24 letters, digits and spaces.')
-    secret = secrets.token_hex(32)
     voyage = Voyage.objects.create(
-        land=turn.land, route=route, name=name, opened_by=turn.settler, secret=secret, commitment=sha256(secret.encode()).hexdigest(),
-        opened_at=turn.now, due=turn.now + GATHER_FOR,
+        land=turn.land, route=route, name=name, opened_by=turn.settler, opened_at=turn.now, due=turn.now + GATHER_FOR,
     )
-    turn.note('voyage_open', voyage=voyage.pk, route=route, commitment=voyage.commitment)
+    turn.note('voyage_open', voyage=voyage.pk, route=route)
     if any(_wanted(data)):
         join(turn, {**data, 'voyage': voyage.pk})
     return {'voyage': voyage.pk}
@@ -280,6 +279,8 @@ def join(turn, data):
     turn.note('voyage_join', voyage=voyage.pk, route=voyage.route, residents=[quib.pk for quib in quibs])
     is_full = turn.balance(voyage.owner) >= goal_of(turn, voyage.route) and _power(aboard + quibs) >= need_of(turn, voyage.route)
     if is_full:
+        if turn.draws.tip is None and not voyage.secret:
+            raise TownError('The Evrmore network can\'t be reached right now, and it draws what the ship will find. Try again in a moment.')
         _sail(turn, voyage, turn.now)
     return {'voyage': voyage.pk, 'sailed': is_full}
 
@@ -329,15 +330,8 @@ def quote(turn, data):
     }
 
 
-def answer_adult(turn, data):
-    from Casino.limits import confirm_adult
-    if data.get('yes') is not True:
-        raise TownError('Expeditions with coins are only for adults. Your quibs can still sail along.')
-    confirm_adult(turn.settler.user)
-
-
 ACTIONS = {
-    'voyage_open': open_ship, 'voyage_join': join, 'voyage_leave': leave, 'voyage_quote': quote, 'voyage_adult': answer_adult,
+    'voyage_open': open_ship, 'voyage_join': join, 'voyage_leave': leave, 'voyage_quote': quote,
 }
 
 
@@ -347,12 +341,16 @@ def tick(turn):
     for quib in Resident.objects.filter(
             land=turn.land, job=Resident.VOYAGE, job_ends=None, hold=Resident.FOR_SALE):
         end_job(quib)
+    later = []  # these wait for the network
     while True:
         due = Voyage.objects.filter(
-            land=turn.land, status__in=(Voyage.GATHERING, Voyage.SAILING), due__lte=turn.now).order_by('due', 'id').first()
+            land=turn.land, status__in=(Voyage.GATHERING, Voyage.SAILING), due__lte=turn.now).exclude(pk__in=later).order_by('due', 'id').first()
         if due is None:
             break
-        if due.status == Voyage.SAILING:
+        due.secret = due.secret or turn.draws.blocks.get(due.draw_height, '')
+        if not due.secret and (due.status == Voyage.SAILING or turn.draws.tip is None):
+            later.append(due.pk)
+        elif due.status == Voyage.SAILING:
             _come_home(turn, due)
         else:
             coins, power = turn.balance(due.owner), _power(_aboard(turn, due))
@@ -404,6 +402,8 @@ def _sail(turn, voyage, when):
         *(f'player {one.settler_id}: {plain(one.coins)} coins, {plain(one.power * SATS // 100)} crew power' for one in crew.values()),
     ))
     voyage.word = sha256(voyage.crew_list.encode()).hexdigest()
+    if not voyage.secret:
+        voyage.draw_height = turn.draws.next
     voyage.save()
     for unit, sats in voyage.aside.items():
         turn.move('wrecks' if unit == COIN else 'wild', voyage.owner, unit, sats)
@@ -487,15 +487,15 @@ def state(turn):
 
 
 def _player(me):
-    """Whether this player can bring coins, and if not, why: the question for adults, or a break."""
+    """Whether this player can bring coins, and if not, why: they take a break from betting."""
     if me is None:
-        return {'is_adult': False, 'break': ''}
-    from Casino.limits import SpendingLimitReached, check_break, is_adult
+        return {'break': ''}
+    from Casino.limits import SpendingLimitReached, check_break
     try:
         check_break(me.user)
     except SpendingLimitReached as exc:
-        return {'is_adult': is_adult(me.user), 'break': str(exc)}
-    return {'is_adult': is_adult(me.user), 'break': ''}
+        return {'break': str(exc)}
+    return {'break': ''}
 
 
 def _odds(turn, sea, route, coins, power, danger=None, aside=None):
@@ -520,7 +520,7 @@ def _show(turn, voyage):
     route = ROUTES[voyage.route]
     return {
         'id': voyage.pk, 'name': voyage.name, 'route': route.key, 'route_name': route.name, 'hours': route.hours, 'status': voyage.status,
-        'commitment': voyage.commitment, 'players': len(voyage.crew.all()),
+        'commitment': voyage.commitment, 'block': voyage.draw_height, 'players': len(voyage.crew.all()),
         'coins': plain(sum(one.coins for one in voyage.crew.all())),
     }
 

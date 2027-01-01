@@ -1,0 +1,30 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Record of {{ land.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/frontier.css' %}">{% endblock %}
+{% block content %}
+<div class="container town">
+    <div class="page-head"><div>
+        <a class="back-link" href="{% url 'frontier_how' land.pk %}">← How {{ land.title }} works</a>
+        <h1>Public record</h1>
+        <p class="lead">Everything that happened in {{ land.title }} since this record began, one entry after the other. Players only have a number in it.</p>
+    </div></div>
+    <section class="town-card is-lamp">
+        <h2>How it keeps the site honest</h2>
+        <div class="town-prose">
+            <p><strong>Nothing in it can be changed later.</strong> Each entry carries the fingerprint of the one before. Whenever a player moves something to their wallet, the newest fingerprint goes to the Evrmore network with that payment, and stays there.</p>
+            <p><strong>Anybody can do it again.</strong> Another copy of DeFi Tome can repeat every entry and has to end up with the same purses, prices and loans. {% if guards.is_guarded %}{{ guards.rows|length }} other sites do that all the time, and {{ guards.needed }} of {{ guards.keys }} sites have to sign before anything leaves the town.{% else %}No other site has to agree to payments of this town yet.{% endif %}</p>
+            <p><strong>What it can't show:</strong> that a player really pressed the button that this site says they pressed.</p>
+        </div>
+        {% if last %}<div class="town-actions"><a class="btn" href="{% url 'frontier_record_file' land.pk %}">Download the record</a></div>
+        <details class="town-more"><summary>Check the file yourself</summary><p>On a computer with DeFi Tome, open a terminal in its folder and run this. It touches nothing on that site.</p><p class="town-hash"><code>python Tome/manage.py frontier_check town-{{ land.pk }}-record.jsonl</code></p><p>At the end it should show the fingerprint that you see below, or a newer one.</p></details>{% endif %}
+    </section>
+    <section class="town-card">
+        <h2>Newest entries</h2>
+        {% if last %}<p>Entry {{ last.number|amount }} has the fingerprint</p><p class="town-hash"><code>{{ last.digest }}</code></p>
+        {% if held_back %}<p class="town-note">{{ held_back|amount }} newer entr{{ held_back|pluralize:"y is,ies are" }} shown later, because {{ held_back|pluralize:"it tells,they tell" }} what scouts reported in a round that is not over.</p>{% endif %}
+        <ul class="town-list">{% for one in newest %}<li><div><strong>{{ one.what }}</strong><small>Entry {{ one.deed.number|amount }}, {{ one.deed.created_at|date:"M j, H:i" }} UTC</small></div><code>{{ one.deed.digest|slice:":12" }}</code></li>{% endfor %}</ul>
+        {% else %}<p>This town is older than its record. It starts with the next thing that somebody does here, and first writes down everything as it is then.</p>{% endif %}
+    </section>
+</div>
+{% endblock %}

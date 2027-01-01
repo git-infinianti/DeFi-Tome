@@ -29,7 +29,7 @@ func check_joining() -> void:
 	await frames()
 	need("Night Murkquib" in texts(main.sheet) and not "Town helper\n" in texts(main.sheet), "only own quibs that rest")
 	need(not await press("Choose what", main.sheet), "nothing chosen yet")
-	need("acaf3debcb9c" in texts(main.sheet), "the fingerprint is shown before paying")
+	need("found only after the ship sailed" in texts(main.sheet), "what decides is told before paying")
 	await press("Take along", main.sheet)
 	need(site.asked[-1].body.do == "voyage_quote" and site.asked[-1].body.residents == [4], "the site is asked for the numbers")
 	await press("Choose", main.sheet)
@@ -55,20 +55,6 @@ func check_a_refused_number() -> void:
 	site.problem = "This ship has all the crew that it can use."
 	await press("Take along", main.sheet)
 	need(main.sheet._quibs.is_empty() and "all the crew" in main._toast.text, "a refusal changes nothing")
-
-
-func check_the_question() -> void:
-	site.state.voyages.is_adult = false
-	site.answers["voyage_adult"] = func(_body: Dictionary) -> Dictionary:
-		site.state.voyages.is_adult = true
-		return {}
-	await _go()
-	main.screen._join(6)
-	await frames()
-	await press("Choose", main.sheet)
-	need("18 or older" in texts(main.sheet), "the question comes before coins")
-	await press("Yes", main.sheet)
-	need(site.asked[-1].body.yes == true and not "18 or older" in texts(main.sheet), "it is asked once")
 
 
 func check_a_break() -> void:
@@ -105,6 +91,14 @@ func check_the_proof() -> void:
 	main.screen._look(changed)
 	await frames()
 	need("Does not fit" in texts(main.sheet), "a wrong secret is noticed")
+	var drawn: Dictionary = Town.state.voyages.log[0].duplicate()
+	drawn.merge({"commitment": "", "block": 1234567}, true)
+	main.screen._look(drawn)
+	await frames()
+	need(texts(main.sheet).count("Fits") == 2 and "Hash of block 1234567" in texts(main.sheet), "a draw from a block can be checked")
+	main.screen._look(Town.state.voyages.sailing[0])
+	await frames()
+	need("Block 1234567 did not exist yet" in texts(main.sheet), "what decides about a ship that is out")
 
 
 func check_the_reveal() -> void:

@@ -29,7 +29,7 @@ from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.proof import plain
 from Tome.rpc_client import get_current_network_mode
 
-from . import clock, options as town_options, play
+from . import clock, deeds, options as town_options, play
 from .models import BERRY, COIN, CRYSTAL, TIMBER, UNITS, Account, Land, Shipment, Ware
 from .network import on_its_network
 from .turn import TownError, lock, take_turn, totals
@@ -356,10 +356,10 @@ def _missing(land):
 
 
 def _fill(land):
-    with take_turn(land) as turn:
-        for ware in land.ware_set.all():
-            turn.arrive('chest' if ware.unit == COIN else 'wild', ware.unit, ware.amount_sats)
-        turn.note('opened')
+    wares = {ware.unit: ware for ware in land.ware_set.select_related('action')}
+    data = {'wares': {unit: ware.amount_sats for unit, ware in wares.items()}, 'txids': {unit: ware.action.txid for unit, ware in wares.items() if ware.action}}
+    with take_turn(land, deed=('opened', data)) as turn:
+        deeds.opened(turn, data)
     play.begin(land)
 
 
@@ -386,8 +386,15 @@ def pause(land):
     uptime.ensure()
     with transaction.atomic():
         if lock(land).status == Land.STATUS_OPEN:
-            Land.objects.filter(pk=land.pk).update(status=Land.STATUS_PAUSED, paused_at=timezone.now())
+            _record_status(land, Land.STATUS_PAUSED)
+            Land.objects.filter(pk=land.pk).update(paused_at=timezone.now())
     land.refresh_from_db()
+
+
+def _record_status(land, status):
+    data = {'status': status}
+    with take_turn(land, deed=('status', data)) as turn:
+        deeds.set_status(turn, data)
 
 
 def reopen(land):
@@ -401,8 +408,8 @@ def reopen(land):
             now.paused_at = None
             # The clock already leaves out outages, so the pause is only what it would show too much now.
             now.paused_seconds += max(0, clock.now(now) - stood)
-            now.status = Land.STATUS_OPEN
-            now.save(update_fields=['status', 'paused_at', 'paused_seconds', 'updated_at'])
+            now.save(update_fields=['paused_at', 'paused_seconds', 'updated_at'])
+            _record_status(land, Land.STATUS_OPEN)
     land.refresh_from_db()
 
 
@@ -422,6 +429,8 @@ def supply(land, user, unit, amount):
     build.move(payer, land.pot.address, ware.asset, amount)
 
     def record(action):
+        from .wharf import same_pot
+        same_pot(land)
         Shipment.objects.create(land=land, kind=Shipment.SUPPLY, unit=unit, sats=to_sats(amount), action=action)
     # When it never happens nothing was counted, so there is nothing to undo.
     action = perform(user, 'frontier_supply', f'Gave {plain(amount)} {ware.asset} to the town {land.title}', build, record=record)

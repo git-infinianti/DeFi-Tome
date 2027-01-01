@@ -23,6 +23,14 @@ def power_of(quib):
     return rewards.power(quibloom_options.defaults(), quib.rarity, luck)
 
 
+def can_have(quib, power):
+    """Whether a quib of that level can be this strong."""
+    if quib.rarity not in range(len(RARITIES)):
+        return power == rewards.FULL
+    low, high = rewards.span(quibloom_options.defaults(), quib.rarity)
+    return type(power) is int and low * 100 <= power <= high * 100
+
+
 def talent_of(quib):
     return TALENTS[path_of(quib.pet['form'])]
 

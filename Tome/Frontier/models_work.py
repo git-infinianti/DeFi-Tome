@@ -7,13 +7,15 @@ __all__ = ('Weather', 'Sky', 'Crowd')
 
 
 class Weather(models.Model):
-    """What decides the weather and the storms of one day in a town. Only the commitment is shown until the day is over."""
+    """What decides the weather and the storms of one day in a town: the hash of a block (draws.py), empty until that is mined."""
 
     land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='+')
     # Town time (clock.py) divided by a day.
     day = models.BigIntegerField()
-    secret = models.CharField(max_length=64)
-    commitment = models.CharField(max_length=64)
+    secret = models.CharField(max_length=64, blank=True)
+    # Only of days from before the draws from blocks.
+    commitment = models.CharField(max_length=64, blank=True)
+    draw_height = models.PositiveBigIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ('day',)

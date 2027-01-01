@@ -207,10 +207,19 @@ def configure_django(node, workdir):
 
     import django
     django.setup()
-    logging.disable(logging.CRITICAL)
+    if not os.environ.get('E2E_LOG'):
+        logging.disable(logging.CRITICAL)
 
     from django.core.management import call_command
-    call_command('migrate', verbosity=0)
+    from django.db import connection
+    # Making the tables takes a while, so other copies of the site start with those of the first.
+    empty, database = Path(os.environ.setdefault('E2E_EMPTY_DATABASE', str(workdir / 'empty.sqlite3'))), workdir / 'e2e.sqlite3'
+    if empty.exists():
+        shutil.copy(empty, database)
+    else:
+        call_command('migrate', verbosity=0)
+        connection.close()
+        shutil.copy(database, empty)
 
     # The site is on one network. Scenarios also call the application between requests, like a job for that network.
     from Settings import middleware

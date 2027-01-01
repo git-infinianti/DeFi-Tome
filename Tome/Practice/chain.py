@@ -229,6 +229,19 @@ def confirmations(txid):
 # ---------- Taking part in a transaction ----------
 
 @dataclass(frozen=True)
+class Lock:
+    """An address whose coins only move when several keys sign (P2SH). Not all of them have to be keys of this site."""
+
+    script: str  # in hex
+    needed: int
+
+    @property
+    def input_bytes(self):
+        """What an input adds beyond that of an ordinary address: a signature is about 73 bytes, and the script itself comes along."""
+        return 73 * self.needed + len(self.script) // 2 + 6 - 107
+
+
+@dataclass(frozen=True)
 class Party:
     """Someone whose coins a transaction spends."""
 
@@ -238,6 +251,12 @@ class Party:
     # A vault spends everything it has of a coin. Two transactions priced on the same
     # vault balance then always spend the same outputs, so the network accepts only one.
     spend_all: bool = False
+    # For an address that needs several signatures: how it is locked. The keys are those that this site has of it.
+    lock: Lock | None = None
+    # Outputs that are promised to something else, as (txid, index).
+    busy: frozenset = frozenset()
+    # Outputs to spend before any others, in the same form.
+    first: frozenset = frozenset()
 
     @property
     def addresses(self):
@@ -440,10 +459,13 @@ class AtomicTransaction:
 
     def _pick(self, party, coin, sats):
         chosen, total = [], 0
-        for output in spendable_outputs(party.addresses, coin):
+        outputs = spendable_outputs(party.addresses, coin)
+        if party.first:
+            outputs.sort(key=lambda output: (output.txid, output.index) not in party.first)
+        for output in outputs:
             if (total >= sats and not party.spend_all) or len(chosen) >= MAX_INPUTS_PER_COIN:
                 break
-            if coin == EVR and self._is_immature(output):
+            if (output.txid, output.index) in party.busy or coin == EVR and self._is_immature(output):
                 continue
             chosen.append(output)
             total += output.sats
@@ -490,8 +512,9 @@ class AtomicTransaction:
         """Create and sign the transaction, and check that it does exactly what was asked.
 
         When someone from another copy takes part, it is not signed. Then 'raw' and the 'keys' to sign it with
-        here come back instead of 'signed' and 'txid'.
+        here come back instead of 'signed' and 'txid'. The same when coins at a Lock move: see sign_part().
         """
+        locks = {address: sender.lock for sender, *_rest in self.moves if sender.lock for address in sender.keys}
         picked, payer_evr = self._collect()
         inputs, transfers = [], []
         for party, coin, needed, outputs in picked.values():
@@ -528,7 +551,8 @@ class AtomicTransaction:
                 [{'txid': output.txid, 'vout': output.index} for output in spent], self._outputs(final),
             )
             needed = _resolve_fee_satoshis(
-                None, len(spent), len(final), tx_size_bytes=_estimate_signed_tx_size_bytes(raw, len(spent)),
+                None, len(spent), len(final), tx_size_bytes=_estimate_signed_tx_size_bytes(raw, len(spent))
+                + sum(locks[output.address].input_bytes for output in spent if output.address in locks),
             )
             if needed <= fee:
                 break
@@ -545,7 +569,7 @@ class AtomicTransaction:
             # Whatever they say is theirs, they have to sign for. It is never signed here.
             keys.update(self.payer.keys)
         used = sorted({output.address for output in spent})
-        if any(keys[address] is None for address in used):
+        if any(keys[address] is None or address in locks for address in used):
             return {'raw': raw, 'keys': [keys[address] for address in used if keys[address]], 'fee': self.fee}
         signed = sign_raw_transaction(raw, wif_keys=[keys[address] for address in used])
         return {'signed': signed, 'txid': signed_transaction_id(signed), 'fee': self.fee}
@@ -662,6 +686,24 @@ class AtomicTransaction:
             return
         if (bool(asset.get('reissuable')), asset.get('ipfs_hash') or '') != (issue['reissuable'], issue['cid']):
             raise PracticeError('The transaction did not match what you asked for, so it was not signed.')
+
+
+def locked_inputs(raw, address, lock):
+    """What the node has to know about the inputs of a transaction that come from an address with a lock."""
+    found = []
+    for item in call('decoderawtransaction', raw)['vin']:
+        output = call('getrawtransaction', item['txid'], True)['vout'][int(item['vout'])]['scriptPubKey']
+        if address in (output.get('addresses') or []):
+            found.append({
+                'txid': item['txid'], 'vout': int(item['vout']), 'scriptPubKey': output['hex'], 'redeemScript': lock.script, 'amount': 0,
+            })
+    return found
+
+
+def sign_part(raw, keys, address, lock):
+    """Sign what these keys can. Returns (hex, whether nothing is missing)."""
+    signed = call('signrawtransaction', raw, locked_inputs(raw, address, lock), list(keys), 'ALL')
+    return signed['hex'], bool(signed.get('complete'))
 
 
 def _exact_parts(sats):
