@@ -28,7 +28,7 @@ from Settings import coin_supply
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
-from . import bank, floor, machines, play, refill
+from . import bank, district, floor, machines, play, refill
 from .forms import NEW, CasinoForm, MachineForm, described, shared_gardens
 from .games import BY_SLUG, GAMES
 from .models import House, Machine, Round, Transfer
@@ -275,6 +275,7 @@ def manage_house(request, house_id):
     listed = [_described(one) for one in house.machines.exclude(status=Machine.STATUS_FAILED)]
     return render(request, 'lucky/manage_house.html', {
         'house': house, 'is_ready': _is_ready(house), 'money': money, 'is_down': is_down, 'coin': house.coin_name,
+        'in_town': district.of_house(house),
         'bank': coins(house.bank_sats), 'free': coins(max(house.bank_sats - playing, 0)), 'playing': coins(playing), 'jackpot': coins(house.till_sats),
         'jackpot_least': coins(play.JACKPOT_LEAST), 'can_withdraw': bank.can_withdraw(house), 'players': house.seats.count(),
         # Those that were closed for good are out of the way.

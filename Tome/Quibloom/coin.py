@@ -16,6 +16,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain import ledger
@@ -201,6 +202,12 @@ def coin_title(coin):
     return coin
 
 
+COIN_USE = ('The coin of a Quibloom game. Players earn it by looking after their quib well, which the site plays again before it '
+            'pays, and pay upkeep and items with it.')
+COIN_PROOF = ('"practice" holds the rules of the game and their SHA256 hash (rules_hash). Every payout carries a proof of game as '
+              'the message of its transfer, and that proof names the same hash.')
+
+
 def default_details(title, coin):
     """The metadata of a new coin, for an admin to change."""
     return {
@@ -217,9 +224,13 @@ def _publish(coin, details, terms):
     """Store the metadata of a coin on IPFS, with the rules of its game. Returns the CID."""
     try:
         metadata = build_asset_metadata(coin, details)
+        metadata = asset_guide.finish(
+            {**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}}, 'sub', COIN_USE,
+            game=asset_guide.QUIBLOOM, proof=COIN_PROOF,
+        )
     except ValueError as exc:
         raise ChainError(str(exc)) from exc
-    return _store_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
+    return _store_metadata(metadata)
 
 
 def _store_metadata(metadata):
@@ -525,7 +536,9 @@ def _with_new_supply(data, supply, reissuable, making=Decimal(0)):
     if terms.pop('dividends', None):
         # From before upkeep paid interest.
         terms['interest'] = INTEREST_TERMS
-    return _store_metadata({**metadata, 'practice': terms})
+    return _store_metadata(asset_guide.finish(
+        {**metadata, 'practice': terms}, 'sub', COIN_USE, game=asset_guide.QUIBLOOM, proof=COIN_PROOF, strict=False,
+    ))
 
 
 # ---------- Sending ----------

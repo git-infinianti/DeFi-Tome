@@ -1,0 +1,78 @@
+{% extends "site/godot_frame.html" %}
+{% load static %}
+{% block name %}The Quibery{% endblock %}
+{% block night %}#14112b{% endblock %}
+{% block package %}{% static 'quibery/app/index.pck' %}{% endblock %}
+{% block package_version %}{% include 'quibery/app_version.html' %}{% endblock %}
+{% block site %}
+{{ site|json_script:"quibery-site" }}
+<script>
+// What the game talks to: games/quibery/scripts/site.gd. Everything goes over as JSON text.
+window.quiberySite = (() => {
+    const site = JSON.parse(document.getElementById("quibery-site").textContent);
+    const CSRF_TOKEN = "{{ csrf_token|escapejs }}";
+    const PATIENCE = 15000;
+    let answer = null;
+    let message = null;
+
+    // {gone}: a sentence for when asking again is no use. {lost: true}: nothing came back, so nobody knows.
+    async function ask(url, body) {
+        const options = {
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout(PATIENCE),
+        };
+        if (body) {
+            Object.assign(options, { method: "POST", body });
+            Object.assign(options.headers, { "Content-Type": "application/json", "X-CSRFToken": CSRF_TOKEN });
+        }
+        try {
+            const response = await fetch(url, options);
+            const isJson = (response.headers.get("Content-Type") || "").includes("json");
+            if (response.status === 401) return { gone: "You're signed out. Your coins are safe. Sign in again to go on.", signIn: true };
+            if (response.status === 403 && !isJson) return { gone: "This page was open for too long. Reload it to play on." };
+            if (response.status === 404) return { gone: "This isn't here any more." };
+            if (!isJson || response.status >= 500) return { lost: true };
+            const reply = await response.json();
+            return response.ok ? reply : { gone: reply.problem || "Something went wrong. Reload the page." };
+        } catch {
+            return { lost: true };
+        }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+        message?.(JSON.stringify({ quibery: "shown", visible: !document.hidden }));
+    });
+    // Back from another page: the browser may show this one as it was left.
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) message?.(JSON.stringify({ quibery: "shown", visible: true }));
+    });
+
+    return {
+        at: site.at,
+        origin: location.origin,
+        calm: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        open(onAnswer, onMessage) {
+            answer = onAnswer;
+            message = onMessage;
+        },
+        // what: one of the addresses above. rest: what comes after it, such as "7/?version=3".
+        async ask(number, what, rest, body) {
+            answer(number, JSON.stringify(await ask(site.urls[what] + rest, body)));
+        },
+        // Another page of this site, in place of the page around the game.
+        go(url) {
+            const target = new URL(url, location.origin);
+            if (target.origin === location.origin) window.top.location.href = target.href;
+        },
+        reload() {
+            window.top.location.reload();
+        },
+        copy(text) {
+            navigator.clipboard?.writeText(text).catch(() => {});
+        },
+    };
+})();
+</script>
+{% endblock %}

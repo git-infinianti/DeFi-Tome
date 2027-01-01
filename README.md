@@ -99,7 +99,6 @@ collection of disconnected protocol demos. The near-term priorities are:
 - Asset explorer: search, filter and sort all assets, and see who holds, made and runs each one.
 - The same data as JSON under `/explorer/api/`. Everything comes from the site's own nodes, never from sample data.
 - Kubo/IPFS upload, preview, edit, and deletion workflows.
-- RIP-0010 address metadata tags and verification.
 - API key management and a restricted RPC procedure catalog.
 - A stable version 1 of the API, described at `/api/v1/openapi.json`, with a Python client in `sdk/python`.
 - API surfaces for chain reads, assets, contracts, and message-channel
@@ -127,8 +126,8 @@ Prices move, and loans and expeditions can go wrong.
 [Quib Exchange](.github/docs/EXCHANGE.md) is a stock market game on top of the ordinary market: quib companies around coins that already have a use,
 paid from a small fee on trades. Prices can fall.
 
-[The casino](.github/docs/CASINO.md) is in the arcade too: slot machines, mini games and card games with a coin of its own.
-Bets can be lost.
+[The casino](.github/docs/CASINO.md) is the night district of a town in Quib Frontier: slot machines, mini games and card games, with the
+coin of the town as chips. Bets can be lost.
 
 ## Architecture
 
@@ -294,7 +293,7 @@ Roadmap status reflects repository implementation, not production readiness.
 - [x] Source-preserving EVR, asset, and authorization change
 - [x] Mempool preflight and fee-floor validation
 - [x] Asset issuance workspace and tracked asset inventory
-- [x] IPFS media, asset metadata, and RIP-0010 address tags
+- [x] IPFS media and asset metadata
 - [x] Verified messaging-channel policy lifecycle
 
 ### Milestone 3: Testnet Trading Alpha - Reached, Hardening Continues

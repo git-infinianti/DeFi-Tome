@@ -81,7 +81,7 @@ It shows that the amounts add up and that nothing was left out. It does not show
 
 ### Quibs
 
-Only fully grown quibs can live in a town. A quib comes from a wallet and goes to its vault, the same address as while it plays in
+Only fully grown quibs can live in a town, except in the daycare (below). A quib comes from a wallet and goes to its vault, the same address as while it plays in
 Quibloom, with 0.04 EVR for its way back. When it leaves, that EVR pays the fee, and the rest goes to whoever owns the quib by then:
 it can have been sold at the lodge. If fees rose above that, the wallet pays instead.
 
@@ -111,6 +111,22 @@ and the money record count them. Towns from before keep every fee in the chest (
 
 See `work.py` and `build.py`.
 
+## Rich in one good, short of another
+
+No two places have the same land. A town is **rich in one good**: the wild there gives 25% more of it a day. It is **short of another**,
+which the wild gives 25% less of (`specialty.py`, options `rich_good`, `rich_percent`, `poor_good`, `poor_percent`). That is one factor in what
+every quib finds, so trips, lunch, food and repairs follow it. What a town is short of gets dearer in its market, and what it is rich in cheaper.
+
+- The admin chooses both goods, or none, or leaves them to the site. Then the site picks two different goods from the SHA-256 of the name of the
+  town and its four assets, before the rules are stored. So the rules, their fingerprint and the public record name the goods themselves.
+- A town can't be rich in the good that it is short of.
+- The town screen says it under the map ("Rich in Timber, short of Crystal"), and so do the arcade, "How this town works" and the list of
+  towns that other copies see. That list carries it as a tag of its own, which older copies ignore.
+- In 60 days of play with each pair, prices stayed within half and double of where they started. At 30% the good that a town is short of
+  rose to 2.2 times, so the default is 25%.
+
+Towns opened before this have neither and find what they always found.
+
 ## Food and wear
 
 Goods are used up all the time, so gatherers always have buyers (`upkeep.py`). **Only towns opened since this came have it.** Older towns keep their rules.
@@ -135,6 +151,28 @@ A player can offer a grown quib for up to 14 days, for coins a day, for a share 
 - The renter can give it back earlier, without getting coins back. An owner who asked only for a share can call it back when it did nothing for 2 days.
 
 Players who trust each other can avoid the fee by paying with a gift. That is known, and left as it is.
+
+## The daycare
+
+Grown quibs raise eggs and baby quibs of any player (`daycare.py`). **Only towns opened since this came have it** (`daycare_places` above 0).
+
+- **Bringing one.** An egg or a baby comes from a wallet at the wharf like any quib, and takes a place in the cabin. An egg hatches when it arrives.
+  A quibling can't work, be security or be rented out until it is grown. Its owner can take it back to their cabin, or out of town, at any time.
+- **How long.** Twice the time that it had left to grow up in the Quibloom game that it comes from, and a day: 2x + 1 days for a baby that takes x days there.
+  It only grows while a caretaker looks after it.
+- **Caretakers.** Any player gives a grown quib of their own the job. It looks after up to 3 quiblings of anybody, and can stop at any time: its quiblings then
+  wait for another caretaker, with the care that they had. The first to pay is the first to get a place.
+- **Upkeep.** Paid ahead, in EVR that the owner brought into the town, for 1 to 60 days. In all it is 10% more than what the game of the quib asks in EVR upkeep
+  for the days that it had left to grow there, spread over its longer time here, and at least 0.01 EVR a day. It goes to the owner of the caretaker for each second of care.
+  What is not used goes back when it is grown or taken home.
+- **Unpaid.** When what was paid ahead runs out, the quibling goes back to its owner's cabin, still a baby, and keeps its care. Nothing is lost. It goes on once they pay again.
+- **Skill.** Each quibling that a caretaker raises in the town makes it more skilled, up to 10. A fully skilled one costs 50% more a day, and the quibs that it raises
+  are 5% stronger as long as they live in that town. The price of a quibling stays the same while one caretaker looks after it.
+- **Growing up.** It grows into the form of the same path as its caretaker: sun-fed, moon-fed, or like a quib raised with little care. It is then a resident of the
+  town, ready to work, and in a town where players start with a grown quib its owner has started.
+- **Proof.** Every step is a deed in the record of the town, which the sites that guard it do again. When a quib that grew up here leaves, it gets a new record of
+  its stats from Quibloom, stored on IPFS and carried by the transfer, with `pet.daycare`: the town, its pot, when it was grown, the asset of its caretaker and its care.
+  Only the site of the quib knows its game, so how long it takes and the upkeep of its game are in the record when it arrives, like its strength.
 
 ## Market
 
@@ -243,10 +281,14 @@ the same coin on the same network, and a town has at most one. Then:
 - Whoever has a loan running in the town can't bet there, bring coins or buy into Hold'em until it is paid. Moving chips back into town always works.
 - Once a day the casino's bank pays the town a rent: a part of all chips bet on games that pay chips (0.5% unless the admin chose otherwise,
   at most 5%). The town gives 30% of it to the guild that holds the **Night Market**, a sixth region, 50% to the tip jar, and the rest to the chest.
-  The admin who joined the two pays the network fee.
+  The admin who joined the two pays the network fee. The payment carries its proof in its metadata: which rounds it is for, the chips bet
+  in each and the percent, so anybody can compare it with the proofs of the seats. Without file storage (IPFS) no rent is paid, and the
+  next day's payment covers the same rounds.
 - Grown quibs can work a **night shift** of 4 or 8 hours. Quibs on shift share the tip jar hour by hour by power, the way guards share their
   wages. It shows in the game as a Night tab in the market.
 - Slot machines that pay a good of the town take their rate from the town's market where no pool of this site trades that good.
+- This is the only place a casino is open. The town's card in the arcade has a Night district button, and a casino that leaves its town is
+  paused until it joins one again (CASINO.md, "A night district").
 
 The Night Market joins the war for regions in the round after the district opens. Whether a town has a district is written down by a deed of
 its own, so a copy that does the deeds again gets the same result without a casino. See `night.py` and `Lucky/district.py`.
@@ -281,6 +323,8 @@ quib better at one job. The town and the site keep nothing of the EVR.
 - **Selling:** on the notice board for coins or EVR. Whoever has a loan sells for coins only, because those pay it back first.
 - **On the market of the site:** a rune that was never used can go to a wallet at the wharf (`rune_wharf.py`). It becomes an asset of its
   own, for the 5 EVR that Evrmore takes and the network fee. Whoever brings it into the town gives up that asset and gets the rune.
+  Where Evrmore 2.0 is active, the asset pays 0.05 EVR to whoever has the artisan that made it, each time it is sent, also when it comes
+  back into a town. Nobody can change that later.
 
 EVR lies at the address of the town like its goods, and is counted in the same way. The sites that guard a town check that a payment of EVR
 takes nothing else from it, and that a rune that comes back was really given up on the network.
@@ -309,7 +353,8 @@ A town of one site is as safe as that site. An admin can share control with 2 to
    all coins and goods move to an address that all these sites hold together. This can't be taken back.
 3. From then on more than half of the sites, counting that of the town, have to sign what leaves. A guard signs only when every entry
    so far came out the same, when the payment is exactly what the player had, and when it goes to the address that the player had when
-   they came. If the player has a new wallet, the old key agrees, or the guards wait for 7 days.
+   they came. If the player has a new wallet, the old key agrees, or the guards wait for 7 days. Every payment into the town, also the
+   rent of the helper and of the night district, is looked up on the guard's own node and counted once.
 
 A payment that waits for signatures goes on by itself. If its network fee can't be paid any more, it is made again and spends the same
 coins of the town, so that only one of the two can ever count. The questions go over the relays, so no guard needs a public address.
@@ -339,6 +384,9 @@ The badge shows on the network itself who belongs to the guild, other sites and 
 - It belongs to whoever made it. If somebody else leads the guild later, they choose another one.
 
 Which badge a guild uses is not in the record of the town, because it changes nothing there.
+
+The leader can freeze a members-only coin of the guild that they control at the address of somebody who left, and let it go
+again, never at a member's address. See [QUIB_ASSETS.md](QUIB_ASSETS.md) for every kind of Evrmore asset in the games.
 
 ## Other copies of DeFi Tome
 

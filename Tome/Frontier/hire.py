@@ -52,8 +52,9 @@ def check_started(turn):
 
 
 def grown_arrived(turn, resident):
-    """A quib of a player is in town now. Only in a town with start_grown, so that older records come out as they were."""
-    if turn.rules['start_grown'] and resident.quib_id is not None:
+    """A grown quib of a player is in town now, or grew up in its daycare. Only in a town with start_grown, so that older records come out
+    as they were."""
+    if turn.rules['start_grown'] and resident.quib_id is not None and not resident.young:
         Settler.objects.filter(pk=resident.settler_id, started=False).update(started=True)
 
 

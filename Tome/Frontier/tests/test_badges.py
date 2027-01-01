@@ -16,13 +16,14 @@ from Wallet.models import WalletAddress
 class BadgeCase(TownCase):
     def setUp(self):
         super().setUp()
-        self.tags, self.held = {}, {}
+        self.tags, self.held, self.own = {}, {}, {}
         for target, stand_in in {
             'Frontier.badges.clubs.badge_addresses': lambda user: [f'at-{user.username}'],
             'Frontier.badges.clubs.members': lambda badge: {address: [badge] for address, names in self.tags.items() if badge in names},
             'Frontier.badges.clubs.without': lambda badge, addresses: [one for one in addresses if badge not in self.tags.get(one, ())],
             'Frontier.badges.clubs.purse': lambda user: self.held.get(user.username, {}),
             'Frontier.badges.clubs.coins_for': lambda badge: ['$OWLCOIN'],
+            'Frontier.badges.clubs.own_coins': lambda user: self.own.get(user.username, []),
             'Frontier.badges.user_party': lambda user: user.username,
         }.items():
             self.enterContext(patch(target, stand_in))
@@ -92,6 +93,23 @@ class DoingTests(BadgeCase):
             badges.take_back(self.member(self.ann), bob)
         take.assert_called_once_with(self.ann.user, '#OWLS', [bob])
 
+    def test_the_guild_coin_is_frozen_only_where_somebody_left(self):
+        self.with_badge()
+        badges.choose(self.member(self.ann), '#OWLS')
+        ann, bob = self.ann.user.username, f'at-{self.bob.user.username}'
+        with patch('Frontier.badges.clubs.freeze') as freeze:
+            self.refuse_it('not a coin of your guild', badges.freeze, self.member(self.ann), '$OWLCOIN', bob)
+            self.own[ann] = ['$OWLCOIN']
+            self.refuse_it('Only the leader', badges.freeze, self.member(self.bob), '$OWLCOIN', bob)
+            self.refuse_it('belongs to somebody in your guild', badges.freeze, self.member(self.ann), '$OWLCOIN', bob)
+            self.refuse_it('not a coin of your guild', badges.freeze, self.member(self.ann), '$OTHER', 'gone')
+            badges.freeze(self.member(self.ann), '$OWLCOIN', 'gone')
+            self.do(self.bob, 'guild_leave')
+            badges.freeze(self.member(self.ann), '$OWLCOIN', bob)
+            badges.freeze(self.member(self.ann), '$OWLCOIN', bob, end=True)
+        self.assertEqual([call.args for call in freeze.call_args_list], [(self.ann.user, '$OWLCOIN', 'gone')] + [(self.ann.user, '$OWLCOIN', bob)] * 2)
+        self.assertEqual([call.kwargs for call in freeze.call_args_list], [{'end': False}, {'end': False}, {'end': True}])
+
     def test_a_guest_gets_it_at_home(self):
         self.with_badge()
         badges.choose(self.member(self.ann), '#OWLS')
@@ -129,6 +147,15 @@ class PageTests(BadgeCase):
         self.assertContains(self.page(self.bob), 'You have #OWLS')
         self.assertNotContains(self.page(self.bob), 'value="take"')
         self.assertContains(self.page(self.ann), 'value="take"', 1)
+
+    def test_the_leader_sees_how_to_freeze_a_guild_coin(self):
+        self.with_badge()
+        badges.choose(self.member(self.ann), '#OWLS')
+        self.assertNotContains(self.page(self.ann), 'value="freeze"')
+        self.own[self.ann.user.username] = ['$OWLCOIN']
+        self.assertContains(self.page(self.ann), 'value="freeze"')
+        self.assertNotContains(self.page(self.bob), 'value="freeze"')
+        self.assertContains(self.page(self.bob), 'restricted assets')
 
     def test_strangers_and_passwords(self):
         address = reverse('frontier_guild', args=[self.land.pk])

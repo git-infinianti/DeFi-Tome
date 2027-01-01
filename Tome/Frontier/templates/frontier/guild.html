@@ -45,7 +45,9 @@
         <p class="town-note">Anybody can then see that your {% if is_guest %}own address at home{% else %}wallet address{% endif %} belongs to this guild. Nothing in the town depends on it.</p>
         {% endif %}
         {% if club and is_ready %}
-        {% if coins %}<h3>Coins for members only</h3><ul class="town-list">{% for coin in coins %}<li><a href="{% url 'member_coin' coin %}">{{ coin|asset_label }}</a></li>{% endfor %}</ul>{% endif %}
+        {% if coins %}<h3>Coins for members only</h3>
+        <p class="town-note">These are restricted assets: Evrmore itself refuses to send them to an address without this badge.</p>
+        <ul class="town-list">{% for coin in coins %}<li><a href="{% url 'member_coin' coin %}">{{ coin|asset_label }}</a></li>{% endfor %}</ul>{% endif %}
         <div class="town-actions"><a class="btn" href="{% url 'club' club.pk %}">See its page</a>{% if member.is_leader and not is_guest %}<a class="btn" href="{% url 'asset_creation_wizard' %}">Make a coin for members only</a>{% endif %}</div>
         {% endif %}
     </section>
@@ -57,6 +59,23 @@
             {% if one.is_stray and member.is_leader and not is_guest %}<form method="post">{% csrf_token %}<input type="hidden" name="address" value="{{ one.address }}"><button type="submit" class="btn-secondary" name="do" value="take" aria-label="Take the badge back from {{ one.address }}"{% if open_actions %} disabled{% endif %}>Take back</button></form>{% endif %}</li>{% endfor %}</ul>
         {% if count > holders|length %}<p class="town-note">These are {{ holders|length }} of {{ count|amount }}.</p>{% endif %}
         {% if member.is_leader %}<p class="town-note">Whoever leaves the guild keeps the badge until you take it back. That costs you only the network fee.</p>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if guild_coins %}
+    <section class="town-card is-sea">
+        <h2>Freeze a coin of the guild</h2>
+        <p>The owner of a members-only coin can freeze it at an address: Evrmore then lets nothing of it leave there. Here you can only
+            do that at the address of somebody who left the guild, never at a member's. Letting it go again is always possible.</p>
+        <form method="post" class="town-ask">{% csrf_token %}
+            <label for="freeze-coin">Coin</label>
+            <select id="freeze-coin" name="coin">{% for coin in guild_coins %}<option value="{{ coin }}">{{ coin|asset_label }}</option>{% endfor %}</select>
+            <label for="freeze-address">Address</label>
+            <input type="text" id="freeze-address" name="address" maxlength="40" required autocomplete="off" spellcheck="false">
+            <p class="town-note">Costs only the network fee.</p>
+            <button type="submit" class="btn-secondary" name="do" value="freeze"{% if open_actions %} disabled{% endif %}>Freeze it there</button>
+            <button type="submit" class="btn-secondary" name="do" value="unfreeze"{% if open_actions %} disabled{% endif %}>Let it go again</button>
+        </form>
     </section>
     {% endif %}
 

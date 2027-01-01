@@ -14,6 +14,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain import ledger
@@ -261,7 +262,10 @@ def _merged(coin, before, company):
 
 def _store(metadata):
     try:
-        return store_asset_metadata(metadata)
+        return store_asset_metadata(asset_guide.finish(metadata, 'sub', (
+            'The coin of a company on the Quib Exchange of Quib Frontier. It trades on the ordinary market of the site; the company '
+            'earns from a fee on those trades and pays its holders.'
+        ), game=asset_guide.FRONTIER, proof='"practice" holds the agreement of the company and its details.', strict=False))
     except StorageUnavailable as exc:
         raise ChainError(
             'The details of the company could not be written into the coin, because file storage (IPFS) is off. '

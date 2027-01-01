@@ -98,7 +98,7 @@ def look_up_player(turn, data):
     member = GuildMember.objects.filter(settler=found).select_related('guild').first()
     return {
         'player': found.pk, 'address': found.home, 'guild': member.guild.name if member else '',
-        'quibs': found.residents.filter(status='here', quib__isnull=False).exclude(hold='rented').count(),
+        'quibs': found.residents.filter(status='here', quib__isnull=False, young=False).exclude(hold='rented').count(),
     }
 
 

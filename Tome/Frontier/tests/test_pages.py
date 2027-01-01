@@ -133,8 +133,8 @@ class TownPages(PageCase):
 
         self.client.force_login(self.ben)
         page = self.get('frontier_wharf', self.land.pk)
-        self.assertContains(page, 'Only fully grown quibs can live here')
-        self.assertNotContains(page, f'value="{young.asset}"')
+        # An egg can come, to be raised in the daycare of the town. test_daycare.py has a town without one.
+        self.assertContains(page, f'value="{young.asset}"')
         self.assertNotContains(page, f'value="{resident.pk}"')
         # The quib of somebody else.
         self.post('frontier_leave', self.land.pk, resident=resident.pk)

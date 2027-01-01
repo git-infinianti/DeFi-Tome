@@ -21,10 +21,11 @@ from Chain.chain import (
 from Chain.issuer import holds
 from Chain.models import ChainAction
 from Quibloom import coin as quibloom, quibs, uptime
+from Quibloom.care import path_of
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, guards, hire, night, play, rentals, residents, runes
+from . import build as building, daycare, deeds, guards, hire, night, play, rentals, residents, runes
 from .clock import DAY
 from .models import CARGO, COIN, EVR as EVR_UNIT, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
@@ -469,9 +470,12 @@ def room_left(settler):
 KEPT_BY_OTHERS = []
 
 
-def _why_not_in(quib):
-    """Why a quib in a wallet can't move into a town, or ''. Without asking the network."""
-    if not residents.is_grown(quib):
+def _why_not_in(quib, land=None):
+    """Why a quib in a wallet can't move into a town, or ''. Without asking the network. land: where to, for an egg or a baby."""
+    if daycare.is_young(quib):
+        if land is None or not daycare.is_open(land.rules):
+            return 'Only fully grown quibs can live here, and this town has no daycare. Raise it in Quibloom first, or in a town with a daycare.'
+    elif not residents.is_grown(quib):
         return 'Only fully grown quibs can live here. Raise it in Quibloom first, and bring it when it is grown.'
     if quib.frontier_stays.filter(status__in=STAYING).exists():
         return 'This quib already lives in a town.'
@@ -490,19 +494,21 @@ def wallet_quibs(land, user):
     found = Quib.objects.filter(
         garden__network_mode=land.network_mode, status=Quib.STATUS_OUT, asset__in=names,
     ).exclude(pk__in=Resident.objects.filter(status__in=STAYING, quib__isnull=False).values('quib')).select_related('garden')
-    return [(quib, _why_not_in(quib)) for quib in found]
+    return [(quib, _why_not_in(quib, land)) for quib in found]
 
 
 @on_its_network
 def settle_quib(land, user, asset):
-    """Move a grown quib from a wallet into the town. It can work once that is in a block. Returns the Passage."""
+    """Move a grown quib from a wallet into the town. It can work once that is in a block. Returns the Passage.
+
+    In a town with a daycare also an egg or a baby, which is raised there (daycare.py)."""
     require_open(land)
     quib = Quib.objects.filter(
         garden__network_mode=land.network_mode, asset=str(asset or ''), status=Quib.STATUS_OUT,
     ).select_related('garden', 'vault').first()
     if quib is None:
         raise ChainError('That is not a quib that can move into this town.')
-    problem = _why_not_in(quib)
+    problem = _why_not_in(quib, land)
     if problem:
         raise ChainError(problem)
     if not holds(user_addresses(user), quib.asset):
@@ -513,12 +519,14 @@ def settle_quib(land, user, asset):
     build.move(payer, quib.vault.address, quib.asset, 1)
     build.move(payer, quib.vault.address, EVR, QUIB_RESERVE)
 
+    young = daycare.young_facts(quib) if daycare.is_young(quib) else None
+
     def record(action):
-        data = {'quib': deeds.quib_facts(quib), 'power': power, 'talent': talent}
+        data = {'quib': deeds.quib_facts(quib), 'power': power, 'talent': talent, **({'young': young} if young else {})}
         with take_turn(land, settler, deed=('quib_coming', data)) as turn:
             # Again under the lock: it could have gone into a game or another town, or the last bed been taken.
             now = Quib.objects.get(pk=quib.pk)
-            if now.status != Quib.STATUS_OUT or _why_not_in(now):
+            if now.status != Quib.STATUS_OUT or _why_not_in(now, turn.land):
                 raise ChainError('This quib was already brought somewhere else.')
             resident = _quib_coming(turn, data)
             Passage.objects.create(resident=resident, settler=settler, kind=Passage.IN, action=action)
@@ -534,10 +542,19 @@ def _quib_coming(turn, data):
     if turn.is_replay:
         quib = Quib.objects.get(pk=data['quib']['id'])
         # The exact strength follows from its draw, which only the site of the quib has.
-        if quib.asset != data['quib']['asset'] or residents.talent_of(quib) != data['talent'] or not residents.can_have(quib, data['power']):
+        # An egg or a baby may have grown up in the town since: what it was when it came is in the record.
+        talent = residents.TALENTS[path_of(data['quib']['pet'].get('form'))] if data.get('young') else residents.talent_of(quib)
+        if quib.asset != data['quib']['asset'] or talent != data['talent'] or not residents.can_have(quib, data['power']):
             raise ChainError('That quib is not as strong as it says.')
-    return Resident.objects.create(
-        land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.ARRIVING, power=data['power'], talent=data['talent'])
+    young = data.get('young')
+    if young and not daycare.is_open(turn.rules):
+        raise ChainError('This town has no daycare.')
+    resident = Resident.objects.create(
+        land=turn.land, settler=turn.settler, quib_id=data['quib']['id'], status=Resident.ARRIVING, power=data['power'], talent=data['talent'],
+        young=bool(young))
+    if young:
+        daycare.arriving(turn, resident, young)
+    return resident
 
 
 @deeds.deed('quib_moves')
@@ -557,12 +574,14 @@ def _quib_moves(turn, data):
     if Resident.objects.filter(land=turn.land, pk=data['resident'], status=data['was']).update(status=data['is']):
         if data['is'] == Resident.LEAVING:
             runes.take_all_off(turn, data['resident'])
+            daycare.leaving(turn, Resident.objects.get(pk=data['resident']))
         if note:
             turn.note(note, resident=data['resident'])
         if note == 'quib_arrived':
             hire.grown_arrived(turn, Resident.objects.get(pk=data['resident']))
         if data['is'] == Resident.GONE:
             rentals.withdraw(data['resident'])
+            daycare.gone(data['resident'])
 
 
 def _move_quib(resident, was, now, settler=None):
@@ -633,8 +652,11 @@ def leave_town(land, user, resident):
     if problem:
         raise ChainError(problem)
     quib, to_address = found.quib, _to_address(user)
+    stats, cid = _grown_record(quib)
 
     def record(action):
+        if stats:
+            Quib.objects.filter(pk=quib.pk).update(saved=stats, saved_cid=cid)
         data = {'resident': found.pk, 'was': Resident.HERE, 'is': Resident.LEAVING}
         with take_turn(land, settler, deed=('quib_moves', data)) as turn:
             now = turn.settler.residents.filter(pk=found.pk).first()
@@ -646,7 +668,7 @@ def leave_town(land, user, resident):
 
     def send(build, vault):
         # The record of its stats from Quibloom, which it keeps: whoever brings it into a game goes on from there.
-        build.move(vault, to_address, quib.asset, 1, message=quib.saved_cid)
+        build.move(vault, to_address, quib.asset, 1, message=cid or quib.saved_cid)
         return perform(user, 'frontier_leave', f'Moved {quib.asset} from {land.title} to the wallet', build, record=record)
     from_vault = quibs.VaultTransaction(quib, to_address)
     try:
@@ -658,6 +680,26 @@ def leave_town(land, user, resident):
             from_wallet.move(from_vault.payer, to_address, EVR, rest)
         action = send(from_wallet, from_vault.payer)
     return Passage.objects.select_related('action', 'resident').get(action=action)
+
+
+def _grown_record(quib):
+    """({stats}, CID) of a quib that grew up in the daycare of a town since the last record of its stats, or ({}, '').
+
+    Time stood still for it since it was taken out of its game, so the new record is of that moment, with the pet that it has now."""
+    from Quibloom import proof
+    saved_pet = (quib.saved or {}).get('pet') or {}
+    if (saved_pet.get('stage'), saved_pet.get('form')) == (quib.pet.get('stage'), quib.pet.get('form')) and quib.saved_cid:
+        return {}, ''
+    if not quib.garden_id or 'age_seconds' not in quib.pet:
+        return {}, ''
+    stats = proof.stats_record(quib, quib.pet, (quib.saved or {}).get('taken_out') or quib.pet.get('last_time') or 0)
+    try:
+        return stats, store_asset_metadata(stats)
+    except StorageUnavailable as exc:
+        raise ChainError(
+            'The new stats of your quib, which grew up here, could not be saved, because file storage (IPFS) is off. '
+            'Nothing was sent, and your quib is still in town. Try again later.'
+        ) from exc
 
 
 @undo_for('frontier_leave')

@@ -92,6 +92,8 @@ def offer(turn, data):
     resident = residents.mine(turn, {'resident': read_number(data.get('resident'), 'That quib is not in your town.')})
     if resident.is_helper:
         raise TownError('The town helper belongs to the town. It can\'t be rented out.')
+    if resident.young:
+        raise TownError('A quibling can\'t be rented out. It can once it is grown.')
     if resident.hold == Resident.RENTED:
         raise TownError('You only rent this quib. Its owner decides who it works for.')
     if resident.hold != Resident.FREE:
@@ -242,7 +244,7 @@ def state(turn):
         'fee': turn.rules['rent_fee'], 'most_days': MOST_DAYS, 'most_share': MOST_SHARE, 'idle_days': IDLE_DAYS,
         'offers': _offers(turn), **_leases(turn),
         'can_offer': [] if turn.settler is None else list(
-            residents.in_town(turn).filter(hold=Resident.FREE, quib__isnull=False).order_by('id').values_list('pk', flat=True)),
+            residents.in_town(turn).filter(hold=Resident.FREE, quib__isnull=False, young=False).order_by('id').values_list('pk', flat=True)),
     }
 
 

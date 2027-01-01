@@ -17,6 +17,10 @@ from Quibloom.rules import RARITIES
 from . import rules
 from .models import Company, Effort, Job
 
+# Other parts of the site where a quib works while it stays in a wallet add a function here in AppConfig.ready(): it gets the Quib and
+# returns why it can't take a job here now, or ''.
+KEPT_BY_OTHERS = []
+
 
 def asset_names(user):
     """The names of the quibs in somebody's wallet, as the network has them now."""
@@ -56,6 +60,9 @@ def start(user, company, quib_id, kind):
     quib = next((one for one in quibs_of(user, company.network_mode) if str(one.pk) == str(quib_id)), None)
     if quib is None:
         raise ChainError('Only a grown quib that is in your wallet can do this.')
+    busy = next((why for ask in KEPT_BY_OTHERS if (why := ask(quib))), '')
+    if busy:
+        raise ChainError(busy)
     current = Job.objects.filter(quib=quib, ended_at=None).first()
     if current and (current.company_id, current.kind, current.user_id) == (company.pk, kind, user.pk):
         raise ChainError('It is already doing that.')

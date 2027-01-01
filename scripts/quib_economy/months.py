@@ -50,13 +50,15 @@ class Life:
 
     def arrive(self, kind, quibs):
         world = self.world
-        one = world.newcomer(0 if kind == 'only the helper' else quibs, coin=self.COINS)
+        # Where players start from a grown quib there is no free helper, and they come with one quib of their own.
+        alone = 0 if world.land.rules['helper_power'] and not world.land.rules['start_grown'] else 1
+        one = world.newcomer(alone if kind == 'only the helper' else quibs, coin=self.COINS)
         one.kind, one.came = kind, world.day
         one.quibs = [(quib.pk, quib.talent, quib.power * self.args.strong) for quib in one.residents.filter(quib__isnull=False)]
         if self.args.strong > 1:
             for pk, _talent, power in one.quibs:
                 one.residents.filter(pk=pk).update(power=power)
-        one.helper = one.residents.get(quib=None).pk
+        one.helper = one.residents.filter(quib=None).values_list('pk', flat=True).first()
         one.next = self.random.randrange(KINDS[kind][1])
         self.people.append(one)
 
@@ -70,7 +72,7 @@ class Life:
         self.prices = {good: world.price(good) for good in GOODS}
         wild = world.accounts()['wild']
         self.worth = {
-            good: self.prices[good] * wild[good] * float(rules[f'gather_{good}'])
+            good: self.prices[good] * wild[good] * float(rules[f'gather_{good}']) * float(work.specialty.factor(rules, good))
             * (percent[work.condition(secret, half, good)] if secret else 100) for good in GOODS}
 
     def best(self, talent):
@@ -173,7 +175,8 @@ class Life:
         else:
             for pk, talent, _power in one.quibs:
                 world.tries(one, 'gather', resident=pk, good=self.best(talent), hours=hours)
-        world.tries(one, 'gather', resident=one.helper, good=self.best('berry'), hours=8)
+        if one.helper:
+            world.tries(one, 'gather', resident=one.helper, good=self.best('berry'), hours=8)
         self.repair(one)
         self.build(one)
         self.sell(one)
@@ -228,7 +231,7 @@ def main():
     began = time.time()
     with World(args.seed, dict(one.split('=') for one in args.set), {COIN: args.supply}) as world:
         life, kinds = Life(world, args), plan(args.players)
-        print(json.dumps({'run': vars(args)}), flush=True)
+        print(json.dumps({'run': vars(args), 'specialty': work.specialty.of(world.land.rules)}), flush=True)
         # Half are there from the start, and the others come one by one.
         for kind in kinds[:args.players // 2]:
             life.arrive(kind, args.quibs)

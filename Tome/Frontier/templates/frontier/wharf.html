@@ -131,10 +131,10 @@
             </li>
         {% endfor %}</ul>
         {% else %}
-        <p>There are none. Quibs are pets from Quibloom, the other game of this arcade. Raise one until it is fully grown, move it to your wallet there, and bring it here.</p>
+        <p>There are none. Quibs are pets from Quibloom, the other game of this arcade. Raise one until it is fully grown, move it to your wallet there, and bring it here.{% if rules.daycare_places %} This town also has a daycare, where grown quibs raise eggs and babies for a little upkeep.{% endif %}</p>
         {% endif %}
         <div class="town-actions"><a class="btn" href="{% url 'dec_poker_lobby' %}#quibloom-games">Go to Quibloom</a></div>
-        <p class="town-note">{% if fees %}Moving a quib in costs about {{ fees.settle_total|amount }} {% evr %}. {{ fees.reserve|amount }} of it stays with the quib for its way back, and the rest is the network fee. {% endif %}While it lives here it can't play in Quibloom. It keeps its stats and does not get hungry.</p>
+        <p class="town-note">{% if fees %}Moving a quib in costs about {{ fees.settle_total|amount }} {% evr %}. {{ fees.reserve|amount }} of it stays with the quib for its way back, and the rest is the network fee. {% endif %}While it lives here it can't play in Quibloom. It keeps its stats and does not get hungry.{% if rules.daycare_places %} An egg or a baby goes to the daycare of the town, where it grows up in twice the time that it had left in Quibloom, and a day.{% endif %}</p>
     </section>
     {% endif %}
 

@@ -21,7 +21,7 @@ from django.utils import timezone
 from DeFi import shared_swaps
 from DeFi.shared_swaps import NodeAway
 from Exchange.models import Company
-from Frontier.models import COIN, Land
+from Frontier.models import COIN, GOODS, Land
 from Lightning import nostr, relays
 from Lucky import letters
 from Lucky.models import House, SharedCasino
@@ -69,6 +69,45 @@ def _own_towns(network):
     return [game for game in games if _is_game(game)]
 
 
+def _town_specialties(network):
+    """A tag for each open town that is rich in a good or short of one (Frontier/specialty.py):
+    ['specialty', number, good, its name, percent, good, its name, percent], with '' where there is none. Older copies ignore it."""
+    from Frontier import specialty
+    found = []
+    for one in Land.objects.filter(network_mode=network, status=Land.STATUS_OPEN).prefetch_related('ware_set')[:MAX_GAMES]:
+        shown = specialty.of(one.rules)
+        if shown:
+            found.append(['specialty', str(one.pk), *(
+                part for side in ('rich', 'poor') for part in (
+                    (shown[side], one.wares[shown[side]].name, str(shown[f'{side}_percent'])) if shown[side] else ('', '', ''))
+            )])
+    return found
+
+
+def _read_specialty(tag):
+    """(number, {rich, rich_name, rich_percent, poor, poor_name, poor_percent}) from such a tag, or None when its form is wrong."""
+    if len(tag) != 8 or not tag[1].isdecimal() or len(tag[1]) > 10:
+        return None
+    found = {}
+    for side, (good, name, percent) in (('rich', tag[2:5]), ('poor', tag[5:8])):
+        if (good, name, percent) == ('', '', ''):
+            found.update({side: '', f'{side}_name': '', f'{side}_percent': 0})
+        elif good in GOODS and _is_text(name, 32) and percent.isdecimal() and 0 < int(percent) <= 100:
+            found.update({side: good, f'{side}_name': name, f'{side}_percent': int(percent)})
+        else:
+            return None
+    return (int(tag[1]), found) if (found['rich'] or found['poor']) and found['rich'] != found['poor'] else None
+
+
+def specialty_key(site, network, number):
+    return f'shared-town-specialty-{network}-{site}-{number}'
+
+
+def specialty_of(game):
+    """What the copy of a town elsewhere said about what it is rich in and short of, or None."""
+    return cache.get(specialty_key(game.site, game.network_mode, game.number)) if game.kind == SharedGame.FRONTIER else None
+
+
 def _own_companies(network):
     companies = Company.objects.filter(network_mode=network, status=Company.OPEN)[:MAX_GAMES]
     return [game for game in ([SharedGame.EXCHANGE, one.pk, one.title, one.coin, one.coin] for one in companies) if _is_game(game)]
@@ -78,7 +117,8 @@ def own_events():
     """The notes about the games, towns and companies of this site that are due, and what to call with the ids that arrived."""
     network = site_network()
     notes = [
-        _own_note(network, TOPIC, 'games', _own_games(network)), _own_note(network, TOWN_TOPIC, 'towns', _own_towns(network)),
+        _own_note(network, TOPIC, 'games', _own_games(network)),
+        _own_note(network, TOWN_TOPIC, 'towns', _own_towns(network), _town_specialties(network)),
         _own_note(network, COMPANY_TOPIC, 'companies', _own_companies(network)),
     ]
 
@@ -88,13 +128,14 @@ def own_events():
     return [event for events, _tell in notes for event in events], arrived
 
 
-def _own_note(network, topic, name, games):
+def _own_note(network, topic, name, games, more_tags=()):
     """([the note] when it is due, what to call with the ids that arrived)."""
     told_key, shown_key = f'shared-{name}-told-{network}', f'shared-{name}-shown-{network}'
     content = {'v': VERSION, 'network': network, 'url': letters.own_url(), 'games': games}
     text, shown = json.dumps(content, separators=(',', ':')), cache.get(shown_key)
     # Where nothing can be sent, nobody could play.
     tags = [TAKES_GUESTS if letters.own_url() else GUESTS_OVER] if shared_swaps.can_send(network) else []
+    tags += list(more_tags)
     now_is = hashlib.sha256(f'{text} {tags}'.encode()).hexdigest()
     # Without games there is only something to say while the relays still have the last ones.
     if cache.get(told_key) == now_is or not (content['games'] or shown):
@@ -189,6 +230,11 @@ def remember(events):
             except NodeAway as exc:
                 shared_swaps._rest(network, exc)
                 continue
+        if kinds == [SharedGame.FRONTIER]:
+            # Not a field of SharedGame, so that no table changes: it lives as long as the list is shown, and comes again with each note.
+            said = dict(filter(None, (_read_specialty(tag) for tag in event['tags'] if tag[:1] == ['specialty'])))
+            for game in games:
+                cache.set(specialty_key(site, network, game[1]), said.get(game[1]), shared_swaps.OFFER_LIFETIME.total_seconds())
         with transaction.atomic():
             mine.delete()
             SharedGame.objects.bulk_create([

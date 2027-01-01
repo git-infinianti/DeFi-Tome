@@ -135,7 +135,7 @@ def _quote(user, form):
             ('In the chest', 'chest'), ('Out in the wild', 'wild'), ('In the Granary', 'granary'),
             *((f'In the stall of {names[unit]}', f'stall:{unit}') for unit in names if unit != COIN),
         ) if held(owner)],
-        'groups': described(plan.options), 'button': f'Open the town for about {shown_amount(price["total"])} {evr}',
+        'groups': described(plan.options, {ware.unit: ware.name for ware in plan.wares}), 'button': f'Open the town for about {shown_amount(price["total"])} {evr}',
     }
 
 
@@ -174,7 +174,7 @@ def manage_land(request, land_id):
         **_numbers(land), 'is_ready': is_ready, 'guards': guards_of(land) if is_ready else None, 'money': money, 'is_down': is_down, 'left': left, 'price': price,
         'wares': [(ware, to_amount(ware.amount_sats), ware.action) for ware in land.ware_set.select_related('action')],
         'can_give_up': not is_ready and not land.ware_set.exclude(action=None).exists(),
-        'waiting': shipments.count() + passages.count(), 'groups': described(land.rules),
+        'waiting': shipments.count() + passages.count(), 'groups': described(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
         'given': [(one, to_amount(one.sats), land.wares[one.unit].name) for one in land.shipments.filter(kind=Shipment.SUPPLY).select_related('action')[:10]],
     })
 

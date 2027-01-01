@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain import ledger
@@ -31,7 +32,7 @@ from Quibloom.proof import plain
 from Settings import coin_supply
 from Tome.rpc_client import get_current_network_mode
 
-from . import clock, deeds, options as town_options, play
+from . import clock, deeds, options as town_options, play, specialty
 from .models import BERRY, COIN, CRYSTAL, TIMBER, UNITS, Account, Land, Shipment, Ware
 from .network import on_its_network
 from .turn import TownError, lock, take_turn, totals
@@ -161,7 +162,12 @@ def read_plan(user, title, wares, options):
         values = town_options.to_json(town_options.read(options or {}))
     except town_options.OptionError as exc:
         raise PlanError(str(exc), 'options') from exc
-    return Plan(title, found, values)
+    return Plan(title, found, settled(values, title, found))
+
+
+def settled(values, title, wares):
+    """The options with what is left to the site chosen, once and for good: which goods the town is rich in and short of."""
+    return specialty.settle(values, specialty.seed_of(title, [ware.asset for ware in wares]))
 
 
 def check_apart(wares):
@@ -279,9 +285,16 @@ def _publish(plan, ware, pot, reissuable):
             f'{plain(burned)} percent of the fees for the town chest are destroyed. They stay in the town address under '
             '"burned", where no rule of the game moves them, and the town record shows each one.'
         )
-    metadata = build_asset_metadata(ware.asset, ware.details)
+    metadata = asset_guide.finish(
+        {**build_asset_metadata(ware.asset, ware.details), 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}},
+        'sub', (
+            f'One of the goods of a town in Quib Frontier. Quibs gather and make it, players trade and spend it in town, and only '
+            'shipments into and out of the town are on the network.'
+        ), game=asset_guide.FRONTIER,
+        proof='"practice" holds the options of the town and their hash (rules_hash). The guards of the town repeat its record by them.',
+    )
     try:
-        return store_asset_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
+        return store_asset_metadata(metadata)
     except StorageUnavailable as exc:
         raise ChainError(
             f'The details of {ware.name} could not be stored, because file storage (IPFS) is off. Nothing was sent. Try again later.'

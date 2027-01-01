@@ -9,11 +9,14 @@
         <div>
             <h2>{{ land.title }}</h2>
             <p>Run a small trading town with your grown quibs. Gather goods, trade them, save your {{ land.coin_name }}, or lend it to others.{% if land.has_helper %} Everybody gets a free helper to start with.{% elif land.starts_grown %} You start with a quib that you raised to maturity in Quibloom.{% endif %} Prices move, and loans and expeditions can go wrong.</p>
+            {% if land.specialty %}<p class="town-specialty">{{ land.specialty }}.</p>{% endif %}
             <div class="page-actions">
                 <a class="btn btn-primary" href="{% url 'frontier' land.pk %}" aria-label="Go to town: {{ land.title }}">Go to town</a>
                 <a class="btn" href="{% url 'frontier_how' land.pk %}" aria-label="How {{ land.title }} works">How it works</a>
+                {% if land.district.is_open %}<a class="btn" href="{% url 'lucky_district' land.district.house_id %}" aria-label="Night district of {{ land.title }}">Night district</a>{% endif %}
                 {% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}" aria-label="Manage {{ land.title }}">Manage</a>{% endif %}
             </div>
+            {% if land.district.is_open %}<p class="help-text">{{ land.district.house.title }} is its night district: slot machines, small games, cards and Hold'em, with the coin of the town as chips. You bet chips and can lose them.</p>{% endif %}
         </div>
     </article>
     {% empty %}
@@ -26,7 +29,7 @@
         <h3>Towns on other sites</h3>
         <p>These are open on other copies of DeFi Tome. Each town runs on the site that opened it, and you play with your wallet from here.</p>
         <ul class="money-list">{% for one in elsewhere %}<li>
-            <div><strong>{{ one.title }}</strong><small>Wages and prices in {{ one.coin_name }}. {% if one.takes_guests %}At {{ one.url|place }}.{% else %}It can't take players from here right now.{% endif %}</small></div>
+            <div><strong>{{ one.title }}</strong><small>Wages and prices in {{ one.coin_name }}. {% if one.specialty %}{{ one.specialty }}. {% endif %}{% if one.takes_guests %}At {{ one.url|place }}.{% else %}It can't take players from here right now.{% endif %}</small></div>
             {% if one.takes_guests %}<a class="btn btn-primary" href="{% url 'game_elsewhere' one.site one.kind one.number %}" aria-label="Go to town: {{ one.title }}">Go to town</a>{% endif %}
         </li>{% endfor %}</ul>
     </div>
@@ -34,7 +37,7 @@
 </section>
 {% endif %}
 <section class="panel town-lobby town-house" aria-labelledby="counting-house-title">
-    <h2 id="counting-house-title">Counting House</h2>
-    <p>Token pools, lending, savings and prices of Quib Frontier, on the Evrmore network itself. Shares, loan tickets and savings certificates are assets in your own wallet, and you can send or swap them.</p>
-    <div class="page-actions"><a class="btn" href="{% url 'counting_house' %}">Go to the Counting House</a></div>
+    <h2 id="counting-house-title">The Quibery</h2>
+    <p>Run a treasury with your grown quibs as clerks. They find real chances in the token pools, lending, savings and prices of the Counting House, and in the coins of the towns and of the Quib Exchange, and you act on them on the Evrmore network itself. Shares, loan tickets and savings certificates are assets in your own wallet, and you can send or swap them.</p>
+    <div class="page-actions"><a class="btn btn-primary" href="{% url 'quibery' %}">Go to the Quibery</a><a class="btn" href="{% url 'counting_house' %}">The Counting House as pages</a></div>
 </section>

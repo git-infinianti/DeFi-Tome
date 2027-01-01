@@ -42,7 +42,8 @@ class FloorTests(BankTestCase):
 
     def test_a_paused_casino_says_so(self):
         House.objects.update(status=House.STATUS_PAUSED)
-        self.assertContains(self.get('lucky_pages', self.house.pk), 'This casino is paused')
+        # In no town: tests_district has the paused casino of a town.
+        self.assertContains(self.get('lucky_pages', self.house.pk), 'only opens as the night district of a town')
 
     def test_a_failed_casino_is_not_there(self):
         House.objects.update(status=House.STATUS_FAILED)

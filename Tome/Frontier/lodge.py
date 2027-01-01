@@ -22,7 +22,7 @@ from fractions import Fraction
 
 from django.db.models import Sum
 
-from . import build, burning, market, night, rentals, residents, runes, watch, work
+from . import build, burning, daycare, market, night, rentals, residents, runes, watch, work
 from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
@@ -153,6 +153,8 @@ def _read_quib(turn, data):
     found = residents.mine(turn, {'resident': _whole(data['resident'])})
     if found.is_helper:
         raise TownError('The town helper belongs to the town. It can\'t be security.')
+    if found.young:
+        raise TownError('A quibling can\'t be security. It can once it is grown.')
     if found.hold == Resident.RENTED:
         raise TownError('This quib is rented. Only its owner can use it as security.')
     if found.hold:
@@ -270,6 +272,7 @@ def _end_work(turn, resident):
     watch.end_guard(turn, resident)
     night.end_early(turn, resident)
     runes.end_early(turn, resident)
+    daycare.end_early(turn, resident)
     if resident.job == Resident.VOYAGE and resident.job_ends is None:
         residents.end_job(resident, turn.now)  # the ship is still in the harbour
     resident.refresh_from_db(fields=['job', 'job_ends', 'job_data'])

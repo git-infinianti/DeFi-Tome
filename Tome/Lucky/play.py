@@ -179,7 +179,8 @@ def result_of(round):
 
 def _require_open(house):
     if house.status == House.STATUS_PAUSED:
-        raise LuckyError('This casino is paused. Your chips are safe, and you can still cash out.')
+        from . import district
+        raise LuckyError(district.closed_text(house) or 'This casino is paused. Your chips are safe, and you can still cash out.')
     if house.status != House.STATUS_OPEN:
         raise LuckyError('This casino is being set up. Try again in about a minute.')
 

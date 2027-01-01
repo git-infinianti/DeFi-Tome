@@ -1,0 +1,554 @@
+{
+ "playing": {
+  "board": [
+   {
+    "desk": "teller",
+    "done": false,
+    "earns": "The difference in price, less the pool fee and the network fee.",
+    "id": "gap:7:day",
+    "kind": "gap",
+    "taken": false,
+    "tie": "town",
+    "tie_name": "Harbour Town",
+    "title": "Buy HARBOUR: the pool is 6.2% below its price",
+    "url": "/arcade/frontier/counting-house/swap/?pool=7",
+    "why": "The pool sells HARBOUR for 0.047 EVR, and price reporters say 0.05 EVR. Swapping EVR for HARBOUR pulls the pool back towards the fair price. It is the coin of the town Harbour Town."
+   },
+   {
+    "desk": "keeper",
+    "done": false,
+    "earns": "You set the pool fee, and the fees of every swap go to whoever puts coins in.",
+    "id": "open:APPLES:day",
+    "kind": "open",
+    "taken": true,
+    "tie": "company",
+    "tie_name": "Apple Orchard",
+    "title": "Open a pool for APPLES",
+    "url": "/arcade/frontier/counting-house/pools/open/",
+    "why": "Nobody can swap APPLES for EVR in a pool yet. It is the coin of the company Apple Orchard on the Quib Exchange."
+   }
+  ],
+  "can_seal": false,
+  "clerks": [
+   {
+    "asset": "PRACTICE#QUIB-F29987EB",
+    "desk": "teller",
+    "finds": 1,
+    "form": "coralquib",
+    "id": 1,
+    "name": "Natural Rillquib",
+    "next_skill": 5,
+    "power": 58,
+    "rarity": "Common",
+    "skill": 0,
+    "skill_name": "New",
+    "talent": "Farming and food",
+    "works": 2
+   },
+   {
+    "asset": "PRACTICE#QUIB-27C55857",
+    "desk": "keeper",
+    "finds": 1,
+    "form": "coralquib",
+    "id": 2,
+    "name": "Natural Rillquib in a Sweatband",
+    "next_skill": 5,
+    "power": 69,
+    "rarity": "Common",
+    "skill": 0,
+    "skill_name": "New",
+    "talent": "Farming and food",
+    "works": 1
+   }
+  ],
+  "day": "2026-12-28",
+  "desks": [
+   {
+    "id": "teller",
+    "is_open": true,
+    "job": "Swaps one coin for another in a pool.",
+    "name": "Teller"
+   },
+   {
+    "id": "keeper",
+    "is_open": true,
+    "job": "Puts coins into pools, so that others can swap, and collects the fees they pay.",
+    "name": "Pool keeper"
+   },
+   {
+    "id": "lender",
+    "is_open": false,
+    "job": "Lends coins out, borrows against locked coins, and settles loans that are in trouble.",
+    "name": "Lender"
+   },
+   {
+    "id": "saver",
+    "is_open": false,
+    "job": "Buys savings certificates that pay a fixed rate, and cashes them in when they are due.",
+    "name": "Saver"
+   },
+   {
+    "id": "appraiser",
+    "is_open": false,
+    "job": "Reports the prices of coins, which lending goes by.",
+    "name": "Appraiser"
+   }
+  ],
+  "is_signed_in": true,
+  "ledger": [
+   {
+    "alert": false,
+    "kind": "pool",
+    "title": "EVR/HARBOUR pool",
+    "words": "2.5% of the pool. Fees so far: 0.4 EVR and 8 HARBOUR."
+   },
+   {
+    "alert": true,
+    "kind": "loan",
+    "title": "Loan of EVR",
+    "words": "You owe 40 EVR. Health 1.08; below 1 anyone can settle it."
+   },
+   {
+    "alert": false,
+    "kind": "bond",
+    "title": "Savings of HARBOUR",
+    "words": "520 HARBOUR on Mar 02, 2027."
+   }
+  ],
+  "left": [],
+  "links": {
+   "exchange": "/arcade/exchange/",
+   "frontier": "/arcade/#frontier-games",
+   "history": "/arcade/frontier/counting-house/history/",
+   "house": "/arcade/frontier/counting-house/",
+   "lending": "/arcade/frontier/counting-house/lending/",
+   "login": "/user/login/?next=/arcade/quibery/",
+   "pools": "/arcade/frontier/counting-house/liquidity/",
+   "prices": "/arcade/frontier/counting-house/prices/",
+   "quibloom": "/arcade/#quibloom-games",
+   "record": "/arcade/quibery/record/",
+   "savings": "/arcade/frontier/counting-house/savings/",
+   "seal": "/arcade/quibery/seal/",
+   "swap": "/arcade/frontier/counting-house/swap/"
+  },
+  "network": "testnet",
+  "new_work": 0,
+  "news": [
+   {
+    "data": {
+     "at": 1798459200,
+     "day": "2026-12-28",
+     "details": {
+      "pool": 7
+     },
+     "kind": "pool_swap",
+     "txid": "c000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "kind": "work",
+    "number": 5,
+    "summary": "Did pool_swap"
+   },
+   {
+    "data": {
+     "at": 1798459200,
+     "day": "2026-12-28",
+     "details": {
+      "pool": 7
+     },
+     "kind": "pool_swap",
+     "txid": "c000000000000000000000000000000000000000000000000000000000000004"
+    },
+    "kind": "work",
+    "number": 6,
+    "summary": "Did pool_swap"
+   },
+   {
+    "data": {
+     "at": 1798459200,
+     "day": "2026-12-28",
+     "details": {
+      "pool": 7
+     },
+     "kind": "pool_deposit",
+     "txid": "c000000000000000000000000000000000000000000000000000000000000005"
+    },
+    "kind": "work",
+    "number": 7,
+    "summary": "Did pool_deposit"
+   },
+   {
+    "data": {
+     "at": 1798459200,
+     "day": "2026-12-28",
+     "details": {
+      "pool": 7
+     },
+     "kind": "savings_buy",
+     "txid": "c000000000000000000000000000000000000000000000000000000000000006"
+    },
+    "kind": "work",
+    "number": 8,
+    "summary": "Did savings_buy"
+   }
+  ],
+  "next_rank": {
+   "desks": [
+    "teller",
+    "keeper",
+    "saver"
+   ],
+   "missing": [
+    "4 more pieces of work",
+    "2 more days of work",
+    "2 more orders done"
+   ],
+   "name": "Teller",
+   "needs": {
+    "also": [],
+    "days": 3,
+    "desks": 2,
+    "orders": 2,
+    "works": 8
+   },
+   "number": 1,
+   "orders_a_day": 5,
+   "room": "The counting room",
+   "sealed": ""
+  },
+  "node_problem": "",
+  "open_orders": [
+   {
+    "day": "2026-12-28",
+    "desk": "keeper",
+    "id": "open:APPLES:day",
+    "kind": "open"
+   }
+  ],
+  "orders_a_day": 3,
+  "problems": [],
+  "progress": {
+   "days": 1,
+   "desks": 3,
+   "orders": 0,
+   "works": 4
+  },
+  "quibery_rate": "6.25",
+  "rank": {
+   "desks": [
+    "teller",
+    "keeper"
+   ],
+   "missing": [],
+   "name": "Counter hand",
+   "needs": {
+    "also": [],
+    "days": 0,
+    "desks": 0,
+    "orders": 0,
+    "works": 0
+   },
+   "number": 0,
+   "orders_a_day": 3,
+   "room": "The front counter",
+   "sealed": ""
+  },
+  "ranks": [
+   {
+    "desks": [
+     "teller",
+     "keeper"
+    ],
+    "missing": [],
+    "name": "Counter hand",
+    "needs": {
+     "also": [],
+     "days": 0,
+     "desks": 0,
+     "orders": 0,
+     "works": 0
+    },
+    "number": 0,
+    "orders_a_day": 3,
+    "room": "The front counter",
+    "sealed": ""
+   },
+   {
+    "desks": [
+     "teller",
+     "keeper",
+     "saver"
+    ],
+    "missing": [
+     "4 more pieces of work",
+     "2 more days of work",
+     "2 more orders done"
+    ],
+    "name": "Teller",
+    "needs": {
+     "also": [],
+     "days": 3,
+     "desks": 2,
+     "orders": 2,
+     "works": 8
+    },
+    "number": 1,
+    "orders_a_day": 5,
+    "room": "The counting room",
+    "sealed": ""
+   },
+   {
+    "desks": [
+     "teller",
+     "keeper",
+     "saver",
+     "lender"
+    ],
+    "missing": [
+     "26 more pieces of work",
+     "9 more days of work",
+     "1 more desks worked at",
+     "10 more orders done"
+    ],
+    "name": "Treasurer",
+    "needs": {
+     "also": [],
+     "days": 10,
+     "desks": 4,
+     "orders": 10,
+     "works": 30
+    },
+    "number": 2,
+    "orders_a_day": 8,
+    "room": "The strongroom",
+    "sealed": ""
+   },
+   {
+    "desks": [
+     "teller",
+     "keeper",
+     "lender",
+     "saver",
+     "appraiser"
+    ],
+    "missing": [
+     "86 more pieces of work",
+     "29 more days of work",
+     "2 more desks worked at",
+     "30 more orders done",
+     "a savings certificate cashed in when it was due",
+     "a loan paid back or settled"
+    ],
+    "name": "Master of Coin",
+    "needs": {
+     "also": [
+      "a savings certificate cashed in when it was due",
+      "a loan paid back or settled"
+     ],
+     "days": 30,
+     "desks": 5,
+     "orders": 30,
+     "works": 90
+    },
+    "number": 3,
+    "orders_a_day": 12,
+    "room": "The great vault",
+    "sealed": ""
+   }
+  ],
+  "record": {
+   "entries": 8,
+   "head": "5902bc029a7c0cccf4d30a83ca591d006a8af8059ce018711e0051ce5d850b73",
+   "rules": 1
+  },
+  "seal_cost": "5",
+  "seals": [],
+  "taken_today": 1,
+  "title": "The Quibery",
+  "wallet": [
+   {
+    "asset": "PRACTICE#QUIB-F29987EB",
+    "desk": "teller",
+    "form": "coralquib",
+    "id": 1,
+    "name": "Natural Rillquib",
+    "power": 58,
+    "rarity": "Common",
+    "talent": "Farming and food",
+    "why_not": ""
+   },
+   {
+    "asset": "PRACTICE#QUIB-27C55857",
+    "desk": "keeper",
+    "form": "coralquib",
+    "id": 2,
+    "name": "Natural Rillquib in a Sweatband",
+    "power": 69,
+    "rarity": "Common",
+    "talent": "Farming and food",
+    "why_not": ""
+   },
+   {
+    "asset": "PRACTICE#QUIB-83BAE6FF",
+    "desk": "",
+    "form": "bloomquib",
+    "id": 3,
+    "name": "Clay Fernquib with Star glasses",
+    "power": 198,
+    "rarity": "Rare",
+    "talent": "Farming and food",
+    "why_not": ""
+   }
+  ]
+ },
+ "visitor": {
+  "desks": [
+   {
+    "id": "teller",
+    "job": "Swaps one coin for another in a pool.",
+    "name": "Teller"
+   },
+   {
+    "id": "keeper",
+    "job": "Puts coins into pools, so that others can swap, and collects the fees they pay.",
+    "name": "Pool keeper"
+   },
+   {
+    "id": "lender",
+    "job": "Lends coins out, borrows against locked coins, and settles loans that are in trouble.",
+    "name": "Lender"
+   },
+   {
+    "id": "saver",
+    "job": "Buys savings certificates that pay a fixed rate, and cashes them in when they are due.",
+    "name": "Saver"
+   },
+   {
+    "id": "appraiser",
+    "job": "Reports the prices of coins, which lending goes by.",
+    "name": "Appraiser"
+   }
+  ],
+  "is_signed_in": false,
+  "links": {
+   "exchange": "/arcade/exchange/",
+   "frontier": "/arcade/#frontier-games",
+   "history": "/arcade/frontier/counting-house/history/",
+   "house": "/arcade/frontier/counting-house/",
+   "lending": "/arcade/frontier/counting-house/lending/",
+   "login": "/user/login/?next=/arcade/quibery/",
+   "pools": "/arcade/frontier/counting-house/liquidity/",
+   "prices": "/arcade/frontier/counting-house/prices/",
+   "quibloom": "/arcade/#quibloom-games",
+   "record": "/arcade/quibery/record/",
+   "savings": "/arcade/frontier/counting-house/savings/",
+   "seal": "/arcade/quibery/seal/",
+   "swap": "/arcade/frontier/counting-house/swap/"
+  },
+  "network": "testnet",
+  "ranks": [
+   {
+    "desks": [
+     "teller",
+     "keeper"
+    ],
+    "missing": [],
+    "name": "Counter hand",
+    "needs": {
+     "also": [],
+     "days": 0,
+     "desks": 0,
+     "orders": 0,
+     "works": 0
+    },
+    "number": 0,
+    "orders_a_day": 3,
+    "room": "The front counter",
+    "sealed": ""
+   },
+   {
+    "desks": [
+     "teller",
+     "keeper",
+     "saver"
+    ],
+    "missing": [
+     "8 more pieces of work",
+     "3 more days of work",
+     "2 more desks worked at",
+     "2 more orders done"
+    ],
+    "name": "Teller",
+    "needs": {
+     "also": [],
+     "days": 3,
+     "desks": 2,
+     "orders": 2,
+     "works": 8
+    },
+    "number": 1,
+    "orders_a_day": 5,
+    "room": "The counting room",
+    "sealed": ""
+   },
+   {
+    "desks": [
+     "teller",
+     "keeper",
+     "saver",
+     "lender"
+    ],
+    "missing": [
+     "30 more pieces of work",
+     "10 more days of work",
+     "4 more desks worked at",
+     "10 more orders done"
+    ],
+    "name": "Treasurer",
+    "needs": {
+     "also": [],
+     "days": 10,
+     "desks": 4,
+     "orders": 10,
+     "works": 30
+    },
+    "number": 2,
+    "orders_a_day": 8,
+    "room": "The strongroom",
+    "sealed": ""
+   },
+   {
+    "desks": [
+     "teller",
+     "keeper",
+     "lender",
+     "saver",
+     "appraiser"
+    ],
+    "missing": [
+     "90 more pieces of work",
+     "30 more days of work",
+     "5 more desks worked at",
+     "30 more orders done",
+     "a savings certificate cashed in when it was due",
+     "a loan paid back or settled"
+    ],
+    "name": "Master of Coin",
+    "needs": {
+     "also": [
+      "a savings certificate cashed in when it was due",
+      "a loan paid back or settled"
+     ],
+     "days": 30,
+     "desks": 5,
+     "orders": 30,
+     "works": 90
+    },
+    "number": 3,
+    "orders_a_day": 12,
+    "room": "The great vault",
+    "sealed": ""
+   }
+  ],
+  "title": "The Quibery"
+ }
+}

@@ -224,7 +224,7 @@ def check_assets(towns, land):
         if not ware.is_new:
             continue
         data = towns.node.rpc('getassetdata', ware.asset)
-        check((data['units'], data['reissuable'], data['amount'] * SATS) == (ware.units, 0, ware.amount_sats), f'{ware.asset} is wrong: {data}')
+        check((data['units'], data['reissuable'], data['amount'] * SATS) == (ware.units, int(ware.reissuable), ware.amount_sats), f'{ware.asset} is wrong: {data}')
         metadata = towns.world.ipfs.json(data['ipfs_hash'])
         read = read_asset_metadata(metadata, ware.asset)
         check(not read.problems and data['ipfs_hash'] == ware.metadata_cid, f'the metadata of {ware.asset} breaks the specification: {read.problems}')
@@ -618,8 +618,14 @@ def artisan(towns, land, ann, ben, quib):
     world.send_asset(ben, ann, rune.asset, Decimal(1))
     world.mine()
     refused('not in your wallet', rune_wharf.bring_in, land, ben.user, rune.asset)
+    earner = rune_wharf.earner_of(rune)
+    earned = node.evr(earner)
     world.post(ann, 'frontier_rune_in', {'asset': rune.asset}, (land.pk,), expect='is on its way into town')
     towns.block()
+    if world.has_tolls:
+        # The rune pays whoever has the artisan that made it, each time it is sent: here Ben, when Ann brings it in.
+        check(node.evr(earner) - earned == rune_wharf.RUNE_TOLL, f'the maker earned {node.evr(earner) - earned}')
+    check(metadata['evrmore_asset']['type'] == 'Unique asset', 'its metadata does not say what it is')
     rune.refresh_from_db()
     check(rune.status == Rune.HERE and rune.settler.user_id == ann.user.pk, f'the rune is {rune.status} at {rune.settler}')
     check(node.asset(ann.address, rune.asset) == 0, 'the asset is still there')

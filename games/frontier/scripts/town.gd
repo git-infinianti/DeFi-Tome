@@ -67,9 +67,10 @@ func name_of(unit: String) -> String:
 
 
 ## The quibs in town, as residents.show() describes them. Only idle ones if asked.
+## The quibs of the player in town. Not quiblings, which the daycare shows: they can't work until they are grown.
 func quibs(only_idle := false) -> Array:
 	return me().get("residents", []).filter(func(one: Dictionary) -> bool:
-		return one.status == "here" and (not only_idle or one.job == "" and one.hold != "for_sale"))
+		return one.status == "here" and not one.get("young", false) and (not only_idle or one.job == "" and one.hold != "for_sale"))
 
 
 func quib(id: int) -> Dictionary:

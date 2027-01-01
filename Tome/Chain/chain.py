@@ -411,10 +411,11 @@ class AtomicTransaction:
         }
         self.move(owner, owner.change, f'{name.lstrip("$")}!', 1)
 
-    def tag(self, holder, badge, addresses, *, remove=False):
+    def tag(self, holder, badge, addresses, *, remove=False, message=''):
         """Put a badge (#NAME) on addresses, or take it away. holder has the badge itself, and keeps it.
 
         The network refuses to add one that is there already, or to take away one that is not.
+        message: an IPFS hash that goes with the badge as it goes back to its holder, such as the proof of why it was given.
         """
         addresses = list(dict.fromkeys(addresses))
         if self.issue or self.marks:
@@ -428,7 +429,7 @@ class AtomicTransaction:
             }))
         if not remove:
             self.burned = {'add_null_qualifier_tag': TAG_COST * len(addresses)}
-        self.move(holder, holder.change, badge, 1)
+        self.move(holder, holder.change, badge, 1, message=message)
 
     def freeze(self, owner, coin, addresses=None, *, end=False):
         """Freeze a members-only coin at some addresses, or everywhere when there are none. owner holds NAME!."""

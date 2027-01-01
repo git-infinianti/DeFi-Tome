@@ -11,8 +11,13 @@ An admin joins a casino to an open town that uses the same coin on the same netw
   between the guild that holds the Night Market, the quibs on a night shift and its chest (Frontier/night.py).
 - Prizes in the goods of the town, which slot machines can pay, move into the town the same way as chips.
 
-Taking the district away again changes nothing that anybody has: players use their wallets again, and the town gets no more rent.
+A casino is only open as the night district of a town. It has no door of its own in the arcade any more. A new casino waits,
+paused, until an admin joins it to a town, and one whose district is taken away is paused again. Paused, nobody can bet, buy
+chips or open a table, but every round and table that is open finishes and pays, and everybody can take out what they have, at
+the cashier or, from another site, as a guest. Nothing that anybody has changes. See is_open_here() and the migration
+0007_casinos_in_towns.
 """
+import logging
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -26,11 +31,14 @@ from Frontier.open import require_open as require_town_open
 from Chain.actions import perform, undo_for
 from Chain.chain import AtomicTransaction, ChainError, to_amount, to_sats
 from Chain.models import ChainAction
+from Media.asset_metadata import StorageUnavailable, store_asset_metadata
 
 from . import bank, guests, play
 from .models import District, House, Round, Transfer
 from .network import on_its_network
 from .proof import plain
+
+logger = logging.getLogger(__name__)
 
 # The bank pays rent at most once in this time. An admin can ask for at most MOST_RENT percent of the bets.
 RENT_EVERY = timedelta(days=1)
@@ -51,6 +59,22 @@ def of_house(house):
 def of_land(land):
     """The open district of a town, or None."""
     return District.objects.filter(land=land, is_open=True).select_related('house__pot').first()
+
+
+def is_open_here(house):
+    """Whether players may begin something new at this casino: it is open and the night district of a town."""
+    return house.status == House.STATUS_OPEN and District.objects.filter(house=house, is_open=True).exists()
+
+
+CLOSED_TEXT = ('This casino only opens as the night district of a town in Quib Frontier, and right now it is in none. '
+               'Your chips are safe: finish what you started, and take them out at the cashier.')
+
+
+def closed_text(house):
+    """Why a paused casino takes no new bets, for players."""
+    if of_house(house) is None:
+        return CLOSED_TEXT
+    return ''
 
 
 def town_coin(land):
@@ -113,7 +137,10 @@ def join(user, house, land, rent_percent):
             # Bets while it was away pay no rent.
             district.is_open, district.rent_percent, district.rent_round = True, rent, max(district.rent_round, last_round)
             district.save(update_fields=['is_open', 'rent_percent', 'rent_round', 'updated_at'])
+        # Joining a town is what opens a casino.
+        House.objects.filter(pk=house.pk, status=House.STATUS_PAUSED).update(status=House.STATUS_OPEN)
         night.set_open(land, True, house.title)
+    house.refresh_from_db(fields=['status'])
     return district
 
 
@@ -125,9 +152,12 @@ def set_rent(district, rent_percent):
 
 
 def leave(district):
-    """Take the district away. Quibs on shift come home with their tips. What is on its way still arrives. Returns the District."""
+    """Take the district away. Quibs on shift come home with their tips. What is on its way still arrives. Returns the District.
+
+    Without a town the casino has no door, so it is paused: nobody begins anything new, and everybody can finish and cash out."""
     with transaction.atomic():
         District.objects.filter(pk=district.pk).update(is_open=False, updated_at=timezone.now())
+        House.objects.filter(pk=district.house_id, status=House.STATUS_OPEN).update(status=House.STATUS_PAUSED)
         night.set_open(district.land, False)
     district.is_open = False
     return district
@@ -246,6 +276,29 @@ def rent_due(district):
     return sats, upto
 
 
+RENT_STATEMENT = 1
+
+
+def rent_statement(district, due, sats, was, upto):
+    """What a payment of rent carries in its metadata: which rounds it is for, and how it follows from their bets.
+
+    Each round is [its number, the chips bet]. The proof that comes with every cash-out of a seat has the same rounds with their
+    secrets, so anybody can check that these rounds were played, and that the rent is the part of their bets that the town asked for.
+    """
+    house, land = district.house, district.land
+    rounds, _upto = _rounds_for_rent(district)
+    listed = [[number, plain(Decimal(bet) / 10 ** 8)] for number, bet in rounds.filter(pk__lte=upto).order_by('pk').values_list('pk', 'bet_sats')]
+    return {
+        'night_rent': RENT_STATEMENT, 'casino': house.title, 'coin': house.coin, 'network': house.network_mode, 'rules_hash': house.rules_hash,
+        'town': land.title, 'to': land.pot.address, 'rent_percent': plain(district.rent_percent),
+        # Rounds after the one number up to and with the other.
+        'after_round': was, 'up_to_round': upto, 'rounds': listed,
+        'bets': plain(sum((Decimal(bet) for _number, bet in listed), Decimal(0))),
+        # Less than what was due only when the bank could not spare more. What is left is not asked again.
+        'due': plain(Decimal(due) / 10 ** 8), 'paid': plain(Decimal(sats) / 10 ** 8),
+    }
+
+
 def _last_rent(house):
     return house.transfers.filter(kind=Transfer.KIND_RENT).exclude(action__status=ChainAction.STATUS_FAILED).order_by('-id').first()
 
@@ -259,15 +312,21 @@ def pay_rent(house):
     last = _last_rent(house)
     if last and (last.action.status in ChainAction.OPEN_STATUSES or last.created_at > timezone.now() - RENT_EVERY):
         return None
-    sats, upto = rent_due(district)
+    due, upto = rent_due(district)
     free = house.bank_sats - play.at_risk(house)
-    sats = min(sats, max(free, 0)) // 10 ** (8 - house.units) * 10 ** (8 - house.units)
+    sats = min(due, max(free, 0)) // 10 ** (8 - house.units) * 10 ** (8 - house.units)
     if sats <= 0:
         return None
     land, amount, was = district.land, to_amount(sats), district.rent_round
+    # Proof of game: the payment itself names the rounds that it is for. Without file storage nothing is paid, and the next run tries again.
+    try:
+        cid = store_asset_metadata(rent_statement(district, due, sats, was, upto))
+    except StorageUnavailable:
+        logger.warning('%s could not pay rent to %s: file storage (IPFS) is off.', house, land)
+        return None
     payer = bank._payer(district.created_by)
     build = AtomicTransaction(payer)
-    build.move(bank._pot(house), land.pot.address, house.coin, amount)
+    build.move(bank._pot(house), land.pot.address, house.coin, amount, message=cid)
 
     def record(action):
         locked = play.lock(house)
@@ -282,8 +341,8 @@ def pay_rent(house):
         now.save(update_fields=['rent_round', 'updated_at'])
         wharf.same_pot(land)
         Transfer.objects.create(house=house, kind=Transfer.KIND_RENT, coin=house.coin, amount=amount, action=action,
-                                proof={'rounds': [was, upto], 'land': land.pk})
-        Shipment.objects.create(land=land, kind=Shipment.RENT, unit=COIN, sats=sats, action=action)
+                                proof={'rounds': [was, upto], 'land': land.pk, 'statement': cid})
+        Shipment.objects.create(land=land, kind=Shipment.RENT, unit=COIN, sats=sats, action=action, statement_cid=cid)
     return perform(
         district.created_by, 'lucky_rent', f'{house.title} paid {plain(amount)} {house.coin_name} rent to {land.title}', build, record=record,
     )

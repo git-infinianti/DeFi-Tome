@@ -15,7 +15,7 @@ from django.utils import timezone
 from Casino import shared_games
 from Casino.models import SharedGame
 from DeFi import shared_swaps
-from Frontier import caravans, wharf
+from Frontier import caravans, specialty, wharf
 from Frontier.models import BERRY, COIN, Land, Resident, Settler, Shipment
 from Frontier.turn import take_turn
 from Lightning import nostr
@@ -124,6 +124,40 @@ class TellingTests(ElsewhereCase):
         Land.objects.update(status=Land.STATUS_PAUSED)
         [ended], _arrived = shared_games.own_events()
         self.assertEqual(json.loads(ended['content'])['games'], [])
+
+    def test_what_a_town_is_rich_in_goes_along(self):
+        shown = specialty.of(self.land.rules)
+        notes, _arrived = self.notes()
+        towns = notes[shared_games.TOWN_TOPIC]
+        names = {unit: ware.name for unit, ware in self.land.wares.items()}
+        rich, poor = shown['rich'], shown['poor']
+        self.assertIn(['specialty', str(self.land.pk), rich, names[rich], '25', poor, names[poor], '25'], towns['tags'])
+        # Not in the list itself, which older copies would drop.
+        self.assertEqual(json.loads(towns['content'])['games'], [['frontier', self.land.pk, 'Harbour Town', APPLES, self.land.wares[COIN].name]])
+        self.assertNotIn('specialty', notes[shared_games.TOPIC]['tags'][-1])
+
+    def test_what_a_town_elsewhere_is_rich_in(self):
+        key, ages = nostr.new_key(), iter(range(60, 0, -1))
+
+        def told(*tags):
+            event = self.note()
+            return nostr.make_event(key, shared_swaps.KIND_SWAP, event['content'], [*event['tags'], *tags], time.time() - next(ages))
+        self.client.force_login(self.ben)
+        shared_games.remember([told(['specialty', '3', 'timber', '<i>Pine</i>', '30', 'crystal', 'Moonstone', '20'])])
+        page = self.client.get(reverse('dec_poker_lobby'))
+        self.assertContains(page, 'Rich in &lt;i&gt;Pine&lt;/i&gt;, short of Moonstone.')
+        for wrong in (
+            ['specialty', '3', 'timber', 'Pine', '30', 'timber', 'Pine', '20'], ['specialty', '3', 'gold', 'Gold', '30', '', '', ''],
+            ['specialty', '3', 'timber', 'Pine', '500', '', '', ''], ['specialty', '3', 'timber', 'Pine'],
+            ['specialty', 'x', 'timber', 'Pine', '30', '', '', ''],
+            ['specialty', '4', 'timber', 'Pine', '30', '', '', ''],
+        ):
+            with self.subTest(wrong):
+                shared_games.remember([told(wrong)])
+                self.assertEqual([one.title for one in shared_games.open_elsewhere()], ['Far Town'])
+                self.assertNotContains(self.client.get(reverse('dec_poker_lobby')), 'Pine')
+        shared_games.remember([told(['specialty', '3', '', '', '', 'berry', 'Haws', '10'])])
+        self.assertContains(self.client.get(reverse('dec_poker_lobby')), 'Short of Haws.')
 
     def test_both_lists_of_a_copy_stay(self):
         key = nostr.new_key()

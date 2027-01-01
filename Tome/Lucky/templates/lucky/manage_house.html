@@ -10,12 +10,12 @@
     <div class="page-head">
         <div>
             <h1>{{ house.title }}</h1>
-            <p class="lead">{% if house.status == 'open' %}Open. People can buy chips, play and cash out.{% elif house.status == 'paused' %}Paused. Nobody can bet, and players can still cash out.{% else %}Being set up. It opens after the next block, in about a minute.{% endif %}</p>
+            <p class="lead">{% if house.status == 'open' %}Open as the night district of {{ in_town.land.title }}. People can buy chips, play and cash out.{% elif house.status == 'paused' %}Paused. Nobody can bet, and players can still cash out.{% if not in_town %} A casino only opens as the night district of a town: join it to one under Night district.{% endif %}{% else %}Being set up. It is ready after the next block, in about a minute. Then join it to a town under Night district to open it.{% endif %}</p>
         </div>
         <div class="page-actions">
-            {% if is_ready %}<form method="post" action="{% url 'lucky_pause' house.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if house.status == 'open' %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if house.status == 'open' %}Pause the casino{% else %}Open it again{% endif %}</button></form>{% endif %}
+            {% if is_ready and in_town or is_ready and house.status == 'open' %}<form method="post" action="{% url 'lucky_pause' house.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if house.status == 'open' %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if house.status == 'open' %}Pause the casino{% else %}Open it again{% endif %}</button></form>{% endif %}
             {% url 'lucky_manage_daily' house.pk as daily_url %}{% if daily_url %}<a class="btn" href="{{ daily_url }}">Daily wheel</a>{% endif %}
-            <a class="btn" href="{% url 'lucky_manage_district' house.pk %}">Night district</a>
+            <a class="btn{% if not in_town %} btn-primary{% endif %}" href="{% url 'lucky_manage_district' house.pk %}">Night district</a>
             <a class="btn" href="{% url 'lucky' house.pk %}">See it as a player</a>
         </div>
     </div>
