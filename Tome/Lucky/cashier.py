@@ -74,7 +74,8 @@ def _offer(house):
 
 def _holdings(house, seat):
     """Everything that a player has here, chips first. most is what can leave: a wallet only takes what a coin can be divided into."""
-    rows = [{'coin': house.coin, 'name': house.coin_name, 'units': house.units, 'sats': seat.balance_sats, 'is_chips': True}]
+    rows = [{'coin': house.coin, 'name': house.coin_name, 'units': house.units, 'sats': seat.balance_sats, 'is_chips': True,
+             'bought': coins(seat.bought_sats) if house.till_id else None}]
     rows += [
         {'coin': purse.coin, 'name': evr_name(house.network_mode) if purse.coin == EVR else purse.coin_name, 'units': purse.units,
          'sats': purse.balance_sats, 'is_evr': purse.coin == EVR}

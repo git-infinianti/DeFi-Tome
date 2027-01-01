@@ -22,8 +22,9 @@ OPTIONS = (
            help='Players buy chips from the bank for this much EVR. The casino never buys them back: players sell them to each other on the '
                 'market or in swaps. 0 means that chips are not sold here, and that there is no jackpot.'),
     Option('jackpot_odds', MACHINES, 'One chip in so many wins the jackpot', WHOLE, 1_000_000, 1000, 1_000_000_000,
-           help='80% of what is paid for chips goes into the jackpot, in EVR. Every chip that is bet on a slot machine is one chance, so a '
-                'bet of 10 has 10 chances. With a higher number the jackpot is won less often and grows larger.'),
+           help='80% of what is paid for chips goes into the jackpot, in EVR. Every chip bought with EVR that is bet on a slot machine is '
+                'one chance, so a bet of 10 such chips has 10 chances. Chips from anywhere else, such as coins farmed in Quibloom, play '
+                'as usual but have no chance at it. With a higher number the jackpot is won less often and grows larger.'),
     Option('quib_chips', QUIBS, 'Chips a day for a well-kept quib', COIN, Decimal(3), 0,
            help='From the bank, to a player whose quib in the linked Quibloom game is well looked after. Once a day for each quib, and never '
                 'worth more than half of what it costs to keep one. 0 turns it off.'),

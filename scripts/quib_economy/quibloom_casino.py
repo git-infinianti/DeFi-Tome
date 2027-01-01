@@ -28,7 +28,7 @@ from world import start_django
 
 start_django()
 
-from Lucky import daily, models as lucky_models, options as casino_options, play, quib_link, refill  # noqa: E402
+from Lucky import bought, daily, models as lucky_models, options as casino_options, play, quib_link, refill  # noqa: E402
 from Lucky.games import BY_SLUG, GAMES  # noqa: E402
 from Lucky.games.base import SLOTS  # noqa: E402
 from Lucky.games.cards import blackjack_return  # noqa: E402
@@ -623,8 +623,26 @@ def show_bank(random, seed):
 
 # ---------- The jackpot ----------
 
-def jackpot_year(random, buyers, farmed, days=YEAR):
+def chances_of(random, bought_chips, farmed_chips, bet=10, game='lucky-lanterns'):
+    """One player who holds both and spins until they can't. Returns (chances of the jackpot, chips bet in all).
+
+    mirrors play._apply_bought and _apply_jackpot with the site's own bought.py: a spin uses bought chips first, and what it
+    pays back counts as bought in the same share. Under the old rule every chip that was bet was a chance.
+    """
+    machine, held, balance, chances, spun = BY_SLUG[game], bought_chips * SATS, (bought_chips + farmed_chips) * SATS, 0, 0
+    bet_sats = bet * SATS
+    while balance >= bet_sats:
+        paid = play.part(bet_sats, play_round(machine, '', random).paid)
+        counted = bought.counted(bet_sats, held)
+        held = bought.capped(bought.after_spin(held, bet_sats, counted, paid), balance - bet_sats + paid)
+        balance += paid - bet_sats
+        chances, spun = chances + counted, spun + bet_sats
+    return chances / SATS, spun / SATS
+
+
+def jackpot_year(random, buyers, farmed, days=YEAR, only_bought=True):
     """buyers: chips a day that are bought for EVR and bet on machines until they are gone. farmed: coins from Quibloom, the same way.
+    only_bought: the rule since the economy simulation, that only bought chips are chances. False: the old rule, every chip.
 
     Returns (EVR in, won with bought chips, won with farmed ones, jackpots, size on an average day).
     """
@@ -633,9 +651,9 @@ def jackpot_year(random, buyers, farmed, days=YEAR):
     for _day in range(days):
         for step in range(24):
             pot += buyers * CHIP * .8 / 24  # mirrors bank.split_sale and _settle: 80% to the till
-            for place, chips in enumerate((buyers, farmed)):
+            for place, chips in enumerate((buyers, 0 if only_bought else farmed)):
                 bet = chips / 24 / edge  # what is bet in all until it is gone
-                # mirrors play._apply_jackpot: each chip is one chance in jackpot_odds, and it is won from 1 EVR on
+                # mirrors play._apply_jackpot: each bought chip is one chance in jackpot_odds, and it is won from 1 EVR on
                 if pot >= 1 and random.random() < 1 - math.exp(-bet / JACKPOT_ODDS):
                     won[place] += pot
                     pot, count = 0.0, count + 1
@@ -654,12 +672,20 @@ def show_jackpot(random, seed):
     print(f'Somebody who buys chips for {CHIP} and plays until they win gets 80% of what they lose back in the same jackpot: '
           f'worth it from {edge * CHIP * JACKPOT_ODDS * .2:,.0f} EVR on. That takes {JACKPOT_ODDS:,} chips of bets, so a purse of thousands of EVR.')
     print(f'A coin that is bet until it is gone is {1 / (1 - .9553):.0f} chances: worth {1 / (1 - .9553) / JACKPOT_ODDS * 100:.4f} EVR for each 100 EVR in the jackpot.')
+    title('Jackpot: chances of one player who spins 10 at a time on Lucky Lanterns until they can\'t, with the real reels')
+    print('bought   farmed   chips bet   chances now   chances before   chances for each bought chip')
+    for held, farmed in ((1000, 0), (1000, 1000), (100, 3000), (0, 3000)):
+        runs = [chances_of(random, held, farmed) for _ in range(20)]
+        chances, spun = mean(run[0] for run in runs), mean(run[1] for run in runs)
+        print(f'{held:6,} {farmed:8,} {spun:11,.0f} {chances:13,.0f} {spun:16,.0f} {chances / held if held else 0:20.1f}')
     title('Jackpot: a year, with bought chips only and with coins from Quibloom in the same machines')
-    print('bought a day  farmed a day   EVR in   won by buyers   won by farmers   times   size on a usual day')
-    for buyers, farmed in ((2000, 0), (2000, 2000), (2000, 15_000), (2000, 60_000)):
-        runs = [jackpot_year(random, buyers, farmed) for _ in range(20)]
-        one = [mean(run[place] for run in runs) for place in range(5)]
-        print(f'{buyers:12,} {farmed:13,} {one[0]:8,.0f} {one[1]:15,.0f} {one[2]:16,.0f} {one[3]:7.1f} {one[4]:14,.0f}')
+    print('rule              bought a day  farmed a day   EVR in   won by buyers   won by farmers   times   size on a usual day')
+    for only_bought in (False, True):
+        for buyers, farmed in ((2000, 0), (2000, 2000), (2000, 15_000), (2000, 60_000)):
+            runs = [jackpot_year(random, buyers, farmed, only_bought=only_bought) for _ in range(20)]
+            one = [mean(run[place] for run in runs) for place in range(5)]
+            rule = 'only bought chips' if only_bought else 'every chip (old)'
+            print(f'{rule:17} {buyers:12,} {farmed:13,} {one[0]:8,.0f} {one[1]:15,.0f} {one[2]:16,.0f} {one[3]:7.1f} {one[4]:14,.0f}')
 
 
 # ---------- The daily wheel ----------

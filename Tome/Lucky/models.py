@@ -13,7 +13,7 @@ from django.db import models
 
 from Practice.models import NetworkQuerySet, network_field
 
-from . import options
+from . import bought, options
 
 
 class House(models.Model):
@@ -146,6 +146,10 @@ class Seat(models.Model):
     balance_sats = models.BigIntegerField(default=0)
     # The balance after the last time that chips were paid out. The next proof starts there.
     carried_sats = models.BigIntegerField(default=0)
+    # Of the balance, the chips that were bought with EVR. Only they can win the jackpot (bought.py).
+    bought_sats = models.BigIntegerField(default=0)
+    # As carried_sats, for the bought chips.
+    carried_bought_sats = models.BigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -153,10 +157,22 @@ class Seat(models.Model):
         constraints = [
             models.UniqueConstraint(fields=('house', 'user'), name='lucky_one_seat_per_player'),
             models.CheckConstraint(condition=models.Q(balance_sats__gte=0), name='lucky_balance_not_below_zero'),
+            models.CheckConstraint(
+                condition=models.Q(bought_sats__gte=0, bought_sats__lte=models.F('balance_sats')), name='lucky_bought_within_balance',
+            ),
         ]
 
     def __str__(self):
         return f'Seat(house_id={self.house_id}, user_id={self.user_id})'
+
+    def save(self, *args, **kwargs):
+        """Chips that leave take the ones that were not bought first, whatever takes them."""
+        fields = kwargs.get('update_fields')
+        if fields is None or 'balance_sats' in fields or 'bought_sats' in fields:
+            self.bought_sats = bought.capped(self.bought_sats, self.balance_sats)
+            if fields is not None:
+                kwargs['update_fields'] = {*fields, 'bought_sats'}
+        super().save(*args, **kwargs)
 
 
 class Purse(models.Model):
@@ -287,6 +303,8 @@ class Round(models.Model):
     staked_sats = models.BigIntegerField()
     # In the coin of the machine, in chips everywhere else.
     paid_sats = models.BigIntegerField(default=0)
+    # How much of the bet was chips bought with EVR. Each of them was one chance at the jackpot (bought.py). Only for slots.
+    bought_sats = models.BigIntegerField(default=0)
     # What the round won of the jackpot, in EVR. 0 when it hit while the jackpot was still too small to be won, empty when it didn't hit.
     jackpot_sats = models.BigIntegerField(null=True, blank=True)
     # The most that the bank can still lose on it. 0 when it is done.

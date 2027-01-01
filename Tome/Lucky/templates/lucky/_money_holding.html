@@ -2,6 +2,7 @@
 {# One coin of a player, with the way to their wallet. row: from cashier._holdings. #}
 <div class="money-held">
     <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{% if row.is_chips %}chip{% elif row.is_evr %}crown{% else %}coin{% endif %}.png" alt="" width="32" height="32"><span><strong>{{ row.held|amount }}</strong> <span>{{ row.name }}{% if row.is_evr %}{% if guest %}, for network fees and from jackpots{% else %}, won in a jackpot{% endif %}{% endif %}</span></span></p>
+    {% if row.is_chips and row.bought is not None and row.held %}<p class="lucky-note">{{ row.bought|amount }} of them were bought with {% evr %}. Only those have a chance at the jackpot.</p>{% endif %}
     {% if row.most %}
     <form method="post" action="{% url 'lucky_cash_out' house.pk %}" data-money data-max="{{ row.most|amount|cut:',' }}" data-short="You can move at most {{ row.most|amount }}.">
         {% csrf_token %}<input type="hidden" name="coin" value="{{ row.coin }}">
