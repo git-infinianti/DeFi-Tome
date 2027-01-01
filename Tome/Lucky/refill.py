@@ -7,6 +7,7 @@ On a machine that pays another coin, the chips that were bet are traded for that
 this site (Practice.pools), at its price. The admin who opened the machine pays the network fee. Someone could bend the
 price of a small pool to make the casino pay too much, so trades are small, few a day, and wait while the price is far
 from what it was in the days before. Without such a pool, the machine trades with players itself (counter.py). No coins are ever made to refill a pool.
+In a night district (district.py), the market of the town says what its goods are worth where no pool trades them.
 """
 import logging
 from datetime import timedelta
@@ -104,7 +105,11 @@ def price_now(state, chip):
 def rate_for(house, coin):
     """The rate that the bets on a machine can pay for at today's price, or None without a pool."""
     pool = pool_of(house, coin)
-    return _tidy(price_now(_state(pool), house.coin) * RATE_PART) if pool else None
+    if pool:
+        return _tidy(price_now(_state(pool), house.coin) * RATE_PART)
+    from .district import town_price  # it imports the town, which imports the casino
+    price = town_price(house, coin)
+    return _tidy(price * RATE_PART) if price else None
 
 
 def _tidy(rate):
@@ -118,6 +123,11 @@ def look_after(house, machine):
     """Keep the prizes in line with the price, and trade some of the bets for more of them. Returns the ChainAction of a trade or None."""
     pool = pool_of(house, machine.coin)
     if pool is None:
+        # In a night district, the market of the town says what a good of the town is worth (district.py).
+        from .district import town_price
+        price = town_price(house, machine.coin)
+        if price and machine.follows_price:
+            _follow(machine, min(price, _note_price(machine, price)))
         counter.offer_half(machine)
         return None
     state = _state(pool)

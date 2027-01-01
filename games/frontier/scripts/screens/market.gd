@@ -1,7 +1,7 @@
 class_name MarketScreen
 extends UiScreen
 ## The three stalls: what things cost, buying and selling, and owning a share of a stall. And the notice board of the players,
-## and quibs for rent.
+## quibs for rent, and in a town with a casino the Night Market.
 
 ## A trade that moves the price by more percent than this gets a warning.
 const BIG_MOVE := 5.0
@@ -11,8 +11,11 @@ var side := "buy"
 ## What the player wants to give, in satoshis: coins to buy, goods to sell.
 var amount := 0
 var tab := "stalls"
+## The tab to open with, such as "night", set by whatever sends the player here. It counts once.
+static var opens_tab := ""
 var board := MarketBoard.new()
 var rentals := MarketRentals.new()
+var night := MarketNight.new()
 var _list := UiScroll.new(10)
 
 
@@ -20,19 +23,30 @@ func _init() -> void:
 	super()
 	title = "Market"
 	add_child(_list)
-	for part: RefCounted in [board, rentals]:
+	for part: RefCounted in [board, rentals, night]:
 		part.sheet_wanted.connect(func(sheet: UiSheet) -> void: sheet_wanted.emit(sheet))
 	if MarketRentals.opens_with:
 		tab = "rent"
+	elif opens_tab != "":
+		tab = opens_tab
+	opens_tab = ""
 
 
 ## Called at first and whenever Town.state is new.
 func draw_state() -> void:
 	UiTheme.clear(_list.body)
 	var tabs := UiTheme.row(6)
-	for one: Array in [["stalls", "Stalls"], ["board", "Notice board"], ["rent", "Rent a quib"]]:
+	var all := [["stalls", "Stalls"], ["board", "Notice board"], ["rent", "Rent a quib"]]
+	if MarketNight.is_there():
+		all.append(["night", "Night"])
+	elif tab == "night":
+		tab = "stalls"
+	for one: Array in all:
 		tabs.add_child(UiTheme.wide_button(one[1], "Chosen" if tab == one[0] else "Quiet", show_tab.bind(one[0])))
 	_list.body.add_child(tabs)
+	if tab == "night":
+		night.draw(_list.body)
+		return
 	if tab == "board":
 		board.draw(_list.body)
 		return

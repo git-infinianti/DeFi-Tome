@@ -102,7 +102,9 @@ func show_quib(id: int) -> void:
 ## What the next step, a quib or the storm asked for.
 func do_it(what: String, data := {}) -> void:
 	match what:
-		"place": go.emit(data.place)
+		"place":
+			MarketScreen.opens_tab = str(data.get("tab", ""))
+			go.emit(data.place)
 		"sign_in": Town.site.go("login")
 		"wharf": Town.site.go("wharf")
 		"work":

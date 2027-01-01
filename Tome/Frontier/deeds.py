@@ -250,6 +250,7 @@ class Replay:
         """first: the body of the first deed, for an empty database."""
         import_module('Frontier.rune_wharf')  # with wharf.py, it registers what comes and goes
         import_module('Frontier.rentals')
+        import_module('Frontier.night')
         from .models import Land
         if first is not None:
             self._load(first)

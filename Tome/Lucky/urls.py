@@ -2,7 +2,7 @@ from django.urls import path
 
 from Practice.page import practice_view
 
-from . import api, app, cashier, daily_pages, floor, guests, manage, quib_link, trophy_pages
+from . import api, app, cashier, daily_pages, district_pages, floor, guests, manage, quib_link, trophy_pages
 
 urlpatterns = [
     path('manage/', manage.manage, name='lucky_manage'),
@@ -25,6 +25,10 @@ urlpatterns = [
     path('manage/<int:house_id>/daily/fill/', daily_pages.fill, name='lucky_daily_fill'),
     path('manage/<int:house_id>/daily/limits/', daily_pages.set_limits, name='lucky_daily_limits'),
     path('manage/<int:house_id>/daily/open/', daily_pages.set_open, name='lucky_daily_open'),
+    path('manage/<int:house_id>/district/', district_pages.manage, name='lucky_manage_district'),
+    path('manage/<int:house_id>/district/join/', district_pages.join, name='lucky_district_join'),
+    path('manage/<int:house_id>/district/rent/', district_pages.set_rent, name='lucky_district_rent'),
+    path('manage/<int:house_id>/district/leave/', district_pages.leave, name='lucky_district_leave'),
     path('proof/<int:transfer_id>/', cashier.proof_page, name='lucky_proof'),
     path('round/<int:round_id>/', floor.round_page, name='lucky_round'),
     path('trophy/<int:trophy_id>/', trophy_pages.trophy_page, name='lucky_trophy'),
@@ -48,6 +52,9 @@ urlpatterns = [
     path('<int:house_id>/cashier/buy/', cashier.buy, name='lucky_buy'),
     path('<int:house_id>/cashier/bring/', cashier.bring, name='lucky_bring'),
     path('<int:house_id>/cashier/cash-out/', cashier.cash_out, name='lucky_cash_out'),
+    path('<int:house_id>/district/', district_pages.page, name='lucky_district'),
+    path('<int:house_id>/district/to-seat/', district_pages.to_seat, name='lucky_district_to_seat'),
+    path('<int:house_id>/district/to-town/', district_pages.to_town, name='lucky_district_to_town'),
     path('<int:house_id>/quib-chips/', quib_link.quib_chips, name='lucky_quib_chips'),
     path('<int:house_id>/counter/<int:machine_id>/buy/', cashier.counter_buy, name='lucky_counter_buy'),
     path('<int:house_id>/counter/<int:machine_id>/sell/', cashier.counter_sell, name='lucky_counter_sell'),

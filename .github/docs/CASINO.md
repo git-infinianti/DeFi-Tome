@@ -91,6 +91,12 @@ By default all players together have 200 spins and 1 quib a day, and ultra rare 
 - A win of 20 times the bet or more brings it a treat, once a day.
 - Very rare results can be kept as **trophies**: one-of-a-kind assets with their own picture, which the player pays for and can sell.
 
+## A night district
+
+A casino that uses the coin of a town of Quib Frontier can be its night district: players move chips straight between their seat and their purse
+in town, whoever has a loan running there can't bet, and the bank pays the town a daily rent of a part of the bets. See "The night district"
+in FRONTIER.md and `district.py`.
+
 ## Texas Hold'em
 
 Tables in a casino are played for chips. Everyone buys in with the same amount and the last player left takes it all. The casino keeps nothing.

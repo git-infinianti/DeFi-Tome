@@ -22,7 +22,7 @@ from fractions import Fraction
 
 from django.db.models import Sum
 
-from . import build, market, rentals, residents, runes, watch, work
+from . import build, market, night, rentals, residents, runes, watch, work
 from .clock import DAY, HOUR
 from .granary import CHEST, Books, percent_text, up
 from .models import COIN, GOODS, Account, Loan, Resident
@@ -268,6 +268,7 @@ def _end_work(turn, resident):
     """
     work.end_early(turn, resident)
     watch.end_guard(turn, resident)
+    night.end_early(turn, resident)
     runes.end_early(turn, resident)
     if resident.job == Resident.VOYAGE and resident.job_ends is None:
         residents.end_job(resident, turn.now)  # the ship is still in the harbour

@@ -7,11 +7,11 @@ __all__ = ('Shipment', 'Passage')
 class Shipment(models.Model):
     """Coins or goods between a wallet and a town. Saved before it is sent. Whether it went through is in its action."""
 
-    IN, OUT, SUPPLY = 'in', 'out', 'supply'
-    KINDS = ((IN, 'Into town'), (OUT, 'To a wallet'), (SUPPLY, 'Given to the town by an admin'))
+    IN, OUT, SUPPLY, RENT = 'in', 'out', 'supply', 'rent'
+    KINDS = ((IN, 'Into town'), (OUT, 'To a wallet'), (SUPPLY, 'Given to the town by an admin'), (RENT, 'Rent of the night district'))
 
     land = models.ForeignKey('Frontier.Land', on_delete=models.PROTECT, related_name='shipments')
-    # Empty for what an admin gives to the town.
+    # Empty for what an admin gives to the town, and for rent.
     settler = models.ForeignKey('Frontier.Settler', on_delete=models.PROTECT, null=True, blank=True, related_name='shipments')
     kind = models.CharField(max_length=6, choices=KINDS)
     unit = models.CharField(max_length=8)

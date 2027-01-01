@@ -36,7 +36,10 @@ OPTIONS = (
 
 REGIONS = {
     BERRY: 'Berry Meadow', TIMBER: 'Timber Wood', CRYSTAL: 'Crystal Caves', 'lodge': 'Lodge Row', 'harbour': 'Harbour',
+    # Only in a town with a night district (night.py). A round that began before it has no front there.
+    'night': 'Night Market',
 }
+NIGHT = 'night'
 CRESTS = 12
 MOST_MEMBERS = 20
 MOST_REQUESTS = 5
@@ -61,10 +64,16 @@ def _number(value):
     return value if type(value) is int else int(value) if type(value) is float and value.is_integer() else -1
 
 
-def _region(data):
+def _region(data, turn=None, war=None):
     region = data.get('region')
     if not isinstance(region, str) or region not in REGIONS:
         raise TownError('There is no such region.')
+    if region == NIGHT and turn is not None:
+        from . import night
+        if not night.is_open(turn.land):
+            raise TownError('This town has no night district.')
+        if war is not None and not war.fronts.filter(region=NIGHT).exists():
+            raise TownError('The Night Market opened during this round. Banners can be raised there from the next round on.')
     return region
 
 
@@ -227,7 +236,7 @@ def _start_war(turn, number=1, began=None, holders=None, won_in=None):
 
 def banner(turn, data):
     """Lock coins for the own guild. from_treasury: the leader does it with coins of the guild."""
-    region = _region(data)
+    region = _region(data, turn, _war(turn.land))
     sats = read_sats(data.get('coins'))
     if sats < LEAST_BANNER:
         raise TownError(f'A banner takes at least {plain(LEAST_BANNER)} {turn.land.wares[COIN].name}.')
@@ -480,6 +489,8 @@ def _show_regions(turn, war, member):
                 mine[region, settler_id] += sats
     shown = []
     for region, name in REGIONS.items():
+        if region not in fronts or region == NIGHT and not _shows_night(turn, fronts[region]):
+            continue
         stands = standings[region]
         most = stands[0]['score'] if stands else 1
         shown.append({
@@ -492,6 +503,12 @@ def _show_regions(turn, war, member):
             'mine': plain(mine[region, turn.settler.pk]) if member else '0', 'treasury': plain(mine[region, None]),
         })
     return shown
+
+
+def _shows_night(turn, front):
+    """The Night Market is only shown where there is a district, or was one that still has something to give."""
+    from . import night
+    return night.is_open(turn.land) or front.holder_id is not None or turn.balance(f'dues:{NIGHT}') > 0
 
 
 def _show_guilds(turn, war, asked):

@@ -66,6 +66,10 @@ def buy_in(table, user):
     """Move a buy-in from a player's balance to the table."""
     house = play.lock(table.house)
     require_open(house)
+    from .district import loan_problem
+    problem = loan_problem(house, user)
+    if problem:
+        raise play.LuckyError(problem)
     _move(house, table, user, -table.buy_in_sats, 'Buy-in')
 
 

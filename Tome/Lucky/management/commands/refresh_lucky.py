@@ -3,7 +3,7 @@ import logging
 
 from django.core.management.base import BaseCommand
 
-from Lucky import bank, machines, play, refill, trophies
+from Lucky import bank, district, machines, play, refill, trophies
 from Lucky.manage import note_problem
 from Lucky.models import House, Machine
 from Practice.actions import refresh_actions
@@ -51,6 +51,7 @@ class Command(BaseCommand):
         bank.settle(house)
 
     def look_after(self, house):
+        self.safely(f'The rent of {house}', lambda: district.pay_rent(house))
         for one in (refill.run, machines.return_all):
             for machine, problem in one(house):
                 note_problem(machine, problem)

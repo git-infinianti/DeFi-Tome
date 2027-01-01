@@ -18,7 +18,8 @@ Owners:
     term:ID      a Certificate, with all of its interest
     bond:ID      coins behind a price Report    voyage:ID   what was put into a Voyage
     guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
-    dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour
+    dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour, night
+    tips         the tip jar of the night district     shift_pay   tips that quibs on a night shift earned, not paid yet
     wrecks       what expeditions lost, from which later treasures come
     craft:ID     the EVR and the goods for a Craft of an artisan
 

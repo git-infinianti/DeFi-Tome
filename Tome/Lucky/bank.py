@@ -350,6 +350,14 @@ def _check_may_bet(user):
         raise PracticeError(str(exc)) from exc
 
 
+def _check_no_loan(house, user):
+    """In a night district, nobody brings coins while a loan of theirs runs in its town (district.py)."""
+    from .district import loan_problem
+    problem = loan_problem(house, user)
+    if problem:
+        raise PracticeError(problem)
+
+
 def _spending(user, evr, send):
     """Send EVR of a player into the casino, unless their own daily limit or break forbids it."""
     try:
@@ -456,6 +464,7 @@ def bring(house, user, amount):
     _require_open(house)
     amount = parse_amount(amount, house.coin)
     _check_may_bet(user)
+    _check_no_loan(house, user)
     seat = play.seat_of(house, user)
 
     def record(action):
@@ -559,13 +568,19 @@ def _units(seat, held):
     return seat.house.units if held is seat else held.units
 
 
-def _pay_out(house, user, coin, typed):
+def _pay_out(house, user, coin, typed, elsewhere=None):
+    """elsewhere: (address, then) to send it to another address of this site for the player, the pot of the town of a night district
+    (district.py). then(action, amount) writes down there what is coming, in the same transaction as the payment."""
     typed = None if typed in (None, '') else parse_amount(typed, coin)
     seat = play.seat_of(house, user)
     _check_out(seat, coin, typed)
     guest = guests.require_here(user)
     # A guest has no wallet here. The till pays the network fee for them, out of what they set aside.
     player, to_address = (guests.payer(house), guest.address) if guest else ((party := _payer(user)), party.change)
+    if elsewhere:
+        if guest or coin == EVR:
+            raise PracticeError('This only goes to your wallet.')
+        to_address = elsewhere[0]
     fits = fits_at_once(house.till.address if coin == EVR else house.pot.address, coin, _units(seat, _held(seat, coin)))
     if guest and coin == EVR:
         fits -= guests.fee_for(house, EVR)
@@ -613,7 +628,10 @@ def _pay_out(house, user, coin, typed):
         )
         now.entries.filter(pk__in=proven.entries).update(transfer=transfer)
         now.books.filter(pk__in=proven.books).update(transfer=transfer)
-    action = perform(user, 'lucky_cash_out', f'Moved {plain(proven.amount)} {name} from {house.title} to the wallet', build, record=record)
+        if elsewhere:
+            elsewhere[1](action, proven.amount)
+    where = 'into town' if elsewhere else 'to the wallet'
+    action = perform(user, 'lucky_cash_out', f'Moved {plain(proven.amount)} {name} from {house.title} {where}', build, record=record)
     return Transfer.objects.select_related('action').get(action=action)
 
 

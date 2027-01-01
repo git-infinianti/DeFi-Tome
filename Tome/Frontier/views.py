@@ -49,6 +49,7 @@ KIND_NAMES = {
     'voyage_open': 'Put into a ship', 'voyage_join': 'Put into a ship', 'voyage_leave': 'Left a ship', 'voyage_home': 'A ship came home',
     'voyage_refund': 'A ship did not sail', 'voyage_off': 'A ship did not sail', 'guild_found': 'Founded a guild', 'banner': 'Raised a banner',
     'banner_back': 'A banner came back', 'council': 'Shared out by the council', 'guild_collect': 'Fees of a region',
+    'shift_over': 'Tips from a night shift', 'collect_tips': 'Tips from a night shift',
     'rent_take': 'Rented a quib, or rented one out', 'rent_over': 'A rented quib went back', 'rent_return': 'A rented quib went back',
     'rent_call_back': 'A rented quib went back', 'feed': 'Food for quibs', 'repair': 'Repaired buildings',
 }
@@ -71,6 +72,8 @@ PLACES = (
     ('guild', 'With guilds', 'Their treasuries.'),
     ('banner', 'Under banners', 'Locked for the regions, and returned after the round.'),
     ('dues', 'Fees of the regions', 'Waiting for the guilds that hold them.'),
+    ('tips', 'In the tip jar', 'Rent of the night district, paid out hour by hour to quibs on a night shift.'),
+    ('shift_pay', 'Tips', 'Earned by quibs on a night shift and not paid yet.'),
 )
 
 
@@ -97,6 +100,9 @@ def frame(request, land_id):
         'guild': reverse('frontier_guild', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
         'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}',
     }
+    night = _night(land, None)
+    if night:
+        pages['casino'] = reverse('lucky_district', args=[night['house'].pk])
     return render(request, 'frontier/frame.html', {'land': land, 'site': {'urls': urls, 'pages': pages}})
 
 
@@ -175,8 +181,18 @@ def wharf_page(request, land_id):
                       for one in rune_wharf.on_the_way(land, settler)] if settler else (),
         'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
-        'can_manage': _can_manage_dec_admin(request.user),
+        'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler),
     })
+
+
+def _night(land, settler):
+    """The casino of the night district, for the page of the wharf, or None."""
+    from Lucky.district import of_land
+    found = of_land(land)
+    if found is None:
+        return None
+    has_loan = settler is not None and settler.loans.filter(status__in=('open', 'sale')).exists()
+    return {'house': found.house, 'has_loan': has_loan}
 
 
 def _rune(rune, why_not=''):

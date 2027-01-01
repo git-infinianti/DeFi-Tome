@@ -29,7 +29,7 @@
                 <div><dt>Coins that exist</dt><dd>{% if supply is not None %}{{ supply|amount }}{% else %}Not known now{% endif %}</dd></div>
                 <div><dt>Can more be made?</dt><dd>{% if can_grow %}Yes, by whoever owns the coin{% else %}No, never{% endif %}</dd></div>
             </dl>
-            {% if used_in %}<p>The coin is used in {% for title, kind, number in used_in %}<a href="{% if kind == 'lucky' %}{% url 'lucky' number %}{% elif kind == 'frontier' %}{% url 'frontier' number %}{% else %}{% url 'quibloom' number %}{% endif %}">{{ title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+            {% if used_in %}<p>The coin is used in {% for title, kind, number in used_in %}<a href="{% if kind == 'lucky' %}{% url 'lucky' number %}{% elif kind == 'district' %}{% url 'lucky_district' number %}{% elif kind == 'frontier' %}{% url 'frontier' number %}{% else %}{% url 'quibloom' number %}{% endif %}">{{ title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
         </section>
 
         <section class="exchange-card" id="trade" aria-labelledby="trade-title">

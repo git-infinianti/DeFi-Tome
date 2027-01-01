@@ -37,9 +37,9 @@ OPTIONS = (
 FEED_DAYS, FEED_AHEAD = (1, 3, 7), 7
 WORN_CABIN_EATS = 50
 MOST_FED = 200
-NEEDS_FOOD = (Resident.GUARD, Resident.SCOUT, Resident.VOYAGE)
+NEEDS_FOOD = (Resident.GUARD, Resident.SCOUT, Resident.VOYAGE, Resident.SHIFT)
 # There a quib is fed, and its own food waits.
-FED_THERE = (Resident.GUARD, Resident.STANDING_DOWN, Resident.SCOUT, Resident.VOYAGE)
+FED_THERE = (Resident.GUARD, Resident.STANDING_DOWN, Resident.SCOUT, Resident.VOYAGE, Resident.SHIFT)
 REPAIRED_WITH = (TIMBER, CRYSTAL)
 
 

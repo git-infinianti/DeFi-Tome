@@ -15,6 +15,7 @@
         <div class="page-actions">
             {% if is_ready %}<form method="post" action="{% url 'lucky_pause' house.pk %}">{% csrf_token %}<input type="hidden" name="paused" value="{% if house.status == 'open' %}yes{% else %}no{% endif %}"><button type="submit" class="btn-secondary">{% if house.status == 'open' %}Pause the casino{% else %}Open it again{% endif %}</button></form>{% endif %}
             {% url 'lucky_manage_daily' house.pk as daily_url %}{% if daily_url %}<a class="btn" href="{{ daily_url }}">Daily wheel</a>{% endif %}
+            <a class="btn" href="{% url 'lucky_manage_district' house.pk %}">Night district</a>
             <a class="btn" href="{% url 'lucky' house.pk %}">See it as a player</a>
         </div>
     </div>

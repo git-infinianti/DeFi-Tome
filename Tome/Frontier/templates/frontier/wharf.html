@@ -69,6 +69,14 @@
     </div>
     <p class="town-note">{% if fees %}You pay the network fee from your wallet: about {{ fees.bring|amount }} {% evr %} to move something in, and {{ fees.take|amount }} {% evr %} to move it out. {% endif %}“In town” is what lies free in your purse. What you saved, stocked, lent against or sent out is counted in the game. A wallet holds only so many decimal places, so a tiny rest can stay in town.</p>
 
+    {% if night %}
+    <section class="town-card is-lamp" id="night" aria-labelledby="night-title">
+        <h2 id="night-title">Night district: {{ night.house.title }}</h2>
+        <p>The casino of {{ land.title }} uses the coin of the town. Move {{ land.wares.coin.name }} straight from your purse to your seat there and back, without your wallet in between.{% if night.has_loan %} While a loan of yours runs here, you can't bet there.{% endif %}</p>
+        <p><a class="btn" href="{% url 'lucky_district' night.house.pk %}">Go to the night district</a></p>
+    </section>
+    {% endif %}
+
     <section class="town-card is-leaf" id="quibs" aria-labelledby="quibs-title">
         <h2 id="quibs-title">Your quibs in town</h2>
         {% if here %}
