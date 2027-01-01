@@ -114,7 +114,11 @@ def _short(sats):
 
 def _bar(house, seat, here=''):
     """The balance and links on top of the pages."""
-    return {'house': house, 'seat': seat, 'balance': _short(seat.balance_sats) if seat else '0', 'coin': house.coin_name, 'here': here}
+    return {
+        'house': house, 'seat': seat, 'balance': _short(seat.balance_sats) if seat else '0', 'coin': house.coin_name, 'here': here,
+        # Of the balance, the chips that were bought with EVR: only they can win the jackpot.
+        'bought': _short(seat.bought_sats) if seat else '0',
+    }
 
 
 def _picture_rules(game):

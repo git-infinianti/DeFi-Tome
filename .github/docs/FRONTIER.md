@@ -196,6 +196,10 @@ The result follows from the hash of an Evrmore block that is found 10 blocks aft
 when it sailed. Nobody can know it before, and anybody can check it afterwards. A block counts once 6 others follow it. Ships that
 sailed before this version still use the older secret with a fingerprint. Without a node nothing sails and no new day begins.
 
+In towns opened since the option `voyage_food_waits` came, a quib's own food waits while it is at the pier, at sea and resting after
+a lost ship, and a crew stays aboard a ship that is due until its block is known. A ship without enough coins or crew is called off
+on time even without a node, because that needs no block. Older towns keep their rules.
+
 See `voyages.py`.
 
 ## Guilds and regions
@@ -254,7 +258,8 @@ quib better at one job. The town and the site keep nothing of the EVR.
 - **Runes wear out** with use, after 240 to 720 hours. A quib has one to three places for them, by its rarity.
 - **Repairs** take goods. The artisan that made the rune always does it well, and by accident it can come out better. Any other artisan can
   fail, more often with a rare rune and less skill. Those of other players work at a price that their owner sets. A repaired rune holds
-  a little less each time, so none lasts forever.
+  a little less each time, so none lasts forever. When a quib is sold or leaves town, it repairs for nobody else until whoever has it
+  then sets a price (option `rune_owner_price`, in towns opened since it came).
 - **Two free runes of one level** can be joined into one of the next.
 - **Selling:** on the notice board for coins or EVR. Whoever has a loan sells for coins only, because those pay it back first.
 - **On the market of the site:** a rune that was never used can go to a wallet at the wharf (`rune_wharf.py`). It becomes an asset of its

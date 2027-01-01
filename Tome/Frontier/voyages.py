@@ -22,10 +22,10 @@ from typing import NamedTuple
 
 from django.db.models import Count, Q, Sum
 
-from . import runes, work
+from . import runes, upkeep, work
 from .clock import HOUR
 from .models import COIN, GOODS, Resident, Voyage, VoyageCrew
-from .options import COIN as COIN_OPTION, PERCENT, WHOLE, Option, OptionError
+from .options import COIN as COIN_OPTION, PERCENT, WHOLE, YES_NO, Option, OptionError
 from .residents import end_job, give_job, mine_idle
 from .turn import SATS, TownError, plain, read_sats
 
@@ -75,6 +75,10 @@ OPTIONS = (
     Option('voyage_goods', GROUP, 'Goods in an average treasure, compared to what the crew would have gathered', PERCENT, 100, 0, 100,
            help='With 100, a ship that comes home brings what its quibs would have gathered in that time, a third of each good.'),
     Option('voyage_rest', GROUP, 'Hours that a crew rests after its ship failed', WHOLE, 2, 0, 48),
+    # Towns from before kept their rules: there the food of quibs that waited at the pier or sailed on a ship that failed ran on,
+    # and a crew went home from a ship that still waited for its block.
+    Option('voyage_food_waits', GROUP, 'Food waits while at sea, and a crew stays aboard until its ship is home', YES_NO, True,
+           missing=False, help='A quib\'s own food lasts as much longer as it waited at the pier, was at sea and rested.'),
 )
 
 
@@ -344,23 +348,33 @@ def tick(turn):
             land=turn.land, job=Resident.VOYAGE, job_ends=None, hold=Resident.FOR_SALE):
         end_job(quib, turn.now)
     later = []  # these wait for the network
+    is_new = turn.rules['voyage_food_waits']
     while True:
         due = Voyage.objects.filter(
             land=turn.land, status__in=(Voyage.GATHERING, Voyage.SAILING), due__lte=turn.now).exclude(pk__in=later).order_by('due', 'id').first()
         if due is None:
             break
         due.secret = due.secret or turn.draws.blocks.get(due.draw_height, '')
-        if not due.secret and (due.status == Voyage.SAILING or turn.draws.tip is None):
+        if due.status == Voyage.GATHERING and not due.secret and turn.draws.tip is None and is_new and not _is_enough(turn, due):
+            _call_off(turn, due, due.due)  # that needs no block
+        elif not due.secret and (due.status == Voyage.SAILING or turn.draws.tip is None):
             later.append(due.pk)
         elif due.status == Voyage.SAILING:
             _come_home(turn, due)
         else:
-            coins, power = turn.balance(due.owner), _power(turn, _aboard(turn, due))
-            is_enough = 2 * coins >= goal_of(turn, due.route) and 2 * power >= need_of(turn, due.route)
-            (_sail if is_enough else _call_off)(turn, due, due.due)
-    # Rested. A quib whose ship is still at sea has the same end as the ship, so it is never found here.
+            (_sail if _is_enough(turn, due) else _call_off)(turn, due, due.due)
+    # Rested. A quib whose ship is still at sea has the same end as the ship. So has one whose ship is due and waits for its block:
+    # it stays aboard until the ship is home.
     for quib in Resident.objects.filter(land=turn.land, job=Resident.VOYAGE, job_ends__lte=turn.now):
+        if is_new and quib.job_data.get('voyage') in later and not quib.job_data.get('tired'):
+            continue
         end_job(quib, turn.now)
+
+
+def _is_enough(turn, voyage):
+    """Whether a ship whose time at the pier is over sails. Otherwise it is called off."""
+    coins, power = turn.balance(voyage.owner), _power(turn, _aboard(turn, voyage))
+    return 2 * coins >= goal_of(turn, voyage.route) and 2 * power >= need_of(turn, voyage.route)
 
 
 def _give_back(turn, voyage, member):
@@ -392,7 +406,11 @@ def _sail(turn, voyage, when):
         member.power += runes.power(turn, quib)
         runes.wear(turn, quib, runes.VOYAGE, voyage.due - when)
         member.quibs += 1
-        quib.job_began, quib.job_ends = when, voyage.due
+        if turn.rules['voyage_food_waits']:
+            upkeep.comes_back(quib, when)  # the time at the pier, where it was fed
+            quib.job_began, quib.job_ends = max(when, quib.job_began), voyage.due  # one that joined late, while the network was away
+        else:
+            quib.job_began, quib.job_ends = when, voyage.due
         quib.save(update_fields=['job_began', 'job_ends'])
     for member in [one for one in crew.values() if not one.coins and not one.quibs]:
         crew.pop(member.settler_id).delete()  # its only quib was put on sale while the ship waited
@@ -420,6 +438,8 @@ def _come_home(turn, voyage):
     ends = voyage.due + turn.rules['voyage_rest'] * HOUR
     for quib in _aboard(turn, voyage):
         if is_lost and ends > turn.now and _can_sail(quib):
+            if turn.rules['voyage_food_waits']:
+                upkeep.comes_back(quib, voyage.due)  # the time at sea
             quib.job_began, quib.job_ends, quib.job_data = voyage.due, ends, {**quib.job_data, 'tired': True}
             quib.save(update_fields=['job_began', 'job_ends', 'job_data'])
         else:

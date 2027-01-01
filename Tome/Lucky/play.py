@@ -15,7 +15,7 @@ from Casino.limits import SpendingLimitReached, check_player
 from Practice.chain import EVR
 from Practice.models import ChainAction
 
-from . import counter, quib_link, refill
+from . import bought, counter, quib_link, refill
 from .games import BY_SLUG, GAMES
 from .games.base import SLOTS, IllegalMove
 from .games.fair import Draw, commitment, new_secret
@@ -91,8 +91,8 @@ def close_empty(seat):
     end_book(seat)
     seat.books.filter(transfer=None, is_closed=False).update(is_closed=True)
     seat.entries.filter(transfer=None, is_closed=False).update(is_closed=True)
-    seat.carried_sats = 0
-    save(seat, 'carried_sats')
+    seat.carried_sats = seat.carried_bought_sats = 0
+    save(seat, 'carried_sats', 'carried_bought_sats')
     seat.purses.update(carried_sats=0)
 
 
@@ -288,6 +288,8 @@ def _apply(house, seat, round, result):
     round.staked_sats, round.paid_sats, round.is_done = staked, paid, result.is_done
     # What was staked is in the bank by now, and may have to go back too.
     round.at_risk_sats = 0 if result.is_done or round.machine else round.bet_sats * game.exposure + staked
+    if round.machine:
+        _apply_bought(seat, round, paid)
     seat.balance_sats += (paid if round.pays_chips else 0) - more
     if round.machine:
         _apply_jackpot(house, seat, round)
@@ -295,7 +297,7 @@ def _apply(house, seat, round, result):
     else:
         house.bank_sats += more - paid
     round.save()
-    save(seat, 'balance_sats')
+    save(seat, 'balance_sats', 'bought_sats')
     save(house, 'bank_sats')
     if result.is_done:
         if result.trophy:
@@ -309,9 +311,16 @@ def jackpot(house):
     return house.till_sats if house.till_id and house.till_sats >= JACKPOT_LEAST else 0
 
 
+def _apply_bought(seat, round, paid):
+    """Use the bought chips of a locked seat for a spin first. What it pays back in chips counts as bought in the same share."""
+    round.bought_sats = bought.counted(round.bet_sats, seat.bought_sats)
+    seat.bought_sats = bought.after_spin(seat.bought_sats, round.bet_sats, round.bought_sats, paid, round.pays_chips)
+
+
 def _apply_jackpot(house, seat, round):
-    """Every chip that is bet on a slot machine is one chance to win the whole jackpot, so splitting bets or accounts changes nothing."""
-    if not house.till_id or not hits_jackpot(round.book.secret, round.book.word, round.number, round.bet_sats, house.rules['jackpot_odds']):
+    """Every bought chip that is bet on a slot machine is one chance to win the whole jackpot, so splitting bets or accounts changes
+    nothing. Chips from anywhere else play as usual, without a chance at it (bought.py)."""
+    if not house.till_id or not hits_jackpot(round.book.secret, round.book.word, round.number, round.bought_sats, house.rules['jackpot_odds']):
         return
     round.jackpot_sats = jackpot(house)
     if round.jackpot_sats:

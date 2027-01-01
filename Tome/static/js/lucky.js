@@ -284,6 +284,8 @@ window.Lucky = (() => {
             if (shown && state.machine) shown.textContent = amount(toSats(state.machine.pool));
             const jackpot = find('jackpot');
             if (jackpot) jackpot.textContent = amount(toSats(state.jackpot) / 1000000n * 1000000n);
+            const bought = find('bought');
+            if (bought && state.bought !== undefined) bought.textContent = amount(toSats(state.bought));
         }
 
         function clearResult() {

@@ -12,12 +12,14 @@ POST reveal/ {machine}                               -> show the secret of the r
   machine: null or {id, coin, pays_chips, rate, pool, min_bet, highest},
                                                  the slot machine that was asked for, null once it is closed. rate: what a win of one chip pays
   jackpot,                                       EVR that a slot machine can pay now, '0' while there is none
+  bought,                                        of the balance, the chips bought with EVR. Only they have a chance at the jackpot
   purses: [{coin, balance}],                     what was won in other coins
   book: {commitment, word, rounds},              word is '' until the first round with this commitment
   revealed: {commitment, secret, word, rounds},  only in the answer to reveal/
-  round: {id, game, bet, count, staked, paid, paid_coin, pays_chips, rate, is_win, is_done, can, view, jackpot: null or EVR won, trophy: null or {level, title}},
+  round: {id, game, bet, count, staked, paid, paid_coin, pays_chips, rate, is_win, is_done, can, view, jackpot: null or EVR won, bought, trophy: null or {level, title}},
                                                  the round just played, or the open one. null when there is none.
                                                  is_win: it paid more than was staked, going by the rate of the machine
+                                                 bought: how much of the bet was bought chips, each one chance at the jackpot
   is_paused, extras: {}                          extras: what quib_link.extras() adds
 }
 """
@@ -68,7 +70,7 @@ def round_answer(round, result):
         'staked': plain(coins(round.staked_sats)), 'paid': plain(coins(round.paid_sats)), 'is_done': round.is_done,
         'paid_coin': round.paid_coin_name, 'pays_chips': round.pays_chips, 'rate': round.rate, 'is_win': result.is_done and result.paid > result.staked,
         'can': result.can, 'view': result.view,
-        'jackpot': plain(coins(round.jackpot_sats)) if round.jackpot_sats else None,
+        'jackpot': plain(coins(round.jackpot_sats)) if round.jackpot_sats else None, 'bought': plain(coins(round.bought_sats)),
         'trophy': {'level': result.trophy[0], 'title': result.trophy[1]} if result.is_done and result.trophy else None,
     }
 
@@ -95,6 +97,7 @@ class RealTable:
         book, risk = play.open_book(seat), play.at_risk(house)
         return {
             'balance': plain(coins(seat.balance_sats)), 'coin': house.coin_name, 'step': plain(coins(10 ** (8 - house.units))),
+            'bought': plain(coins(seat.bought_sats)),
             'min_bet': plain(house.rules['min_bet']),
             'highest': {game.slug: plain(coins(play.highest_bet(house, game, risk))) for game in play.games_of(house)},
             'machine': self._machine() or None,

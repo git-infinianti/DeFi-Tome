@@ -519,6 +519,10 @@ def _settle(transfer):
         if transfer.kind == Transfer.KIND_FEES:
             return
         play.add_entry(seat, Entry.KIND_BUY if transfer.evr else Entry.KIND_BRING, sats, txid=transfer.action.txid)
+        if transfer.evr:
+            # Only chips bought with EVR can win the jackpot. Brought in, they may have been farmed (bought.py).
+            seat.bought_sats += sats
+            play.save(seat, 'bought_sats')
         if transfer.evr and house.till:
             house.till_sats += to_sats(transfer.evr) - transfer.to_admins_sats
             play.save(house, 'till_sats')
@@ -615,8 +619,8 @@ def _pay_out(house, user, coin, typed, elsewhere=None):
             guests.charge(now, action.fee_evr)
         # The next proof starts from here, for every coin.
         now.refresh_from_db()
-        now.carried_sats = now.balance_sats
-        play.save(now, 'carried_sats')
+        now.carried_sats, now.carried_bought_sats = now.balance_sats, now.bought_sats
+        play.save(now, 'carried_sats', 'carried_bought_sats')
         now.purses.update(carried_sats=F('balance_sats'))
         transfer = Transfer.objects.create(
             house=house, seat=seat, kind=Transfer.KIND_CASH_OUT, coin=coin, amount=proven.amount, action=action, proof_cid=cid,
@@ -684,6 +688,12 @@ def _undo_cash_out(action):
     held = _held(seat, transfer.coin)
     held.balance_sats += to_sats(transfer.amount)
     play.save(held, 'balance_sats')
+    if 'bought' in transfer.proof:
+        seat.refresh_from_db()
+        seat.carried_bought_sats = to_sats(transfer.proof['bought']['start'])
+        # The bought chips that the payment took come back with it.
+        seat.bought_sats += proof.bought_taken(transfer.proof)
+        play.save(seat, 'carried_bought_sats', 'bought_sats')
     if guests.guest_of(seat.user):
         guests.give_back(seat, action.fee_evr)
     transfer.entries.update(transfer=None)

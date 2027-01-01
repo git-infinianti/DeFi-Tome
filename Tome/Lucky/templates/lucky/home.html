@@ -6,7 +6,7 @@
 <div class="container lucky">
     {% include "lucky/_floor_sign.html" with sign_title=house.title sign_text="Slot machines, small games and cards, all with one balance. The casino keeps a little of all bets in the long run, so play for fun and only with what you can lose." %}
     {% include "lucky/_floor_bar.html" %}
-    {% if jackpot %}<p class="lucky-jackpot"><img class="lucky-sprite" src="{% static 'lucky/sprites/crown.png' %}" alt="" width="48" height="48"><span><strong>Jackpot: {{ jackpot|amount }} {% evr %}</strong> <span>Every slot machine can hit it, with 1 chance in {{ jackpot_odds|amount }} for each chip you bet.</span></span></p>{% endif %}
+    {% if jackpot %}<p class="lucky-jackpot"><img class="lucky-sprite" src="{% static 'lucky/sprites/crown.png' %}" alt="" width="48" height="48"><span><strong>Jackpot: {{ jackpot|amount }} {% evr %}</strong> <span>Every slot machine can hit it, with 1 chance in {{ jackpot_odds|amount }} for each chip that you bought with {% evr %} and bet.{% if seat %} You have {{ bought|amount }} of those.{% endif %}</span></span></p>{% endif %}
     {% if purses %}<p class="lucky-note">You also won {% for name, held in purses %}{{ held|amount }} {{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}. <a href="{% url 'lucky_cashier' house.pk %}">Move it to your wallet</a></p>{% endif %}
 
     {% if is_setting_up %}
