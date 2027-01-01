@@ -17,14 +17,14 @@ KINDS = {
         'slug': 'channel', 'label': 'Message channel', 'plural': 'Message channels', 'a': 'a message channel',
         'about': 'Whoever holds it can post messages that anyone can read.'},
     TrackedAsset.ASSET_TYPE_RESTRICTED: {
-        'slug': 'restricted', 'label': 'Restricted asset', 'plural': 'Restricted assets', 'a': 'a restricted asset',
+        'slug': 'restricted', 'label': 'Members-only coin (restricted)', 'plural': 'Members-only coins (restricted)', 'a': 'a members-only coin',
         'about': 'Only addresses that meet the rules of its issuer can hold it.'},
     TrackedAsset.ASSET_TYPE_QUALIFIER: {
-        'slug': 'qualifier', 'label': 'Qualifier (tag)', 'plural': 'Qualifiers (tags)', 'a': 'a qualifier',
-        'about': 'A tag its owner gives to addresses, for example after checking who someone is.'},
+        'slug': 'qualifier', 'label': 'Badge (qualifier)', 'plural': 'Badges (qualifiers)', 'a': 'a badge',
+        'about': 'Its owner gives it to addresses, for example after checking who someone is.'},
     TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: {
-        'slug': 'sub-qualifier', 'label': 'Sub-qualifier (tag)', 'plural': 'Sub-qualifiers (tags)', 'a': 'a sub-qualifier',
-        'about': 'A tag that belongs to a broader tag.'},
+        'slug': 'sub-qualifier', 'label': 'Badge under a badge (sub-qualifier)', 'plural': 'Badges under a badge (sub-qualifiers)', 'a': 'a badge under a badge',
+        'about': 'Belongs to a broader badge, for some of the people who have that one.'},
     TrackedAsset.ASSET_TYPE_ADMIN: {
         'slug': 'control', 'label': 'Control token', 'plural': 'Control tokens', 'a': 'a control token',
         'about': 'Whoever holds it runs the asset: they can make more of it and change its details.'},

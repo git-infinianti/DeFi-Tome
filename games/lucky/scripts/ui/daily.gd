@@ -171,11 +171,7 @@ func _result(today: Dictionary) -> Control:
 func _obstacle(stop: Dictionary) -> void:
 	var body := UiTheme.column()
 	body.add_child(UiTheme.label(stop.text))
-	if Casino.floor.is_signed_in and not Casino.floor.is_adult:
-		body.add_child(UiTheme.wide_button("Yes, I'm 18 or older", "Primary", func() -> void:
-			await Casino.confirm_adult()
-			load_wheel()))
-	elif stop.url != "":
+	if stop.url != "":
 		body.add_child(UiTheme.wide_button(stop.label, "Primary", Casino.site.go.bind(stop.url)))
 	_below.add_child(UiTheme.panel(body, UiTheme.WARN))
 

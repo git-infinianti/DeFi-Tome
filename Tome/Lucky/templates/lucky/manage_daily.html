@@ -1,5 +1,5 @@
 {% extends "site/base.html" %}
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {% block title %}Set up the daily wheel{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/lucky.css' %}"><link rel="stylesheet" href="{% static 'css/lucky-daily.css' %}"><script src="{% static 'js/lucky-daily.js' %}" defer></script>{% endblock %}
 {% block content %}
@@ -13,7 +13,6 @@
         <a class="btn" href="{% url 'lucky_daily' house.pk %}">See it as a player</a>
     </div></div>
     {% if problem %}<p class="lucky-note is-warning">{{ problem }} You can still change prizes in {{ coin }}.</p>{% endif %}
-    {% if not sends_email %}<p class="lucky-note is-warning">This site doesn't send emails yet, so new players can't confirm their address. Only those who sign up with Google or Discord can spin. Set EMAIL_BACKEND and the EMAIL settings on the server to change that.</p>{% endif %}
     {% if open_actions %}<section class="lucky-card" aria-label="Waiting for the network"><h2>Waiting for the next block</h2><ul>{% for action in open_actions %}<li>{{ action.summary|shorten }}</li>{% endfor %}</ul></section>{% endif %}
 
     <section class="lucky-card">
@@ -87,7 +86,7 @@
             <label>Quibloom game for the quibs<select name="garden"><option value="">{% if own_garden %}{{ own_garden.title }}, the game of this casino{% else %}None, so no quibs can be won{% endif %}</option>{% for one in gardens %}{% if one != own_garden %}<option value="{{ one.pk }}"{% if one.pk == wheel.garden_id %} selected{% endif %}>{{ one.title }}</option>{% endif %}{% endfor %}</select>{% if own_garden %}<small>Another one is only used while {{ own_garden.title }} isn't open.</small>{% endif %}</label>
             <button type="submit" class="btn-secondary">Save the limits</button>
         </form>
-        <p class="lucky-note">Players need an account that is {{ new_days }} days old and a confirmed email address. Somebody with many accounts can still get past that, so these limits are what the wheel can cost you in a day at most, besides the coins and collectibles that you put on it.</p>
+        <p class="lucky-note">Players need an account that is {{ new_days }} day{{ new_days|pluralize }} old, a wallet that received at least {{ needed_evr }} {% evr %} from outside this site, and a quib that they made. Somebody with many accounts can still get past that, so these limits are what the wheel can cost you in a day at most, besides the coins and collectibles that you put on it.</p>
     </section>
 </div>
 {% endblock %}

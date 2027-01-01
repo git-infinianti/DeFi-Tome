@@ -7,7 +7,6 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from Casino.limits import set_daily_cap, take_break
-from Casino.models import PlayerSettings
 from Practice.actions import fail_action
 from Practice.chain import EVR, NodeUnavailable, PracticeError, to_sats
 from Practice.models import ChainAction, TokenPool
@@ -162,15 +161,6 @@ class CashierTests(PageCase):
         self.spin(self.house, 1, 'thorns', choice='3')
         self.assertContains(self.get(), 'Finish your open round first')
 
-    def test_the_question_about_age_is_only_for_getting_in(self):
-        PlayerSettings.objects.update(adult_since=None)
-        self.get()
-        for name in ('lucky_buy', 'lucky_bring'):
-            response = self.client.post(self.url(name), {'amount': '5'}, headers={'referer': self.url('lucky_cashier')})
-            self.assertTrue(response.headers['Location'].startswith(reverse('arcade_age')))
-        self.post('lucky_cash_out', amount='400')
-        self.assertEqual(self.money(), to_sats(600))
-
     def test_a_break_stops_only_what_goes_in(self):
         set_daily_cap(self.anna, Decimal(3))
         self.assertContains(self.get(), 'of your 3 test EVR a day right now')
@@ -259,12 +249,9 @@ class CounterTests(PageCase):
         chips = self.machine(self.house)
         self.assertEqual(self.client.post(self.url('lucky_counter_buy', chips.pk), {'amount': '1'}).status_code, 404)
 
-    def test_only_for_adults_who_are_not_on_a_break(self):
+    def test_not_during_a_break(self):
         take_break(self.anna, 'day')
         self.assertContains(self.trade('buy', amount='1', total='2.1'), 'taking a break')
-        PlayerSettings.objects.update(adult_since=None)
-        response = self.client.post(self.url('lucky_counter_buy', self.orchard.pk), {'amount': '1'})
-        self.assertIn(reverse('arcade_age'), response.headers['Location'])
         self.assertEqual(self.money(), to_sats(1000))
 
 

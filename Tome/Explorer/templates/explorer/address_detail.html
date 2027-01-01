@@ -13,7 +13,7 @@
         <p class="big-amount">{{ evr.balance|sats }} EVR</p>
         <p><span class="ref" id="address">{{ shown_address }}</span> <button type="button" class="btn btn-small" data-copy-from="#address">Copy</button></p>
         <p class="muted">{{ evr.received|sats }} EVR came in and {{ evr.sent|sats }} EVR went out over time, counting its own change.</p>
-        {% if tags %}<p>Tags: {% for tag in tags %}<a href="{% look 'explorer_asset_detail' tag %}">{{ tag|asset_label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if tags %}<p>Badges: {% for tag in tags %}<a href="{% look 'explorer_asset_detail' tag %}">{{ tag|asset_label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         {% if frozen %}<p class="status-pending">Frozen here by the issuer: {% for name in frozen %}<a href="{% look 'explorer_asset_detail' name %}">{{ name|asset_label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     </div>
     <img class="qr-image" src="{{ qr }}" alt="QR code of this address">

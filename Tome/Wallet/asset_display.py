@@ -16,9 +16,9 @@ KIND_MARKS = {
     TrackedAsset.ASSET_TYPE_SUB: 'Sub',
     TrackedAsset.ASSET_TYPE_UNIQUE: 'Unique',
     TrackedAsset.ASSET_TYPE_MESSAGING: 'Channel',
-    TrackedAsset.ASSET_TYPE_QUALIFIER: 'Tag',
-    TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: 'Sub tag',
-    TrackedAsset.ASSET_TYPE_RESTRICTED: 'Restricted',
+    TrackedAsset.ASSET_TYPE_QUALIFIER: 'Badge',
+    TrackedAsset.ASSET_TYPE_SUB_QUALIFIER: 'Sub badge',
+    TrackedAsset.ASSET_TYPE_RESTRICTED: 'Members-only',
     TrackedAsset.ASSET_TYPE_ADMIN: 'Control',
 }
 _NO_MARK_IN_TEXT = {TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB}

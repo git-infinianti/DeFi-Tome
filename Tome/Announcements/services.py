@@ -3,6 +3,10 @@
 Evrmore treats a transfer of an owner token (``GOLD!``) back to its own address,
 carrying an IPFS hash, as a message to everyone who holds the asset. Only the
 holder of the owner token can make one, which is what proves who it is from.
+
+A news channel (``GOLD~NEWS``) works the same way. Its creator can hand it to
+someone who then posts for them, without being able to make more GOLD.
+Announcements made on other copies of this site come from the chain (reader.py).
 """
 import json
 from datetime import timedelta
@@ -74,6 +78,20 @@ def controlled_assets(user, network_mode):
     return sorted(symbol.removesuffix('!') for symbol in symbols)
 
 
+def held_channels(user, network_mode):
+    """News channels the user may post with, going by the last balances stored."""
+    if not user.is_authenticated:
+        return []
+    return sorted(TrackedAssetHolding.objects.filter(
+        user=user, asset__network_mode=network_mode, asset__symbol__contains='~', quantity__gt=0,
+    ).values_list('asset__symbol', flat=True))
+
+
+def voices(user, network_mode):
+    """What the user can speak with: assets they control, then news channels."""
+    return [*controlled_assets(user, network_mode), *held_channels(user, network_mode)]
+
+
 def _find_owner_key(user, network_mode, owner_token):
     """Return the address holding the owner token, and its key."""
     wallet = getattr(user, 'user_wallet', None)
@@ -103,7 +121,7 @@ def _find_owner_key(user, network_mode, owner_token):
             ).get_wif_for_address(record.address)
             return record.address, wif
     raise AnnouncementError(
-        f'Your wallet does not hold {owner_token}, so you cannot speak for {owner_token.removesuffix("!")}.'
+        f'Your wallet does not hold {owner_token}, so you cannot speak for {announcing_asset(owner_token)}.'
     )
 
 
@@ -120,6 +138,8 @@ def build_payload(announcement):
     }
     if announcement.link:
         payload['link'] = announcement.link
+    if announcement.channel:
+        payload['channel'] = announcement.channel
     return payload
 
 
@@ -131,8 +151,8 @@ def _explain(exc):
     return 'The network did not accept it. Try again in a moment.'
 
 
-def publish(user, network_mode, post_id, asset_name, title, body, link=''):
-    """Publish an announcement and return it.
+def publish(user, network_mode, post_id, voice, title, body, link=''):
+    """Publish an announcement and return it. voice: GOLD to speak with its owner token, or a news channel of it.
 
     Raises AnnouncementError when nothing was published. An announcement returned
     with STATUS_SENDING may or may not have reached the network.
@@ -141,7 +161,7 @@ def publish(user, network_mode, post_id, asset_name, title, body, link=''):
         with transaction.atomic():
             announcement = Announcement.objects.create(
                 post_id=post_id, author=user, network_mode=network_mode,
-                asset_name=asset_name, title=title, body=body, link=link,
+                asset_name=announcing_asset(voice), channel=voice if '~' in voice else '', title=title, body=body, link=link,
             )
     except IntegrityError as exc:
         raise AlreadySubmitted from exc
@@ -165,7 +185,7 @@ def publish(user, network_mode, post_id, asset_name, title, body, link=''):
 
 def _broadcast(announcement, user):
     assert_broadcast_allowed('sendrawtransaction', announcement.network_mode)
-    owner_token = f'{announcement.asset_name}!'
+    owner_token = announcement.channel or f'{announcement.asset_name}!'
     address, wif = _find_owner_key(user, announcement.network_mode, owner_token)
     content = json.dumps(build_payload(announcement), sort_keys=True, separators=(',', ':'))
     try:
@@ -223,7 +243,7 @@ def visible_announcements(network_mode, asset_names):
         asset_name__in=asset_names,
         status__in=VISIBLE_STATUSES,
         is_hidden=False,
-    )
+    ).order_by('-created_at', '-id')
 
 
 def assets_of_interest(user, network_mode):

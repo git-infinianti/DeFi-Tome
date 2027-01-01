@@ -18,9 +18,9 @@ class NameTests(SimpleTestCase):
             ('ROOT/SUB#Sunset', 'Sunset', 'Unique', 'Sunset (unique)'),
             ('GALLERY#1', 'GALLERY #1', 'Unique', 'GALLERY #1 (unique)'),
             ('ROOT~NEWS', 'NEWS', 'Channel', 'NEWS (channel)'),
-            ('$EQUITY', 'EQUITY', 'Restricted', 'EQUITY (restricted)'),
-            ('#KYC', 'KYC', 'Tag', 'KYC (tag)'),
-            ('#KYC/#US', 'US', 'Sub tag', 'US (sub tag)'),
+            ('$EQUITY', 'EQUITY', 'Members-only', 'EQUITY (members-only)'),
+            ('#KYC', 'KYC', 'Badge', 'KYC (badge)'),
+            ('#KYC/#US', 'US', 'Sub badge', 'US (sub badge)'),
             ('ROOT/SUB!', 'SUB', 'Control', 'SUB (control)'),
             ('', '', '', ''),
         ):

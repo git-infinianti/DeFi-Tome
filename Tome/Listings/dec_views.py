@@ -16,7 +16,6 @@ from django.utils import timezone
 from API.channel_console_service import get_owned_admin_assets
 from API.models import MessageChannelPolicy
 from API.unified_workflow_policy import UNIFIED_WORKFLOW_POLICY_VERSION
-from Casino.age import adults_only
 from Poker.services import lobby_context
 from Practice.chain import PracticeError
 from Practice.page import announce, attempt
@@ -353,14 +352,8 @@ def _choose_from_form(request, instance):
 
 
 @login_required
-def dec_poker_instance(request, instance_id):
-    # Only a double costs anything, and only what costs something waits for the age question.
-    is_double = request.method == "POST" and request.POST.get("choice") == "double"
-    return (adults_only(_table_page) if is_double else _table_page)(request, instance_id)
-
-
 @password_required('play this hand', recent_ok=True, when=_spends_evr)
-def _table_page(request, instance_id):
+def dec_poker_instance(request, instance_id):
     instance = get_object_or_404(
         DecPokerGameInstance.objects.select_related("vault_profile__address", "active_payout_policy"),
         pk=instance_id,

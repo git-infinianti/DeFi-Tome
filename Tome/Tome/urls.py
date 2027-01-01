@@ -48,6 +48,7 @@ urlpatterns = [
     path('arcade/guest/filled/', guest_wallet.filled, name='arcade_guest_filled'),
     path('arcade/lucky/', include('Lucky.urls')),
     path('arcade/quibloom/', include('Quibloom.urls')),
+    path('clubs/', include('Clubs.urls')),
     path('arcade/frontier/', include('Frontier.urls')),
     path('arcade/holdem/', include('Poker.urls')),
     path('arcade/', include('Casino.urls')),

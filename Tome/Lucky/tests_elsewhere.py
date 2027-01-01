@@ -12,7 +12,6 @@ from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from Casino.limits import confirm_adult
 from DeFi import shared_swaps
 from Lightning import nostr
 from Practice.actions import fail_action
@@ -90,7 +89,6 @@ class ElsewhereCase(MachineCase):
     def arrive(self):
         self.assertRedirects(self.go(), reverse('lucky', args=[self.house.pk]), fetch_redirect_response=False)
         self.guest = Guest.objects.get()
-        confirm_adult(self.guest.user)
 
     def ask(self, name='lucky_buy', **data):
         """The bill that the casino writes, as the address on the home site to which it sends the browser."""
@@ -170,12 +168,6 @@ class ComingInTests(ElsewhereCase):
         for name in ('lucky', 'lucky_cashier'):
             self.assertEqual(self.said(name).status_code, 200)
         self.assertEqual(self.there.get(reverse('dec_poker_lobby')).status_code, 200)
-
-    def test_the_age_is_asked_here_too(self):
-        self.go()
-        response = self.there.post(reverse('lucky_buy', args=[self.house.pk]), {'amount': '10'})
-        self.assertFalse(Bill.objects.exists())
-        self.assertNotIn('/arcade/elsewhere/', response.headers.get('Location', ''))
 
 
 class PayingTests(ElsewhereCase):

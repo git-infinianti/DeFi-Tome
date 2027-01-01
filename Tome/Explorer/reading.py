@@ -18,10 +18,10 @@ BURN_REASONS = {
     'issue_unique_asset': 'cost of making a unique asset',
     'reissue_or_remint_asset': 'cost of changing an asset',
     'issue_restricted_asset': 'cost of making a restricted asset',
-    'issue_qualifier_asset': 'cost of making a qualifier',
-    'issue_sub_qualifier_asset': 'cost of making a sub-qualifier',
+    'issue_qualifier_asset': 'cost of making a badge',
+    'issue_sub_qualifier_asset': 'cost of making a badge under a badge',
     'issue_msg_channel_asset': 'cost of making a channel',
-    'add_null_qualifier_tag': 'cost of a tag',
+    'add_null_qualifier_tag': 'cost of giving a badge',
     'global_burn_address': 'destroyed on purpose',
 }
 BURNS = {
@@ -163,7 +163,7 @@ def _story(tx):
         if output['rule'] and output['rule'][0] != 'verifier':
             action, name, _address = output['rule']
             return 'rule', {
-                'tag': f'Gave an address the tag {name}', 'untag': f'Took the tag {name} away from an address',
+                'tag': f'Gave an address the badge {name}', 'untag': f'Took the badge {name} away from an address',
                 'freeze': f'Froze {name} at one address', 'unfreeze': f'Unfroze {name} at one address',
                 'freeze-all': f'Froze {name} for everyone', 'unfreeze-all': f'Unfroze {name} for everyone',
             }[action], []
