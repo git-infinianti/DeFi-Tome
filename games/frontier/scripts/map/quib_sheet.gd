@@ -24,6 +24,8 @@ func _init(one: Dictionary) -> void:
 	var is_away: bool = one.job in ["gather", "salvage"]
 	var is_back: bool = is_away and one.left != null and Town.left(one.left) <= 0.0
 	body.add_child(_doing(one, is_away, is_back))
+	_rented(one)
+	_hungry(one)
 	if one.hold == "pledged":
 		body.add_child(UiTheme.line("key", "It is the security for your loan. It works as always, but can't leave town until you paid the loan back."))
 	if one.hold == "for_sale":
@@ -41,17 +43,49 @@ func _init(one: Dictionary) -> void:
 		_action("Send it to work", "Primary", "work", {"resident": int(one.id)})
 		if one.is_helper:
 			body.add_child(UiTheme.label("A helper only gathers. Guards, scouts and sailors are quibs of your own.", UiTheme.SMALL, UiTheme.MUTED))
-		else:
+		elif not is_rented(one):
 			var row := UiTheme.row(8)
 			body.add_child(row)
 			for where: Array in [["Guard or scout", "watch"], ["Set sail", "harbour"]]:
 				row.add_child(UiTheme.wide_button(where[0], "Button", func() -> void:
 					close()
 					wanted.emit("place", {"place": where[1]})))
+			if MarketRentals.can_offer(int(one.id)):
+				add_button("Rent it out", "Button", func() -> void:
+					MarketRentals.opens_with = int(one.id)
+					wanted.emit("place", {"place": "market"}))
 	elif one.job in ["guard", "standing_down", "scout"]:
 		_action("Go to the tower", "Button", "place", {"place": "watch"})
 	elif one.job == "voyage":
 		_action("Go to the harbour", "Button", "place", {"place": "harbour"})
+
+
+static func is_rented(one: Dictionary) -> bool:
+	return one.hold == "rented" or not MarketRentals.rented(int(one.id)).is_empty()
+
+
+## Whose it is, and until when it works here.
+func _rented(one: Dictionary) -> void:
+	if not is_rented(one):
+		return
+	var lease := MarketRentals.rented(int(one.id))
+	if lease.is_empty():
+		body.add_child(UiTheme.line("key", "Rented from another player."))
+		return
+	var row := UiTheme.row(8)
+	row.add_child(UiTheme.sprite("key", 26))
+	var left := LodgeWords.countdown(lease.left, "Rented from player %d, %%s left" % int(lease.player), "It goes back to its owner now", UiTheme.GOLD)
+	left.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(left)
+	body.add_child(row)
+	body.add_child(UiTheme.label("It can gather and salvage. Its trips must end before the time is up.", UiTheme.SMALL, UiTheme.MUTED))
+
+
+func _hungry(one: Dictionary) -> void:
+	var meal: Dictionary = Town.state.get("upkeep", {}).get("quibs", {}).get(str(int(one.id)), {})
+	if meal.get("is_hungry", false):
+		body.add_child(UiTheme.line("lunch", "It is hungry and brings less until it eats."))
+		_action("Feed your quibs", "Button", "feed")
 
 
 func _action(text: String, kind: String, what: String, data := {}) -> void:

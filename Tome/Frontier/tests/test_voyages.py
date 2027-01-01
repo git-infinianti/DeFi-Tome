@@ -407,8 +407,15 @@ class RandomCrewsTests(VoyageCase):
         chance = random.Random(7)
         all_coins = [self.has(owner) for owner in ('wrecks', 'dues:harbour', 'chest')]
         sailors = [self.sailor(3000, [chance.randint(5000, 50_000) for _one in range(3)]) for _each in range(5)]
+        for sailor in sailors:
+            self.give(sailor, berry=500_000)
         seen = set()
         for _day in range(30):
+            for sailor in sailors:
+                try:
+                    self.do(sailor, 'feed', residents='all', days=3)
+                except TownError:
+                    pass  # all of them are at sea and have enough
             for sailor in chance.sample(sailors, 4):
                 try:
                     self.do(sailor, 'voyage_open', route=chance.choice(list(voyages.ROUTES)))

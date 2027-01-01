@@ -29,6 +29,7 @@ func _fresh(change := Callable()) -> void:
 		main.sheet.close()
 	site.state.work = {}
 	site.state.lodge = {}
+	site.state.upkeep = {}
 	if change.is_valid():
 		change.call()
 	main.go("town")

@@ -115,6 +115,9 @@ func do_it(what: String, data := {}) -> void:
 				Town.told.emit("Sign in first. Then a cabin of your own waits here.", false)
 			else:
 				_open("build_sheet", [])
+		"feed":
+			if not FeedSheet.food().is_empty():
+				_open("feed_sheet", [data.get("resident", 0)])
 		"outside":
 			var sheet := OutsideSheet.new()
 			sheet.wanted.connect(do_it)
@@ -143,6 +146,9 @@ static func _many(good: String) -> String:
 func _open(name: String, args: Array) -> void:
 	var path := "res://scripts/ui/%s.gd" % name
 	if ResourceLoader.exists(path):
-		sheet_wanted.emit((load(path) as GDScript).new.callv(args))
+		var sheet: UiSheet = (load(path) as GDScript).new.callv(args)
+		if sheet.has_signal("wanted"):
+			sheet.connect("wanted", do_it)
+		sheet_wanted.emit(sheet)
 	else:
 		Town.told.emit("This place opens soon.", false)

@@ -235,6 +235,8 @@ def _check_join(turn, voyage, sats, ids):
         quib = mine_idle(turn, {'resident': number})
         if quib.is_helper:
             raise TownError('Your town helper gets seasick. Only your own quibs can sail.')
+        if quib.hold == Resident.RENTED:
+            raise TownError('This quib is rented. It can only gather and salvage.')
         if power >= most_power:
             raise TownError('This ship has all the crew that it can use. Take fewer quibs.')
         power += quib.power

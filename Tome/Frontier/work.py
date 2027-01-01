@@ -15,7 +15,7 @@ from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
 
-from . import build, residents
+from . import build, rentals, residents, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import BERRY, CRYSTAL, GOODS, TIMBER, Crowd, Resident, Sky, Weather
 from .options import PERCENT, WHOLE, Option
@@ -133,7 +133,7 @@ def damage(land, settler, shield=None):
     from . import watch
     shield = Fraction(watch.shield(land)) if shield is None else shield
     protected = 0 if settler is None else build.storm_percent(settler)
-    return Fraction(land.rules['storm_damage'], 100) * (1 - shield) * Fraction(100 - protected, 100)
+    return Fraction(land.rules['storm_damage'], 100) * (1 - shield) * Fraction(100 - protected) / 100
 
 
 # ---------- Time ----------
@@ -195,6 +195,7 @@ def _strike(turn, at):
         resident.job_data = {**resident.job_data, 'sats': plain(has - loses), 'lost': plain(loses)}
         resident.save(update_fields=['job_data'])
         lost[good] = lost.get(good, 0) + loses
+        upkeep.wear_shutters(settler, resident.job_ends - resident.job_began)
         if i + 1 == len(outside) or outside[i + 1].settler_id != settler.pk:
             turn.note('storm', settler=settler, lost={unit: plain(sats) for unit, sats in lost.items()})
             lost = {}
@@ -220,6 +221,14 @@ def _count(crowds, resident, sign, now):
         crowd.power = max(0, crowd.power + sign * (resident.power if what == HELPER else resident.job_data['_power']))
 
 
+def a_day(turn, good):
+    """What an average quib would gather of a good in 24 hours, as a Fraction: no weather, no extras. What costs in proportion to it
+    follows the wild and the number of players."""
+    crowd = Crowd.objects.get(land=turn.land, what=good)
+    others = max(turn.rules['crowd_quibs'] * QUIB, crowd.power, -(-_average(crowd, turn.now) // AVERAGE))
+    return turn.balance('wild', good) * Fraction(turn.rules[f'gather_{good}']) / 100 * Fraction(QUIB, others)
+
+
 def gathering_power(land, good=None):
     """The power of everybody who is out for a good now, or for any. Free helpers count for no more than what they gather."""
     return sum(Crowd.objects.filter(land=land, what__in=[good] if good else GOODS).values_list('power', flat=True))
@@ -235,7 +244,7 @@ class Outlook:
         half = turn.now % DAY // HALF_DAY
         self.weather = {good: condition(today.secret, half, good) if today and today.secret else CALM for good in GOODS}
         self.storm = storm_now(turn)
-        self.cart = Fraction(100 + build.haul_percent(turn.settler), 100)
+        self.cart = {good: Fraction(100 + build.haul_percent(turn.settler, good)) / 100 for good in GOODS}
         self.left_by_storm = 1 - damage(turn.land, turn.settler) if self.storm else 1
 
     def _crowd(self, what, power, least):
@@ -260,7 +269,8 @@ class Outlook:
 
     def _full(self, resident, good, seconds):
         talent = 100 + self.rules['talent_bonus'] * (good == resident.talent)
-        return self.plain_haul(resident, good, seconds) * Fraction(talent * self.weather_percent(good), 100 * 100) * self.cart
+        return self.plain_haul(resident, good, seconds) * Fraction(talent * self.weather_percent(good), 100 * 100) * self.cart[good] \
+            * upkeep.strength(self.turn, resident)
 
     def hauls(self, resident, good, hours):
         """(without lunch, with lunch), in satoshis."""
@@ -294,6 +304,7 @@ def _send(turn, look, resident, job, good, sats, seconds):
     _count(crowds, resident, 1, turn.now)
     for crowd in crowds.values():
         crowd.save()
+    upkeep.wear_out(turn, resident.settler, good, seconds)
     return {'resident': resident.pk, 'good': good, 'sats': plain(sats), 'lasts': seconds}
 
 
@@ -341,10 +352,11 @@ def _take_in(turn, resident):
         _count(crowds, resident, -1, turn.now)
         for crowd in crowds.values():
             crowd.save()
-    turn.move(trip, f'settler:{resident.settler_id}', good, gets)
+    rent = rentals.split(turn, resident, good, gets)  # what the owner of a rented quib got of it
+    turn.move(trip, f'settler:{resident.settler_id}', good, gets - rent)
     turn.move(trip, 'wild', good, has - gets)
     residents.end_job(resident)
-    return good, gets
+    return good, gets - rent
 
 
 def collect(turn, data):
@@ -439,7 +451,7 @@ def _sky(turn):
 
 def _idle(turn):
     from . import market
-    can_go = [one for one in residents.in_town(turn).filter(job='') if one.hold in (Resident.FREE, Resident.PLEDGED)]
+    can_go = [one for one in residents.in_town(turn).filter(job='') if one.hold != Resident.FOR_SALE]
     if not can_go:
         return {}
     look, prices, found = Outlook(turn), {good: market.spot(turn.land, good) for good in GOODS}, {}
