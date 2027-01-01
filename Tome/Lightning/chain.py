@@ -528,7 +528,8 @@ def _open_lock(funding, asset, quantity, script, privkey, preimage, destination,
     evr_target = _address_script(evr_to)
     asset_scripts = _asset_scripts(target, asset, sats)
     sequence = LOCKTIME_SEQUENCE if locktime else MAX_SEQUENCE
-    sources = [(funding.txid, index, b'', sequence) for index in (funding.asset_index, funding.evr_index)]
+    # The EVR first: Evrmore 1.1 refuses some payments that begin with an asset at a lock, see AtomicTransaction.build().
+    sources = [(funding.txid, index, b'', sequence) for index in (funding.evr_index, funding.asset_index)]
     # A signature is at most 73 bytes, after which come the preimage and the script.
     unlock_size = 74 + 33 + len(_push_script_data(script))
     size = 10 + len(sources) * (41 + 2 + unlock_size) + sum(9 + len(item) for item in (evr_target, asset_scripts[1]))

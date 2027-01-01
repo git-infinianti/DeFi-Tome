@@ -35,8 +35,8 @@ OPTIONS = (
            help='All of it goes to the players who bring the goods. A good one takes at least twice as much and a grand one four times.'),
 )
 
-HARVEST, HASTE, SHELTER, GUARD, VOYAGE, CRAFT = 'harvest', 'haste', 'shelter', 'guard', 'voyage', 'craft'
-# (name, what it does at a boost of {n} percent). SHELTER counts three times, because storms are rare.
+HARVEST, HASTE, SHELTER, GUARD, VOYAGE, CRAFT, TRADE = 'harvest', 'haste', 'shelter', 'guard', 'voyage', 'craft', 'trade'
+# (name, what it does at a boost of {n} percent). SHELTER counts three times, because storms are rare, and TRADE because fees are small.
 KINDS = {
     HARVEST: ('Harvest', 'Brings home {n}% more from each trip.'),
     HASTE: ('Haste', 'Is {n}% faster on each trip, with the same haul.'),
@@ -44,8 +44,15 @@ KINDS = {
     GUARD: ('Guard', 'Gets {n}% more wages on guard.'),
     VOYAGE: ('Voyage', 'Counts as {n}% stronger on a ship, which makes the trip safer.'),
     CRAFT: ('Craft', 'Makes better runes: {n}% of the chance of each level goes to the next one.'),
+    TRADE: ('Trade', 'You pay {n}% less in fees at the stalls while it rests.'),
 }
-SHELTER_TIMES = 3
+# The list that the record of a town means where it says nothing: runes that were started before TRADE came. Never change it.
+FIRST_KINDS = (HARVEST, HASTE, SHELTER, GUARD, VOYAGE, CRAFT)
+# What play.act() writes into the record beside what a player asked for. A new kind goes to the end of KINDS, and counts from then on.
+ADDS = {'rune_deliver': {'kinds': len(KINDS)}}
+TIMES = {SHELTER: 3, TRADE: 3}
+# How much of the coins of a stall a trade has to move to wear a rune of Trade by an hour: one of so many parts.
+TRADE_WEAR = 1000
 STORM_WEAR = 8 * HOUR  # what one storm takes out of a rune of Shelter
 
 
@@ -148,7 +155,7 @@ def _worn(turn):
     """resident id -> the runes that it uses now. Looked up once in a turn, until something changes."""
     if getattr(turn, 'worn_runes', None) is None:
         turn.worn_runes = {}
-        for one in Rune.objects.filter(land=turn.land, on__isnull=False).order_by('id'):
+        for one in Rune.objects.filter(land=turn.land, on__isnull=False).select_related('on').order_by('id'):
             turn.worn_runes.setdefault(one.on_id, []).append(one)
     return turn.worn_runes
 
@@ -189,7 +196,29 @@ def power(turn, resident):
 
 def storm_part(turn, resident):
     """The part of the damage of a storm that this quib still takes, as a Fraction."""
-    return 1 - Fraction(min(100, SHELTER_TIMES * boost(turn, resident, SHELTER)), 100)
+    return 1 - Fraction(min(100, TIMES[SHELTER] * boost(turn, resident, SHELTER)), 100)
+
+
+def haggler(turn):
+    """The resting quib of the player whose rune saves them most at the stalls, or None."""
+    if turn.settler is None:
+        return None
+    found = [
+        one.on for runes in _worn(turn).values() for one in runes
+        if one.settler_id == turn.settler.pk and one.left and TRADE in (one.kind, one.second)
+        and one.on.status == Resident.HERE and not one.on.job and one.on.hold in ('', Resident.PLEDGED)
+    ]
+    return max(found, key=lambda one: (boost(turn, one, TRADE), -one.pk), default=None)
+
+
+def fee_part(turn, resident):
+    """The part of a fee at the stalls that is still paid, as a Fraction. The last trade of a rune has all of it too."""
+    return 1 - Fraction(TIMES[TRADE] * boost(turn, resident, TRADE), 100) if resident else Fraction(1)
+
+
+def has_haggled(turn, resident, moved, holds):
+    """moved: the coins that changed hands. holds: those in the stall before."""
+    wear(turn, resident, TRADE, -(-moved * HOUR * TRADE_WEAR // holds))
 
 
 def hand_on(turn, rune, target):
@@ -452,12 +481,12 @@ def deliver(turn, data):
     has_all = not any(craft.needs.values())
     if has_all:
         _need_draw(turn)
-        _start(turn, craft)
+        _start(turn, craft, list(KINDS)[:data.get('kinds', len(FIRST_KINDS))])
     craft.save()
     return {'evr': plain(gets), 'amount': plain(sats), 'started': has_all}
 
 
-def _start(turn, craft):
+def _start(turn, craft, kinds):
     for good in GOODS:
         # It is used up, and grows again in the wild.
         turn.move(craft.owner, 'wild', good, turn.balance(craft.owner, good))
@@ -467,7 +496,7 @@ def _start(turn, craft):
     craft.status = Craft.WORKING
     _begin(turn, craft, size.hours * HOUR, (
         f'rune {craft.pk} by {resident.quib.asset}, started at {turn.now}', f'size {craft.size}, experience {artisan.experience}',
-        f'chances {" ".join(map(str, craft.odds))}', f'kinds {" ".join(KINDS)}',
+        f'chances {" ".join(map(str, craft.odds))}', f'kinds {" ".join(kinds)}',
     ))
     wear(turn, resident, CRAFT, size.hours * HOUR)
     resident.job_began, resident.job_ends = craft.began, craft.due
@@ -476,7 +505,8 @@ def _start(turn, craft):
 
 
 def _finish_craft(turn, craft):
-    level, kind, second = outcome(craft.secret, craft.word, craft.odds)
+    kinds = craft.facts.splitlines()[-1].split()[1:]
+    level, kind, second = outcome(craft.secret, craft.word, craft.odds, kinds)
     craft.rune = Rune.objects.create(
         land=turn.land, settler=craft.settler, kind=kind, second=second, level=level, left=LEVELS[level].lasts, full=LEVELS[level].lasts,
         maker=craft.resident.quib, made_at=craft.due)
@@ -576,7 +606,7 @@ def _finish_repair(turn, made):
             rune.level += 1
             rune.full = LEVELS[rune.level].lasts
             if rune.level == TOP:
-                rune.second = _other(rune.kind, _numbers(made.secret, made.word)[1])
+                rune.second = _other(rune.kind, _numbers(made.secret, made.word)[1], FIRST_KINDS)
         rune.left = rune.full
     rune.repairs += 1
     rune.status = Rune.HERE if rune.left else Rune.BROKEN
@@ -648,7 +678,7 @@ def tick(turn):
 # ---------- What the screen shows ----------
 
 def kind_text(kind, level):
-    return KINDS[kind][1].format(n=LEVELS[level].boost * (SHELTER_TIMES if kind == SHELTER else 1))
+    return KINDS[kind][1].format(n=LEVELS[level].boost * TIMES.get(kind, 1))
 
 
 def name_of(rune):

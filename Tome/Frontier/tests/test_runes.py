@@ -498,3 +498,57 @@ def shape(part):
     if isinstance(part, dict):
         return {name: shape(one) for name, one in part.items() if name not in ('wants', 'needs', 'offer')}
     return [shape(part[0])] if isinstance(part, list) and part and isinstance(part[0], dict) else None
+
+
+class TradeTests(RuneCase):
+    """A rune of Trade: lower fees at the stalls while the quib rests."""
+
+    def setUp(self):
+        super().setUp()
+        with take_turn(self.land) as turn:
+            self.rune = Rune.objects.create(
+                land=self.land, settler=self.ann, kind=runes.TRADE, second='', level=2, left=400 * HOUR, full=400 * HOUR, maker=self.artisan.quib, made_at=turn.now)
+            turn.note('test')
+
+    def trade(self, settler=None, **how):
+        return self.do(settler or self.ann, 'trade', **{'good': 'berry', 'side': 'buy', 'amount': '100', 'least': '0.01', **how})['result']
+
+    def test_it_lowers_the_fee_and_wears_by_what_is_traded(self):
+        self.assertEqual(self.trade()['fee'], '1')
+        self.do(self.ann, 'rune_on', rune=self.rune.pk, resident=self.artisan.pk)
+        market = self.see(self.ann)['market']
+        self.assertEqual((market['fee_parts'], market['full_fee_parts']), (55, 100))
+        coins = self.has('stall:berry')
+        self.assertEqual(self.do(self.ann, 'quote', good='berry', side='buy', amount='100')['result']['fee'], '0.55')
+        self.assertEqual(self.trade()['fee'], '0.55')
+        self.rune.refresh_from_db()
+        self.assertEqual(400 * HOUR - self.rune.left, -(-100 * SATS * HOUR * 1000 // coins))
+        self.assertEqual(self.trade(self.ben)['fee'], '1')
+
+    def test_only_while_the_quib_rests(self):
+        self.do(self.ann, 'rune_on', rune=self.rune.pk, resident=self.artisan.pk)
+        self.do(self.ann, 'gather', resident=self.artisan.pk, good='berry', hours=4)
+        self.assertEqual(self.trade()['fee'], '1')
+
+    def test_the_last_trade_uses_it_up(self):
+        Rune.objects.update(left=5)
+        self.do(self.ann, 'rune_on', rune=self.rune.pk, resident=self.artisan.pk)
+        self.assertEqual(self.trade(side='sell')['fee'][:2], '0.')
+        self.rune.refresh_from_db()
+        self.assertEqual((self.rune.left, self.rune.on_id), (0, None))
+        self.assertEqual(self.see(self.ann)['market']['fee_parts'], 100)
+
+
+class OldRecordTests(RuneCase):
+    def test_a_rune_from_before_trade_came_is_drawn_from_the_six(self):
+        with patch.dict(runes.ADDS, clear=True):
+            self.craft()
+        made = Craft.objects.get()
+        self.assertEqual(made.facts.splitlines()[-1], 'kinds harvest haste shelter guard voyage craft')
+        self.assertEqual(runes.outcome(made.secret, made.word, made.odds, runes.FIRST_KINDS)[1], made.rune.kind)
+
+    def test_nobody_chooses_the_list(self):
+        craft = self.fund()
+        for good, amount in NEEDS.items():
+            self.do(self.ben, 'rune_deliver', craft=craft, good=good, amount=str(amount), kinds=1)
+        self.assertTrue(Craft.objects.get().facts.endswith(' craft trade'))

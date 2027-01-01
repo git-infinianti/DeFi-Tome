@@ -1,6 +1,7 @@
 {
  "fee": "1",
  "fee_parts": 100,
+ "full_fee_parts": 100,
  "stalls": {
   "berry": {
    "price": "0.0314337",

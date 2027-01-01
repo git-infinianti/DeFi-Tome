@@ -221,10 +221,13 @@ A player funds one of their own quibs with EVR, like an angel investor (`runes.p
 the berries, timber and crystal it needs. Once it has all of them it works for 2, 4 or 8 hours, and its owner gets a rune that makes a
 quib better at one job. The town and the site keep nothing of the EVR.
 
-- **Six kinds:** Harvest, Haste, Shelter, Guard, Voyage and Craft. Five rarity levels give 6, 10, 15, 22 or 30%. The rarest do two things.
+- **Seven kinds:** Harvest, Haste, Shelter, Guard, Voyage, Craft and Trade. Five rarity levels give 6, 10, 15, 22 or 30%. The rarest do two
+  things. Shelter and Trade count three times.
+- **Trade** lowers the fee that its owner pays at the stalls, by 18 to 90%, while the quib that has it rests. It wears by an hour for each
+  0.1% of the coins of a stall that a trade moves.
 - **The chances** go by the size and the skill of the artisan, never by the EVR, and are shown before anybody pays. The level, the kind and
   the result of a repair come from the hash of a block that nobody has mined when the work starts. Players can check each of them.
-- **Runes wear out** while the quib does that job, after 240 to 720 hours. A quib has one to three places for them, by its rarity.
+- **Runes wear out** with use, after 240 to 720 hours. A quib has one to three places for them, by its rarity.
 - **Repairs** take goods. The artisan that made the rune always does it well, and by accident it can come out better. Any other artisan can
   fail, more often with a rare rune and less skill. Those of other players work at a price that their owner sets. A repaired rune holds
   a little less each time, so none lasts forever.

@@ -151,6 +151,9 @@ func _trade_panel(stall: Dictionary) -> Control:
 	var moves := MarketMath.moves(coins, goods, told)
 	panel.add_child(UiTheme.line(gets, "You get", UiTheme.word("%s %s" % [Money.show(told.get), Town.name_of(gets)], 17, UiTheme.GOLD, true)))
 	panel.add_child(_fact("Fee, already counted", "%s %s" % [Money.show(told.fee), Town.name_of("coin")]))
+	var full := int(Town.state.market.get("full_fee_parts", 0))
+	if int(Town.state.market.fee_parts) < full:
+		panel.add_child(UiTheme.label("Your rune of Trade lowers the fee from %s%% to %s%%." % [String.num(full / 100.0, 2).trim_suffix(".0"), String.num(int(Town.state.market.fee_parts) / 100.0, 2).trim_suffix(".0")], UiTheme.SMALL, UiTheme.TIDE))
 	panel.add_child(_fact("Your trade moves the price", _percent(moves), UiTheme.WARN if moves > BIG_MOVE else UiTheme.TEXT))
 	if moves > BIG_MOVE:
 		panel.add_child(UiTheme.label("This is a lot for this stall. The more you trade at once, the worse your price gets. "
