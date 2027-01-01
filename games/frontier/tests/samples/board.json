@@ -1,9 +1,11 @@
 {
  "most": 10,
+ "address": "EMyOwnAddressQ4tYp1Rkz8NvW5mH2cX",
  "offers": [
   {
    "id": 9,
    "player": 31,
+   "address": "EQkqMYTWa2vxzmV7HN6nAPR5s1Lb4u3c9Z",
    "is_mine": false,
    "what": "berry",
    "amount": "250",

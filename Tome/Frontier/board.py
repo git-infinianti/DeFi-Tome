@@ -1,7 +1,8 @@
 """The notice board: players hand things to each other, or sell them for coins at a price of their own. Runes also for EVR.
 
 What can change hands: coins, goods, savings in the Granary, a share of a stall, certificates and runes. Players know each other by
-their number in the town. What is offered stays with its owner, and an offer that they can't keep any more is not shown.
+their public address (Settler.home), which the board shows by its last characters. What is offered stays with its owner, and an offer
+that they can't keep any more is not shown.
 """
 from . import certificates, granary, market, runes
 from .models import COIN, EVR, GOODS, UNITS, BoardOffer, Certificate, GuildMember, Loan, Rune, Settler
@@ -9,17 +10,37 @@ from .turn import TownError, plain, read_number, read_sats
 
 SAVINGS, CERTIFICATE, RUNE = 'savings', 'certificate', 'rune'
 MOST_OFFERS, SHOWN = 10, 60
+# The least of an address that somebody types to find a player: as much as the board shows.
+LEAST_TYPED = 12
 OPTIONS = ()
 
 
 def _player(turn, data):
-    number = read_number(data.get('player'), 'Type the number of a player.')
-    found = Settler.objects.select_related('user').filter(land=turn.land, pk=number).first()
-    if found is None:
-        raise TownError(f'There is no player {number} in this town.')
+    """The player that somebody means: by their public address, all of it or its end, or by their number in the town."""
+    wanted = data.get('player')
+    if isinstance(wanted, str):
+        found = _by_address(turn, wanted)
+    else:
+        number = read_number(wanted, 'Type the address of a player.')
+        found = Settler.objects.select_related('user').filter(land=turn.land, pk=number).first()
+        if found is None:
+            raise TownError(f'There is no player {number} in this town.')
     if found.pk == turn.settler.pk:
         raise TownError('That is you.')
     return found
+
+
+def _by_address(turn, typed):
+    typed = typed.strip()[:64]
+    if len(typed) < LEAST_TYPED:
+        raise TownError(f'Type at least the last {LEAST_TYPED} characters of their address, as the board shows them.')
+    players = Settler.objects.select_related('user').filter(land=turn.land).exclude(home='')
+    found = list(players.filter(home=typed)) or list(players.filter(home__endswith=typed)[:2])
+    if not found:
+        raise TownError('Nobody in this town has an address like that.')
+    if len(found) > 1:
+        raise TownError('The addresses of more than one player end like that. Type all of it.')
+    return found[0]
 
 
 def _wanted(turn, data):
@@ -76,7 +97,7 @@ def look_up_player(turn, data):
     found = _player(turn, data)
     member = GuildMember.objects.filter(settler=found).select_related('guild').first()
     return {
-        'player': found.pk, 'guild': member.guild.name if member else '',
+        'player': found.pk, 'address': found.home, 'guild': member.guild.name if member else '',
         'quibs': found.residents.filter(status='here', quib__isnull=False).exclude(hold='rented').count(),
     }
 
@@ -86,7 +107,7 @@ def give(turn, data):
     _hand(turn, turn.settler, other, unit, sats, thing)
     is_rune = isinstance(thing, Rune)
     turn.note('give', player=other.pk, certificate=thing.pk if thing and not is_rune else None, **({'rune': thing.pk} if is_rune else {}))
-    return {'player': other.pk}
+    return {'player': other.pk, 'address': other.home}
 
 
 def offer(turn, data):
@@ -183,7 +204,7 @@ def _show(turn, one, worth):
         what, more = unit[1:], {'worth': {name: plain(sats) for name, sats in worth[unit](one.sats).items()}}
     else:
         what, more = unit, {'amount': plain(one.sats)}
-    return {'id': one.pk, 'player': one.settler_id, 'is_mine': bool(turn.settler) and one.settler_id == turn.settler.pk, 'what': what, 'price': plain(one.price), 'money': one.money, **more}
+    return {'id': one.pk, 'player': one.settler_id, 'address': one.settler.home, 'is_mine': bool(turn.settler) and one.settler_id == turn.settler.pk, 'what': what, 'price': plain(one.price), 'money': one.money, **more}
 
 
 def state(turn):
@@ -197,4 +218,4 @@ def state(turn):
         worth[granary.SHARE] = lambda some: {COIN: granary.coins_for(some, books.shares, books.worth)}
     for good in GOODS:
         worth[f'~stall:{good}'] = lambda some, good=good: market.worth_of(turn, good, some)
-    return {'offers': [_show(turn, one, worth) for one in found], 'most': MOST_OFFERS}
+    return {'offers': [_show(turn, one, worth) for one in found], 'most': MOST_OFFERS, 'address': turn.settler.home if turn.settler else ''}
