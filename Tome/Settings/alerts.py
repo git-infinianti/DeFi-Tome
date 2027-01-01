@@ -288,10 +288,42 @@ def lending_prices(now=None):
     return problems
 
 
+def frontier_loan_prices(now=None):
+    """Quib Frontier loans secured by goods that have no price in their town.
+
+    While a good has no price, nothing happens to the loans it is part of (Frontier/lodge.py): none can get into trouble,
+    so the savings may lose what the goods stop covering. Only the site's own records are read, not the node.
+    """
+    from Frontier import watch
+    from Frontier.models import Account, Land, Loan
+
+    problems = []
+    running = Loan.objects.filter(status__in=Loan.RUNNING, land__status=Land.STATUS_OPEN).select_related('land')
+    by_land = {}
+    for loan in running:
+        by_land.setdefault(loan.land, set()).add(loan.owner)
+    for land, owners in sorted(by_land.items(), key=lambda item: item[0].pk):
+        pledges = Account.objects.filter(land=land, owner__in=owners, sats__gt=0).values_list('owner', 'unit')
+        goods = {}
+        for owner, good in pledges:
+            goods.setdefault(good, set()).add(owner)
+        missing = sorted(good for good in goods if watch.held_price(land, good) is None)
+        if not missing:
+            continue
+        count = len(set().union(*(goods[good] for good in missing)))
+        noun = 'running loan is' if count == 1 else 'running loans are'
+        problems.append(Problem(f'frontier:prices:{land.pk}', (
+            f'{count} {noun} secured by goods with no price in the Quib Frontier town {land.title} (#{land.pk}, '
+            f'{land.network_mode}): {", ".join(missing)}. Until its market has a price again, none of them can get into trouble, '
+            'and the town savings may lose what the goods no longer cover.'
+        )))
+    return problems
+
+
 def find_problems(now=None):
     now = now or timezone.now()
     problems = []
-    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices):
+    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices, frontier_loan_prices):
         try:
             problems.extend(check(now))
         except Exception:
