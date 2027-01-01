@@ -15,7 +15,7 @@ from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
 
-from . import build, land, rentals, residents, runes, specialty, taxes, upkeep
+from . import build, insurance, land, rentals, residents, runes, specialty, taxes, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import BERRY, CRYSTAL, GOODS, TIMBER, Crowd, Resident, Sky, Weather
 from .options import PERCENT, WHOLE, Option
@@ -189,7 +189,7 @@ def _strike(turn, at):
     outside = list(outside.select_related('settler').order_by('settler_id', 'id'))
     turn.note('storm_began', settler=None, trips=len(outside))
     shield = Fraction(watch.shield(turn.land)) if outside else None
-    lost, hit = {}, {}
+    lost, hit, trips = {}, {}, []
     for i, resident in enumerate(outside):
         settler, good = resident.settler, resident.job_data['good']
         has = turn.balance(f'trip:{resident.pk}', good)
@@ -199,11 +199,12 @@ def _strike(turn, at):
         resident.job_data = {**resident.job_data, 'sats': plain(has - loses), 'lost': plain(loses)}
         resident.save(update_fields=['job_data'])
         lost[good] = lost.get(good, 0) + loses
+        trips.append((resident, loses))
         upkeep.wear_shutters(settler, resident.job_ends - resident.job_began)
         if i + 1 == len(outside) or outside[i + 1].settler_id != settler.pk:
             turn.note('storm', settler=settler, lost={unit: plain(sats) for unit, sats in lost.items()})
             hit[settler], lost = lost, {}
-    taxes.relief(turn, hit)
+    taxes.relief(turn, hit, insurance.storm(turn, trips))
 
 
 # ---------- Who is out ----------
@@ -334,6 +335,9 @@ def gather(turn, data):
     if has_lunch:
         turn.move(turn.me, 'wild', BERRY, look.lunch(resident, hours))
     sent = _send(turn, look, resident, Resident.GATHER, good, look.hauls(resident, good, hours)[has_lunch], look.lasts(resident, hours))
+    cover = insurance.trip_left(turn, resident, good, turn.balance(f'trip:{resident.pk}', good))
+    if cover is not None and cover.covered:
+        sent['covered'] = cover.covered * 100 // cover.needs
     if sent['lasts'] < hours * HOUR:
         resident.job_data['_hours'] = hours
         resident.save(update_fields=['job_data'])

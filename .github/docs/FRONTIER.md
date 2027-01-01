@@ -127,6 +127,38 @@ every quib finds, so trips, lunch, food and repairs follow it. What a town is sh
 
 Towns opened before this have neither and find what they always found.
 
+## Storm insurance
+
+Players can insure their trips against storms (`insurance.py`). **Only towns opened since this came have it.** It is a mutual pool: only
+premiums fill it, and it pays only what it has. The chest is the town's central bank and stays out of it: it never pays a claim, never lends
+to the pool and never takes its coins. All numbers are defaults.
+
+- **A policy** is so many coins of cover for up to 7 days. The premium is paid into the pool at once. Cover starts 48 hours after buying,
+  and nobody can buy while a storm or its warning is on. The storms of a day follow from a block that is mined about ten minutes after the day
+  before begins, so whoever reads the blocks knows them up to 48 hours ahead. With this wait nobody can know a single storm of the time that
+  they buy cover for.
+- **Every trip uses it.** A trip that leaves while a policy is in force takes cover from it, hit or not: its worth at the steady price of its
+  good times its hours out of 8. An 8 hour trip needs all of its worth, a 1 hour trip an eighth, since storms catch trips by the time they are
+  outside. A trip with too little cover left is covered in part. Salvage trips never meet a storm.
+- **Only the quibs that the player had when they bought it**, and kept since. A quib that arrives later, or is rented out or in after that,
+  needs a new policy and its wait. So nobody can rent a quib to an insured second account just for the trips that a storm will hit. A rented
+  quib is insured by its renter, only for the part of its hauls that they keep. Its owner can't insure it.
+- **A claim** pays 75% of what a storm took, valued at what the trip was worth when it left, times the part of it that is covered. It is paid
+  in the turn of the storm. When a storm's claims are more than the pool has, everybody gets the same part of theirs, and the rest is not
+  paid. Since a claim is always less than what the storm took, nobody gains from being hit.
+- **The rate** comes from experience: over the last 28 days, what storms took of all trips that came back, insured or not, against the
+  cover that they needed. It is the larger of 1% and that loss ratio times 75%, and 25% more for the reserve, so policies pay back about 80%
+  of premiums on average. While the pool has more than 3 times what claims asked in those 28 days, the 25% is dropped.
+- **Prices** are the steady price: the lower of the slow price (up by at most 10% a day) and the average of the last day. Claims go by the
+  worth of the trip when it left. So a price that somebody pushes for a moment changes neither.
+- **Public storm relief** from the budget (where a town has taxes) pays only on what insurance did not: what a storm took, less what the
+  pool paid for it. That is how public relief works in most countries, and it keeps a storm from ever bringing more than it takes. So the budget
+  never backs the pool, but a claim that the pool could only pay in part gets relief on the rest.
+
+Premiums and claims are lines in the record (`insure`, `insurance_paid`), so they are in the statements that go to IPFS, and every site that
+replays the town gets the same pool. The watchtower has a tab for the pool and for buying cover, and the work sheet tells how much cover is left
+and what a storm cost and the pool paid.
+
 ## Food and wear
 
 Goods are used up all the time, so gatherers always have buyers (`upkeep.py`). **Only towns opened since this came have it.** Older towns keep their rules.

@@ -20,6 +20,7 @@ Owners:
     guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
     treasury     taxes, until the budget shares them out (taxes.py)    fund:LINE   what a line of the budget has to spend
                  Land tax, transfer tax and what the town gets for its plots go there too (land.py)
+    insurance    the pool of storm insurance, only premiums fill it (insurance.py)
     dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour, night
     tips         the tip jar of the night district     shift_pay   tips that quibs on a night shift earned, not paid yet
     wrecks       what expeditions lost, from which later treasures come

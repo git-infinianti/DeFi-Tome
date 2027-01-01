@@ -148,6 +148,19 @@ class Life:
             self.get(one, 'berry', short)
         world.tries(one, 'feed', residents='all', days=1)
 
+    def insure(self, one):
+        """Half of those who gather are careful: they insure what their trips needed last week, for a week, once their cover runs low."""
+        from django.db.models import Sum
+        from Frontier.models import Cover, Policy
+        world = self.world
+        if not world.land.rules.get('insurance') or one.pk % 2 or not KINDS[one.kind][2]:
+            return
+        week = Cover.objects.filter(settler=one, began__gt=world.time - 7 * DAY).aggregate(needs=Sum('needs'))['needs'] or 0
+        policies = Policy.objects.filter(settler=one, ends__gt=world.time + DAY)
+        if not week or policies.filter(starts__gt=world.time).exists() or sum(p.value - p.used for p in policies) > week // 3:
+            return
+        world.tries(one, 'insure', value=f'{week / SATS:.8f}', days=7)
+
     def repair(self, one):
         if not self.has_wear or not any(one.buildings.values()) or self.random.random() > 0.1:
             return
@@ -227,6 +240,7 @@ class Life:
                     self.from_land[one.pk] += float(sent['sats']) * more / (100 + more) * self.prices[good]
         if one.helper:
             world.tries(one, 'gather', resident=one.helper, good=self.best('berry'), hours=8)
+        self.insure(one)
         self.repair(one)
         self.build(one)
         self.sell(one)
@@ -263,6 +277,7 @@ class Life:
             'idle savings': round(found['granary'].get(COIN, 0) / SATS), 'loans': Loan.objects.filter(land=land, status__in=Loan.RUNNING).count(),
             **self.land_report(),
             **({'taxes': self.taxes(found)} if land.rules.get('taxes') else {}),
+            **({'insurance': self.insurance()} if land.rules.get('insurance') else {}),
         }
 
     def taxes(self, found):
@@ -294,6 +309,27 @@ class Life:
             'plots brought': round(sum(self.from_land.values()), 1),
             'treasury': round(world.accounts()['treasury'].get(COIN, 0) / SATS),
         }}
+
+    def insurance(self):
+        """The pool: what premiums brought and claims took so far, the rate now and the loss ratio, in coins."""
+        from django.db.models import Sum
+        from Frontier import insurance
+        from Frontier.models import Cover
+        flows, world = self.world.flows, self.world
+        with world.reading() as turn:
+            millionths, ratio, loaded = insurance.rate(turn)
+            pool = turn.balance(insurance.POOL)
+        asked = Cover.objects.filter(land=world.land).aggregate(asked=Sum('claimed'))['asked'] or 0
+        return {
+            'pool': round(pool / SATS, 1), 'premiums': round(flows['insure', 'settler', 'insurance', COIN] / SATS, 1),
+            'paid': round(flows['insurance_paid', 'insurance', 'settler', COIN] / SATS, 1), 'asked (28 days)': round(asked / SATS, 1),
+            'rate %': millionths / 10_000, 'loss ratio %': round(float(ratio) * 100, 2), 'loaded': loaded,
+            'policies': self.policies(),
+        }
+
+    def policies(self):
+        from Frontier.models import Policy
+        return Policy.objects.filter(land=self.world.land, ends__gt=self.world.time).count()
 
     def who_earned(self):
         rows = {}

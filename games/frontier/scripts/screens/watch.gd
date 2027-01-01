@@ -1,6 +1,6 @@
 class_name WatchScreen
 extends UiScreen
-## The tower: guards, who soften storms for wages, and scouts, who say what things are worth.
+## The tower: guards, who soften storms for wages, scouts, who say what things are worth, and storm insurance.
 
 const RESULTS := {
 	"close": ["Close to the middle", UiTheme.TIDE], "fair": ["Not quite close", UiTheme.MUTED],
@@ -33,16 +33,22 @@ func draw_state() -> void:
 		_list.body.add_child(UiTheme.label("The tower is not open yet.", UiTheme.BODY, UiTheme.MUTED, true))
 		return
 	_tabs = UiTheme.row(6)
-	for one: Array in [["guards", "Guards", "shield"], ["scouts", "Scouts", "spyglass"]]:
+	var insurance: Variant = Town.state.get("insurance")
+	var tabs: Array = [["guards", "Guards", "shield"], ["scouts", "Scouts", "spyglass"]]
+	if insurance is Dictionary:
+		tabs.append(["insurance", "Insurance", "storm"])
+	elif tab == "insurance":
+		tab = "guards"
+	for one: Array in tabs:
 		var button := UiTheme.wide_button(one[1], "Chosen" if tab == one[0] else "Quiet", show_tab.bind(one[0]))
 		button.icon = Art.sprite(one[2])
 		button.add_theme_constant_override("icon_max_width", 24)
 		_tabs.add_child(button)
 	_list.body.add_child(_tabs)
-	if tab == "guards":
-		_draw_guards(watch.guards)
-	else:
-		_draw_scouts(watch.scouts)
+	match tab:
+		"guards": _draw_guards(watch.guards)
+		"scouts": _draw_scouts(watch.scouts)
+		"insurance": _draw_insurance(insurance)
 
 
 func show_tab(next: String) -> void:
@@ -299,3 +305,51 @@ func _ask_scout() -> void:
 	sheet.sent.connect(func(resident: int, prices: Dictionary) -> void:
 		_do("scout", {"resident": resident, "prices": prices}, "%s is out scouting." % Town.quib(resident).get("name", "Your quib")))
 	sheet_wanted.emit(sheet)
+
+
+# ---------- Storm insurance ----------
+
+func _draw_insurance(insurance: Dictionary) -> void:
+	var pool := _panel("storm", "The storm pool")
+	pool.get_child(0).add_child(UiTheme.word(_coins(insurance.pool), UiTheme.BODY, UiTheme.GOLD, true))
+	pool.add_child(UiTheme.line("coin", "Cover costs %s%% of its value now" % insurance.rate))
+	pool.add_child(UiTheme.line("scroll", "Storms took %s%% of what trips needed in the last %d days" % [insurance.loss_ratio, int(insurance.look_back)]))
+	pool.add_child(_small(("Players pay premiums into the pool, and it pays %d%% of what storms take from covered trips. " % int(insurance.cover))
+		+ ("The rate follows what storms took, with %d%% more for the reserve" % int(insurance.load) if insurance.loaded
+			else "The pool has a large reserve, so the rate follows what storms took, with nothing more")
+		+ ", and is at least %s%%. The town chest never pays into it. When a storm's claims are more than the pool has, everybody gets the same part, and the rest is not paid." % (
+			InsureSheet.show_rate(insurance.least, int(insurance.load) if insurance.loaded else 0))))
+	if Town.me().is_empty():
+		_list.body.add_child(UiTheme.label("Sign in to insure your trips.", UiTheme.BODY, UiTheme.MUTED, true))
+		return
+	var mine: Dictionary = insurance.mine
+	var cover := _panel("shield", "Your cover")
+	if mine.policies.is_empty():
+		cover.add_child(_small("Your trips are not insured."))
+	for one: Dictionary in mine.policies:
+		var words := UiTheme.column(1)
+		words.add_child(UiTheme.label("%s of %s left" % [Money.text(one.left), _coins(one.value)], UiTheme.SMALL))
+		if one.is_on:
+			words.add_child(Countdown.new(float(one.ends_in), "Ends in %s", "Ended", 12, UiTheme.TIDE))
+		else:
+			words.add_child(Countdown.new(float(one.starts_in), "Starts in %s", "Starting", 12, UiTheme.MUTED))
+		if Money.to_sats(one.paid) > 0:
+			words.add_child(_small("It paid %s for storms." % _coins(one.paid), UiTheme.TIDE))
+		cover.add_child(words)
+	cover.add_child(_small("A policy covers the quibs that you have when you buy it. Cover starts %s after buying, so nobody can insure storms that the blocks already tell."
+		% Town.duration(float(insurance.waits))))
+	var buy := UiTheme.wide_button("Insure your trips", "Primary", _ask_insure.bind(insurance))
+	buy.disabled = insurance.why_not != "" or mine.policies.size() >= int(insurance.most_open)
+	cover.add_child(buy)
+	if insurance.why_not != "":
+		cover.add_child(_small(insurance.why_not, UiTheme.WARN))
+	if not mine.claims.is_empty():
+		var claims := _panel("chest", "What storms cost you lately")
+		for one: Dictionary in mine.claims:
+			var short := Money.to_sats(one.paid) < Money.to_sats(one.claimed)
+			claims.add_child(UiTheme.line(one.good, "%s ago: lost %s, paid %s%s" % [Town.duration(maxf(1.0, float(one.ago) + Town.since())),
+				_coins(one.lost), _coins(one.paid), " of %s, the pool was short" % Money.text(one.claimed) if short else ""]))
+
+
+func _ask_insure(insurance: Dictionary) -> void:
+	sheet_wanted.emit(InsureSheet.new(insurance))

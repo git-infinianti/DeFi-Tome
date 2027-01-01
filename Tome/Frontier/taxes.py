@@ -26,8 +26,8 @@ The lines, which are what a town spends taxes on in real life:
 - guards    shared hour by hour among the quibs on guard, by power, on top of their wages.
 - roads     a public work. Each level brings roads_percent more of every haul, for everybody.
 - seawall   a public work. Each level takes seawall_percent off the damage of storms, for everybody.
-- relief    pays relief_percent of what a storm took, in coins at the price of the stalls. When the fund is short, everybody who was hit gets
-            the same part of what they lost.
+- relief    pays relief_percent of what a storm took, in coins at the price of the stalls, less what storm insurance paid for it
+            (insurance.py). When the fund is short, everybody who was hit gets the same part of what they lost.
 - reserve   goes back to the chest.
 
 Public works have 5 levels. The first costs works_coin, each further one twice as much. They have to be kept: every round works_upkeep of what
@@ -174,11 +174,16 @@ def repair_grant(turn, price):
     return sats
 
 
-def relief(turn, lost):
-    """A storm took goods. lost: {Settler: {good: sats}}. Pays everybody the same part of what they lost, at most relief_percent."""
+def relief(turn, lost, insured=None):
+    """A storm took goods. lost: {Settler: {good: sats}}. Pays everybody the same part of what they lost, at most relief_percent.
+    insured: {Settler: coins} that storm insurance paid for the same storm (insurance.py). Relief only pays on the rest, as public relief
+    does in most countries, so that a storm never brings more than it takes. Empty in towns without insurance, which keep their rules."""
     if not is_on(turn.rules) or not turn.rules['relief_percent'] or not lost:
         return
-    claims = {settler: _value(turn.land, goods) * turn.rules['relief_percent'] // 100 for settler, goods in lost.items()}
+    insured = insured or {}
+    claims = {
+        settler: max(0, _value(turn.land, goods) - insured.get(settler, 0)) * turn.rules['relief_percent'] // 100 for settler, goods in lost.items()
+    }
     total, has = sum(claims.values()), turn.balance(fund('relief'))
     if not total or not has:
         return

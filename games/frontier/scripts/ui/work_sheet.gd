@@ -59,6 +59,7 @@ func draw_state() -> void:
 		resident = _best(shown, idle)
 	_collect(out)
 	_storm()
+	_cover()
 	body.add_child(_quibs(shown, out))
 	var chosen := Town.quib(resident)
 	body.add_child(_about(chosen))
@@ -121,6 +122,43 @@ func _storm() -> void:
 	body.add_child(UiTheme.panel(row, UiTheme.WARN, UiTheme.INPUT))
 
 
+## Storm insurance: how much cover is left, or when it starts, and where to buy it.
+func _cover() -> void:
+	var insurance: Variant = Town.state.get("insurance")
+	if not insurance is Dictionary or not insurance.get("mine") is Dictionary:
+		return
+	var mine: Dictionary = insurance.mine
+	var words := UiTheme.column(1)
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	var waiting: Array = mine.policies.filter(func(one: Dictionary) -> bool: return not one.is_on)
+	if Money.to_sats(mine.left) > 0:
+		words.add_child(UiTheme.label("Insured: %s %s of cover left" % [Money.text(mine.left), Town.name_of("coin")], UiTheme.SMALL, UiTheme.TIDE))
+		words.add_child(UiTheme.label("Each trip uses it by its worth and hours, hit or not.", 12, UiTheme.MUTED))
+	elif not waiting.is_empty():
+		words.add_child(Countdown.new(float(waiting[0].starts_in), "Your storm cover starts in %s", "Your storm cover starts now", UiTheme.SMALL, UiTheme.TIDE))
+	else:
+		words.add_child(UiTheme.label("Your trips are not insured against storms.", UiTheme.SMALL, UiTheme.MUTED))
+	var row := UiTheme.row(8)
+	row.add_child(UiTheme.sprite("shield", 28))
+	row.add_child(words)
+	row.add_child(UiTheme.button("Insure", "Quiet", _insure))
+	body.add_child(row)
+
+
+func _insure() -> void:
+	var main_node := get_parent()
+	if main_node != null and main_node.has_method("show_sheet"):
+		main_node.show_sheet(InsureSheet.new(Town.state.insurance))
+
+
+## What insurance says about the trip that a quib is on now, or {}.
+func _insured(one: Dictionary) -> Dictionary:
+	var insurance: Variant = Town.state.get("insurance")
+	if not insurance is Dictionary or not insurance.get("mine") is Dictionary:
+		return {}
+	return insurance.mine.trips.get(_id(one), {})
+
+
 func _quibs(shown: Array, out: Dictionary) -> Control:
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -158,6 +196,16 @@ func _trip(one: Dictionary, trip: Dictionary) -> void:
 	column.add_child(UiTheme.line(trip.good, "%s %s" % [Money.text(trip.sats), Town.name_of(trip.good)]))
 	if Money.to_sats(trip.lost) > 0:
 		column.add_child(UiTheme.label("A storm took %s of it." % Money.text(trip.lost), UiTheme.SMALL, UiTheme.WARN))
+	var cover := _insured(one)
+	if not cover.is_empty():
+		var coins := Town.name_of("coin")
+		if Money.to_sats(cover.claimed) <= 0:
+			column.add_child(UiTheme.label("Insured for %d%% of what it needs." % int(cover.part), UiTheme.SMALL, UiTheme.TIDE))
+		elif Money.to_sats(cover.paid) < Money.to_sats(cover.claimed):
+			column.add_child(UiTheme.label("Insurance paid %s %s of the %s it owed: the pool was short, and the rest is not paid." % [
+				Money.text(cover.paid), coins, Money.text(cover.claimed)], UiTheme.SMALL, UiTheme.WARN))
+		else:
+			column.add_child(UiTheme.label("Insurance paid %s %s for the storm." % [Money.text(cover.paid), coins], UiTheme.SMALL, UiTheme.TIDE))
 	if trip.is_back:
 		column.add_child(UiTheme.wide_button("Collect", "Button", _do.bind("collect", {"resident": int(one.id)})))
 	else:
@@ -386,8 +434,9 @@ func _do(what: String, data: Dictionary) -> void:
 		Town.told.emit("You got %s." % _list(sums), true)
 	elif done.has("lasts"):
 		Sfx.play("chip")
-		Town.told.emit("%s is off to bring %s %s. Back in %s." % [
-			name_was, Money.text(done.sats), Town.name_of(done.good), Town.duration(float(done.lasts))], true)
+		Town.told.emit("%s is off to bring %s %s. Back in %s.%s" % [
+			name_was, Money.text(done.sats), Town.name_of(done.good), Town.duration(float(done.lasts)),
+			" Insured for %d%%." % int(done.covered) if done.has("covered") else ""], true)
 		# On to the next one that is free, or done here.
 		resident = 0
 		if is_inside_tree():
