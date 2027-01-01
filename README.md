@@ -99,7 +99,6 @@ collection of disconnected protocol demos. The near-term priorities are:
 - Asset explorer: search, filter and sort all assets, and see who holds, made and runs each one.
 - The same data as JSON under `/explorer/api/`. Everything comes from the site's own nodes, never from sample data.
 - Kubo/IPFS upload, preview, edit, and deletion workflows.
-- RIP-0010 address metadata tags and verification.
 - API key management and a restricted RPC procedure catalog.
 - A stable version 1 of the API, described at `/api/v1/openapi.json`, with a Python client in `sdk/python`.
 - API surfaces for chain reads, assets, contracts, and message-channel
