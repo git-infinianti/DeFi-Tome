@@ -15,6 +15,7 @@ from Chain.chain import EVR, AtomicTransaction, ChainError, coin_units, normaliz
 from Chain.models import ChainAction
 from Chain.issuer import require_issuer, treasury_party
 from Quibloom.coin import _read_new_coin, coin_title
+from Settings import coin_supply
 
 from . import bank, play
 from .games import BY_SLUG, GAMES
@@ -88,8 +89,12 @@ def open_machine(user, house, *, title, game, coin='', amount=None, min_bet=None
     if new_coin:
         summary, build = f'Opened the slot machine {title} with the new coin {coin}', AtomicTransaction(bank._payer(user))
         details = new_coin.get('details')
-        cid = bank._publish(coin, default_details(title, house.title, coin) if details is None else details, _economy(machine))
-        build.issue_asset('sub', coin, house.pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer))
+        reissuable = coin_supply.new_coins_reissuable()
+        cid = bank._publish(coin, default_details(title, house.title, coin) if details is None else details, _economy(machine, reissuable))
+        build.issue_asset(
+            'sub', coin, house.pot.address, quantity=int(amount), units=units, metadata_cid=cid, owner=treasury_party(issuer),
+            reissuable=reissuable,
+        )
     else:
         summary, build = f'Opened the slot machine {title} with {plain(amount)} {coin}', _moving(user, house, coin, amount)
     perform(user, 'lucky_machine', summary, build, record=record)
@@ -112,12 +117,13 @@ def default_details(title, casino, coin):
     }
 
 
-def _economy(machine):
+def _economy(machine, reissuable=False):
     """The rules of a new coin, for its metadata."""
     house = machine.house
     return {
         'agreement': 'slot machine prizes', 'casino': house.title, 'machine': machine.title, 'game': machine.game,
-        'supply': plain(coins(machine.pool_sats)), 'more_can_be_made': False, 'bank': house.pot.address,
+        'supply': plain(coins(machine.pool_sats)), 'more_can_be_made': bool(reissuable),
+        'making_more': coin_supply.more_can_be_made_text(reissuable), 'bank': house.pot.address,
         'start': 'The whole supply starts in the pool of this slot machine. Nobody received any beforehand.',
         'prizes': f'Bets are made in {house.coin}. The admins can change the bets and what a win pays, for new spins only.',
         'terms_at_the_start': machine.terms,

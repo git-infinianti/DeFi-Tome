@@ -42,6 +42,7 @@ from Chain.chain import (
 from Chain.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
 from Chain.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
+from Settings import coin_supply
 from Wallet.rpc import _resolve_burn_address, _resolve_fee_satoshis
 
 from . import game, options as game_options, proof, rules, upkeep
@@ -88,14 +89,14 @@ def _round_down(amount, units):
 
 def create_garden(
     user, *, title, coin_choice, coin='', new_name='SPARK', new_supply=rules.SUPPLY, new_units=0, deposit=None,
-    options=None, reissuable=False, details=None,
+    options=None, reissuable=None, details=None,
 ):
     """Open a game with a new coin or an existing one, paid by user. Returns the Garden.
 
     coin_choice: 'new' makes new_supply of a coin and puts all of it in the fund. 'existing'
     puts a deposit of the user's own coins in the fund.
     options: key -> what was typed for it. See options.py.
-    reissuable: whether more of a new coin can be made later. details: the metadata of a new coin,
+    reissuable: whether more of a new coin can be made later. None follows the site's setting for new coins. details: the metadata of a new coin,
     as fields of the specification. default_details() is used without them.
     """
     title = _read_title(title)
@@ -105,6 +106,8 @@ def create_garden(
     if is_new:
         issuer = require_issuer()
         coin, units, amount = _read_new_coin(issuer, new_name, new_supply, new_units)
+        if reissuable is None:
+            reissuable = coin_supply.new_coins_reissuable()
     else:
         coin = normalize_coin(coin)
         units, amount = coin_units(coin), parse_amount(deposit or 0, coin, 'The deposit')

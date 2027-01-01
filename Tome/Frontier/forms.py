@@ -9,6 +9,7 @@ from Chain.chain import EVR, ChainError
 from Quibloom import options as option_kinds
 from Quibloom.forms import HeldCoins, _option_field, _text
 from Quibloom.models import Garden
+from Settings import coin_supply
 
 from . import open as opening, options as town_options
 from .models import COIN, UNITS
@@ -58,7 +59,7 @@ class TownForm(forms.Form):
             f'{unit}-from': forms.CharField(initial=opening.EXISTING if shared else opening.NEW, required=False),
             f'{unit}-name': _text('Short name', self._free_name(unit), help_text='Letters and numbers. It can\'t be changed later.', widget=forms.TextInput(attrs=typing)),
             f'{unit}-supply': _text(
-                'How many to make', opening.SUPPLY[unit], help_text='All of them start in the town. No more can ever be made.',
+                'How many to make', opening.SUPPLY[unit], help_text=coin_supply.supply_help('All of them start in the town.'),
                 widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}),
             ),
             f'{unit}-units': forms.ChoiceField(

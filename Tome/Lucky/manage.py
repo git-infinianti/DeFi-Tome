@@ -24,6 +24,7 @@ from Chain.models import ChainAction
 from Chain.page import announce, attempt, chain_view
 from Quibloom.forms import held_coins
 from Quibloom.network import evr_name
+from Settings import coin_supply
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
@@ -404,6 +405,7 @@ def _machine_quote(form, machine):
         'cost': f'100 {evr_name()}, plus a small network fee' if form.is_new else f'{shown_amount(coins(machine.pool_sats))} {machine.coin_name} ' + (
             'from the bank. No network fee.' if machine.pays_chips else 'from your wallet, plus a small network fee in EVR'),
         'is_new': form.is_new, 'details': read_asset_metadata(form.coin_details()) if form.is_new else None,
+        'can_grow': form.is_new and coin_supply.new_coins_reissuable(),
         'button': f'Open the machine for 100 {evr_name()}' if form.is_new else 'Open the machine',
     }
 

@@ -87,6 +87,7 @@ def settings(request):
 
     two_step = TwoStepSignIn.objects.filter(user=request.user).first()
     from .pause import current as current_pause
+    from . import coin_supply
 
     context = {
         'two_step': two_step,
@@ -98,6 +99,7 @@ def settings(request):
         'api_keys': api_keys,
         'new_api_key': new_api_key,
         'sending_pause': current_pause() if request.user.is_superuser else None,
+        'new_coin_supply': coin_supply.current() if request.user.is_superuser else None,
         'env_paused': django_settings.CHAIN_BROADCAST_PAUSED,
     }
     return render(request, 'settings/index.html', context)

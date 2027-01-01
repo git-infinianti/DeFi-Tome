@@ -303,7 +303,7 @@ class MachinePageTests(ManageMixin, MachineCase):
         details = {f'details-{name}': form.details[name].value() or '' for name in form.details.fields}
         quote = self.check(**self.new(**details))
         self.assertContains(quote, '100 test EVR, plus a small network fee')
-        self.assertContains(quote, 'all there will ever be')
+        self.assertContains(quote, 'The site can make more later')
         self.assertContains(quote, 'The prizes of Orchard, a slot machine in the casino Night Garden.')
         self.assertFalse(Machine.objects.exists())
         self.assertFalse(self.published.keys() - {'chips'})
@@ -317,10 +317,22 @@ class MachinePageTests(ManageMixin, MachineCase):
         self.assertEqual(self.ledger[self.house.pot.address, coin], to_sats(50000))
         published = next(document for key, document in self.published.items() if key != 'chips')
         self.assertEqual((published['name'], published['practice']['agreement'], published['practice']['supply'], published['practice']['more_can_be_made']),
-                         ('Lantern coin', 'slot machine prizes', '50000', False))
+                         ('Lantern coin', 'slot machine prizes', '50000', True))
         self.confirm()
         self.assertContains(self.page('lucky_manage_machine', machine.pk), 'Lantern coin')
         self.check_books(self.house)
+
+    def test_a_new_coin_is_fixed_when_the_site_says_so(self):
+        from Settings import coin_supply
+        coin_supply.set_fixed(True, self.staff)
+        form = self.page('lucky_new_machine', self.house.pk).context['form']
+        self.assertIn('No more can ever be made.', form.fields['new_supply'].help_text)
+        details = {f'details-{name}': form.details[name].value() or '' for name in form.details.fields}
+        quote = self.check(**self.new(**details))
+        self.assertContains(quote, 'all there will ever be')
+        self.client.post(reverse('lucky_new_machine', args=[self.house.pk]), {**dict(quote.context['form'].carried()), 'step': 'confirm'})
+        published = next(document for key, document in self.published.items() if key != 'chips')
+        self.assertFalse(published['practice']['more_can_be_made'])
 
     def test_a_new_coin_that_never_happened(self):
         self.check(**self.new(step='confirm'))
