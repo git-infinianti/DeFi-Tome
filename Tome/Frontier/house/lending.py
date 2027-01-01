@@ -290,7 +290,8 @@ def open_market(user, coin, values):
     receipt = new_name(issuer, '/LEND_{}')
     symbol = market_symbol(coin)
     cid = publish_metadata(
-        receipt, name=f'{symbol} lending receipt', type='Lending receipt',
+        receipt, name=f'{symbol} lending receipt', type='Lending receipt', kind='sub',
+        use='A part of a lending pot in the Counting House of Quib Frontier, worth its share of the coins and interest.',
         description=(
             f'A part of the shared {symbol} lending pot. Send it back to the pot to take out that part, '
             'with the interest that borrowers paid.'
@@ -306,6 +307,8 @@ def open_market(user, coin, values):
     build.issue_asset(
         'sub', receipt, vault.address,
         quantity=RECEIPT_SUPPLY, units=8, metadata_cid=cid, owner=treasury_party(issuer),
+        # Never more: a receipt is worth its part of the pot, and new receipts would take that from everyone who holds one.
+        reissuable=False,
     )
 
     def record(action):
@@ -555,7 +558,8 @@ def borrow(user, market, amount, collateral_coin, collateral_amount, max_rate=No
     borrowed = money(terms.amount, market.coin)
     locked = money(terms.collateral_amount, terms.collateral_coin)
     cid = publish_metadata(
-        ticket, name=f'Loan ticket: {borrowed}', type='Loan ticket',
+        ticket, name=f'Loan ticket: {borrowed}', type='Loan ticket', kind='unique',
+        use='A loan in the Counting House of Quib Frontier. Whoever holds it can pay the loan back and take the locked coins.',
         description=f'A loan of {borrowed} with {locked} locked up. Whoever holds this ticket can pay it back and take the locked coins.',
         terms={
             'loan_coin': market.coin, 'principal': f'{terms.amount:f}', 'yearly_rate_percent': str(terms.rate),

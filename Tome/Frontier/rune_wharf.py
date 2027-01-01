@@ -4,6 +4,10 @@ Only a rune that was never used can leave. It then becomes an asset of its own t
 brings it into the town, the asset is destroyed. So the town never keeps an asset, and nothing about a rune is on the network twice.
 The player pays the 5 EVR that Evrmore asks for a new asset, and the network fee.
 
+Where Evrmore 2.0 is active, the asset pays its maker: each time it is sent, RUNE_TOLL EVR goes to the owner of the artisan quib
+that made it, from whoever sends it (a toll). That is set when the asset is made and nobody can change it later, also when the
+artisan gets another owner. Bringing it into a town is a send too, so it pays once more then.
+
 Every way is a RunePassage, saved before it is sent, and a deed 'rune_moves' (deeds.py). What is worn or repaired stays in town, where
 players sell it on the notice board.
 """
@@ -18,10 +22,13 @@ from django.db.models import Q
 from django.utils import timezone
 
 from Lucky.pixels import blank, paste, read, rgba, write
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
 from Chain.actions import perform, undo_for
-from Chain.chain import EVR, ISSUE_COSTS, AtomicTransaction, ChainError, to_amount
+from Chain.chain import EVR, ISSUE_COSTS, AtomicTransaction, ChainError, to_amount, user_party
+from Lucky.guests import guest_of
+from Wallet.rpc import tolls_work
 from Chain.issuer import holds, require_issuer, treasury_party
 from Chain.models import ChainAction
 from Quibloom import coin as quibloom, quibs
@@ -30,12 +37,14 @@ from Wallet.rpc import _resolve_burn_address
 
 from . import deeds, play, runes, wharf
 from .clock import HOUR
-from .models import Craft, Rune, RunePassage
+from .models import Craft, Resident, Rune, RunePassage
 from .network import on_its_network
 from .open import require_open, require_ready
 from .turn import TownError, take_turn
 
 METADATA_VERSION = 1
+# What a rune pays the owner of its artisan each time it is sent, in EVR. A small part of what runes sell for.
+RUNE_TOLL = Decimal('0.05')
 PICTURES = settings.BASE_DIR / 'static' / 'images' / 'frontier'
 BACKGROUND = '241b3f'
 MAKING_BYTES, BURNING_BYTES = 420, 260
@@ -79,7 +88,8 @@ def take_out(land, user, number):
         raise ChainError(f'You need about {price["total"]:f} {evr} for this: {price["issue"]:f} for the new asset, and the network fee. You have {held:f}.')
     to_address = wharf._to_address(user)
     asset = _free_name(issuer)
-    cid = _publish(land, rune, asset)
+    earner = earner_of(rune) if tolls_work() else ''
+    cid = _publish(land, rune, asset, earner)
 
     def record(action):
         data = {'rune': rune.pk, 'was': Rune.HERE, 'is': Rune.LEAVING, 'asset': asset, 'cid': cid}
@@ -89,7 +99,8 @@ def take_out(land, user, number):
 
     def send():
         build = AtomicTransaction(payer)
-        build.issue_asset('unique', asset, to_address, metadata_cid=cid, owner=treasury_party(issuer))
+        build.issue_asset('unique', asset, to_address, metadata_cid=cid, owner=treasury_party(issuer),
+                          **({'toll': RUNE_TOLL, 'toll_address': earner} if earner else {}))
         return perform(user, 'frontier_rune_out', f'Moved a rune from {land.title} to the wallet as {asset}', build, record=record)
     action = quibs._in_turn(send)
     return RunePassage.objects.select_related('action', 'rune').get(action=action)
@@ -110,7 +121,20 @@ def _free_name(issuer):
     raise ChainError('No free name was found for your rune. Try again later.')
 
 
-def _publish(land, rune, asset):
+def earner_of(rune):
+    """Where the toll of a rune goes: the address of whoever has the artisan quib that made it in this town now, or '' when there is none."""
+    stay = Resident.objects.filter(land=rune.land, quib=rune.maker).select_related('settler__user').order_by('-pk').first()
+    user = stay.settler.user if stay else rune.maker.keeper.user
+    guest = guest_of(user)
+    if guest:
+        return guest.address
+    try:
+        return user_party(user).change
+    except ChainError:  # no wallet
+        return ''
+
+
+def _publish(land, rune, asset, earner=''):
     """Store the picture and the description. Returns the CID of the description."""
     name, does = runes.name_of(rune), ' '.join(runes.kind_text(kind, rune.level) for kind in (rune.kind, rune.second) if kind)
     hours, rarity = rune.full // HOUR, runes.RARITIES[rune.level]
@@ -126,11 +150,16 @@ def _publish(land, rune, asset):
             'description': (
                 f'{name} from {land.title}, a town in the game Quib Frontier. For the quib that uses it: {does} It lasts for {hours} hours of work '
                 'and was never used. Whoever brings it into the town can use it there, and this asset is destroyed then.'
+                + (f' Each time it is sent, {RUNE_TOLL:f} EVR goes to the owner of the artisan that made it.' if earner else '')
             ),
             'type': 'Game item', 'keywords': f'quib frontier, rune, {rune.kind}, {rarity.lower()}', 'image_url': f'ipfs://{image}',
             'icon': base64.b64encode(write(small)).decode(),
         })
         metadata['quib_frontier'] = _record_of(land, rune)
+        metadata = asset_guide.finish(metadata, 'unique', (
+            'A rune of Quib Frontier, made by an artisan quib. It boosts one job and wears out with use; brought into a town, it '
+            'is used there and this asset is destroyed.'
+        ), game=asset_guide.FRONTIER, proof='"quib_frontier" holds the rune as the record of its town has it, which the guards of the town repeat.')
         return store_asset_metadata(metadata)
     except (OSError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL) as exc:
         raise ChainError(

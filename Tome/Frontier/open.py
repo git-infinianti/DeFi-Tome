@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain.actions import perform, undo_for
@@ -272,9 +273,16 @@ def _publish(plan, ware, pot, reissuable):
         'coins': {one.unit: one.asset for one in plan.wares}, 'options': plan.options,
         'rules_hash': rules_hash(plan.options, {one.unit: one.asset for one in plan.wares}),
     }
-    metadata = build_asset_metadata(ware.asset, ware.details)
+    metadata = asset_guide.finish(
+        {**build_asset_metadata(ware.asset, ware.details), 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}},
+        'sub', (
+            f'One of the goods of a town in Quib Frontier. Quibs gather and make it, players trade and spend it in town, and only '
+            'shipments into and out of the town are on the network.'
+        ), game=asset_guide.FRONTIER,
+        proof='"practice" holds the options of the town and their hash (rules_hash). The guards of the town repeat its record by them.',
+    )
     try:
-        return store_asset_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
+        return store_asset_metadata(metadata)
     except StorageUnavailable as exc:
         raise ChainError(
             f'The details of {ware.name} could not be stored, because file storage (IPFS) is off. Nothing was sent. Try again later.'

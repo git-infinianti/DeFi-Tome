@@ -454,7 +454,8 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
     payer = user_party(user)
     asset, vault = new_name(issuer, '/POOL_{}'), new_vault()
     cid = publish_metadata(
-        asset, name=f'{coin_a} and {coin_b} pool share', type='Tokens',
+        asset, name=f'{coin_a} and {coin_b} pool share', type='Tokens', kind='sub',
+        use='A share of a savings pool in the Counting House of Quib Frontier. Swaps there pay a fee that belongs to the shares.',
         description=(
             f'A share of the {coin_a} and {coin_b} kept at {vault.address}. Everyone who swaps there pays '
             f'{fee} percent, which stays in the pool and belongs to the shares.'
@@ -472,6 +473,8 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
     build = AtomicTransaction(payer)
     build.issue_asset(
         'sub', asset, vault.address, quantity=SHARE_SUPPLY, units=8, metadata_cid=cid, owner=treasury_party(issuer),
+        # Never more: a share is worth its part of the pool, and new shares would take that from everyone who holds one.
+        reissuable=False,
     )
     opened = []
 

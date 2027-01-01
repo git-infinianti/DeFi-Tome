@@ -211,7 +211,8 @@ def register_source(user, name, description=''):
     party = user_party(user)
     channel = new_name(issuer, CHANNEL_PATTERN)
     cid = publish_metadata(
-        channel, name=name, type='Price source',
+        channel, name=name, type='Price source', kind='channel',
+        use='A price channel of the Counting House of Quib Frontier. Its holder reports prices, and each one runs out.',
         description=description or f'Whoever holds this channel reports coin prices as {name}.',
         terms={
             'purpose': 'price reports',
@@ -283,7 +284,8 @@ def report_price(user, coin, price, *, accept_unusual=False):
     reported_at = timezone.now().replace(microsecond=0)
     expires_at = reported_at + VALID_FOR
     cid = publish_metadata(
-        channel, name='Price report', type='Price report',
+        channel, name='Price report', type='Price report', kind='channel',
+        use='One price report, sent as the message of a transfer of its channel. It runs out at expires_at.',
         description=f'{source.name} reports that 1 {coin} is worth {plain(price)} EVR.',
         terms={
             'coin': coin,

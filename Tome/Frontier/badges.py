@@ -24,7 +24,7 @@ from User.password_check import password_required
 from .api import _land
 from .models import GuildBadge, GuildMember
 
-KINDS = ('badge_new', 'badge_take', 'guild_badge')
+KINDS = ('badge_new', 'badge_take', 'guild_badge', 'coin_freeze')
 
 
 # ---------- Who and where ----------
@@ -127,6 +127,32 @@ def take_back(member, address):
     return clubs.take_back(member.settler.user, club.badge, [address])
 
 
+def _guild_coins(member):
+    """The members-only coins that ask for the guild's badge and that its leader controls: those the leader can freeze."""
+    club = _club(member.guild)
+    if club is None or not _is_ready(club):
+        return []
+    owned = set(clubs.own_coins(member.settler.user))
+    return [coin for coin in clubs.coins_for(club.badge) if coin in owned]
+
+
+def freeze(member, coin, address, *, end=False):
+    """Freeze a coin of the guild at the address of somebody who left, or let it go again. Returns its ChainAction.
+
+    Evrmore lets the owner of a members-only coin freeze it anywhere. Here it is only for addresses that belong to nobody in
+    the guild now, so no leader can take away what members hold. Letting an address go again is always allowed.
+    """
+    _need_leader(member)
+    if coin not in _guild_coins(member):
+        raise ChainError('That is not a coin of your guild that you control.')
+    address = str(address or '').strip()
+    if not address:
+        raise ChainError('Choose an address.')
+    if not end and address not in _strays(member.guild, [address]):
+        raise ChainError('That address belongs to somebody in your guild. Only the coins of somebody who left can be frozen.')
+    return clubs.freeze(member.settler.user, coin, address, end=end)
+
+
 # ---------- The page ----------
 
 def _summary(request):
@@ -135,6 +161,8 @@ def _summary(request):
         'make': f'Make the badge #{post.get("name", "").lstrip("#").upper()[:31]} for {to_amount(ISSUE_COSTS["qualifier"][1]):f} EVR, which Evrmore destroys',
         'collect': 'Get the badge of your guild and pay what the page says',
         'take': f'Take the badge back from {post.get("address", "")[:40]}',
+        'freeze': f'Freeze {post.get("coin", "")[:32]} at {post.get("address", "")[:40]}',
+        'unfreeze': f'Let {post.get("coin", "")[:32]} go again at {post.get("address", "")[:40]}',
     }.get(post.get('do'), 'Use this badge for your guild')
 
 
@@ -178,6 +206,8 @@ def _look(member):
             'has_it': not missing, 'cost': to_amount(TAG_COST * len(missing)), 'coins': clubs.coins_for(club.badge), 'count': len(holders),
             'holders': [{'address': one, 'is_stray': one in strays} for one in list(holders)[:clubs.SHOWN_MEMBERS]],
         }
+        if member.is_leader and not guest_of(user):
+            found['guild_coins'] = _guild_coins(member)
     return found
 
 
@@ -192,5 +222,9 @@ def _act(request, member):
         announce(request, collect(member), 'Your badge is on its way.')
     elif do == 'take':
         announce(request, take_back(member, post.get('address', '')), 'The badge is being taken back.')
+    elif do in ('freeze', 'unfreeze'):
+        end = do == 'unfreeze'
+        action = freeze(member, post.get('coin', ''), post.get('address', ''), end=end)
+        announce(request, action, 'The coin is being let go again at that address.' if end else 'The coin is being frozen at that address.')
     else:
         raise ChainError('Choose what to do.')

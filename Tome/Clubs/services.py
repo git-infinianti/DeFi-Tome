@@ -175,7 +175,10 @@ def new_badge(user, name, title, about, *, under='', record=None):
     """Make a badge, or one under a badge that this person has. Returns its ChainAction."""
     name = badge_name(name, under)
     party = user_party(user)
-    cid = publish_metadata(name, name=title, description=about or f'A badge for {title}.', type='Access')
+    cid = publish_metadata(
+        name, name=title, description=about or f'A badge for {title}.', type='Access', kind='sub_qualifier' if under else 'qualifier',
+        use=f'The badge of {title}. Its holder puts it on the addresses of members; members-only coins can ask for it.', game='Clubs',
+    )
     build = AtomicTransaction(party)
     if under:
         build.issue_asset('sub_qualifier', name, party.change, metadata_cid=cid, owner=party)

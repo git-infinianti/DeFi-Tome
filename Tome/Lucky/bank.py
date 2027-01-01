@@ -17,6 +17,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from Casino.limits import SpendingLimitReached, check_player, check_spend, release_spend
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain.actions import perform, undo_for
@@ -171,7 +172,15 @@ def _publish(coin, details, terms):
     except ValueError as exc:
         raise ChainError(str(exc)) from exc
     try:
-        return store_asset_metadata({**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}})
+        metadata = asset_guide.finish(
+            {**metadata, 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}}, 'sub',
+            'The chips of a casino in the night district of Quib Frontier. Players bet them, and every payout carries a proof of its rounds.',
+            game=asset_guide.FRONTIER, proof='"practice" holds the rules of the casino. Each payout sends its proof as the message of its transfer.',
+        )
+    except ValueError as exc:
+        raise ChainError(str(exc)) from exc
+    try:
+        return store_asset_metadata(metadata)
     except StorageUnavailable as exc:
         raise ChainError(
             'The details of the coin could not be stored, because file storage (IPFS) is off. Nothing was sent. Try again later.'

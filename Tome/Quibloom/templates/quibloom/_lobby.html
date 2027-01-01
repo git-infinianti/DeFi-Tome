@@ -6,6 +6,7 @@
     <div>
         <h2>Quibloom</h2>
         <p>Hatch a quib, a small pet that looks like no other. Look after it and earn coins to spend or trade. There is no betting here. A quib costs a little over 5 {% evr %}, and one that is neglected or not paid for leaves for good.</p>
+        <p><a href="{% url 'quib_assets' %}">What every kind of Evrmore asset does in the quib games</a>, and keeper's marks for proven care.</p>
         {% if can_manage %}<div class="page-actions"><a class="btn" href="{% url 'quibloom_create' %}">Open a new game</a><a class="btn" href="{% url 'quibloom_manage' %}">Manage games</a></div>{% endif %}
     </div>
     {% if games %}

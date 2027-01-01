@@ -94,6 +94,13 @@ class Badges:
         self.send(self.owner, build(lambda t: t.tag(owner, '#CREW', [self.friend.address], remove=True)))
         check(node.rpc('checkaddresstag', self.friend.address, '#CREW') is False, 'the badge is still there')
 
+        # A badge can carry its proof: keeper's marks (Quibloom/marks.py) send theirs as the message of the badge, paid by the player.
+        proof = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+        action = self.send(self.stranger, build(lambda t: t.tag(owner, '#CREW/#GOLD', [self.owner.address], message=proof), stranger))
+        decoded = node.rpc('getrawtransaction', action.txid, True)
+        check(any(out['scriptPubKey'].get('asset', {}).get('message') == proof for out in decoded['vout']), 'the badge carries no proof')
+        check(node.rpc('checkaddresstag', self.owner.address, '#CREW/#GOLD') is True, 'the badge with a proof did not arrive')
+
         if self.world.has_tolls:
             self.earnings(owner, build)
 

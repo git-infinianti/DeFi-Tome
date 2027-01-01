@@ -22,6 +22,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from Frontier.models import Resident
+from Chain import asset_guide
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
 from Chain.actions import perform, undo_for
@@ -365,6 +366,10 @@ def _publish(quib):
             'icon': base64.b64encode(art.icon(quib.traits, form)).decode(),
         })
         metadata['quibloom'] = record
+        metadata = asset_guide.finish(metadata, 'unique', (
+            'A pet in Quibloom. It exists once, earns for whoever looks after it well, and can go to a wallet, be swapped or '
+            'move to another game. Neglected, it leaves and is destroyed.'
+        ), game=asset_guide.QUIBLOOM, proof='"quibloom" holds its draw: the block, the chances and the traits, so anyone can draw it again.')
         cid = store_asset_metadata(metadata)
     except (OSError, StorageUnavailable, httpx.HTTPError, httpx.InvalidURL) as exc:
         raise ChainError(

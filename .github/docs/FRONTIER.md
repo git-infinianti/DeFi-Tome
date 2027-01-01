@@ -315,6 +315,8 @@ quib better at one job. The town and the site keep nothing of the EVR.
 - **Selling:** on the notice board for coins or EVR. Whoever has a loan sells for coins only, because those pay it back first.
 - **On the market of the site:** a rune that was never used can go to a wallet at the wharf (`rune_wharf.py`). It becomes an asset of its
   own, for the 5 EVR that Evrmore takes and the network fee. Whoever brings it into the town gives up that asset and gets the rune.
+  Where Evrmore 2.0 is active, the asset pays 0.05 EVR to whoever has the artisan that made it, each time it is sent, also when it comes
+  back into a town. Nobody can change that later.
 
 EVR lies at the address of the town like its goods, and is counted in the same way. The sites that guard a town check that a payment of EVR
 takes nothing else from it, and that a rune that comes back was really given up on the network.
@@ -374,6 +376,9 @@ The badge shows on the network itself who belongs to the guild, other sites and 
 - It belongs to whoever made it. If somebody else leads the guild later, they choose another one.
 
 Which badge a guild uses is not in the record of the town, because it changes nothing there.
+
+The leader can freeze a members-only coin of the guild that they control at the address of somebody who left, and let it go
+again, never at a member's address. See [QUIB_ASSETS.md](QUIB_ASSETS.md) for every kind of Evrmore asset in the games.
 
 ## Other copies of DeFi Tome
 

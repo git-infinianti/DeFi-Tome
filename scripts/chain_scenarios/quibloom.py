@@ -205,7 +205,8 @@ def open_games(world):
     check(before[1] - node.asset(operator.address, 'APPLES') == Decimal('300.25'), 'the deposit is wrong')
 
     data = node.rpc('getassetdata', meadow.coin)
-    check((data['units'], data['reissuable']) == (0, 0), f'the coin is wrong: {data}')
+    from Settings import coin_supply
+    check((data['units'], data['reissuable']) == (0, int(coin_supply.new_coins_reissuable())), f'the coin is wrong: {data}')
     terms = world.ipfs.json(data['ipfs_hash'])['practice']
     check((terms['fund'], terms['rules_hash']) == (meadow.pot.address, meadow.rules_hash), f'the terms are {terms}')
     plays = [Play(world, garden) for garden in (meadow, orchard, river)]
@@ -939,7 +940,13 @@ def coin_supply(world, meadow, river):
               f'the coin is {data}')
         metadata = world.ipfs.json(data['ipfs_hash'])
         read = read_asset_metadata(metadata, garden.coin)
-        check(not read.problems and read.fields == {**details, 'symbol': garden.coin}, f'the details are {read}')
+        fields = dict(read.fields)
+        words = fields.pop('keywords', '')
+        check(not read.problems and fields == {key: value for key, value in {**details, 'symbol': garden.coin}.items() if key != 'keywords'},
+              f'the details are {read}')
+        # What the admin typed stays first; the guide adds what kind of asset it is and where it belongs (Chain/asset_guide.py).
+        check(words.startswith(details.get('keywords', '')) and 'evrmore' in words and metadata['evrmore_asset']['type'] == 'Sub asset',
+              f'the metadata does not say what the coin is: {words}, {metadata.get("evrmore_asset")}')
         terms = read.extra['practice']
         check((Decimal(terms['supply']), terms['more_can_be_made']) == (supply, reissuable), f'the terms are {terms}')
         garden.refresh_from_db()
@@ -999,7 +1006,10 @@ def coin_supply(world, meadow, river):
     added = coin.supply_info(garden)['added']
     check([(item['amount'], item['final']) for item in added] == [(Decimal('250.55'), False), (Decimal('9.45'), True)],
           f'what was added is {added}')
-    for play_, reason in ((meadow, 'No more Spark can ever be made'), (river, 'belongs to the network')):
+    from Settings import coin_supply
+    # Since new coins are reissuable by default (PR 144), Spark can be made more of unless an admin made new coins fixed.
+    fixed = [] if coin_supply.new_coins_reissuable() else [(meadow, 'No more Spark can ever be made')]
+    for play_, reason in (*fixed, (river, 'belongs to the network')):
         refused(reason, coin.make_more, operator.user, play_.garden, '1')
 
     # A coin of the admin, whose owner token and details stay their own. Nothing is destroyed in this game.
