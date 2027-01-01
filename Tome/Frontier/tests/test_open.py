@@ -47,7 +47,8 @@ class OpeningTests(NetworkCase):
         self.assertEqual(len(self.metadata), 4)
         for ware, document in zip(land.wares.values(), self.metadata):
             read = read_asset_metadata(document, ware.asset)
-            self.assertEqual((read.problems, set(read.extra)), ((), {'practice'}))
+            self.assertEqual((read.problems, set(read.extra)), ((), {'practice', 'evrmore_asset'}))
+            self.assertEqual((document['evrmore_asset']['type'], document['evrmore_asset']['game']), ('Sub asset', 'Quib Frontier'))
             terms = document['practice']
             self.assertEqual((terms['rules_hash'], terms['pot'], terms['town']), (land.rules_hash, land.pot.address, 'Harbour Town'))
             self.assertNotIn('staff', str(document))
