@@ -289,7 +289,7 @@ class CreateTests(CoinTestCase):
 
     def test_only_a_new_coin_needs_the_practice_area(self):
         PracticeIssuer.objects.all().delete()
-        self.refuses('practice area is not set up', self.create)
+        self.refuses('Counting House is not set up', self.create)
         self.assertEqual(self.orchard().coin, APPLES)
 
     def test_stats(self):

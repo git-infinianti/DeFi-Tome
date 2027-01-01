@@ -34,6 +34,9 @@ def raw_values(model, *columns):
 
 
 class RpcGuardTests(SimpleTestCase):
+    # The admin's pause switch in Settings is read from the database before every broadcast.
+    databases = {'default'}
+
     def tearDown(self):
         rpc_client.clear_active_network_mode()
 

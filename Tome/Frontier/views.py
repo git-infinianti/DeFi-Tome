@@ -181,7 +181,8 @@ def wharf_page(request, land_id):
                       for one in rune_wharf.on_the_way(land, settler)] if settler else (),
         'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
-        'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler), 'helper': _helper(land, settler),
+        'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler), 'house': _at_the_house(land),
+        'helper': _helper(land, settler),
     })
 
 
@@ -197,6 +198,23 @@ def _helper(land, settler):
         'price': to_amount(hire.price(land.rules)), 'days': land.rules['helper_rent_days'], 'power': land.rules['helper_power'],
         'why_not': hire.why_not_rent(land, settler), 'days_left': None if left is None else round(left / DAY, 1),
     }
+
+
+def _at_the_house(land):
+    """What the Counting House has for the coin and goods of the town: pools, lending and savings on the network."""
+    from django.db.models import Q
+
+    from Practice.models import LendingMarket, SavingsDesk, TokenPool
+
+    found = []
+    for ware in land.ware_set.all():
+        confirmed = {'network_mode': land.network_mode, 'open_action__status': ChainAction.STATUS_CONFIRMED}
+        pools = TokenPool.objects.filter(Q(coin_a=ware.asset) | Q(coin_b=ware.asset), **confirmed).exists()
+        market = LendingMarket.objects.filter(coin=ware.asset, is_open=True, **confirmed).exists()
+        desk = SavingsDesk.objects.filter(network_mode=land.network_mode, coin=ware.asset, is_open=True).exists()
+        if pools or market or desk:
+            found.append({'ware': ware, 'pools': pools, 'market': market, 'desk': desk})
+    return found
 
 
 def _night(land, settler):

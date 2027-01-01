@@ -115,7 +115,7 @@ def run(world):
     # The price goes up, so the loan is unsafe and someone else pays it off.
     world.post(operator, 'submit_price', {'coin': COIN, 'price': '2.6'}, expect='Reported')
     world.confirm('price_report')
-    page = world.client(seller).post(f'/defi/lending/liquidate/{loan.pk}/', {'step': 'preview'}).content.decode()
+    page = world.client(seller).post(f'/arcade/frontier/counting-house/lending/liquidate/{loan.pk}/', {'step': 'preview'}).content.decode()
     receive = re.search(r'name="min_receive" value="([\d.]+)"', page)
     check(receive, 'the unsafe loan is not for sale')
     before, held, evr = creator(), node.asset(seller.address, COIN), node.evr(seller.address)

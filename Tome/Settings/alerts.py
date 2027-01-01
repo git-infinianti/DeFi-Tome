@@ -256,6 +256,20 @@ def background_worker(now=None):
     ))]
 
 
+def sending_paused(now=None):
+    """Every staff member hears when sending is paused, and again when it is over, so nobody forgets it."""
+    from .pause import current
+    pause = current()
+    if pause is None or not pause.is_paused:
+        return []
+    who = f' by {pause.changed_by.username}' if pause.changed_by else ''
+    why = f': {pause.reason}' if pause.reason else ''
+    return [Problem('sending:paused', (
+        f'Sending to the network has been paused{who} since {_when(pause.changed_at)}{why}. Swaps, payouts and '
+        'other transactions wait until an admin starts it again in Settings.'
+    ))]
+
+
 def lending_prices(now=None):
     """Open practice-area loans whose coins have too few current price reports.
 
@@ -323,7 +337,7 @@ def frontier_loan_prices(now=None):
 def find_problems(now=None):
     now = now or timezone.now()
     problems = []
-    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices, frontier_loan_prices):
+    for check in (stuck_items, jobs_and_backups, background_worker, lending_prices, frontier_loan_prices, sending_paused):
         try:
             problems.extend(check(now))
         except Exception:

@@ -35,9 +35,9 @@ def require_issuer():
     """The issuer, once its main asset is on the network."""
     issuer = get_issuer()
     if issuer is None:
-        raise PracticeError('The practice area is not set up yet. A site admin has to choose its name first.')
+        raise PracticeError('The Counting House is not set up yet. A site admin has to choose its name first.')
     if issuer.action and issuer.action.status != ChainAction.STATUS_CONFIRMED:
-        raise PracticeError('The practice area is being set up. Try again after the next block, in about a minute.')
+        raise PracticeError('The Counting House is being set up. Try again after the next block, in about a minute.')
     return issuer
 
 
@@ -52,12 +52,12 @@ def set_up(user, root_name):
     if not ROOT_NAME.fullmatch(name) or name.endswith('_') or '__' in name:
         raise PracticeError('Use 3 to 16 letters, numbers and single underscores, starting with a letter.')
     if get_issuer():
-        raise PracticeError('The practice area is already set up.')
+        raise PracticeError('The Counting House is already set up.')
     if call('getassetdata', name):
         raise PracticeError(f'{name} is already taken on this network. Choose another name.')
     treasury = new_vault()
-    cid = publish_metadata(name, name='DeFi Tome practice area', type='Tokens', description=(
-        'Main asset of the DeFi Tome practice area. Pool shares, lending receipts, loan tickets, '
+    cid = publish_metadata(name, name='DeFi Tome Counting House', type='Tokens', description=(
+        'Main asset of the Counting House of DeFi Tome. Pool shares, lending receipts, loan tickets, '
         'savings certificates and price channels are issued under it.'
     ))
     build = AtomicTransaction(user_party(user))
@@ -65,7 +65,7 @@ def set_up(user, root_name):
 
     def record(action):
         PracticeIssuer.objects.create(root_name=name, treasury=treasury, action=action)
-    perform(user, 'setup', f'Set up the practice area as {name}', build, record=record)
+    perform(user, 'setup', f'Set up the Counting House as {name}', build, record=record)
     return get_issuer()
 
 

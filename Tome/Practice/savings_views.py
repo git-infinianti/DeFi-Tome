@@ -92,7 +92,7 @@ def _marketplace(request, quote=None):
             'quote': quote,
             'typed': request.POST,
         }
-    return practice_page(request, 'practice/savings.html', load)
+    return practice_page(request, 'frontier/house/savings.html', load)
 
 
 @login_required
@@ -119,7 +119,7 @@ def open_desk(request):
                     request, f'{desk.coin} savings are open. Add coins to the interest fund before anyone can save.',
                 )
         return redirect('open_savings_desk')
-    return practice_page(request, 'practice/open_desk.html', lambda: {
+    return practice_page(request, 'frontier/house/open_desk.html', lambda: {
         'desks': [savings.desk_state(desk) for desk in savings.own_desks()],
         'coins': coins_held(request.user),
         'default_terms': [

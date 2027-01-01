@@ -33,7 +33,7 @@ def price_reporter_required(view):
 
 @practice_view
 def price_feeds(request):
-    return practice_page(request, 'practice/prices.html', lambda: {
+    return practice_page(request, 'frontier/house/prices.html', lambda: {
         'prices': prices.list_prices(),
         'other_prices': elsewhere.prices(),
         'sources': PriceSource.objects.here().select_related('open_action'),
@@ -65,7 +65,7 @@ def submit_price(request):
         if action:
             announce(request, action, f'{action.summary}.')
             return redirect('price_feeds')
-    return practice_page(request, 'practice/report_price.html', lambda: {
+    return practice_page(request, 'frontier/house/report_price.html', lambda: {
         'source': prices.active_source(request.user),
         'coins': coin_choices(request.user, skip={EVR}, chosen=coin),
         'coin': coin,
@@ -92,7 +92,7 @@ def price_history(request, coin):
             'chart': price_chart(changes, now),
             **check_context(request, coin),
         }
-    return practice_page(request, 'practice/price_history.html', lambda: {'coin': coin, **load()})
+    return practice_page(request, 'frontier/house/price_history.html', lambda: {'coin': coin, **load()})
 
 
 def check_context(request, coin):
@@ -168,7 +168,7 @@ def manage_oracle(request):
         elif request.POST.get('action') in ('turn_on', 'turn_off'):
             _turn(request, request.POST['action'] == 'turn_on')
         return redirect('manage_oracle')
-    return practice_page(request, 'practice/price_sources.html', lambda: {
+    return practice_page(request, 'frontier/house/price_sources.html', lambda: {
         'sources': PriceSource.objects.here().select_related('reporter', 'open_action'),
         'own_source': prices.active_source(request.user),
     })

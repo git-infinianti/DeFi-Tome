@@ -1,10 +1,10 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load site_tags %}
-{% block title %}Practice history{% endblock %}
-{% block heading %}Practice history{% endblock %}
-{% block lead %}Every transaction you made in the practice area, and whether the network has it.{% endblock %}
+{% block title %}Your history at the Counting House{% endblock %}
+{% block heading %}Your history{% endblock %}
+{% block lead %}Every transaction you made at the Counting House, and whether the network has it.{% endblock %}
 {% block head %}{{ block.super }}{% if is_waiting %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
-{% block practice %}
+{% block house %}
 {% if requests %}
 <section class="panel">
     <h2>Asked of other DeFi Tome sites</h2>

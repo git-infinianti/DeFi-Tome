@@ -1,9 +1,9 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load site_tags market_tags %}
 {% block title %}Coin prices{% endblock %}
 {% block heading %}Coin prices{% endblock %}
 {% block lead %}What each {% if user_network_mode == 'testnet' %}test {% endif %}coin is worth in EVR, the network's own coin, as reported by people this site trusts.{% endblock %}
-{% block practice %}
+{% block house %}
 <details class="explain">
     <summary>Why does an app need reported prices?</summary>
     <div>
@@ -52,7 +52,7 @@
     {% for item in other_prices %}
     <section class="panel">
         <h3>{{ item.coin|asset_label }}</h3>
-        {% include "practice/_place.html" with item=item.elsewhere %}
+        {% include "site/_elsewhere_place.html" with item=item.elsewhere %}
         <p class="price-now">{{ item.price|amount }} EVR</p>
         <dl>
             <div><dt>Lowest in 24 hours</dt><dd>{{ item.lowest|amount }} EVR</dd></div>

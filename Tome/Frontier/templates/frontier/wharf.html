@@ -77,6 +77,17 @@
     </section>
     {% endif %}
 
+    {% if house %}
+    <section class="town-card" id="counting-house" aria-labelledby="house-title">
+        <h2 id="house-title">At the Counting House</h2>
+        <p>Once they are in your wallet, these can also be swapped, lent or saved on the network itself, where shares, receipts and certificates are assets of your own.</p>
+        <ul class="town-list">{% for one in house %}
+            <li><div><strong>{{ one.ware.name }}</strong><small>{{ one.ware.asset }}</small></div>
+            <div class="town-actions">{% if one.pools %}<a class="btn" href="{% url 'swap' %}">Swap</a>{% endif %}{% if one.market %}<a class="btn" href="{% url 'lending_home' %}">Lend or borrow</a>{% endif %}{% if one.desk %}<a class="btn" href="{% url 'rates_marketplace' %}">Save</a>{% endif %}</div></li>
+        {% endfor %}</ul>
+    </section>
+    {% endif %}
+
     <section class="town-card is-leaf" id="quibs" aria-labelledby="quibs-title">
         <h2 id="quibs-title">Your quibs in town</h2>
         {% if here %}

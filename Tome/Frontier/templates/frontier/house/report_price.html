@@ -1,8 +1,8 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% block title %}Report a price{% endblock %}
 {% block heading %}Report a price{% endblock %}
 {% block lead %}Say what one coin is worth in EVR. People borrow against this number, so report only what you have checked.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if source %}
 <section class="panel">
     <form method="post">
@@ -17,7 +17,7 @@
         <div class="form-row">
             <div class="form-group">
                 <label for="coin">Coin</label>
-                {% include "practice/_coin_menu.html" %}
+                {% include "frontier/house/_coin_menu.html" %}
             </div>
             <div class="form-group">
                 <label for="price">Price of one coin, in EVR</label>

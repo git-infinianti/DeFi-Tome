@@ -1,8 +1,8 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% block title %}Price sources{% endblock %}
 {% block heading %}Price sources{% endblock %}
 {% block lead %}Set up your own channel to report prices with, and choose whose prices count.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if not node_problem %}
 {% if own_source %}
 <p>You report as <strong>{{ own_source.name }}</strong>. <a href="{% url 'submit_price' %}">Report a price</a></p>

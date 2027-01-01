@@ -1,9 +1,9 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}Savings desks{% endblock %}
 {% block heading %}Savings desks{% endblock %}
 {% block lead %}Choose which coins people can save at a fixed rate, and what they earn.{% endblock %}
-{% block practice %}
+{% block house %}
 {% if not node_problem %}
 <div class="practice-grid">
     {% for state in desks %}
