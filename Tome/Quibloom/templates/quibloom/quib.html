@@ -10,6 +10,7 @@
             <p class="lead">{% if quib.left_reason == 'reroll' %}Its player burned it for a new quib on {{ quib.left_at|date:"F j, Y" }}.{% elif quib.status == 'burned' %}It left for good on {{ quib.left_at|date:"F j, Y" }}{% if quib.left_reason == 'unpaid' %} because its upkeep was not paid{% endif %}, and its asset was destroyed.{% elif quib.status == 'left' %}It left for good on {{ quib.left_at|date:"F j, Y" }}. Its asset is being destroyed.{% elif quib.status == 'making' %}It is being made right now.{% elif stay %}It works in {{ stay.land.title }}, a town of Quib Frontier. Its stats wait as they were.{% elif quib.status == 'out' %}It rests in a wallet. Time stands still for it.{% elif is_egg %}It waits to be hatched in {{ garden.title }}.{% else %}It lives in {{ garden.title }}.{% endif %}</p>
         </div>
         <div class="page-actions">
+            <a class="btn" href="{% url 'quibloom_passport' quib.pk %}">Passport</a>
             {% if garden.network_mode == user_network_mode %}<a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a>
             <a class="btn{% if is_mine %} btn-primary{% endif %}" href="{% url 'quibloom' garden.pk %}">Play {{ garden.title }}</a>{% endif %}
         </div>

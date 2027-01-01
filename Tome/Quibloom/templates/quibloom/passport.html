@@ -1,0 +1,87 @@
+{% extends "site/base.html" %}
+{% load static site_tags %}
+{% block title %}Passport of {{ name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/quibloom.css' %}"><link rel="stylesheet" href="{% static 'css/quib-passport.css' %}">{% endblock %}
+{% block content %}
+<div class="container quibloom quib-passport">
+    <div class="page-head">
+        <div>
+            <p class="eyebrow">Quib passport</p>
+            <h1>{{ name }}</h1>
+            <p class="lead">Its whole life, from the records on Evrmore and IPFS. Every stamp names where to check it.</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn" href="{% url 'quibloom_quib' quib.pk %}">Its page</a>
+            <a class="btn" href="{% url 'quibloom_passport' quib.pk %}?file=1">As JSON</a>
+        </div>
+    </div>
+
+    <section class="panel passport-card{% if is_gone %} is-gone{% endif %}">
+        <img src="{% url 'quibloom_picture' quib.pk %}?form={{ form }}" alt="{{ name }}" width="160" height="160">
+        <div>
+            {% if not is_egg %}<p>{% include "quibloom/_level.html" with name=rarity %}</p>{% endif %}
+            <dl class="passport-facts">
+                <div><dt>Asset</dt><dd class="hash-value">{% if quib.asset %}<a href="{% url 'explorer_asset_detail' quib.asset %}?network={{ garden.network_mode }}">{{ quib.asset|asset_label }}</a>{% else %}Not made yet{% endif %}</dd></div>
+                <div><dt>Born</dt><dd>{{ quib.created_at|date:"M j, Y" }} in {{ quib.home.title }}</dd></div>
+                <div><dt>Raised</dt><dd>{{ life.raised }}</dd></div>
+                <div><dt>Owners</dt><dd>{{ life.owners }}</dd></div>
+                <div><dt>Towns</dt><dd>{{ life.towns }}</dd></div>
+                <div><dt>Proofs</dt><dd>{{ life.proofs }}</dd></div>
+            </dl>
+        </div>
+    </section>
+
+    <nav class="passport-chapters" aria-label="Chapters">
+        {% for chapter in life.chapters %}<a href="#{{ chapter.key }}"{% if not chapter.stamps %} class="is-empty"{% endif %}><span>{{ chapter.title }}</span><strong>{{ chapter.stamps|length }}</strong></a>{% endfor %}
+    </nav>
+
+    {% for chapter in life.chapters %}
+    <section class="panel passport-chapter" id="{{ chapter.key }}">
+        <h2>{{ chapter.title }}</h2>
+        <p class="muted">{{ chapter.about }}</p>
+        {% if chapter.stamps %}
+        <ol class="passport-stamps">{% for stamp in chapter.stamps %}
+            <li>
+                <time datetime="{{ stamp.at|date:'c' }}">{{ stamp.at|date:"M j, Y, H:i" }} UTC</time>
+                <div>
+                    <strong>{{ stamp.title }}</strong>
+                    {% if stamp.detail %}<p>{{ stamp.detail }}</p>{% endif %}
+                    {% if stamp.other %}<p class="passport-other">With <a href="{{ stamp.other.url }}">{{ stamp.other.name }}</a>, whose passport tells the other side.</p>{% endif %}
+                    {% if stamp.proofs %}<ul class="passport-proofs">{% for proof in stamp.proofs %}
+                        <li class="proof-{{ proof.kind }}">
+                            {% if proof.url and not proof.network or proof.url and proof.network == user_network_mode %}<a href="{{ proof.url }}"{% if proof.kind == 'ipfs' %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ proof.label }}</a>{% else %}<span>{{ proof.label }}</span>{% endif %}
+                            {% if proof.value %}<code class="hash-value">{{ proof.value }}</code>{% endif %}
+                            {% if proof.note %}<small>{{ proof.note }}</small>{% endif %}
+                        </li>
+                    {% endfor %}</ul>{% endif %}
+                </div>
+            </li>
+        {% endfor %}</ol>
+        {% elif chapter.empty %}
+        <p>{{ chapter.empty }}</p>
+        {% endif %}
+    </section>
+    {% endfor %}
+
+    {% if not is_egg %}
+    <section class="panel" id="metadata">
+        <h2>What its metadata says</h2>
+        {% if metadata %}
+        <p class="muted">Read from IPFS just now, field by field as the Evrmore metadata specification names them.</p>
+        <dl class="quib-facts">
+            {% for row in metadata.rows %}<div><dt>{{ row.label }}</dt><dd>{{ row.value|linebreaksbr }}</dd></div>{% endfor %}
+            {% if metadata.keywords %}<div><dt>Keywords</dt><dd>{{ metadata.keywords }}</dd></div>{% endif %}
+            {% for label, value in about %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+            <div><dt>The record of its draw</dt><dd>{{ metadata.has_draw|yesno:"In it,Missing" }}</dd></div>
+        </dl>
+        {% if metadata.problems %}<p class="negative">Fields that break the specification, and were left out:</p><ul>{% for problem in metadata.problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
+        {% elif quib.metadata_cid %}
+        <p>Its metadata on IPFS can't be read right now. Try again in a moment, or open it yourself:</p>
+        <p><a href="{{ metadata_url }}" target="_blank" rel="noopener noreferrer"><code class="hash-value">{{ quib.metadata_cid }}</code></a></p>
+        {% else %}
+        <p>It has no metadata yet.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

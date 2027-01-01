@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import showcase, api, views
+from . import api, passport, showcase, views
 
 urlpatterns = [
     path('evrmore/', showcase.page, name='quib_assets'),
@@ -10,6 +10,7 @@ urlpatterns = [
     path('manage/<int:garden_id>/', views.manage_garden, name='quibloom_manage_garden'),
     path('proof/<int:payout_id>/', views.proof, name='quibloom_proof'),
     path('quib/<int:quib_id>/', views.quib_page, name='quibloom_quib'),
+    path('quib/<int:quib_id>/passport/', passport.page, name='quibloom_passport'),
     path('quib/<int:quib_id>/picture.png', views.quib_picture, name='quibloom_picture'),
     path('example/<int:level>.png', views.example_picture, name='quibloom_example'),
     path('<int:garden_id>/', views.play, name='quibloom'),
