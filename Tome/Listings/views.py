@@ -1524,8 +1524,9 @@ def _place_limit_order(request, pair_id):
             messages.error(request, str(exc))
         except InvalidOperation:
             messages.error(request, 'Invalid price or quantity format.')
-        except Exception as e:
-            messages.error(request, f'Error placing order: {str(e)}')
+        except Exception:
+            logger.exception('Placing a limit order failed.')
+            messages.error(request, 'The order could not be placed. Try again, and tell the site staff if it keeps happening.')
         
         return _redirect_to_order_book(pair_id)
     
@@ -1580,8 +1581,9 @@ def place_market_order(request):
             messages.error(request, str(exc))
         except InvalidOperation:
             messages.error(request, 'Invalid quantity format.')
-        except Exception as e:
-            messages.error(request, f'Error executing market order: {str(e)}')
+        except Exception:
+            logger.exception('A market order failed.')
+            messages.error(request, 'The market order could not be carried out. Try again, and tell the site staff if it keeps happening.')
         
         return _redirect_to_order_book(pair_id)
     
@@ -1646,8 +1648,9 @@ def place_stop_loss_order(request):
             messages.error(request, str(exc))
         except InvalidOperation:
             messages.error(request, 'Invalid price or quantity format.')
-        except Exception as e:
-            messages.error(request, f'Error placing stop-loss order: {str(e)}')
+        except Exception:
+            logger.exception('Placing a stop-loss order failed.')
+            messages.error(request, 'The stop-loss order could not be placed. Try again, and tell the site staff if it keeps happening.')
         
         return _redirect_to_order_book(pair_id)
     
@@ -1674,8 +1677,9 @@ def cancel_order(request, order_id):
             
         except LimitOrder.DoesNotExist:
             messages.error(request, 'Order not found.')
-        except Exception as e:
-            messages.error(request, f'Error cancelling order: {str(e)}')
+        except Exception:
+            logger.exception('Cancelling order %s failed.', order_id)
+            messages.error(request, 'The order could not be cancelled. Try again, and tell the site staff if it keeps happening.')
         
         return redirect('my_orders')
     
@@ -1701,8 +1705,9 @@ def cancel_stop_loss(request, order_id):
             
         except StopLossOrder.DoesNotExist:
             messages.error(request, 'Stop-loss order not found.')
-        except Exception as e:
-            messages.error(request, f'Error cancelling stop-loss order: {str(e)}')
+        except Exception:
+            logger.exception('Cancelling stop-loss order %s failed.', order_id)
+            messages.error(request, 'The stop-loss order could not be cancelled. Try again, and tell the site staff if it keeps happening.')
         
         return redirect('my_orders')
     

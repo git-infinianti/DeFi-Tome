@@ -1896,8 +1896,9 @@ def sync_balance(request):
                 messages.success(request, f'Balances synced successfully! Current EVR: {display_balance:.8f}')
         else:
             messages.error(request, 'Failed to sync balance. Please try again.')
-    except Exception as e:
-        messages.error(request, f'Error syncing balance: {str(e)}')
+    except Exception:
+        logger.exception('Syncing the balance of user %s failed.', request.user.pk)
+        messages.error(request, 'Your balance could not be synced. Try again later.')
     
     return redirect('portfolio')
 
