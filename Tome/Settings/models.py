@@ -15,6 +15,22 @@ class SiteNetwork(models.Model):
         return self.get_network_display()
 
 
+class SendingPause(models.Model):
+    """Whether an admin has paused everything the site sends to the network. One row, changed in Settings.
+
+    Tome/rpc_client.py checks it before every transaction is sent, beside CHAIN_BROADCAST_PAUSED in .env.
+    Unlike that, it works at once in every process, without a restart.
+    """
+
+    is_paused = models.BooleanField(default=False)
+    reason = models.CharField(max_length=200, blank=True)
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
+    changed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return 'Paused' if self.is_paused else 'Sending'
+
+
 class UserProfile(models.Model):
     THEME_CHOICES = [
         ('default', 'Default (Dark)'),
