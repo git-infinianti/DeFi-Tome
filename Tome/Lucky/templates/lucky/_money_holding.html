@@ -1,4 +1,4 @@
-{% load static site_tags %}
+{% load static site_tags quibloom_tags %}
 {# One coin of a player, with the way to their wallet. row: from cashier._holdings. #}
 <div class="money-held">
     <p class="lucky-balance"><img class="lucky-sprite" src="{% static 'lucky/sprites/' %}{% if row.is_chips %}chip{% elif row.is_evr %}crown{% else %}coin{% endif %}.png" alt="" width="32" height="32"><span><strong>{{ row.held|amount }}</strong> <span>{{ row.name }}{% if row.is_evr %}{% if guest %}, for network fees and from jackpots{% else %}, won in a jackpot{% endif %}{% endif %}</span></span></p>

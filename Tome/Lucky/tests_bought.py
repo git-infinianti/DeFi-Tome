@@ -98,17 +98,17 @@ class CountingTests(BoughtCase):
         self.assertEqual(self.counts(), (to_sats(93), 0))
 
     def test_a_win_with_bought_chips_counts_as_bought(self):
-        self.give(self.house, 10)
+        self.give(self.house, 4)
         self.bring(10)
-        # All of the bet of 10 is bought, and it pays 3 times the bet.
-        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(3))):
-            self.spin(self.house, 10, 'lucky-lanterns')
-        self.assertEqual(self.counts(), (to_sats(40), to_sats(30)))
-        # Now 30 of 40 are bought. A bet of 40 uses all of them, and a win of 2 times pays back 60 that count.
+        # Half of a bet of 8 is bought, and it pays 2 times the bet: half of the 16 counts as bought.
         with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(2))):
-            round = self.spin(self.house, 40, 'lucky-lanterns')[0]
-        self.assertEqual(round.bought_sats, to_sats(30))
-        self.assertEqual(self.counts(), (to_sats(80), to_sats(60)))
+            round = self.spin(self.house, 8, 'lucky-lanterns')[0]
+        self.assertEqual(round.bought_sats, to_sats(4))
+        self.assertEqual(self.counts(), (to_sats(22), to_sats(8)))
+        # All of a bet of 5 is bought, and it pays 3 times: all 15 count.
+        with patch.object(BY_SLUG['lucky-lanterns'], 'play', return_value=Result(view={}, paid=Fraction(3))):
+            self.spin(self.house, 5, 'lucky-lanterns')
+        self.assertEqual(self.counts(), (to_sats(32), to_sats(18)))
         self.check_books(self.house)
 
     def test_chips_that_leave_take_the_others_first(self):
@@ -178,16 +178,18 @@ class PaymentTests(BoughtCase):
 
 
 class ProofTests(BoughtCase):
-    def played(self):
+    def played(self, tables=False):
+        """Spins with bought and farmed chips. Without rounds at tables no bought chip is lost any other way, so the count is exact."""
         self.give(self.house, 100)
         self.bring(100)
         for _spin in range(12):
             self.spin(self.house, 5, 'lucky-lanterns')
-            self.spin(self.house, 5)
+            if tables:
+                self.spin(self.house, 5)
         return bank.cash_out(self.house, self.anna, 5).proof
 
     def test_a_proof_tells_the_chances_of_each_spin(self):
-        document = self.played()
+        document = self.played(tables=True)
         is_right, findings = proof.check_proof(document)
         self.assertTrue(is_right, findings)
         self.assertIn('Jackpot chips', [label for label, _detail, _ok in findings])
@@ -198,11 +200,10 @@ class ProofTests(BoughtCase):
     def test_more_chances_than_were_bought_are_found_out(self):
         document = self.played()
         for change in (
-            # A table round can have none, and no spin more than its bet.
-            lambda fake: fake['books'][0]['bought'].append([2, 1]),
+            # No spin more than its bet, and no round that wasn't played.
             lambda fake: fake['books'][0]['bought'].__setitem__(0, [fake['books'][0]['bought'][0][0], to_sats(6)]),
             # Chances that were never bought.
-            lambda fake: fake['bought'].update(end='100'),
+            lambda fake: fake['bought'].update(end=str(Decimal(fake['bought']['end']) + 1)),
             lambda fake: fake['other'].__setitem__(0, {**fake['other'][0], 'kind': 'bring'}),
             lambda fake: fake['books'][0]['bought'].append([99, 1]),
         ):
@@ -238,3 +239,14 @@ class ShownTests(BoughtCase):
         round, result = self.spin(self.house, 5, 'lucky-lanterns')
         self.assertEqual(round_answer(round, result)['bought'], '5')
         self.assertEqual(Decimal(round_answer(round, result)['bought']), Decimal(5))
+
+
+class TableChanceTests(BoughtCase):
+    played = ProofTests.played
+
+    def test_a_table_round_has_no_chances(self):
+        document = self.played(tables=True)
+        fake = copy.deepcopy(document)
+        table = next(number for number, one in enumerate(fake['books'][0]['rounds'], start=1) if one[0] == 'wheel')
+        fake['books'][0]['bought'].append([table, 1])
+        self.assertFalse(proof.check_proof(fake)[0])

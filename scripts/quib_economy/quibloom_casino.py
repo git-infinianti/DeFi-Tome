@@ -678,6 +678,8 @@ def show_jackpot(random, seed):
         runs = [chances_of(random, held, farmed) for _ in range(20)]
         chances, spun = mean(run[0] for run in runs), mean(run[1] for run in runs)
         print(f'{held:6,} {farmed:8,} {spun:11,.0f} {chances:13,.0f} {spun:16,.0f} {chances / held if held else 0:20.1f}')
+    print(f'An average of 20 players, so rare big wins swing it. In the long run a bought chip is about {1 / (1 - .9507):.0f} chances on Lucky Lanterns '
+          'whether its player also holds farmed coins or not, as every chip was before. Farmed coins are none.')
     title('Jackpot: a year, with bought chips only and with coins from Quibloom in the same machines')
     print('rule              bought a day  farmed a day   EVR in   won by buyers   won by farmers   times   size on a usual day')
     for only_bought in (False, True):
