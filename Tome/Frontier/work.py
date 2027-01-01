@@ -15,7 +15,7 @@ from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
 
-from . import build, rentals, residents, runes, specialty, upkeep
+from . import build, rentals, residents, runes, specialty, taxes, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import BERRY, CRYSTAL, GOODS, TIMBER, Crowd, Resident, Sky, Weather
 from .options import PERCENT, WHOLE, Option
@@ -136,7 +136,7 @@ def damage(land, settler, shield=None):
     from . import watch
     shield = Fraction(watch.shield(land)) if shield is None else shield
     protected = 0 if settler is None else build.storm_percent(settler)
-    return Fraction(land.rules['storm_damage'], 100) * (1 - shield) * Fraction(100 - protected) / 100
+    return Fraction(land.rules['storm_damage'], 100) * (1 - shield) * Fraction(100 - protected) / 100 * taxes.seawall_factor(land)
 
 
 # ---------- Time ----------
@@ -189,7 +189,7 @@ def _strike(turn, at):
     outside = list(outside.select_related('settler').order_by('settler_id', 'id'))
     turn.note('storm_began', settler=None, trips=len(outside))
     shield = Fraction(watch.shield(turn.land)) if outside else None
-    lost = {}
+    lost, hit = {}, {}
     for i, resident in enumerate(outside):
         settler, good = resident.settler, resident.job_data['good']
         has = turn.balance(f'trip:{resident.pk}', good)
@@ -202,7 +202,8 @@ def _strike(turn, at):
         upkeep.wear_shutters(settler, resident.job_ends - resident.job_began)
         if i + 1 == len(outside) or outside[i + 1].settler_id != settler.pk:
             turn.note('storm', settler=settler, lost={unit: plain(sats) for unit, sats in lost.items()})
-            lost = {}
+            hit[settler], lost = lost, {}
+    taxes.relief(turn, hit)
 
 
 # ---------- Who is out ----------
@@ -249,6 +250,7 @@ class Outlook:
         self.weather = {good: condition(today.secret, half, good) if today and today.secret else CALM for good in GOODS}
         self.storm = storm_now(turn)
         self.cart = {good: Fraction(100 + build.haul_percent(turn.settler, good)) / 100 for good in GOODS}
+        self.roads = taxes.roads_factor(turn.land)
         self.lost_by_storm = damage(turn.land, turn.settler) if self.storm else 0
 
     def _crowd(self, what, power, least):
@@ -275,7 +277,7 @@ class Outlook:
         talent = 100 + self.rules['talent_bonus'] * (good == resident.talent)
         rune = Fraction(100 + runes.boost(self.turn, resident, runes.HARVEST), 100)
         return self.plain_haul(resident, good, seconds) * Fraction(talent * self.weather_percent(good), 100 * 100) * self.cart[good] * rune \
-            * upkeep.strength(self.turn, resident)
+            * upkeep.strength(self.turn, resident) * self.roads
 
     def hauls(self, resident, good, hours):
         """(without lunch, with lunch), in satoshis."""
