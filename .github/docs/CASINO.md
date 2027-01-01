@@ -22,7 +22,7 @@ reach, IPFS, and EVR in an admin's wallet. The chips come from one of three plac
 
 | Chips | What happens |
 |---|---|
-| A new coin | Costs 100 EVR. The whole supply goes in the bank, and nobody can take the bank out |
+| A new coin | Costs 100 EVR. The whole supply goes in the bank, and nobody can take the bank out. Reissuable unless an admin fixed new coins in Settings |
 | A coin in your wallet | You choose how much goes in the bank. Only here can an admin take it out again, while the casino is paused |
 | The coin of a Quibloom game | Up to a quarter of its reward fund starts the bank. Quibs and casino then share one coin |
 
@@ -48,8 +48,8 @@ A casino opens with one machine of each kind, filled from the bank. Admins can o
 settings, which counts for new spins only and stays visible on the odds page. Each machine has its own pool. A machine can pay
 chips, any other coin that was made on Evrmore, or a new coin that is made for it, never EVR or bitcoin.
 
-**A new coin** costs 100 EVR and needs IPFS, like the one of a casino. All of it goes in the pool of the machine, and no more can ever
-be made. The admin decides how much a win of one chip pays, because the coin has no price yet. As with any other coin, players can buy up
+**A new coin** costs 100 EVR and needs IPFS, like the one of a casino. All of it goes in the pool of the machine. It is reissuable
+unless an admin fixed new coins in Settings. The admin decides how much a win of one chip pays, because the coin has no price yet. As with any other coin, players can buy up
 to half of it at the counter, and what is left when the machine closes goes to the wallet of the admin who opened it.
 
 - **Refilling a machine that pays chips:** it keeps the bets. Above 150% of its target the rest goes to the bank. Below 50% the bank

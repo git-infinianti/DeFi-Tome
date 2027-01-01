@@ -18,7 +18,7 @@ A town needs a coin and three goods. Each of the four is one of these:
 
 | What | What it costs |
 |---|---|
-| A new asset, `ROOT/NAME` under the main asset of the site (set up at the Counting House) | 100 EVR. The whole supply starts in the town. No more can be made |
+| A new asset, `ROOT/NAME` under the main asset of the site (set up at the Counting House) | 100 EVR. The whole supply starts in the town. Reissuable unless an admin fixed new coins in Settings |
 | A coin in your wallet, not EVR | What you put in |
 
 Unless you change it, a town starts with 1,000,000 coins and 10,000,000 of each good, with 2 decimal places. If you hold the coin

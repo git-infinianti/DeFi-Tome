@@ -31,6 +31,22 @@ class SendingPause(models.Model):
         return 'Paused' if self.is_paused else 'Sending'
 
 
+class NewCoinSupply(models.Model):
+    """Whether coins the site makes from now on can be added to later. One row, changed by an admin in Settings.
+
+    No row means reissuable: more can be made, and the metadata can still change. An admin who wants the supply of
+    new coins fixed for good turns that on here. Coins that already exist keep what they were made with.
+    Settings/coin_supply.py reads it.
+    """
+
+    fixed = models.BooleanField(default=False)
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
+    changed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return 'Fixed' if self.fixed else 'Reissuable'
+
+
 class UserProfile(models.Model):
     THEME_CHOICES = [
         ('default', 'Default (Dark)'),

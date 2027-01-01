@@ -27,6 +27,7 @@ from Chain.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_
 from Chain.models import ChainAction
 from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.proof import plain
+from Settings import coin_supply
 from Tome.rpc_client import get_current_network_mode
 
 from . import clock, deeds, options as town_options, play
@@ -221,10 +222,12 @@ def create_land(user, title, wares, options=None):
     _check_can_pay(cost(user, plan.wares))
     rehearse(user, plan)
     pot = new_vault()
+    # Decided once, so that the metadata and what is issued agree even if an admin changes the setting meanwhile.
+    reissuable = coin_supply.new_coins_reissuable()
     # Slow, and it can fail, so it comes before anything is saved.
-    cids = {ware.unit: _publish(plan, ware, pot) for ware in plan.wares if ware.is_new}
+    cids = {ware.unit: _publish(plan, ware, pot, reissuable) for ware in plan.wares if ware.is_new}
     with transaction.atomic():
-        land = _save(user, plan, pot, cids)
+        land = _save(user, plan, pot, cids, reissuable)
     land.problem = ''
     try:
         continue_opening(land, user)
@@ -235,30 +238,30 @@ def create_land(user, title, wares, options=None):
     return land
 
 
-def _save(user, plan, pot, cids=None):
+def _save(user, plan, pot, cids=None, reissuable=True):
     land = Land.objects.create(
         title=plan.title, options=plan.options, rules_hash=rules_hash(plan.options, {ware.unit: ware.asset for ware in plan.wares}),
         pot=pot, created_by=user,
     )
     Ware.objects.bulk_create(
         Ware(land=land, unit=ware.unit, asset=ware.asset, name=ware.name, units=ware.units, is_new=ware.is_new, amount_sats=to_sats(ware.amount),
-             metadata_cid=(cids or {}).get(ware.unit, ''))
+             metadata_cid=(cids or {}).get(ware.unit, ''), reissuable=reissuable)
         for ware in plan.wares
     )
     return land
 
 
-def _publish(plan, ware, pot):
+def _publish(plan, ware, pot, reissuable):
     """Store the metadata of a new asset on IPFS, with the terms of its town. Returns the CID."""
     is_coin = ware.unit == COIN
     terms = {
-        'agreement': 'town coin' if is_coin else 'town good', 'town': plan.title, 'supply': plain(ware.amount), 'more_can_be_made': False,
-        'pot': pot.address,
+        'agreement': 'town coin' if is_coin else 'town good', 'town': plan.title, 'supply': plain(ware.amount), 'more_can_be_made': reissuable,
+        'making_more': coin_supply.more_can_be_made_text(reissuable), 'pot': pot.address,
         'start': 'The whole supply starts in the town. Nobody received any beforehand, and the admins can\'t take any out through the site.',
         'where_rewards_come_from': (
             'Wages, bonuses and prizes are a share of what the town still holds, and of what players pay in fees or lose. '
-            'No new coins are ever made for them.' if is_coin else
-            'What quibs gather is a share of what nobody has found yet. What players use goes back there. No more is ever made.'
+            'The town makes no new coins for them.' if is_coin else
+            'What quibs gather is a share of what nobody has found yet. What players use goes back there. The town makes no more for it.'
         ),
         'counting': 'Who owns what inside the town is counted by the site. Only shipments into and out of the town are on the network.',
         'coins': {one.unit: one.asset for one in plan.wares}, 'options': plan.options,
@@ -302,7 +305,7 @@ def _send(land, ware, user):
     if ware.is_new:
         build.issue_asset(
             'sub', ware.asset, land.pot.address, quantity=int(amount), units=ware.units, metadata_cid=ware.metadata_cid,
-            owner=treasury_party(require_issuer()),
+            owner=treasury_party(require_issuer()), reissuable=ware.reissuable,
         )
         summary = f'Made {plain(amount)} {ware.asset} for the town {land.title}'
     else:

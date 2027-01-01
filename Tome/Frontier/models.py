@@ -109,6 +109,8 @@ class Ware(models.Model):
     # What the town starts with.
     amount_sats = models.PositiveBigIntegerField(default=0)
     metadata_cid = models.CharField(max_length=100, blank=True)
+    # For a new one: whether more can be made later, as the site's setting for new coins said when the town was planned.
+    reissuable = models.BooleanField(default=True)
     # What made it, or put it in the pot. Empty until that was sent.
     action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
 

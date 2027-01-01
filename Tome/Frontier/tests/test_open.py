@@ -55,6 +55,22 @@ class OpeningTests(NetworkCase):
         self.assertIn('Harbour Town', self.metadata[0]['description'])
         self.assertEqual(opening.rules_hash(terms['options'], terms['coins']), land.rules_hash)
 
+    def test_new_assets_follow_the_setting_for_new_coins(self):
+        from Settings import coin_supply
+        issued, original = [], AtomicTransaction.issue_asset
+
+        def issue(build, *args, **kwargs):
+            original(build, *args, **kwargs)
+            issued.append(build.issue['reissuable'])
+        with patch.object(AtomicTransaction, 'issue_asset', issue):
+            land = self.town()
+            self.assertEqual((issued, [terms['practice']['more_can_be_made'] for terms in self.metadata]), ([True] * 4, [True] * 4))
+            self.assertTrue(all(land.ware_set.values_list('reissuable', flat=True)))
+            coin_supply.set_fixed(True, self.staff)
+            issued.clear()
+            self.town(title='Fixed Town', wares={unit: {'name': f'F{unit}'[:8]} for unit in UNITS})
+            self.assertEqual((issued, [terms['practice']['more_can_be_made'] for terms in self.metadata[4:]]), ([False] * 4, [False] * 4))
+
     def test_coins_that_exist(self):
         land = self.open_town(wares=MIXED)
         self.assertEqual((land.status, land.wares[COIN].units, land.wares[CRYSTAL].units, land.wares[COIN].is_new), ('open', 2, 0, False))

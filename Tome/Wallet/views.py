@@ -72,6 +72,7 @@ from hdwallet.entropies import BIP39Entropy
 from hdwallet.derivations import BIP44Derivation, CHANGES
 from hdwallet import cryptocurrencies
 from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode
+from Settings import coin_supply
 from Welcome.gifts import pay_soon
 from Welcome.recovery_words import are_locked, opened_words_required
 from User.password_check import password_required
@@ -720,8 +721,10 @@ def asset_creation_wizard(request):
     ).exclude(status=AssetCreationRequest.STATUS_ACCEPTED)[:25]
     can_create = bool(user_wallet)
     # A link can open the form with a kind and an asset already picked.
+    # The box for making more later starts as the site's setting for new coins says.
     form_values = request.POST or {
         'asset_kind': request.GET.get('kind', ''), 'parent_asset': request.GET.get('under', ''),
+        'reissuable': coin_supply.new_coins_reissuable(),
     }
     return render(request, 'portfolio/asset_creation.html', {
         'active_network_mode': network_mode,

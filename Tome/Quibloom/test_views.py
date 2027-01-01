@@ -1093,7 +1093,8 @@ class CreateTests(PageTestCase):
         details = checked.context['quote']['details'].fields
         self.assertEqual(details['name'], 'Red plums')
         self.assertIn('The coin of Orchard, a game', details['description'])
-        self.assertContains(checked, 'No more can ever be made')
+        # The box starts as the site's setting for new coins says: reissuable.
+        self.assertContains(checked, 'You can make more later')
         page = self.page('quibloom_create')
         self.assertIn('data-description="The coin of {title}, a game', page)
         self.assertIn('name="details-type" value="Tokens"', page)

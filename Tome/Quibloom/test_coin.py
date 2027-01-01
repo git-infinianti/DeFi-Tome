@@ -217,11 +217,21 @@ class CreateTests(CoinTestCase):
         terms = metadata['practice']
         self.assertEqual((terms['fund'], terms['options'], terms['rules_hash']), ('pot1', garden.options, garden.rules_hash))
         self.assertEqual((metadata['symbol'], metadata['name'], metadata['type']), ('PRACTICE/GLOW', 'Glow', 'Tokens'))
-        self.assertEqual((terms['supply'], terms['more_can_be_made'], self.reissuable), ('5000', False, set()))
+        # Reissuable, as the site's setting for new coins says by default.
+        self.assertEqual((terms['supply'], terms['more_can_be_made'], self.reissuable), ('5000', True, {'PRACTICE/GLOW'}))
         self.assertEqual(garden.rules_hash, proof.rules_hash(garden.options, garden.coin))
         self.refuses('being set up', coin.require_open, garden)
         self.confirm()
         self.assertEqual(coin.require_open(garden).status, Garden.STATUS_OPEN)
+
+    def test_a_new_coin_is_fixed_when_the_site_says_so(self):
+        from Settings import coin_supply
+        coin_supply.set_fixed(True, self.staff)
+        garden = self.create()
+        self.assertEqual((self.published[garden.metadata_cid]['practice']['more_can_be_made'], self.reissuable), (False, set()))
+        # What the admin chose wins over the setting.
+        garden = self.create(title='Other', new_name='GLOW', reissuable=True)
+        self.assertEqual((self.published[garden.metadata_cid]['practice']['more_can_be_made'], self.reissuable), (True, {'PRACTICE/GLOW'}))
 
     def test_the_details_of_a_new_coin(self):
         details = {**coin.default_details('Meadow', 'PRACTICE/SPARK'), 'name': 'Shiny', 'issuer': 'Anna', 'forsale': True}

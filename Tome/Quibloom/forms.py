@@ -4,6 +4,7 @@ from decimal import Decimal
 from django import forms
 
 from Chain.chain import EVR, ChainError, coin_units, held_coins, normalize_coin, parse_amount
+from Settings import coin_supply
 from User.templatetags.site_tags import amount as shown_amount
 from Wallet.asset_details import AssetDetailsForm
 from Wallet.asset_display import short_name
@@ -83,8 +84,8 @@ class GameForm(forms.Form):
     )
     reissuable = forms.BooleanField(
         label='Let me make more later (reissuable)', required=False,
-        help_text='If you tick this, you can add to the supply later, and players are told so. '
-                  'If you leave it off, there can never be more than this.',
+        help_text='If you tick this, you can add to the supply or change the details later, and players are told so. '
+                  'If you leave it off, there can never be more than this. It starts as the site\'s setting for new coins says.',
     )
     coin = forms.CharField(label='Coin', required=False)
     deposit = _text('How much to put in the reward fund', help_text='It moves from your wallet to the game. You can add more later, but not take it out again.',
@@ -98,6 +99,8 @@ class GameForm(forms.Form):
         for option in options.OPTIONS:
             self.fields[option.key] = _option_field(option)
         self.fields['coin'].widget = HeldCoins(held)
+        # The site's setting for new coins decides where the box starts. What the admin ticks wins.
+        self.fields['reissuable'].initial = coin_supply.new_coins_reissuable()
         # What was typed is kept in initial when the node can't be reached. See views.create.
         typed = self.initial
         self.details = AssetDetailsForm(self.data if self.is_bound else None, initial={
