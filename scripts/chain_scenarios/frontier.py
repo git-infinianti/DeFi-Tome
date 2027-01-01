@@ -135,10 +135,11 @@ def form_of(world, title, **changes):
 
 
 def from_before(fields):
-    """A town as towns opened before players started with a grown quib (Frontier/hire.py) and before daycares: everybody starts at
-    once, with the free helper, and only grown quibs come in. The first towns here are such towns, so that trades, loans and guards
-    can be checked without raising a quib first. grown_start() checks the way towns open now."""
-    return {**{name: value for name, value in fields.items() if name != 'start_grown'}, 'daycare_places': '0'}
+    """A town as towns opened before players started with a grown quib (Frontier/hire.py), before daycares, taxes and burned fees:
+    everybody starts at once, with the free helper, only grown quibs come in, and fees go to the chest. The first towns here are such
+    towns, so that trades, loans and guards can be checked with round numbers and without raising a quib first. grown_start() opens
+    a town the way towns open now."""
+    return {**{name: value for name, value in fields.items() if name not in ('start_grown', 'taxes')}, 'daycare_places': '0', 'fee_burn_percent': '0'}
 
 
 def existing(unit, coin, deposit):
