@@ -11,7 +11,11 @@ An admin joins a casino to an open town that uses the same coin on the same netw
   between the guild that holds the Night Market, the quibs on a night shift and its chest (Frontier/night.py).
 - Prizes in the goods of the town, which slot machines can pay, move into the town the same way as chips.
 
-Taking the district away again changes nothing that anybody has: players use their wallets again, and the town gets no more rent.
+A casino is only open as the night district of a town. It has no door of its own in the arcade any more. A new casino waits,
+paused, until an admin joins it to a town, and one whose district is taken away is paused again. Paused, nobody can bet, buy
+chips or open a table, but every round and table that is open finishes and pays, and everybody can take out what they have, at
+the cashier or, from another site, as a guest. Nothing that anybody has changes. See is_open_here() and the migration
+0007_casinos_in_towns.
 """
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -51,6 +55,22 @@ def of_house(house):
 def of_land(land):
     """The open district of a town, or None."""
     return District.objects.filter(land=land, is_open=True).select_related('house__pot').first()
+
+
+def is_open_here(house):
+    """Whether players may begin something new at this casino: it is open and the night district of a town."""
+    return house.status == House.STATUS_OPEN and District.objects.filter(house=house, is_open=True).exists()
+
+
+CLOSED_TEXT = ('This casino only opens as the night district of a town in Quib Frontier, and right now it is in none. '
+               'Your chips are safe: finish what you started, and take them out at the cashier.')
+
+
+def closed_text(house):
+    """Why a paused casino takes no new bets, for players."""
+    if of_house(house) is None:
+        return CLOSED_TEXT
+    return ''
 
 
 def town_coin(land):
@@ -113,7 +133,10 @@ def join(user, house, land, rent_percent):
             # Bets while it was away pay no rent.
             district.is_open, district.rent_percent, district.rent_round = True, rent, max(district.rent_round, last_round)
             district.save(update_fields=['is_open', 'rent_percent', 'rent_round', 'updated_at'])
+        # Joining a town is what opens a casino.
+        House.objects.filter(pk=house.pk, status=House.STATUS_PAUSED).update(status=House.STATUS_OPEN)
         night.set_open(land, True, house.title)
+    house.refresh_from_db(fields=['status'])
     return district
 
 
@@ -125,9 +148,12 @@ def set_rent(district, rent_percent):
 
 
 def leave(district):
-    """Take the district away. Quibs on shift come home with their tips. What is on its way still arrives. Returns the District."""
+    """Take the district away. Quibs on shift come home with their tips. What is on its way still arrives. Returns the District.
+
+    Without a town the casino has no door, so it is paused: nobody begins anything new, and everybody can finish and cash out."""
     with transaction.atomic():
         District.objects.filter(pk=district.pk).update(is_open=False, updated_at=timezone.now())
+        House.objects.filter(pk=district.house_id, status=House.STATUS_OPEN).update(status=House.STATUS_PAUSED)
         night.set_open(district.land, False)
     district.is_open = False
     return district

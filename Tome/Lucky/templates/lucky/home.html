@@ -12,7 +12,7 @@
     {% if is_setting_up %}
     <p class="lucky-note is-warning">This casino is being set up. Try again in about a minute.</p>
     {% elif is_paused %}
-    <p class="lucky-note is-warning">This casino is paused, so you can't bet right now. Your chips are safe, and you can still cash out.</p>
+    <p class="lucky-note is-warning">{% if closed_text %}{{ closed_text }}{% else %}This casino is paused, so you can't bet right now. Your chips are safe, and you can still cash out.{% endif %}</p>
     {% endif %}
 
     {% if open_round %}

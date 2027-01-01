@@ -187,7 +187,7 @@ def join(request, house_id):
     house = _managed_house(house_id)
     land = get_object_or_404(Land.objects.filter(network_mode=house.network_mode), pk=request.POST.get('land') or 0)
     if attempt(request, district.join, request.user, house, land, request.POST.get('rent', '')):
-        messages.success(request, f'{house.title} is now the night district of {land.title}.')
+        messages.success(request, f'{house.title} is now the night district of {land.title}, and open.')
     return redirect('lucky_manage_district', house.pk)
 
 
@@ -211,5 +211,6 @@ def leave(request, house_id):
     house = _managed_house(house_id)
     joined = district.of_house(house)
     if joined and attempt(request, district.leave, joined):
-        messages.success(request, f'{house.title} is no longer the night district of {joined.land.title}. Quibs on a night shift came home with their tips.')
+        messages.success(request, f'{house.title} is no longer the night district of {joined.land.title}. Quibs on a night shift came home with their tips. '
+                                  'The casino is paused until it joins a town again: nobody can bet, and players can still finish and cash out.')
     return redirect('lucky_manage_district', house.pk)

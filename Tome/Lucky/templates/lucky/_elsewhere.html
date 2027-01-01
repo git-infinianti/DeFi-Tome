@@ -2,8 +2,8 @@
 {% casinos_elsewhere as elsewhere %}
 {% if elsewhere %}
 <section class="panel lucky" id="casinos-elsewhere" aria-labelledby="elsewhere-title">
-    <h2 id="elsewhere-title">Casinos on other sites</h2>
-    <p>Other people run these on their own copy of DeFi Tome. You can play there with your wallet from here. Their site holds your chips while you play.</p>
+    <h2 id="elsewhere-title">Night districts on other sites</h2>
+    <p>Casinos that other people run in the towns of their own copy of DeFi Tome. You can play there with your wallet from here. Their site holds your chips while you play.</p>
     <ul class="money-list">{% for one in elsewhere %}<li>
         <div><strong>{{ one.title }}</strong><small>At {{ one.url|place }}, {{ one.games }} game{{ one.games|pluralize }}{% if one.jackpot %}, jackpot {{ one.jackpot|floatformat:"-2g" }} {% evr %}{% endif %}</small></div>
         <a class="btn" href="{% url 'casino_elsewhere' one.pk %}" aria-label="Look at {{ one.title }}">Look at it</a>

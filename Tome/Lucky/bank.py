@@ -199,10 +199,10 @@ def _economy(title, pot, till, supply, values, rules_hash, reissuable=False):
 # ---------- Running a casino ----------
 
 def refresh_house(house):
-    """Open a casino once what paid for it is in a block."""
+    """A casino is ready once what paid for it is in a block. It waits, paused, until an admin joins it to a town (district.py)."""
     House.objects.filter(
         pk=house.pk, status=House.STATUS_SETTING_UP, open_action__status=ChainAction.STATUS_CONFIRMED,
-    ).update(status=House.STATUS_OPEN)
+    ).update(status=House.STATUS_PAUSED)
     machines.refresh(house)
     house.refresh_from_db(fields=['status'])
     return house
@@ -219,12 +219,17 @@ def _require_ready(house):
 
 def _require_open(house):
     if _require_ready(house).status == House.STATUS_PAUSED:
-        raise ChainError('This casino is paused. You can still cash out.')
+        from . import district
+        raise ChainError(district.closed_text(house) or 'This casino is paused. You can still cash out.')
     return house
 
 
 def set_paused(house, paused):
     _require_ready(house)
+    if not paused:
+        from . import district
+        if district.of_house(house) is None:
+            raise ChainError('A casino only opens as the night district of a town. Join it to a town of Quib Frontier first.')
     House.objects.filter(pk=house.pk).update(status=House.STATUS_PAUSED if paused else House.STATUS_OPEN)
     house.refresh_from_db(fields=['status'])
 

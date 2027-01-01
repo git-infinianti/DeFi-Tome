@@ -13,8 +13,10 @@
             <div class="page-actions">
                 <a class="btn btn-primary" href="{% url 'frontier' land.pk %}" aria-label="Go to town: {{ land.title }}">Go to town</a>
                 <a class="btn" href="{% url 'frontier_how' land.pk %}" aria-label="How {{ land.title }} works">How it works</a>
+                {% if land.district.is_open %}<a class="btn" href="{% url 'lucky_district' land.district.house_id %}" aria-label="Night district of {{ land.title }}">Night district</a>{% endif %}
                 {% if can_manage %}<a class="btn" href="{% url 'frontier_manage_land' land.pk %}" aria-label="Manage {{ land.title }}">Manage</a>{% endif %}
             </div>
+            {% if land.district.is_open %}<p class="help-text">{{ land.district.house.title }} is its night district: slot machines, small games, cards and Hold'em, with the coin of the town as chips. You bet chips and can lose them.</p>{% endif %}
         </div>
     </article>
     {% empty %}

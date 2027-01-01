@@ -34,6 +34,10 @@ def require_open(house):
     """Refuse to begin anything new at a casino that is paused or has no tables."""
     house = House.objects.get(pk=house.pk)
     if house.status == House.STATUS_PAUSED:
+        from . import district
+        if district.of_house(house) is None:
+            raise play.LuckyError('This casino only opens as the night district of a town, and right now it is in none, so no new game can start. '
+                                  'You can leave a table and take your chips with you.')
         raise play.LuckyError('This casino is paused, so no new game can start. You can leave a table and take your chips with you.')
     if house.status != House.STATUS_OPEN:
         raise play.LuckyError('This casino is being set up. Try again in about a minute.')

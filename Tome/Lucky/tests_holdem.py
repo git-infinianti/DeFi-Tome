@@ -198,7 +198,7 @@ class RefusalTests(HoldemTestCase):
         for change in (
             lambda: self.table(seats=2), lambda: services.join_table(self.staff, waiting.pk), lambda: services.start_table(self.anna, waiting.pk),
         ):
-            with self.assertRaisesMessage(ValueError, 'paused'):
+            with self.assertRaisesMessage(ValueError, 'in none, so no new game can start'):
                 change()
         services.leave_table(self.ben, waiting.pk)
         services.cancel_table(self.anna, waiting.pk)

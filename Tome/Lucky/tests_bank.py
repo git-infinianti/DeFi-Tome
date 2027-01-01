@@ -54,7 +54,19 @@ class BankTestCase(CoinTestCase):
             self.staff, title=title, source=source, options={**options.to_json(options.defaults()), 'machine_share': '0', **settings}, **values,
         )
         self.confirm()
-        return bank.refresh_house(house)
+        house = bank.refresh_house(house)
+        self.assertEqual(house.status, House.STATUS_PAUSED, 'A new casino waits for a town.')
+        return self.as_if_in_town(house) if self.opens_as_if_in_town else house
+
+    # Casinos only open in a town. Most tests are about the casino itself, so theirs open as if an admin had joined it to one.
+    # tests_district joins real towns.
+    opens_as_if_in_town = True
+
+    def as_if_in_town(self, house):
+        """Open, as if an admin had joined it to a town."""
+        House.objects.filter(pk=house.pk).update(status=House.STATUS_OPEN)
+        house.refresh_from_db(fields=['status'])
+        return house
 
     def confirm(self):
         ChainAction.objects.filter(status='sent').update(status='confirmed')
@@ -266,11 +278,16 @@ class ChipTests(BankTestCase):
     def test_paused(self):
         self.give(self.house, 100)
         bank.set_paused(self.house, True)
-        with self.assertRaisesMessage(play.LuckyError, 'paused'):
+        # It is in no town (tests_district has one that is), so players are told that this is why.
+        with self.assertRaisesMessage(play.LuckyError, 'in none'):
             self.spin(self.house)
-        with self.assertRaisesMessage(ChainError, 'paused'):
+        with self.assertRaisesMessage(ChainError, 'in none'):
             bank.buy(self.house, self.anna, 10)
         bank.cash_out(self.house, self.anna)
+        with self.assertRaisesMessage(ChainError, 'Join it to a town'):
+            bank.set_paused(self.house, False)
+        self.house.refresh_from_db()
+        self.assertEqual(self.house.status, House.STATUS_PAUSED)
 
     def test_evr_is_never_what_a_casino_pays(self):
         with self.assertRaisesMessage(ChainError, 'made on Evrmore'):

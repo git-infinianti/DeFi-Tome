@@ -113,8 +113,11 @@ def _short(sats):
 
 
 def _bar(house, seat, here=''):
-    """The balance and links on top of the pages."""
+    """The balance and links on top of the pages. town: the town whose night district this casino is, where players came from."""
+    from . import district
+    joined = district.of_house(house)
     return {
+        'town': joined.land if joined else None, 'closed_text': '' if joined else district.CLOSED_TEXT,
         'house': house, 'seat': seat, 'balance': _short(seat.balance_sats) if seat else '0', 'coin': house.coin_name, 'here': here,
         # Of the balance, the chips that were bought with EVR: only they can win the jackpot.
         'bought': _short(seat.bought_sats) if seat else '0',
