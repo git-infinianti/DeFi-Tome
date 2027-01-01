@@ -1,0 +1,37 @@
+{
+	"is_open": true,
+	"places": 3,
+	"days": 60,
+	"skilled": 10,
+	"skill_fee": 50,
+	"skill_power": 5,
+	"caretakers": [
+		{
+			"resident": 9,
+			"name": "Sun Solquib",
+			"form": "solquib",
+			"raises": "sun",
+			"raised": 4,
+			"skill": 40,
+			"extra": 20,
+			"room": 1,
+			"is_mine": false
+		}
+	],
+	"mine": [
+		{
+			"resident": 6,
+			"baby": "fernquib",
+			"status": "cared",
+			"needs": 604800,
+			"cared": 259200,
+			"left": 345600,
+			"caretaker": 9,
+			"caretaker_name": "Sun Solquib",
+			"price": "0.05657143",
+			"base": "0.04714286",
+			"ahead": "0.2",
+			"paid_for": 300000
+		}
+	]
+}

@@ -795,7 +795,7 @@ def _mine(turn, crafts):
     on_offer = {one.rune_id: {'id': one.pk, 'price': plain(one.price), 'money': one.money} for one in BoardOffer.objects.filter(settler=turn.settler, status=BoardOffer.OPEN, rune__isnull=False)}
     return {
         'runes': [{**show_rune(turn, one), 'offer': on_offer.get(one.pk)} for one in runes.order_by('-level', 'kind', 'id')[:MOST_RUNES]],
-        'artisans': [_show_artisan(turn, one) for one in residents.in_town(turn).filter(quib__isnull=False).exclude(hold=Resident.RENTED)],
+        'artisans': [_show_artisan(turn, one) for one in residents.in_town(turn).filter(quib__isnull=False, young=False).exclude(hold=Resident.RENTED)],
         'crafts': [_show_craft(turn, one) for one in crafts.filter(status__in=(Craft.FUNDED, Craft.WORKING))],
         'repairs': [_show_repair(turn, one) for one in fixes.filter(status=Repair.WORKING)],
         'last': [_show_done(turn, one) for one in crafts.filter(status=Craft.DONE).order_by('-due', '-id')[:LOG]],

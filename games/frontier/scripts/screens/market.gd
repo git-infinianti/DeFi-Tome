@@ -1,7 +1,7 @@
 class_name MarketScreen
 extends UiScreen
 ## The three stalls: what things cost, buying and selling, and owning a share of a stall. And the notice board of the players,
-## quibs for rent, and in a town with a casino the Night Market.
+## quibs for rent, in a town with a casino the Night Market, and in a town with a daycare the daycare.
 
 ## A trade that moves the price by more percent than this gets a warning.
 const BIG_MOVE := 5.0
@@ -16,6 +16,7 @@ static var opens_tab := ""
 var board := MarketBoard.new()
 var rentals := MarketRentals.new()
 var night := MarketNight.new()
+var daycare := MarketDaycare.new()
 var _list := UiScroll.new(10)
 
 
@@ -23,7 +24,7 @@ func _init() -> void:
 	super()
 	title = "Market"
 	add_child(_list)
-	for part: RefCounted in [board, rentals, night]:
+	for part: RefCounted in [board, rentals, night, daycare]:
 		part.sheet_wanted.connect(func(sheet: UiSheet) -> void: sheet_wanted.emit(sheet))
 	if MarketRentals.opens_with:
 		tab = "rent"
@@ -41,11 +42,18 @@ func draw_state() -> void:
 		all.append(["night", "Night"])
 	elif tab == "night":
 		tab = "stalls"
+	if MarketDaycare.is_there():
+		all.append(["daycare", "Daycare"])
+	elif tab == "daycare":
+		tab = "stalls"
 	for one: Array in all:
 		tabs.add_child(UiTheme.wide_button(one[1], "Chosen" if tab == one[0] else "Quiet", show_tab.bind(one[0])))
 	_list.body.add_child(tabs)
 	if tab == "night":
 		night.draw(_list.body)
+		return
+	if tab == "daycare":
+		daycare.draw(_list.body)
 		return
 	if tab == "board":
 		board.draw(_list.body)

@@ -4,7 +4,7 @@ import json
 from unittest.mock import patch
 
 from Frontier import build as building, open as opening, wharf
-from Frontier.models import BERRY, COIN, Line, Passage, Resident, Settler, Shipment
+from Frontier.models import BERRY, COIN, Land, Line, Passage, Quibling, Resident, Settler, Shipment
 from Frontier.turn import take_turn
 from Media.kubo_api import StorageUnavailable
 from Chain.actions import fail_action
@@ -318,8 +318,25 @@ class QuibTests(WharfCase):
         self.assertFalse(Resident.objects.filter(quib=other).exists())
         self.assertEqual(self.status(other), 'playing')
 
+    def test_a_baby_comes_to_the_daycare(self):
+        baby = self.grown(stage=1)
+        wharf.settle_quib(self.land, self.anna, baby.asset)
+        self.confirm()
+        resident = Resident.objects.get(quib=baby)
+        kid = Quibling.objects.get(resident=resident)
+        grows = self.garden.rules['grow_hours'] * 3600
+        self.assertEqual((resident.status, resident.young, kid.status, kid.grows), (Resident.HERE, True, 'waiting', grows))
+        self.assertEqual(kid.needs, 2 * (grows - kid.age) + 86_400)
+        # Its owner can take it back to the wallet at any time, and it goes as it came.
+        self.assertEqual(wharf.why_not_out(resident), '')
+        self.assertEqual(wharf._grown_record(Quib.objects.get(pk=baby.pk)), ({}, ''))
+
     def test_which_cannot_come(self):
         baby = self.grown(stage=1)
+        # A baby can come to the daycare of the town (test_daycare.py). Not in a town without one.
+        self.assertEqual(wharf.wallet_quibs(self.land, self.anna)[0][1], '')
+        Land.objects.filter(pk=self.land.pk).update(options={**self.land.options, 'daycare_places': 0})
+        self.land = Land.objects.get(pk=self.land.pk)
         self.assertIn('fully grown', wharf.wallet_quibs(self.land, self.anna)[0][1])
         self.refuses('fully grown', wharf.settle_quib, self.land, self.anna, baby.asset)
         theirs = self.grown(self.ben)
