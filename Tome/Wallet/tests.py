@@ -1103,11 +1103,11 @@ class WalletTransactionsViewTests(TestCase):
         response = self.client.get(reverse('portfolio'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Fungible root asset')
-        self.assertContains(response, 'Indivisible collectible')
-        self.assertContains(response, 'Address eligibility credential')
-        self.assertContains(response, 'Verifier-controlled asset')
-        self.assertContains(response, 'Issuance and governance control')
+        self.assertContains(response, 'A coin that can be split and traded')
+        self.assertContains(response, 'A one-of-a-kind item')
+        self.assertContains(response, 'A badge that can be given to an address')
+        self.assertContains(response, 'A coin only approved addresses can hold')
+        self.assertContains(response, 'Lets you make more under it and post updates')
 
     @patch('Wallet.views.RPC.getrawtransaction')
     @patch('Wallet.views._get_user_asset_balances')
