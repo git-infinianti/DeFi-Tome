@@ -93,8 +93,10 @@ All numbers are defaults. An admin can change them when opening a town, and they
 - **A trip** lasts 1, 4 or 8 hours. What it brings is set aside from the wild when it starts. In a day, all quibs together find 0.3% of
   the berries, 0.12% of the timber and 0.03% of the crystals that are left, so the wild never runs dry. That is shared by strength, and
   never by fewer than 100 average quibs. Longer trips bring a little less per hour. Lunch costs berries and brings more.
-- **Everybody starts with a free helper**, a quarter as strong as an average quib. It can only gather. All helpers together count as at
-  most 10 average quibs, so many accounts gain nothing.
+- **Only players' own quibs.** A player starts with a quib that they raised to maturity in Quibloom, or one that grew up in the daycare.
+  There is no town helper, neither free nor for rent, and the form no longer offers those options (`FIXED` in `hire.py` and `work.py`).
+  Towns that opened with one keep their records: whoever got a free helper there keeps it, nobody new gets one, and a helper that was
+  rented works until its paid days end. The only quibs that are not a player's are town staff (below, at the daycare).
 - **Weather** changes twice a day: a bloom brings 150%, a shortage 40%. Up to two **storms** a day last 20 minutes and take 30% of what
   quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
 - The weather of a day follows from the hash of an Evrmore block that nobody had found yet when that day was planned, so no site can choose it or know it before. The page shows the block afterwards.
@@ -125,7 +127,7 @@ Goods are used up all the time, so gatherers always have buyers (`upkeep.py`). *
 
 - **Food.** A quib eats berries: 12% of what an average quib finds in a day. Players feed all of their quibs or some of them for 1, 3 or 7 days ahead.
   A hungry quib still works, at 50% of its strength, and is never hurt or lost. It can't keep watch or go to sea. On guard, at sea and while scouting it is fed there, and its
-  own food waits. The first day in town is free, once for each quib. The helper eats nothing.
+  own food waits. The first day in town is free, once for each quib. The helper of an older town eats nothing.
 - **Tools** are a building like the cart. Each level brings 6% more timber and crystals.
 - **Wear.** The cart, the tools and the cabin lose their effect bit by bit over 1000 hours of trips, and the shutters with storms. A worn cabin still holds
   all of its quibs, but they eat up to half more. A repair makes a building as new and costs timber and crystals: up to 25% of what the building brought.
@@ -165,6 +167,24 @@ Grown quibs raise eggs and baby quibs of any player (`daycare.py`). **Only towns
 - **Proof.** Every step is a deed in the record of the town, which the sites that guard it do again. When a quib that grew up here leaves, it gets a new record of
   its stats from Quibloom, stored on IPFS and carried by the transfer, with `pet.daycare`: the town, its pot, when it was grown, the asset of its caretaker and its care.
   Only the site of the quib knows its game, so how long it takes and the upkeep of its game are in the record when it arrives, like its strength.
+
+### Town staff
+
+Quibs that the system owns, as government employees of the town (`staff.py`). **Only towns opened since this came have them** (`town_staff`).
+
+- **Only where absolutely needed.** When a quibling is paid for and waits, and no caretaker of a player has room for it (or its owner can't pay that one's price),
+  the system generates a fully grown town caretaker. One at a time, as many as the waiting quiblings need, at most 3 at once (`staff_most`).
+- **Players first.** As soon as a caretaker of a player has room, a town caretaker hands its quiblings over (they keep their care), and a town caretaker with nobody
+  to look after leaves. It is never skilled, so it costs the price of a new caretaker, and it raises sun-fed quibs.
+- **Its pay goes to the town.** The daycare upkeep of its quiblings goes to the chest, in EVR.
+- **What it costs: food.** Generating one takes 7 meals (`staff_start_days`), and on duty it eats a meal a day, a day ahead: what a player's average quib eats
+  (`food_percent` of a day's berries). The town buys the berries at its stall without a fee, like all that it buys, and they go back to the wild. The coins go to
+  the stall, so to the players who stock it. Where the town can't pay for a meal, the town caretaker leaves and its quiblings wait.
+- **The admin covers the first costs.** When the town opens, 0.01% of the coins in its chest (`staff_fund`) go to the staff fund (`staff`), which pays first: with the
+  usual options about 70 coins, enough for 3 town caretakers for their first weeks. After that
+  the chest pays, with coins that would otherwise go to wages, prizes and bonuses.
+- **Proof.** Hiring, feeding and letting go are deeds like any, done again by the guards. The staff are rows of the town (their owner is a `Settler` with
+  `is_town`, never counted as a player), and `staff_hired`, `staff_fed`, `staff_left`, `daycare_handed_over` and `daycare_upkeep` (`to_town`) say who paid what.
 
 ## Market
 
@@ -346,7 +366,7 @@ A town of one site is as safe as that site. An admin can share control with 2 to
 3. From then on more than half of the sites, counting that of the town, have to sign what leaves. A guard signs only when every entry
    so far came out the same, when the payment is exactly what the player had, and when it goes to the address that the player had when
    they came. If the player has a new wallet, the old key agrees, or the guards wait for 7 days. Every payment into the town, also the
-   rent of the helper and of the night district, is looked up on the guard's own node and counted once.
+   rent of the helper (only ones paid before it went away) and of the night district, is looked up on the guard's own node and counted once.
 
 A payment that waits for signatures goes on by itself. If its network fee can't be paid any more, it is made again and spends the same
 coins of the town, so that only one of the two can ever count. The questions go over the relays, so no guard needs a public address.

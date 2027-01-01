@@ -20,6 +20,6 @@
     </div>
     {% if land.status == 'paused' %}<p class="town-note is-warning">This town is paused. Time stands still there. You can still move everything you have to your wallet at the <a href="{% url 'frontier_wharf' land.pk %}">wharf</a>.</p>{% endif %}
     <div class="town-game"><iframe src="{% url 'frontier_frame' land.pk %}" title="{{ land.title }}, the game" allow="autoplay; clipboard-write"></iframe></div>
-    <p class="town-note">Your quibs gather goods, and you trade them, save, or lend. You start for free with a town helper. Prices go up and down, and loans and expeditions can go wrong, so <a href="{% url 'frontier_how' land.pk %}">see what you can lose</a> first. {% if user.is_authenticated %}Coins, goods and quibs move between your wallet and the town at the <a href="{% url 'frontier_wharf' land.pk %}">wharf</a>.{% else %}<a href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in</a> to play.{% endif %}</p>
+    <p class="town-note">Your quibs gather goods, and you trade them, save, or lend. {% if land.rules.start_grown %}You start with a grown quib of your own. {% endif %}Prices go up and down, and loans and expeditions can go wrong, so <a href="{% url 'frontier_how' land.pk %}">see what you can lose</a> first. {% if user.is_authenticated %}Coins, goods and quibs move between your wallet and the town at the <a href="{% url 'frontier_wharf' land.pk %}">wharf</a>.{% else %}<a href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in</a> to play.{% endif %}</p>
 </div>
 {% endblock %}

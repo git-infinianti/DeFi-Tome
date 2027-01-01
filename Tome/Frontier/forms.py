@@ -48,7 +48,7 @@ class TownForm(forms.Form):
         self.shared = [(name, games[name], amount) for name, amount in self.held if name in games]
         for unit in UNITS:
             self._add_ware(unit)
-        for option in town_options.all_options():
+        for option in town_options.offered():
             self.fields[option.key] = _option_field(option)
 
     def _add_ware(self, unit):
@@ -104,7 +104,7 @@ class TownForm(forms.Form):
             except opening.PlanError as exc:
                 self.add_error(f'{unit}-{exc.field or "from"}', str(exc))
         values, wrong = {}, False
-        for option in town_options.all_options():
+        for option in town_options.offered():
             try:
                 values[option.key] = town_options._read_one(option, data.get(option.key), 8)
             except town_options.OptionError as exc:
@@ -136,7 +136,7 @@ class TownForm(forms.Form):
     def groups(self):
         """[{name, fields: [(option, field)], is_open}], as the parts of the game order them."""
         found = {}
-        for option in town_options.all_options():
+        for option in town_options.offered():
             found.setdefault(option.group, []).append((option, self[option.key]))
         return [
             {'name': name, 'fields': fields, 'is_open': any(field.errors for _option, field in fields)} for name, fields in found.items()
@@ -154,12 +154,23 @@ class TownForm(forms.Form):
         return opening.create_land(self.user, data['title'], {unit: self.ware_values(unit) for unit in UNITS}, self.plan.options)
 
 
+def _same(value, fixed):
+    if isinstance(fixed, bool) or not isinstance(fixed, (int, Decimal)):
+        return value == fixed
+    try:
+        return Decimal(str(value)) == fixed
+    except (ArithmeticError, ValueError):
+        return False
+
+
 def described(values, names=None):
     """The options in words, in the groups of the form: [(group, [(label, text)])]. values: Land.rules or a plan's options.
     names: unit -> what the coin and goods are called in this town."""
-    found = {}
+    found, left_out = {}, town_options.fixed()
     for option in town_options.all_options():
         value = values.get(option.key, option.default)
+        if option.key in left_out and _same(value, left_out[option.key]):
+            continue  # no longer a choice, and this town has it as every new one
         if option.kind == option_kinds.YES_NO:
             text = 'Yes' if value else 'No'
         elif option.kind == option_kinds.CHOICE:

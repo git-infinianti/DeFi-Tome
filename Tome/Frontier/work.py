@@ -22,6 +22,8 @@ from .options import PERCENT, WHOLE, Option
 from .turn import TownError, plain
 
 WORK, WEATHER = 'Work', 'Weather'
+# There is no town helper in new towns (hire.py): these two are only for towns that opened with one.
+FIXED = {'helper_power': 0, 'helpers_together': 10}
 OPTIONS = (
     Option('helper_power', WORK, 'What the town helper gathers', PERCENT, 25, 0, 100,
            help='An average quib gathers 100. Where players start with a grown quib, the helper is rented for EVR. Otherwise it is free, '

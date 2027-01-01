@@ -47,7 +47,7 @@ func me() -> Dictionary:
 	return state.me if state.get("me") is Dictionary else {}
 
 
-## Whether players start here with a quib that they raised to maturity, and rent the town helper for EVR (hire.py).
+## Whether players start here with a quib that they raised to maturity (hire.py). New towns always do: every quib in town is a player's.
 func starts_grown() -> bool:
 	return bool(state.get("hire", {}).get("start_grown", false))
 

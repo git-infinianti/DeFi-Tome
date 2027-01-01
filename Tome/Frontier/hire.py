@@ -1,30 +1,30 @@
-"""How a player starts in a town, and the town helper that they can rent for EVR.
+"""How a player starts in a town, and what is left of the town helper.
 
-In a town that opens with start_grown, nobody starts for free. A player looks around as long as they like, but can do nothing in town
-until a quib of their own arrives there: one that they raised to maturity in Quibloom and brought from their wallet (wharf.py). From then
-on they have started, also when that quib leaves again, so nothing of theirs is ever locked in.
+Nobody starts for free. A player looks around as long as they like, but can do nothing in town until a quib of their own arrives
+there: one that they raised to maturity in Quibloom and brought from their wallet (wharf.py), or one that grew up in its daycare.
+From then on they have started, also when that quib leaves again, so nothing of theirs is ever locked in.
 
-There is no free helper there. A player who has started can rent the town helper instead, for helper_rent_days at a time. The rent is a
-real payment of EVR from their wallet to the pot of the town, like any shipment, and counts once it is in a block (wharf.hire_helper).
-Paying again while a helper works adds the days to it. When its time is up, it finishes the trip that
-it is on (no trip can be longer than the rent) and leaves. The helper gathers like helper_power says, only gathers, and never eats.
+Towns are populated by real players' quibs alone: there is no town helper any more, neither free nor for rent. The only quibs that
+are not a player's are those that the system owns, as staff of the town where a job would otherwise stay empty (staff.py).
 
-Towns that opened before this keep their rules: start_grown is off for them and the helper is not for rent, so whoever got a free
-helper there keeps it.
+What is left here is for towns that opened before:
+- In towns that opened before start_grown, whoever got a free helper keeps it. Nobody new gets one (play.settler_of asks for none).
+- In towns that opened with a helper for rent, nobody can rent it again (wharf.py builds no such payment). A helper that was paid
+  for works until its rent ends, finishes the trip that it is on (no trip can be longer than the rent) and leaves. A rent that was
+  already on its way when this changed still counts once it is in a block, like before. The rent was shared at once by the players
+  whose quibs were out gathering, or on guard, or else it went to the chest.
 
-Who gets the rent: the players who pay for the helper's haul. It gathers from the same wild as everybody, and counts in the same crowd
-(work.py), so each quib that is out gathering or salvaging when the rent comes in brings home a little less. Those players share the
-rent by the power of their quibs, at once, into their purse, from where they can take it to their wallet like any EVR. Where nobody
-is out, the quibs on guard share it, since they keep storms off the hauls. Only where neither is there does it go to the chest.
+Those records come out as they did, since nothing here changed for them. New towns store the options below as FIXED.
 """
 from decimal import Decimal
 
 from .clock import DAY
 from .models import EVR, Resident, Settler
 from .options import EVR as EVR_AMOUNT, WHOLE, YES_NO, Option
-from .turn import SATS, TownError, plain
+from .turn import SATS, TownError
 
 GROUP = 'Starting and the town helper'
+# Options of towns that opened before there were no helpers. New towns get these, and the form no longer offers them.
 OPTIONS = (
     Option('start_grown', GROUP, 'Players start with a quib that they raised to maturity', YES_NO, True, missing=False,
            help='Nobody gets a free helper. A player can do nothing in town until a grown quib of their own has arrived.'),
@@ -33,6 +33,8 @@ OPTIONS = (
                 'are out gathering then share it, or those on guard. 0, or a helper that gathers nothing, means that it is not for rent.'),
     Option('helper_rent_days', GROUP, 'Days that one rent of the helper lasts', WHOLE, 7, 1, 30, missing=7),
 )
+
+FIXED = {'start_grown': True, 'helper_rent_evr': Decimal(0), 'helper_rent_days': 7}
 
 CHEST = 'chest'
 
@@ -61,8 +63,8 @@ def grown_arrived(turn, resident):
 # ---------- The helper ----------
 
 def price(rules):
-    """Satoshis of EVR for one rent, or 0 where the helper is not for rent: it is free where players don't start with a grown quib,
-    and there is none where it gathers nothing."""
+    """Satoshis of EVR that one rent was, in a town that rented the helper, or 0. Nobody can rent it any more (why_not_rent); this is
+    only for rents that were paid before (hired)."""
     if not rules['start_grown'] or not rules['helper_power']:
         return 0
     return int(rules['helper_rent_evr'] * SATS)
@@ -74,14 +76,8 @@ def rented_helper(settler):
 
 
 def why_not_rent(land, settler):
-    """Why a player can't rent the helper now, or ''. Without asking the network."""
-    if not price(land.rules):
-        return 'This town has no helper for rent.'
-    if settler is None or not has_started(land.rules, settler):
-        return 'You start here with a quib of your own. Bring a grown one first, and then you can rent the helper.'
-    if settler.residents.filter(quib__isnull=True, until__isnull=True, status=Resident.HERE).exists():
-        return 'You have the free town helper already.'
-    return ''
+    """Why a player can't rent the helper: nobody can any more. Towns are worked by players' quibs alone."""
+    return 'There is no town helper for rent any more. Towns are worked by players\' own quibs only.'
 
 
 def _share_out(turn, sats):
@@ -107,7 +103,8 @@ def _share_out(turn, sats):
 
 
 def hired(turn, data):
-    """The rent is in a block. wharf.py counts it once, and it is shared out whatever happens, so that the pot always adds up."""
+    """A rent that was paid before there were no helpers is in a block. wharf.py counts it once, and it is shared out whatever
+    happens, so that the pot always adds up."""
     sats = data['sats']
     shared = _share_out(turn, sats)
     if sats != price(turn.rules):
@@ -156,15 +153,15 @@ def state(turn):
     """
     start_grown  whether a player starts with a grown quib of their own
     started      whether this player can do things in town. True where nobody is signed in and start_grown is off
-    rent         EVR for one rent, as text, or None where the helper is not for rent. days: how long one rent lasts
-    helper       {id, left}: the helper that this player rents now, or None. left: seconds until its rent ends
+    rent         always None: the helper is no longer for rent. days: how long one rent lasted, for older towns
+    helper       {id, left}: the helper that this player still rents from before, or None. left: seconds until its rent ends
     """
     settler, rules = turn.settler, turn.rules
     helper = rented_helper(settler) if settler else None
     return {
         'start_grown': rules['start_grown'],
         'started': has_started(rules, settler) if settler else not rules['start_grown'],
-        'rent': plain(price(rules)) if price(rules) else None,
+        'rent': None,
         'days': rules['helper_rent_days'],
         'helper': None if helper is None else {'id': helper.pk, 'left': max(0, helper.until - turn.now)},
     }

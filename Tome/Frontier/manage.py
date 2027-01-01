@@ -57,7 +57,7 @@ def refresh(land):
 def _numbers(land):
     held = {owner: to_amount(sats) for owner, sats in Account.objects.filter(land=land, owner='chest', unit=COIN).values_list('owner', 'sats')}
     return {
-        'land': land, 'coin': land.wares[COIN].name, 'chest': held.get('chest', 0), 'players': land.settlers.count(),
+        'land': land, 'coin': land.wares[COIN].name, 'chest': held.get('chest', 0), 'players': land.settlers.filter(is_town=False).count(),
         'quibs': land.residents.filter(status=Resident.HERE, quib__isnull=False).count(),
     }
 

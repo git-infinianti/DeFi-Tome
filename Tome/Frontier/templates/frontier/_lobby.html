@@ -8,7 +8,7 @@
         <img src="{% static 'images/frontier/town.png' %}" alt="" width="640" height="270">
         <div>
             <h2>{{ land.title }}</h2>
-            <p>Run a small trading town with your grown quibs. Gather goods, trade them, save your {{ land.coin_name }}, or lend it to others.{% if land.has_helper %} Everybody gets a free helper to start with.{% elif land.starts_grown %} You start with a quib that you raised to maturity in Quibloom.{% endif %} Prices move, and loans and expeditions can go wrong.</p>
+            <p>Run a small trading town with your grown quibs. Gather goods, trade them, save your {{ land.coin_name }}, or lend it to others.{% if land.starts_grown %} You start with a quib that you raised to maturity in Quibloom.{% endif %} Prices move, and loans and expeditions can go wrong.</p>
             {% if land.specialty %}<p class="town-specialty">{{ land.specialty }}.</p>{% endif %}
             <div class="page-actions">
                 <a class="btn btn-primary" href="{% url 'frontier' land.pk %}" aria-label="Go to town: {{ land.title }}">Go to town</a>

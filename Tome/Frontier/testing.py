@@ -144,6 +144,8 @@ class TownCase(TestCase):
         'start_grown': False,
         # The wild gives as much of each good as the rules say. test_specialty.py has the other way.
         'rich_good': 'none', 'poor_good': 'none',
+        # No town staff, and all opening coins in the chest. test_staff.py has the other way.
+        'town_staff': False, 'staff_fund': 0,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
@@ -175,7 +177,7 @@ class TownCase(TestCase):
         pot = WalletAddress.objects.create(wallet=wallet, network_mode='testnet', address=f'pot{number}', wif='x', account=0, index=0)
         names = {COIN: 'Spark', **{good: good.capitalize() for good in GOODS}}
         assets = {unit: f'ROOT/{name.upper()}{number}' for unit, name in names.items()}
-        values = options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen}))
+        values = options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen}, as_before=True))
         land = Land.objects.create(
             network_mode='testnet', title=f'Town {number}', pot=pot, created_by=admin, status=Land.STATUS_OPEN,
             options=specialty.settle(values, specialty.seed_of(f'Town {number}', list(assets.values()))),
