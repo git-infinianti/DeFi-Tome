@@ -160,38 +160,9 @@ def debts(world, whose=None):
 
 
 # ---------- 1. Many accounts with only the free helper ----------
-def _helpers(accounts, days=2, seed=0):
-    with town(seed) as world:
-        others, newcomers = folk(world, 15, 40_000), [world.player(helper=True) for _ in range(5)]
-        sybils = [world.player(helper=True) for _ in range(accounts)]
-        for step in range(days * 3):
-            wave(world, others)
-            wave(world, newcomers)
-            for one in sybils:
-                world.tries(one, 'collect_all')
-            for one in sybils:
-                helper = quibs_of(one)[0]
-                if one is sybils[0]:
-                    good = best_good(world, one, helper)
-                world.tries(one, 'gather', resident=helper.pk, good=good, hours=8)
-            counted = sum(one.job_data.get('_power', 0) for one in Resident.objects.filter(settler__in=sybils)) / 100_000
-            world.wait(8 * HOUR)
-        for one in (*newcomers, *sybils, *others):
-            world.tries(one, 'collect_all')
-        return worth(world, sybils) / days, worth(world, newcomers) / 5 / days, worth(world, others) / 15 / days, counted
-
-
-@attack
-def helpers():
-    """10, 100 and 400 accounts with nothing but the free helper, next to 60 average quibs and 5 honest newcomers."""
-    alone = _helpers(0)
-    rows = {count: _helpers(count) for count in (10, 100, 400)}
-    top = rows[400]
-    return told(
-        'helpers', top[0], alone[1], lost=f'honest newcomers with only a helper: {alone[1]:.2f} -> {top[1]:.2f} coins a day', days=1,
-        verdict='WORKS' if top[0] > 100 else 'fails', a_day={count: round(row[0], 1) for count, row in rows.items()},
-        newcomer_a_day={0: round(alone[1], 2), **{count: round(row[1], 2) for count, row in rows.items()}},
-        counts_as_part_of_the_limit={count: round(row[3], 2) for count, row in rows.items()})
+# Gone: since PR 138 a player can do nothing in a new town until a grown quib of their own has arrived, and the town helper is going
+# away altogether (no quibs in towns but players' own, and town quibs for the daycare). An account without a grown quib gets nothing.
+# A town from before still gives a free helper, and its options are fixed when it opens, so this attack can't start there anew either.
 
 
 # ---------- 2. Borrow and never pay back ----------

@@ -43,7 +43,9 @@ def owns_coin(user, coin):
 
 def is_of_this_site(coin):
     """Whether the site made it for a game and keeps its administrator token."""
-    holders = [address for address, amount in (call('listaddressesbyasset', f'{coin}!') or {}).items() if amount]
+    found = call('listaddressesbyasset', f'{coin}!')
+    # A node answers with a message, not a list, for an asset that has no administrator token (a sub-asset of a town, say).
+    holders = [address for address, amount in found.items() if amount] if isinstance(found, dict) else []
     return WalletAddress.objects.filter(address__in=holders, wallet__user__username='system', network_mode=get_current_network_mode()).exists()
 
 

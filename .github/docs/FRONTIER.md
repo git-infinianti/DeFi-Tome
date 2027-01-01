@@ -484,5 +484,7 @@ case what it did in the town is undone.
     python scripts/build_frontier.py --godot /path/to/godot
 
 The first line runs the tests, the second one tries a town on a private network, and the third one builds the game after a change in
-`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
+`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). After every test, the record of the
+town is done again and compared, also where a test makes up prices or the weather (`make_up()` in `Frontier/testing.py` keeps what it
+made up with each deed), and no quib may be in two places (`Quibloom/places.py`). A change to how something is paid for also has to be
 tried on a real node on a private network.

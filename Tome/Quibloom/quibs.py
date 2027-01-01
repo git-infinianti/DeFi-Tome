@@ -48,7 +48,7 @@ from Settings.networks import site_network
 from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import _resolve_burn_address
 
-from . import art, coin, draw, game, interest, proof, upkeep, uptime
+from . import art, coin, draw, game, interest, places, proof, upkeep, uptime
 from .care import DAY, EGG
 from .models import Garden, Keeper, Quib, QuibMove, Upkeep
 from .network import on_its_network
@@ -818,6 +818,10 @@ def _incoming(garden, user, asset):
     ).select_related('garden', 'origin', 'vault').first()
     if quib is None:
         raise ChainError('That is not a quib that can come into this game.')
+    # At a desk of the Quibery or at work for a company it stays in the wallet, but it is busy there (places.py).
+    busy = places.why_kept(quib)
+    if busy:
+        raise ChainError(busy)
     if not holds(user_addresses(user), quib.asset):
         raise ChainError('This quib is not in your wallet. Only the person who holds it can bring it in.')
     return quib, user_party(user)

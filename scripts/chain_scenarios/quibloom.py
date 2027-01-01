@@ -1080,7 +1080,10 @@ def upkeep_scene(world):
     paid = world.confirm('quibloom_upkeep')
     check(payment.settled_at and paid_for() - before == 7, f'the quib is paid for {paid_for()} days')
     price = Decimal('2.5')
-    check((play.held(ann.address), play.held(play.pot), node.evr(play.pot)) == (held - price, fund + price, 0),
+    # A part of the upkeep in the coin is destroyed (upkeep_burn_percent), the rest goes to the fund.
+    burned = payment.coin_burned
+    check(burned == coin._round_down(price * garden.rules['upkeep_burn_percent'] / 100, garden.units), f'{burned} was destroyed')
+    check((play.held(ann.address), play.held(play.pot), node.evr(play.pot)) == (held - price, fund + price - burned, 0),
           'the coin did not go to the fund')
     check((evr - node.evr(ann.address) - paid.fee_evr, node.evr(vault)) == (Decimal('1.05'), Decimal('1.05')), 'the price is wrong')
     check_estimates(shown, upkeep=paid.fee_evr)
@@ -1220,6 +1223,8 @@ def interest_scene(world):
         operator.user, title='Savings bank', coin_choice='existing', coin='APPLES', deposit='30', options=values(
             per_catch='0.01', care_per_hour='0', grown_bonus='0', catches_per_day='10', upkeep_year='20', upkeep_coin_year='15',
             interest_evr_0='100', interest_coin_0='50',
+            # All upkeep in the coin goes to the fund here, so that the interest can be counted in round numbers.
+            upkeep_burn_percent='0',
         ),
     )
     world.confirm('quibloom_open')

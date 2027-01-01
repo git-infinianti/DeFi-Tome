@@ -1,5 +1,8 @@
 """What the tests of every part start from: an open town without a network behind it, and players with grown quibs."""
+import json
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from hashlib import sha256
 from itertools import count
 from unittest.mock import patch
@@ -9,7 +12,7 @@ from django.db import connection, transaction
 from django.test import TestCase
 
 from Chain.models import ChainAction
-from Quibloom import draw
+from Quibloom import draw, places
 from Quibloom.care import baby_of
 from Quibloom.models import Garden, Keeper, Quib
 from Wallet.models import UserWallet, WalletAddress
@@ -91,6 +94,77 @@ def _state(turn, data):
                 cursor.execute('INSERT INTO sqlite_sequence (name, seq) VALUES (%s, %s)', [name, seq])
 
 
+# ---------- What a test makes up ----------
+# Some tests make up what the game would work out, such as prices or the weather, to count with round numbers. The rules then can't
+# come to the same answers when the record is done again. So each made-up answer is kept with the deed of the turn that asked for it,
+# in the order it was asked, and the check of the record gets the same answers back in the same turn. Then those tests are checked too.
+
+_tape = ContextVar('frontier_made_up', default=None)
+
+
+class _Tape:
+    def __init__(self, playing=None):
+        self.said, self.playing = [], playing
+
+
+class Tapes:
+    """The made-up answers of one test: (land id, deed number) -> answers. queue: what the turns of the deed that is done again get."""
+
+    def __init__(self):
+        # last_tick: what the last tick of the test was told. An act begins with a tick of its own (play.pass_time()), which writes
+        # nothing when nothing was due; when the act is done again, that tick has to get the same answers, or it finds something due.
+        self.by_deed, self.queue, self.last_tick = {}, None, []
+
+    def recording(self, recording):
+        """Around deeds.recording(): each turn keeps what it was told."""
+        @contextmanager
+        def taped(turn, deed):
+            if turn.is_replay and self.queue is not None:
+                if self.queue:
+                    playing = self.queue.pop(0)
+                    playing = None if playing is None else list(playing)
+                else:  # a turn inside a turn goes on with the answers of the one around it
+                    outer = _tape.get()
+                    playing = outer.playing if outer else None
+                tape = _Tape(playing)
+            else:
+                tape = _Tape()
+            token = _tape.set(tape)
+            try:
+                with recording(turn, deed):
+                    yield
+            finally:
+                _tape.reset(token)
+                if not turn.is_replay and deed and deed[0] == 'tick':
+                    self.last_tick = tape.said
+        return taped
+
+    def written(self, land, deed):
+        tape = _tape.get()
+        if tape is not None and tape.playing is None and deed is not None:
+            before = self.last_tick if json.loads(deed.body).get('what') == 'act' else None
+            self.by_deed[land.pk, deed.number] = (tape.said, before)
+
+    def replaying(self, land, number, body):
+        """Before deed number is done again. An act begins with a tick of its own that may not write anything."""
+        said, before = self.by_deed.get((land.pk, number), ([], None))
+        self.queue = ([before or []] if json.loads(body).get('what') == 'act' else []) + [said]
+
+
+def made_up(function):
+    """function, for patch(): what it answers is kept with the deed that asked, and given again when the record is checked.
+    tearDown() checks the record, so the patch has to last until then: start it in setUp() or with make_up(), not in a with block."""
+    def answer(*args, **kwargs):
+        tape = _tape.get()
+        if tape is not None and tape.playing:
+            return tape.playing.pop(0)
+        value = function(*args, **kwargs)
+        if tape is not None and tape.playing is None:
+            tape.said.append(value)
+        return value
+    return answer
+
+
 def _from_a_test():
     """Whether the turn that is being written down was started by a test itself, not by the game."""
     frame, seen = sys._getframe(), False
@@ -104,19 +178,22 @@ def _from_a_test():
     return False
 
 
-def shortcut_deeds(write):
+def shortcut_deeds(write, tapes=None):
     """deeds._write for tests. A test that changes the town in a turn of its own, as a shortcut, leaves a deed that no rule can do
     again. Then the whole record of that test could not be checked. So such a turn is written as the town that it left behind instead.
     A turn that the game itself starts without saying what it is still stays 'unnamed', so that the check below finds it."""
     def written(land, last, body):
         if body.get('what') == 'unnamed' and _from_a_test():
             body = {**body, 'what': 'test_state', 'data': {'town': deeds.snapshot(land), 'numbers': deeds._sequences()}, 'result': deeds.digest(deeds.pack([]))}
-        return write(land, last, body)
+        deed = write(land, last, body)
+        if tapes is not None:
+            tapes.written(land, deed)
+        return deed
     return written
 
 
-def check_record(case, land):
-    """Do everything that was written down again, in an empty town, and compare everything."""
+def check_record(case, land, tapes=None):
+    """Do everything that was written down again, in an empty town, and compare everything. tapes: what the test made up."""
     texts = list(Deed.objects.filter(land=land).order_by('number').values_list('body', 'digest'))
     after = deeds.snapshot(land)
     with transaction.atomic():
@@ -124,8 +201,14 @@ def check_record(case, land):
             for model in deeds.apps.get_app_config('Frontier').get_models():
                 cursor.execute(f'DELETE FROM "{model._meta.db_table}"')
         town = deeds.Replay(texts[0][0])
-        for number, (body, _digest) in enumerate(texts[1:], 2):
-            town.do(body, number, texts[number - 2][1])
+        try:
+            for number, (body, _digest) in enumerate(texts[1:], 2):
+                if tapes is not None:
+                    tapes.replaying(land, number, body)
+                town.do(body, number, texts[number - 2][1])
+        finally:
+            if tapes is not None:
+                tapes.queue = None
         found = deeds.snapshot(town.land)
         transaction.set_rollback(True)
     for table, rows in after.items():
@@ -152,14 +235,18 @@ class TownCase(TestCase):
         'land': False,
     }
     CHOSEN = {}  # options that differ from those
-    is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
+    # Whether all that happens follows from the rules. A test that makes up prices or weather does that with make_up(), so that its record
+    # still comes out. Off only where a test changes the rules of a town behind its back.
+    is_real = True
 
     def setUp(self):
         self.time = START
         self.touched = Touched()
+        self.tapes = Tapes()
         for target, value in (
             ('Frontier.clock.now', lambda land: self.time), ('Quibloom.uptime.ensure', lambda: None), ('Frontier.draws.look', self.draws),
-            ('Frontier.deeds._write', shortcut_deeds(deeds._write)),
+            ('Frontier.deeds._write', shortcut_deeds(deeds._write, self.tapes)),
+            ('Frontier.deeds.recording', self.tapes.recording(deeds.recording)),
         ):
             patcher = patch(target, value)
             patcher.start()
@@ -168,6 +255,12 @@ class TownCase(TestCase):
         wrapper.__enter__()
         self.addCleanup(wrapper.__exit__, None, None, None)
         self.land = self.open_land()
+
+    def make_up(self, target, function):
+        """Patch target with function, as a test that counts with made-up prices or weather does. See made_up()."""
+        patcher = patch(target, made_up(function))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def draws(self, land):
         """A block a minute."""
@@ -250,7 +343,8 @@ class TownCase(TestCase):
             return turn.balance(owner, unit)
 
     def tearDown(self):
-        """Whatever a test did, nothing appeared or vanished."""
+        """Whatever a test did, nothing appeared or vanished, and no quib is in two places (Quibloom/places.py)."""
+        self.assertEqual(places.in_two_places(), {}, 'A quib is in two places at once.')
         for land in Land.objects.all():
             expected = dict.fromkeys(CARGO, 0)
             for source, target, unit, sats in Line.objects.filter(land=land, unit__in=CARGO).values_list('source', 'target', 'unit', 'sats'):
@@ -262,7 +356,7 @@ class TownCase(TestCase):
             if self.touched.sql or not self.is_real:
                 continue
             self.touched.is_done = True
-            check_record(self, land)
+            check_record(self, land, self.tapes)
 
 
 assert clock  # patched above

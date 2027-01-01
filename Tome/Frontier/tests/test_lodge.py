@@ -78,15 +78,12 @@ class SumsTests(SimpleTestCase):
 
 
 class LodgeTests(TownCase):
-    is_real = False
 
     def setUp(self):
         super().setUp()
         self.prices = {BERRY: Fraction(2, 100), TIMBER: Fraction(5, 100), CRYSTAL: Fraction(25, 100)}
         for name in ('safe_price', 'held_price'):
-            patcher = patch(f'Frontier.watch.{name}', lambda land, good: self.prices[good])
-            patcher.start()
-            self.addCleanup(patcher.stop)
+            self.make_up(f'Frontier.watch.{name}', lambda land, good: self.prices[good])
         self.ann, self.bob = self.player(coin=1_000, berry=10_000), self.player(coin=10_000)
 
     def tearDown(self):
@@ -582,6 +579,7 @@ class LodgeTests(TownCase):
         self.assertEqual((self.has(self.ann) - before, self.loan()['owed']), (20 * SATS, '50'))
 
     def test_gathering_ends_and_nothing_is_lost(self):
+        self.is_real = False  # work.end_early() is made up here, for a game that may call one home early one day
         quib, loan = self.on_quib()
         with take_turn(self.land) as turn:
             turn.move('wild', f'trip:{quib.pk}', BERRY, 100 * SATS)
