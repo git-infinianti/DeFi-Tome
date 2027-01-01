@@ -14,7 +14,8 @@ This is how real governments and central banks do it:
   paid. No coins are ever made for it.
 - **The Quibery** holds a reserve in each town that admins fund. It never buys a bond from the town itself, only from players,
   like a central bank that may not finance its government. It always buys at the price that earns the reference rate and a band
-  above it, and sells the bonds that it holds at the price that earns the band below it. Players trade bonds on the notice board
+  above it (or the bond's own rate where that is higher, so lending and selling to it at once gains nothing), and sells the bonds
+  that it holds at the price that earns the band below it. Players trade bonds on the notice board
   at any price, but nobody sells for less than the Quibery pays or buys for more than it asks. So the reference rate steers what
   money costs in the town. It trades at most a part of its reserve a day, so one player can't empty it.
 - **Proof of game.** Every step is a deed that the guards of the town do again. The reference rate enters the town as a deed of
@@ -292,8 +293,11 @@ def price_at(turn, bond, rate):
         return int(worth)
 
 
-def _buys_at(turn):
-    return reference(turn) + _bp(turn.rules['quibery_band'])
+def _buys_at(turn, bond=None):
+    """The yield at which the Quibery buys: the reference rate and the band, or the bond's own rate where that is higher. So it never
+    pays more for a bond than the bond is worth at its own rate, and nobody gains by lending to the town and selling to it at once."""
+    rate = reference(turn) + _bp(turn.rules['quibery_band'])
+    return max(rate, bond.rate) if bond else rate
 
 
 def _sells_at(turn):
@@ -346,7 +350,7 @@ def sell_to_quibery(turn, data):
         raise TownError('This bond is paid back already.')
     if on_board(bond):
         raise TownError('This bond is on the notice board. Take it down first.')
-    price = price_at(turn, bond, _buys_at(turn))
+    price = price_at(turn, bond, _buys_at(turn, bond))
     if price > min(turn.balance(QUIBERY), _left_today(turn)):
         raise TownError('The Quibery has bought all that it buys today. Try again tomorrow, or sell on the notice board.')
     bond.holder, bond.at_quibery = None, True
@@ -394,7 +398,7 @@ def show(turn, bond, quibery_price=True):
         'left': max(0, bond.ends - turn.now), 'owed': plain(bond.owed), 'is_late': bond.owed > 0, 'still_pays': plain(left_to_pay(bond)),
     }
     if quibery_price and turn.rules['quibery_band'] and not bond.owed and bond.due_count < bond.weeks:
-        found['quibery_pays'] = plain(price_at(turn, bond, _buys_at(turn)))
+        found['quibery_pays'] = plain(price_at(turn, bond, _buys_at(turn, bond)))
     return found
 
 

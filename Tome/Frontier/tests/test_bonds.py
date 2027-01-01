@@ -183,16 +183,27 @@ class QuiberyTests(BondCase):
         self.fund_quibery(10_000)
         self.number = self.lend(self.ann, 1000, weeks=13)['bond']
 
+    def test_lending_and_selling_at_once_gains_nothing(self):
+        bond = TownBond.objects.get(pk=self.number)
+        with take_turn(self.land) as turn:
+            # It pays more than 5%, so somebody who wants 4.5% would pay more than the face. The Quibery pays what it is worth at its own rate.
+            self.assertGreater(bonds.price_at(turn, bond, 450), 1000 * SATS)
+            par = bonds.price_at(turn, bond, bond.rate)
+        self.assertLessEqual(par, 1000 * SATS)
+        self.assertGreater(par, 999 * SATS)
+        before = self.has(self.ann) + 1000 * SATS
+        self.do(self.ann, 'sell_bond', bond=self.number)
+        self.assertLessEqual(self.has(self.ann), before)
+
     def test_it_buys_at_the_reference_rate_and_the_band(self):
+        bonds.note_rate(self.land, 800, {'kind': 'quibery', 'record': 'cd' * 32})
         bond = TownBond.objects.get(pk=self.number)
         shown = self.see(self.ann)['bonds']
-        self.assertEqual((shown['quibery']['buys_at'], shown['quibery']['sells_at']), ('4.5', '3.5'))
+        self.assertEqual((shown['quibery']['buys_at'], shown['quibery']['sells_at']), ('8.5', '7.5'))
         with take_turn(self.land) as turn:
-            buys = bonds.price_at(turn, bond, 450)
-            par = bonds.price_at(turn, bond, bond.rate)
-        # It pays more than 5%, so a buyer who wants 4.5% pays more than the face. At its own rate it is worth about the face.
-        self.assertGreater(buys, 1000 * SATS)
-        self.assertAlmostEqual(par / SATS, 1000, delta=2)
+            buys = bonds.price_at(turn, bond, 850)
+        # The rate went up after it was sold, so it is worth less than its face now.
+        self.assertLess(buys, 1000 * SATS)
         self.assertEqual(shown['mine'][0]['quibery_pays'], bonds.plain(buys))
         before = self.has(self.ann)
         self.assertEqual(self.do(self.ann, 'sell_bond', bond=self.number)['result']['price'], bonds.plain(buys))
@@ -201,11 +212,12 @@ class QuiberyTests(BondCase):
         # The coupons go to its reserve now.
         self.wait(WEEK)
         self.assertEqual(self.has(QUIBERY), 10_000 * SATS - buys + bond.coupon)
-        # And it sells for more than it paid, where buyers earn less.
-        sale = self.see(self.ben)['bonds']['quibery']['for_sale'][0]
+        # And it sells for more than it pays, where buyers earn less. So buying and selling back loses.
+        sale = Decimal(self.see(self.ben)['bonds']['quibery']['for_sale'][0]['price'])
         self.do(self.ben, 'buy_quibery_bond', bond=self.number)
         self.assertEqual(TownBond.objects.get(pk=self.number).holder, self.ben)
-        self.assertGreater(Decimal(sale['price']), Decimal(bonds.plain(buys)) - 1)
+        back = Decimal(self.do(self.ben, 'sell_bond', bond=self.number)['result']['price'])
+        self.assertLess(back, sale)
 
     def test_only_a_part_of_its_reserve_a_day(self):
         big = self.lend(self.ben, 5000, weeks=13)['bond']
@@ -341,3 +353,22 @@ def _due(turn, _data):
     for bond in TownBond.objects.filter(land=turn.land, due_count=0):
         bonds._fall_due(turn, bond)
     bonds.pay_owed(turn)
+
+
+class SampleTests(BondCase):
+    def test_the_game_knows_what_bonds_show(self):
+        """games/frontier/tests/samples/bonds.json has the same fields, for the checks of the game."""
+        import json
+        from django.conf import settings
+        self.weeks_of_taxes(1000)
+        self.fund_quibery(10_000)
+        number = self.lend(self.ann, 1000)['bond']
+        self.do(self.ann, 'sell_bond', bond=number)
+        self.lend(self.ann, 1000)
+        shown = self.see(self.ann)['bonds']
+        sample = json.loads((settings.BASE_DIR.parent / 'games/frontier/tests/samples/bonds.json').read_text())
+        self.assertEqual(set(sample), set(shown))
+        self.assertEqual(set(sample['terms'][0]), set(shown['terms'][0]))
+        self.assertEqual(set(sample['mine'][0]), set(shown['mine'][0]))
+        self.assertEqual(set(sample['quibery']), set(shown['quibery']))
+        self.assertEqual(set(sample['quibery']['for_sale'][0]), set(shown['quibery']['for_sale'][0]))
