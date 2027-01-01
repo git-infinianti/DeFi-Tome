@@ -237,6 +237,10 @@ def _check_bet(house, game, seat, bet_sats, machine=None):
         raise LuckyError(f'The highest bet on {game.name} is {most / SATS:,.8f}'.rstrip('0').rstrip('.') + ' right now.')
     if bet_sats > seat.balance_sats:
         raise LuckyError('You don\'t have enough chips for this bet.')
+    from .district import loan_problem
+    problem = loan_problem(house, seat.user)
+    if problem:
+        raise LuckyError(problem)
 
 
 def _book_for(seat, word):

@@ -24,7 +24,7 @@ from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.models import Quib, QuibMove
 from Wallet.models import RetiredWalletAddress, WalletAddress
 
-from . import build as building, deeds, guards, play, rentals, residents, runes
+from . import build as building, deeds, guards, night, play, rentals, residents, runes
 from .clock import DAY
 from .models import CARGO, COIN, EVR as EVR_UNIT, Account, Land, Lease, Line, Passage, Resident, Settler, Shipment
 from .network import on_its_network
@@ -186,10 +186,12 @@ def settle(land=None, user=None):
 
 def _settle(shipment):
     data = {'shipment': shipment.pk, 'unit': shipment.unit, 'sats': shipment.sats, 'txid': shipment.action.txid}
-    with take_turn(shipment.land, shipment.settler, deed=('come_in', data)) as turn:
+    # Rent of the night district is shared out there (night.py).
+    what, do = ('night_rent', night.take_rent) if shipment.kind == Shipment.RENT else ('come_in', _come_in)
+    with take_turn(shipment.land, shipment.settler, deed=(what, data)) as turn:
         # Someone else may have settled it before the lock.
         if Shipment.objects.filter(pk=shipment.pk, settled_at=None).update(settled_at=timezone.now()):
-            _come_in(turn, data)
+            do(turn, data)
 
 
 @deeds.deed('come_in')
@@ -205,12 +207,16 @@ def _come_in(turn, data):
 # ---------- To a wallet ----------
 
 @on_its_network
-def take(land, user, unit, amount=None):
-    """Move coins or goods from the town to the player's wallet, all that a wallet can hold without an amount. Returns the Shipment."""
+def take(land, user, unit, amount=None, elsewhere=None):
+    """Move coins or goods from the town to the player's wallet, all that a wallet can hold without an amount. Returns the Shipment.
+
+    elsewhere: (address, then) to send them to another address of this site for the player instead, the pot of the night district
+    (Lucky/district.py). then(action, sats) writes down there what is coming, in the same transaction as the shipment.
+    """
     require_ready(land)
     ware, settler = _ware(land, unit), _settler(land, user)
     typed = None if amount in (None, '') else parse_amount(amount, ware.asset)
-    return quibloom._twice(lambda: _take(land, settler, user, ware, typed))
+    return quibloom._twice(lambda: _take(land, settler, user, ware, typed, elsewhere))
 
 
 def most_out(sats, units):
@@ -219,8 +225,11 @@ def most_out(sats, units):
     return sats // step * step
 
 
-def _take(land, settler, user, ware, typed):
-    payer, to_address, pot = _payer(user), _to_address(user, land, settler), _pot(land)
+def _take(land, settler, user, ware, typed, elsewhere=None):
+    if elsewhere and land.pot_script:
+        raise PracticeError('What leaves a guarded town only goes to the address of the player. Move it to your wallet first.')
+    payer, pot = _payer(user), _pot(land)
+    to_address = elsewhere[0] if elsewhere else _to_address(user, land, settler)
     if pot.busy:
         free = [one.sats for one in spendable_outputs([land.pot.address], ware.asset) if (one.txid, one.index) not in pot.busy]
         most = sum(free[:MAX_INPUTS_PER_COIN])
@@ -264,7 +273,9 @@ def _take(land, settler, user, ware, typed):
                 land=land, settler=settler, kind=Shipment.OUT, unit=ware.unit, sats=sats, action=action, statement=document, statement_cid=cid,
                 before=before, raw=raw,
             ).pk
-    summary = f'Moved {plain(sats)} {ware.asset} from {land.title} to the wallet'
+        if elsewhere:
+            elsewhere[1](action, sats)
+    summary = f'Moved {plain(sats)} {ware.asset} from {land.title} to ' + ('the night district' if elsewhere else 'the wallet')
     if land.pot_script:
         # First it is written down for all to see, and only then the others are asked to sign.
         action = guards.start(user, 'frontier_take', summary, build.build(), record)

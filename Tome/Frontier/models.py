@@ -182,10 +182,11 @@ class Resident(models.Model):
     STATUS_CHOICES = ((ARRIVING, 'On its way here'), (HERE, 'In town'), (LEAVING, 'On its way to a wallet'), (GONE, 'Gone'))
     # What it is doing. '' is idle.
     IDLE, GATHER, SALVAGE, GUARD, STANDING_DOWN, SCOUT, VOYAGE = '', 'gather', 'salvage', 'guard', 'standing_down', 'scout', 'voyage'
-    CRAFT, REPAIR = 'craft', 'repair'
+    CRAFT, REPAIR, SHIFT = 'craft', 'repair', 'shift'
     JOBS = (
         (IDLE, 'Resting'), (GATHER, 'Gathering'), (SALVAGE, 'Salvaging in a storm'), (GUARD, 'On guard'),
         (STANDING_DOWN, 'Coming back from guard'), (SCOUT, 'Scouting prices'), (VOYAGE, 'On an expedition'), (CRAFT, 'Making a rune'), (REPAIR, 'Repairing a rune'),
+        (SHIFT, 'On a night shift'),
     )
     # Whether it can leave town or work. Only lodge.py and rentals.py change this. While it is rented, settler is who rents it.
     FREE, PLEDGED, FOR_SALE, RENTED = '', 'pledged', 'for_sale', 'rented'
@@ -260,6 +261,7 @@ from .models_guilds import *  # noqa: E402,F401,F403
 from .models_runes import *  # noqa: E402,F401,F403
 from .models_lodge import *  # noqa: E402,F401,F403
 from .models_market import *  # noqa: E402,F401,F403
+from .models_night import *  # noqa: E402,F401,F403
 from .models_rentals import *  # noqa: E402,F401,F403
 from .models_upkeep import *  # noqa: E402,F401,F403
 from .models_voyages import *  # noqa: E402,F401,F403

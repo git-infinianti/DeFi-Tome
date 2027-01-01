@@ -184,12 +184,13 @@ class Transfer(models.Model):
 
     KIND_BUY, KIND_BRING, KIND_CASH_OUT = 'buy', 'bring', 'cash_out'
     KIND_DEPOSIT, KIND_WITHDRAW, KIND_FILL, KIND_EMPTY = 'deposit', 'withdraw', 'fill', 'empty'
-    KIND_TRADE, KIND_FEES = 'trade', 'fees'
+    KIND_TRADE, KIND_FEES, KIND_RENT = 'trade', 'fees', 'rent'
     KIND_CHOICES = (
         (KIND_BUY, 'Chips bought'), (KIND_BRING, 'Chips brought in'), (KIND_CASH_OUT, 'Moved to the wallet'),
         (KIND_DEPOSIT, 'Added to the bank'), (KIND_WITHDRAW, 'Taken from the bank'),
         (KIND_FILL, 'Added to a slot machine'), (KIND_EMPTY, 'Left in a closed slot machine'),
         (KIND_TRADE, 'Bets traded for the coin of a slot machine'), (KIND_FEES, 'EVR set aside for network fees'),
+        (KIND_RENT, 'Rent paid to the town of the night district'),
     )
     # They count once they are in a block. Before that the sender could still take them back.
     INCOMING = (KIND_BUY, KIND_BRING, KIND_DEPOSIT, KIND_FILL, KIND_TRADE, KIND_FEES)
@@ -472,6 +473,30 @@ class QuibClaim(models.Model):
 
     def __str__(self):
         return f'QuibClaim {self.pk}'
+
+
+class District(models.Model):
+    """A casino that is the night district of a town of Quib Frontier. Both use one coin. See district.py."""
+
+    house = models.OneToOneField(House, on_delete=models.PROTECT, related_name='district')
+    land = models.OneToOneField('Frontier.Land', on_delete=models.PROTECT, related_name='district')
+    # Taken away again: players move coins through their wallets, and the town gets no more rent. The casino itself goes on.
+    is_open = models.BooleanField(default=True)
+    # The part of all chips bet here that the bank pays the town each day, in percent.
+    rent_percent = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('0.5'))
+    # Rounds up to this id have paid their rent.
+    rent_round = models.BigIntegerField(default=0)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=models.Q(rent_percent__gte=0, rent_percent__lte=5), name='lucky_district_rent_in_range',
+        )]
+
+    def __str__(self):
+        return f'District(house_id={self.house_id}, land_id={self.land_id})'
 
 
 # ---------- Players of other copies of this site ----------
