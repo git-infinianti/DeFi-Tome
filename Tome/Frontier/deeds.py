@@ -269,6 +269,10 @@ def change_rules(turn, data):
     coins = {ware.unit: ware.asset for ware in turn.land.ware_set.all()}
     if data['rules_hash'] != rules_hash(after, coins):
         raise ValueError('The fingerprint is not that of these rules.')
+    from . import granary
+    if granary.changes_interest(was, will):
+        # Interest up to now is counted at the old rates, as when the Quibery rate changes.
+        granary.settle_interest(turn)
     Land.objects.filter(pk=turn.land.pk).update(options=after, rules_hash=data['rules_hash'])
     turn.land.options, turn.land.rules_hash = after, data['rules_hash']
     turn.land.__dict__.pop('rules', None)

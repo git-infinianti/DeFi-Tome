@@ -39,7 +39,7 @@ OPTIONS = (
     Option('lodge_cut', 'Savings', 'Part of the interest that the town keeps', PERCENT, 10, 0, 50,
            help='Half goes to the chest, half to the guild that holds Lodge Row. Savers get the rest.'),
     # Like banks with a central bank's rate. Towns from before it keep the three rates above (missing = no).
-    Option('follows_reference', 'Savings', 'Interest follows the Quibery rate', YES_NO, True, missing=False,
+    Option('follows_reference', 'Savings', 'Interest follows the Quibery rate', YES_NO, True, missing=False, fixed=True,
            help='The Quibery rate is set by the site\'s admins, like a central bank\'s rate, and every change is written into the '
                 'town\'s record. Interest is then the Quibery rate plus the three margins below, never below 0, and the three rates '
                 'above are not used. Fixed savings follow it too.'),
@@ -303,6 +303,19 @@ def follow(turn, data):
     books.row.reference = f'{percent:f}'
     books.save()
     turn.note('quibery_rate', percent=f'{percent:f}', digest=str(data.get('digest', ''))[:64])
+
+
+RATE_OPTIONS = ('rate_low', 'rate_middle', 'rate_high', 'margin_low', 'margin_middle', 'margin_high', 'lodge_cut')
+
+
+def changes_interest(was, will):
+    return any(was[key] != will[key] for key in RATE_OPTIONS)
+
+
+def settle_interest(turn):
+    """Let the debts grow to now at the rates in force, before they change."""
+    if Granary.objects.filter(land=turn.land).exists():
+        Books(turn).save()
 
 
 def begin(turn):

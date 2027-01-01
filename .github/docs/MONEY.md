@@ -5,6 +5,8 @@ change. What they can't do is do it quietly: every mint, every burn and every ru
 before it takes effect, and anybody can check the record without the site.
 
 Page: `/money/` (with a download at `/money/record.json`). Code: `Tome/Chain/ledger.py`, `Tome/Chain/ledger_views.py`.
+The page is also the money dashboard of all quib games: the Quibery rate, and for every coin what was made, destroyed and is in
+circulation (`Tome/Quibery/money.py`).
 
 ## What a line holds
 
@@ -37,6 +39,8 @@ Page: `/money/` (with a download at `/money/record.json`). Code: `Tome/Chain/led
   stay, the options fit together, the fingerprint is theirs. Statements from before a change still check, because their
   fingerprint is one the town had (`open.rules_hashes`).
 - **The site** (Settings): whether new coins can be added to later.
+- **The Quibery rate** (`Quibery/bank.py`, page `/arcade/quibery/bank/`): the central bank's rate, which town savings, loans and
+  fixed savings and Quibloom interest follow with their margins. See QUIBERY.md, "The central bank".
 - A rule only changes while file storage (IPFS) is on, so that each change is public at once. Mints and burns don't wait for
   it: their statements are stored later by `python ./Tome/manage.py store_money_record`, which also checks the record.
 

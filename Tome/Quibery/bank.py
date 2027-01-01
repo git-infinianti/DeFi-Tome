@@ -11,8 +11,8 @@ A rate never goes below 0. The default, 4%, gives the same rates as the games' o
 rate, so a game that follows it changes nothing until an admin moves it.
 
 What makes the rate trustworthy is the record: every change is a document with the rate, when, why and the digest of the change
-before it (document()), kept here, published on IPFS when it is there, and written into the site's money record (Chain.ledger,
-the record of coins made and burned and of rule changes) when that exists. A town gets each change as a deed in its own record,
+before it (document()). It is a rule line of the site's money record (Chain/ledger.py, the record of coins made and destroyed
+and of rule changes) with its statement on IPFS, written before the rate changes; without file storage the rate can't change. A town gets each change as a deed in its own record,
 so its guards replay it with the rate that was in force (Frontier.granary.follow).
 
 Old games keep their own fixed rates: following is an option that games from before it don't have (missing = no).
@@ -26,6 +26,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
+from Chain import ledger
 from Tome.rpc_client import get_current_network_mode
 
 from .models import ReferenceRate
@@ -115,38 +116,6 @@ def document(percent, before, at, reason, network):
     }
 
 
-def _publish(doc):
-    """On IPFS, when it is there. Returns the CID or ''. The change stands either way: the digest chain is kept here."""
-    try:
-        from Media.asset_metadata import StorageUnavailable, store_asset_metadata
-    except ImportError:
-        return ''
-    try:
-        return store_asset_metadata({'symbol': 'QUIBERY_RATE', **doc})
-    except (StorageUnavailable, ValueError, OSError):
-        logger.warning('The Quibery rate change could not be published on IPFS; it is kept in the database.', exc_info=True)
-        return ''
-
-
-def _money_record(row, user):
-    """Into the site's record of money (coins made, burned and rule changes), where that exists."""
-    try:
-        from Chain import ledger
-    except ImportError:
-        return
-    write = getattr(ledger, 'record_rule_change', None)
-    if write is None:
-        return
-    try:
-        write(
-            game='quibery', subject='quibery_rate', user=user,
-            before=row.document['previous_percent'], after=row.document['percent'],
-            reason=row.reason, details={'digest': row.digest, 'cid': row.cid},
-        )
-    except Exception:  # noqa: BLE001 - the rate stands; its own record is kept here
-        logger.warning('The Quibery rate change could not be added to the money record.', exc_info=True)
-
-
 def set_rate(percent, user, reason='', network=None, now=None):
     """Set the Quibery rate. Every game that follows it gets the new rate; towns as a deed in their record.
 
@@ -166,14 +135,19 @@ def set_rate(percent, user, reason='', network=None, now=None):
         if abs(percent - previous) > MOST_STEP:
             raise BankError(f'Move the rate by at most {MOST_STEP:f} points at a time, so that nobody\'s terms jump overnight.')
         doc = document(percent, before, at, reason, network)
+        # Into the money record first, with its statement on IPFS: the rate only changes once anybody can see that it did.
+        try:
+            statement = ledger.prepare(
+                ledger.RULE, place='quibery', by=ledger.ADMIN, reason=reason, required=True, what='The Quibery rate',
+                rule=KIND, before=doc['previous_percent'], after=doc['percent'], facts=doc,
+            )
+        except ledger.RecordUnavailable as exc:
+            raise BankError(str(exc)) from None
         row = ReferenceRate.objects.create(
             network_mode=network, percent=percent, set_at=at, set_by=user, reason=reason, document=doc, digest=digest(doc),
+            cid=statement.cid,
         )
-    cid = _publish(doc)
-    if cid:
-        ReferenceRate.objects.filter(pk=row.pk).update(cid=cid)
-        row.cid = cid
-    _money_record(row, user)
+        statement.write()
     logger.warning('User %s set the Quibery rate to %s%% (%s).', getattr(user, 'pk', None), percent, network)
     pass_on(network)
     return row

@@ -110,7 +110,7 @@ OPTIONS = (
           (180, 'after 180 days', '6'), (365, 'after 365 days', '7.5'),
       )),
     # Like a bank's rates with a central bank's. Games from before it keep the rates above (missing = no).
-    Option('interest_follows_reference', INTEREST, 'Interest follows the Quibery rate', YES_NO, True, missing=False,
+    Option('interest_follows_reference', INTEREST, 'Interest follows the Quibery rate', YES_NO, True, missing=False, fixed=True,
            help='The Quibery rate is set by the site\'s admins, like a central bank\'s rate. Interest is then the Quibery rate plus the '
                 'margins below, never below 0, for each kind of interest that the rates above offer (a rate of 0 there still means none).'),
     *(Option(f'interest_margin_{days}', INTEREST, f'Over the Quibery rate, {when}', PERCENT, Decimal(margin), Decimal(-50), 100, places=2,

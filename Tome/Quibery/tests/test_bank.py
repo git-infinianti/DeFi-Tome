@@ -7,16 +7,41 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from Frontier import certificates, granary
+from Chain import ledger, ledger_testing
+from Chain.models import LedgerEntry
+from Frontier import burning, certificates, deeds, granary
 from Frontier.clock import DAY
 from Frontier.models import Deed, Granary
 from Frontier.testing import TownCase
 from Frontier.turn import TownError, take_turn
-from Quibery import bank
+from Quibery import bank, money
 from Quibery.models import ReferenceRate
 
 YEAR = 365 * DAY
-NOT_PUBLISHED = patch('Quibery.bank._publish', lambda doc: '')
+
+
+@deeds.deed('test_fee')
+def _fee(turn, data):
+    burning.pay_fee(turn, turn.me, data['sats'])
+    turn.note('fee')
+class _Storage:
+    """The money record's file storage, without an IPFS node. Usable as NOT_PUBLISHED.start() or `with NOT_PUBLISHED:`."""
+
+    def start(self):
+        self._context = ledger_testing.fake_storage()
+        self._context.__enter__()
+
+    def stop(self):
+        self._context.__exit__(None, None, None)
+
+    def __enter__(self):
+        self.start()
+
+    def __exit__(self, *exc):
+        self.stop()
+
+
+NOT_PUBLISHED = _Storage()
 
 
 class RateTests(TestCase):
@@ -44,6 +69,22 @@ class RateTests(TestCase):
         self.assertEqual(second.digest, bank.digest(second.document))
         self.assertNotIn('boss', str(second.document), 'no username is written down')
         self.assertEqual([percent for _at, percent in bank.rate_history('testnet')], [Decimal('4.50'), Decimal('5.25')])
+        lines = LedgerEntry.objects.filter(kind=ledger.RULE, place='quibery').order_by('number')
+        self.assertEqual([(line.cid, line.what) for line in lines], [(first.cid, 'The Quibery rate'), (second.cid, 'The Quibery rate')])
+        said = ledger.as_data(lines.last())['statement']
+        self.assertEqual((said['rule'], said['before'], said['after'], said['reason'], said['by']),
+                         ('quibery_rate', '4.50', '5.25', 'They still do', ledger.ADMIN))
+        self.assertIsNone(ledger.check(LedgerEntry.objects.order_by('number')))
+
+    def test_without_file_storage_nothing_changes(self):
+        NOT_PUBLISHED.stop()
+        try:
+            with ledger_testing.storage_off(), self.assertRaises(bank.BankError):
+                bank.set_rate('5', self.admin, 'why', network='testnet')
+        finally:
+            NOT_PUBLISHED.start()
+        self.assertFalse(ReferenceRate.objects.exists())
+        self.assertFalse(LedgerEntry.objects.exists())
 
     def test_what_cannot_be_set(self):
         for wrong in ('', 'x', '-1', '50.01', '4.125', 'nan'):
@@ -79,7 +120,7 @@ class RateTests(TestCase):
 
 
 class TownTests(TownCase):
-    CHOSEN = {'follows_reference': True}
+    CHOSEN = {'follows_reference': True, 'fee_burn_percent': 30}
 
     def setUp(self):
         self.admin = get_user_model().objects.create_superuser('boss', 'boss@example.com', 'x')
@@ -131,6 +172,25 @@ class TownTests(TownCase):
         self.set_rate('2')
         self.assertEqual([term['rate'] for term in self.see()['certificates']['terms']], ['2.5', '3.2', '4', '5.5'])
         self.assertEqual(self.see(self.ann)['certificates']['mine'][0]['interest'], '7.5', 'a certificate keeps its rate')
+
+    def test_the_money_page_has_every_coin_and_the_rate(self):
+        coin = self.land.wares['coin'].asset
+        ledger.note(ledger.MINT, coin=coin, amount=Decimal(1_000_000), place=f'frontier:{self.land.pk}', what='Town coin', by=ledger.SITE)
+        ledger.note(ledger.BURN, coin=coin, amount=Decimal(250), place=f'frontier:{self.land.pk}', what='Burned', by='Eaddress')
+        data = {'sats': 1_000 * 100_000_000}
+        with take_turn(self.land, self.ann, deed=('test_fee', data)) as turn:
+            _fee(turn, data)
+        self.set_rate('4.25')
+        row = next(one for one in money.coins('testnet') if one['coin'] == coin)
+        locked = Decimal(burning.destroyed(self.land)) / 100_000_000
+        self.assertGreater(locked, 0)
+        self.assertEqual((row['made'], row['destroyed'], row['locked']), (Decimal(1_000_000), Decimal(250), locked))
+        self.assertEqual(row['circulating'], Decimal(1_000_000) - 250 - locked)
+        self.assertEqual(row['games'], [f'Quib Frontier {self.land.title}'])
+        page = self.client.get('/money/')
+        self.assertContains(page, 'The Quibery rate: 4.25% a year')
+        self.assertContains(page, coin)
+        self.assertContains(page, 'In circulation')
 
     def test_a_deed_with_a_wrong_rate_is_refused(self):
         for wrong in ({'percent': '51'}, {'percent': 'x'}, {'percent': '4.001'}, {}):
