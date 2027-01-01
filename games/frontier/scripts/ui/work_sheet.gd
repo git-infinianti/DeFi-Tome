@@ -206,6 +206,8 @@ func _choices(one: Dictionary, choice: Dictionary) -> void:
 		times.add_child(button)
 	body.add_child(times)
 	var trip: Dictionary = choice.trips[good][str(hours)]
+	if trip.has("lasts") and int(trip.lasts) < hours * 3600:
+		body.add_child(UiTheme.label("With its rune of Haste it is back in %s." % Town.duration(trip.lasts), UiTheme.SMALL, UiTheme.TIDE))
 	_lunch(trip)
 	var brings: String = trip.with_lunch if lunch else trip.haul
 	var send := UiTheme.wide_button("Send for %s %s" % [Money.text(brings), Town.name_of(good)], "Primary", _do.bind("gather",

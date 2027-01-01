@@ -21,7 +21,7 @@ from Lucky.pixels import blank, paste, read, rgba, write
 from Media.asset_metadata import build_asset_metadata, store_asset_metadata
 from Media.kubo_api import KuboAPIUploader, StorageUnavailable
 from Practice.actions import perform, undo_for
-from Practice.chain import EVR, ISSUE_COSTS, AtomicTransaction, PracticeError, call, to_amount
+from Practice.chain import EVR, ISSUE_COSTS, AtomicTransaction, PracticeError, to_amount
 from Practice.issuer import holds, require_issuer, treasury_party
 from Practice.models import ChainAction
 from Quibloom import coin as quibloom, quibs
@@ -105,7 +105,7 @@ def _undo_out(action):
 def _free_name(issuer):
     for _attempt in range(8):
         name = f'{issuer.root_name}#RUNE-{secrets.token_hex(4).upper()}'
-        if not Rune.objects.filter(asset=name).exists() and not call('getassetdata', name):
+        if not Rune.objects.filter(asset=name).exists() and not wharf.call('getassetdata', name):
             return name
     raise PracticeError('No free name was found for your rune. Try again later.')
 
@@ -154,7 +154,7 @@ def _record_of(land, rune):
 @on_its_network
 def wallet_runes(land, user):
     """The runes of this town that somebody has in their wallet."""
-    names = {name for address in wharf.user_addresses(user) for name in call('listassetbalancesbyaddress', address) or {} if '#RUNE-' in name}
+    names = {name for address in wharf.user_addresses(user) for name in wharf.call('listassetbalancesbyaddress', address) or {} if '#RUNE-' in name}
     return list(Rune.objects.filter(land=land, status=Rune.OUT, asset__in=names))
 
 

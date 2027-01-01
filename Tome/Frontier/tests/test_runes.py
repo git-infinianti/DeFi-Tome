@@ -1,8 +1,13 @@
+import json
+import os
 from hashlib import sha256
+from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
+
 from Frontier import runes
-from Frontier.clock import HOUR
+from Frontier.clock import DAY, HOUR
 from Frontier.models import Artisan, Craft, Repair, Resident, Rune
 from Frontier.testing import SATS, TownCase, block_hash
 from Frontier.turn import TownError, take_turn
@@ -462,3 +467,34 @@ class EffectTests(RuneCase):
         Resident.objects.filter(pk=self.artisan.pk).update(hold='rented')
         with self.assertRaisesMessage(TownError, 'rented'):
             self.do(self.ann, 'rune_off', rune=rune.pk)
+
+
+class SampleTests(RuneCase):
+    def test_the_sample_of_the_game_has_what_the_site_says(self):
+        path = settings.BASE_DIR.parent / 'games/frontier/tests/samples/runes.json'
+        others = [self.quib(self.ann) for _ in range(4)]
+        self.do(self.ben, 'rune_fund', resident=self.quib(self.ben, form='murkquib').pk, size='good', evr='20')
+        for _ in range(3):
+            made = self.craft()
+        Rune.objects.filter(pk=made.pk).update(left=made.left // 2)
+        self.do(self.ann, 'rune_repair', rune=made.pk, resident=self.artisan.pk, most='0')
+        self.wait(DAY)
+        mine = self.mine(self.ann)['runes']
+        self.do(self.ann, 'rune_on', rune=mine[0]['id'], resident=others[0].pk)
+        self.do(self.ann, 'board_offer', what='rune', rune=mine[1]['id'], price='15', money='evr')
+        self.fund(quib=others[1])
+        self.bring_all(self.fund(quib=others[2]))
+        shown = self.see(self.ann)['runes']
+        if os.environ.get('WRITE_RUNES'):
+            look = self.do(self.ann, 'rune_look', rune=made.pk)['result']
+            path.write_text(json.dumps(shown, indent=1) + '\n')
+            Path('/tmp/look.json').write_text(json.dumps(look, indent=1))
+        sample = json.loads(path.read_text())
+        self.assertEqual(shape(sample), shape(shown))
+
+
+def shape(part):
+    """The names that are in it, all the way down. Of a list, those of its first entry."""
+    if isinstance(part, dict):
+        return {name: shape(one) for name, one in part.items() if name not in ('wants', 'needs', 'offer')}
+    return [shape(part[0])] if isinstance(part, list) and part and isinstance(part[0], dict) else None

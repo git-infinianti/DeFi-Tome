@@ -35,7 +35,7 @@ class Runes:
         def keep(document):
             self.stored.append(document)
             return self.store(document)
-        for target, stand_in in {'store_asset_metadata': keep, 'call': self.call}.items():
+        for target, stand_in in {'store_asset_metadata': keep}.items():
             patcher = patch(f'Frontier.rune_wharf.{target}', stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)

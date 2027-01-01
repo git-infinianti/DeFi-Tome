@@ -1,6 +1,6 @@
 {"ok": true, "title": "Lantern Creek", "is_open": true,
- "wares": {"coin": {"name": "Spark", "asset": "TOME/SPARK"}, "berry": {"name": "Berry", "asset": "TOME/BERRY"}, "timber": {"name": "Timber", "asset": "TOME/TIMBER"}, "crystal": {"name": "Crystal", "asset": "TOME/CRYSTAL"}},
- "me": {"id": 1, "purse": {"coin": "1250.5", "berry": "14320", "timber": "830", "crystal": "96.25"}, "notes": {},
+ "wares": {"coin": {"name": "Spark", "asset": "TOME/SPARK"}, "berry": {"name": "Berry", "asset": "TOME/BERRY"}, "timber": {"name": "Timber", "asset": "TOME/TIMBER"}, "crystal": {"name": "Crystal", "asset": "TOME/CRYSTAL"}, "evr": {"name": "EVR", "asset": "EVR"}},
+ "me": {"id": 1, "purse": {"coin": "1250.5", "berry": "14320", "timber": "830", "crystal": "96.25", "evr": "42.5"}, "notes": {},
   "residents": [
    {"id": 1, "name": "Town helper", "form": "solquib", "is_helper": true, "rarity": null, "asset": null, "picture": "", "power": 25, "talent": "berry", "job": "", "job_name": "Resting", "hold": "", "left": null, "lasts": null, "doing": {}, "status": "here"},
    {"id": 2, "name": "Moss Tidequib in a Wizard hat", "form": "tidequib", "is_helper": false, "rarity": "Rare", "asset": "TOME#QUIB-1A2B3C4D", "picture": "", "power": 172.4, "talent": "crystal", "job": "gather", "job_name": "Gathering", "hold": "", "left": 4000, "lasts": 14400, "doing": {"good": "crystal", "sats": "52.4"}, "status": "here"},
