@@ -1,4 +1,4 @@
-"""Starting with a grown quib, and the town helper rented for EVR (hire.py)."""
+"""Starting with a grown quib, and what is left of the town helper, which nobody can rent any more (hire.py)."""
 from decimal import Decimal
 
 from Frontier import hire, play, wharf
@@ -31,17 +31,17 @@ class StartTests(TownCase):
         self.assertEqual(self.helpers(ann), [])
         with self.assertRaisesMessage(TownError, 'Raise one to maturity in Quibloom'):
             self.do(ann, 'build', what='cart', level=1)
-        self.assertEqual(self.see(ann)['hire'], {'start_grown': True, 'started': False, 'rent': '0.5', 'days': 7, 'helper': None})
+        self.assertEqual(self.see(ann)['hire'], {'start_grown': True, 'started': False, 'rent': None, 'days': 7, 'helper': None})
         quib = self.quib(ann)
         self.assertTrue(Settler.objects.get(pk=ann.pk).started)
         self.do(ann, 'gather', resident=quib.pk, good='berry', hours=1)
         self.assertTrue(self.see(ann)['hire']['started'])
 
-    def test_the_helper_is_rented(self):
+    def test_a_rent_paid_before_still_counts(self):
+        """Nobody can rent the helper any more, but a rent that was on its way when that changed still counts once it is in a block."""
         ann = self.player()
-        self.assertIn('Bring a grown one first', hire.why_not_rent(self.land, ann))
         self.quib(ann)
-        self.assertEqual(hire.why_not_rent(self.land, Settler.objects.get(pk=ann.pk)), '')
+        self.assertIn('no town helper for rent', hire.why_not_rent(self.land, Settler.objects.get(pk=ann.pk)))
         self.pay_rent(ann)
         [helper] = self.helpers(ann)
         self.assertEqual((helper.power, helper.until, self.has('chest', EVR)), (2500, self.time + 7 * DAY, RENT))
@@ -103,19 +103,21 @@ class StartTests(TownCase):
         ann = self.player()
         self.quib(ann)
         self.assertEqual(hire.price(self.land.rules), 0)
-        self.assertIn('no helper for rent', hire.why_not_rent(self.land, Settler.objects.get(pk=ann.pk)))
+        self.assertIn('no town helper for rent', hire.why_not_rent(self.land, Settler.objects.get(pk=ann.pk)))
         self.assertIsNone(self.see(ann)['hire']['rent'])
 
 
 class OlderTownTests(TownCase):
-    """Towns from before keep their free helper, and nobody rents one there."""
+    """Towns from before keep the free helpers that players got there, and nobody rents one there. Nobody new gets one."""
 
     def test_as_it_was(self):
-        ann = self.player(helper=True)
+        ann = self.player(helper=True)  # joined before
         [helper] = ann.residents.all()
         self.assertEqual((helper.until, hire.price(self.land.rules)), (None, 0))
         self.do(ann, 'gather', resident=helper.pk, good='berry', hours=1)
-        self.assertIn('no helper for rent', hire.why_not_rent(self.land, ann))
+        self.assertIn('no town helper for rent', hire.why_not_rent(self.land, ann))
+        ben = play.settler_of(self.land, self.player().user)  # joins now
+        self.assertFalse(ben.residents.exists())
 
     def test_missing_options_are_the_old_ones(self):
         from Frontier import options
@@ -134,40 +136,16 @@ class RentOnTheNetworkTests(NetworkCase):
         with self.assertRaisesMessage(ChainError, text):
             do(*args)
 
-    def test_rent_is_a_payment_to_the_pot(self):
-        self.assertTrue(self.land.rules['start_grown'])
-        self.ledger['anna', EVR_ASSET] = self.ledger.get(('anna', EVR_ASSET), 0) + to_sats(5)
-        self.refuses('Bring a grown one first', wharf.hire_helper, self.land, self.anna)
-        quib = self.grown()
-        wharf.settle_quib(self.land, self.anna, quib.asset)
-        self.confirm()
-        settler = Settler.objects.get(land=self.land, user=self.anna)
-        self.assertTrue(settler.started)
-        pot_before, wallet_before = self.held(self.land.pot.address, EVR_ASSET), self.held('anna', EVR_ASSET)
-        self.payers.clear()
-        shipment = wharf.hire_helper(self.land, self.anna)
-        self.assertEqual((shipment.kind, shipment.unit, shipment.sats, self.payers), (Shipment.HIRE, EVR, RENT, ['anna']))
-        self.assertEqual(self.held(self.land.pot.address, EVR_ASSET), pot_before + Decimal('0.5'))
-        self.assertLess(self.held('anna', EVR_ASSET), wallet_before - Decimal('0.5'))
-        self.refuses('still on its way', wharf.hire_helper, self.land, self.anna)
-        self.assertIsNone(hire.rented_helper(settler))
-        self.confirm()
-        helper = hire.rented_helper(settler)
-        self.assertEqual((helper.power, self.in_town(self.land, 'chest', EVR)), (2500, Decimal('0.5')))
-        self.check_books(self.land)
-        # A second rent adds its days.
-        wharf.hire_helper(self.land, self.anna)
-        self.confirm()
-        helper.refresh_from_db()
-        self.assertEqual(self.in_town(self.land, 'chest', EVR), Decimal(1))
-        self.assertEqual(Resident.objects.filter(settler=settler, quib__isnull=True).count(), 1)
-        self.check_books(self.land)
+    def test_nobody_can_pay_rent(self):
+        from django.urls import NoReverseMatch, reverse
+        self.assertFalse(hasattr(wharf, 'hire_helper'))
+        with self.assertRaises(NoReverseMatch):
+            reverse('frontier_hire', args=[self.land.pk])
 
     def test_the_page(self):
         self.client.force_login(self.anna)
         page = self.client.get(f'/arcade/frontier/{self.land.pk}/wharf/')
-        self.assertContains(page, 'Town helper')
-        self.assertContains(page, 'Bring a grown one first')
+        self.assertNotContains(page, 'Rent the helper')
         self.assertContains(page, 'You start in this town with a quib of your own')
 
 

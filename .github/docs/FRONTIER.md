@@ -96,7 +96,7 @@ All numbers are defaults. An admin can change them when opening a town, and they
 - **Only players' own quibs.** A player starts with a quib that they raised to maturity in Quibloom, or one that grew up in the daycare.
   There is no town helper, neither free nor for rent, and the form no longer offers those options (`FIXED` in `hire.py` and `work.py`).
   Towns that opened with one keep their records: whoever got a free helper there keeps it, nobody new gets one, and a helper that was
-  rented works until its paid days end. The only quibs that are not a player's are town staff (below, at the daycare).
+  rented works until its paid days end. The only quibs that are not a player's are town quibs (below, at the daycare).
 - **Weather** changes twice a day: a bloom brings 150%, a shortage 40%. Up to two **storms** a day last 20 minutes and take 30% of what
   quibs outside carry, less with guards and shutters. A warning comes half an hour before. No quib is ever hurt.
 - The weather of a day follows from the hash of an Evrmore block that nobody had found yet when that day was planned, so no site can choose it or know it before. The page shows the block afterwards.
@@ -168,23 +168,23 @@ Grown quibs raise eggs and baby quibs of any player (`daycare.py`). **Only towns
   its stats from Quibloom, stored on IPFS and carried by the transfer, with `pet.daycare`: the town, its pot, when it was grown, the asset of its caretaker and its care.
   Only the site of the quib knows its game, so how long it takes and the upkeep of its game are in the record when it arrives, like its strength.
 
-### Town staff
+### Town quibs
 
-Quibs that the system owns, as government employees of the town (`staff.py`). **Only towns opened since this came have them** (`town_staff`).
+Quibs that the system owns, as government employees of the town (`civic.py`). **Only towns opened since this came have them** (`town_quibs`).
 
 - **Only where absolutely needed.** When a quibling is paid for and waits, and no caretaker of a player has room for it (or its owner can't pay that one's price),
-  the system generates a fully grown town caretaker. One at a time, as many as the waiting quiblings need, at most 3 at once (`staff_most`).
+  the system generates a fully grown town caretaker. One at a time, as many as the waiting quiblings need, at most 3 at once (`civic_most`).
 - **Players first.** As soon as a caretaker of a player has room, a town caretaker hands its quiblings over (they keep their care), and a town caretaker with nobody
   to look after leaves. It is never skilled, so it costs the price of a new caretaker, and it raises sun-fed quibs.
 - **Its pay goes to the town.** The daycare upkeep of its quiblings goes to the chest, in EVR.
-- **What it costs: food.** Generating one takes 7 meals (`staff_start_days`), and on duty it eats a meal a day, a day ahead: what a player's average quib eats
+- **What it costs: food.** Generating one takes 7 meals (`civic_start_days`), and on duty it eats a meal a day, a day ahead: what a player's average quib eats
   (`food_percent` of a day's berries). The town buys the berries at its stall without a fee, like all that it buys, and they go back to the wild. The coins go to
   the stall, so to the players who stock it. Where the town can't pay for a meal, the town caretaker leaves and its quiblings wait.
-- **The admin covers the first costs.** When the town opens, 0.01% of the coins in its chest (`staff_fund`) go to the staff fund (`staff`), which pays first: with the
+- **The admin covers the first costs.** When the town opens, 0.01% of the coins in its chest (`civic_fund`) go to the civic fund (`civic`), which pays first: with the
   usual options about 70 coins, enough for 3 town caretakers for their first weeks. After that
   the chest pays, with coins that would otherwise go to wages, prizes and bonuses.
-- **Proof.** Hiring, feeding and letting go are deeds like any, done again by the guards. The staff are rows of the town (their owner is a `Settler` with
-  `is_town`, never counted as a player), and `staff_hired`, `staff_fed`, `staff_left`, `daycare_handed_over` and `daycare_upkeep` (`to_town`) say who paid what.
+- **Proof.** Hiring, feeding and letting go are deeds like any, done again by the guards. The town quibs are rows of the town (their owner is a `Settler` with
+  `is_town`, never counted as a player), and `civic_hired`, `civic_fed`, `civic_left`, `daycare_handed_over` and `daycare_upkeep` (`to_town`) say who paid what.
 
 ## Market
 

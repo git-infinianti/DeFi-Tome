@@ -144,8 +144,8 @@ class TownCase(TestCase):
         'start_grown': False,
         # The wild gives as much of each good as the rules say. test_specialty.py has the other way.
         'rich_good': 'none', 'poor_good': 'none',
-        # No town staff, and all opening coins in the chest. test_staff.py has the other way.
-        'town_staff': False, 'staff_fund': 0,
+        # No town quibs, and all opening coins in the chest. test_civic.py has the other way.
+        'town_quibs': False, 'civic_fund': 0,
     }
     CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out

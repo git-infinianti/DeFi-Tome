@@ -165,7 +165,7 @@ class Settler(models.Model):
     last_result = models.JSONField(default=dict)
     # Whether a grown quib of their own arrived, in a town where a player starts with one (hire.py).
     started = models.BooleanField(default=False)
-    # The one owner in a town that is no player: the system, whose quibs are staff of the town (staff.py). Never counts as a player.
+    # The one owner in a town that is no player: the system, whose quibs work for the town (civic.py). Never counts as a player.
     is_town = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     seen_at = models.DateTimeField(null=True, blank=True)
@@ -184,7 +184,7 @@ class Settler(models.Model):
 class Resident(models.Model):
     """A grown quib of a player in a town. In a town with a daycare also an egg or a baby quib that is raised there (young).
 
-    Without a quib: a quib of the system, staff of the town (staff.py), whose settler is the town's (Settler.is_town). Or, in towns
+    Without a quib: a quib of the system, working for the town (civic.py), whose settler is the town's (Settler.is_town). Or, in towns
     that opened before there were none, the town helper (hire.py): free there, or rented for EVR for some days."""
 
     ARRIVING, HERE, LEAVING, GONE = 'arriving', 'here', 'leaving', 'gone'
@@ -236,12 +236,12 @@ class Resident(models.Model):
 
     @property
     def is_helper(self):
-        """No quib of a player: the town helper of an older town, or a quib of the town's staff. Neither is an asset."""
+        """No quib of a player: the town helper of an older town, or a quib that the town owns. Neither is an asset."""
         return self.quib_id is None
 
     @property
-    def is_staff(self):
-        """A quib that the system owns, working for the town (staff.py)."""
+    def is_civic(self):
+        """A quib that the system owns, working for the town (civic.py)."""
         return self.quib_id is None and self.settler.is_town
 
 

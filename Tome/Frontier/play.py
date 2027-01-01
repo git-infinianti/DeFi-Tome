@@ -22,7 +22,7 @@ from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
 PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare',
-         'staff')
+         'civic')
 
 
 def parts():

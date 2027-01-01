@@ -5,7 +5,7 @@ there: one that they raised to maturity in Quibloom and brought from their walle
 From then on they have started, also when that quib leaves again, so nothing of theirs is ever locked in.
 
 Towns are populated by real players' quibs alone: there is no town helper any more, neither free nor for rent. The only quibs that
-are not a player's are those that the system owns, as staff of the town where a job would otherwise stay empty (staff.py).
+are not a player's are those that the system owns, as town quibs where a job would otherwise stay empty (civic.py).
 
 What is left here is for towns that opened before:
 - In towns that opened before start_grown, whoever got a free helper keeps it. Nobody new gets one (play.settler_of asks for none).

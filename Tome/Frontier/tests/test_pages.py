@@ -214,8 +214,10 @@ class AdminPages(PageCase):
         self.client.force_login(self.staff)
         page = self.get('frontier_create')
         self.assertContains(page, 'you can\'t take anything out')
-        for option in options.all_options():
+        for option in options.offered():
             self.assertContains(page, f'name="{option.key}"')
+        for key in options.fixed():
+            self.assertNotContains(page, f'name="{key}"')  # no town helper: towns are worked by players' quibs only
         page = self.send('check')
         self.assertContains(page, 'Check your town')
         self.assertContains(page, '/QUIBCOIN')

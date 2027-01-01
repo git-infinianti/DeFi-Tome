@@ -1,6 +1,6 @@
-"""What town caretakers (Frontier/staff.py) cost a town and bring it, with the game's own rules (see world.py).
+"""What town caretakers (Frontier/civic.py) cost a town and bring it, with the game's own rules (see world.py).
 
-    python scripts/quib_economy/staff.py --days 30 --babies 2 --players-care-from 15
+    python scripts/quib_economy/civic.py --days 30 --babies 2 --players-care-from 15
 
 Each day some players bring babies to the daycare and pay for all of their care. Nobody looks after them until --players-care-from,
 when players start to give a quib the job. It prints, every 5 days, how many town caretakers work, what the town paid for them, and
@@ -27,12 +27,12 @@ def main():
     parser.add_argument('--players-care-from', type=int, default=15, help='the day from which players give quibs the job')
     parser.add_argument('--seed', type=int, default=1)
     args = parser.parse_args()
-    options = {'town_staff': True, 'staff_fund': '0.01', 'helper_power': 0}
+    options = {'town_quibs': True, 'civic_fund': '0.01', 'helper_power': 0}
     with World(seed=args.seed, options=options) as world:
         world.young = DaycareCase.young.__get__(world)
         world.move = DaycareCase.move.__get__(world)
-        fund0, chest0 = world.has('staff'), world.has('chest')
-        print(f'opening: staff fund {fund0 / SATS:,.2f} coins, chest {chest0 / SATS:,.2f} coins')
+        fund0, chest0 = world.has('civic'), world.has('chest')
+        print(f'opening: civic fund {fund0 / SATS:,.2f} coins, chest {chest0 / SATS:,.2f} coins')
         for day in range(1, args.days + 1):
             for _ in range(args.babies):
                 owner = world.player(evr=10)
@@ -45,10 +45,10 @@ def main():
             world.wait(DAY)
             if day % 5 == 0 or day == args.days:
                 on = Resident.objects.filter(land=world.land, settler__is_town=True, status=Resident.HERE).count()
-                paid = sum(sats for (kind, _s, _t, unit), sats in world.flows.items() if kind in ('staff_hired', 'staff_fed') and unit == COIN)
+                paid = sum(sats for (kind, _s, _t, unit), sats in world.flows.items() if kind in ('civic_hired', 'civic_fed') and unit == COIN)
                 hired = Resident.objects.filter(land=world.land, settler__is_town=True).count()
                 print(f'day {day:3}: town caretakers {on}, hired {hired}, '
-                      f'spent {paid / SATS:,.2f} coins (fund left {world.has("staff") / SATS:,.2f}, chest {world.has("chest") / SATS:,.2f}), '
+                      f'spent {paid / SATS:,.2f} coins (fund left {world.has("civic") / SATS:,.2f}, chest {world.has("chest") / SATS:,.2f}), '
                       f'upkeep to the chest {world.has("chest", EVR) / SATS:.4f} EVR')
 
 

@@ -15,7 +15,8 @@
 			"skill": 40,
 			"extra": 20,
 			"room": 1,
-			"is_mine": false
+			"is_mine": false,
+			"is_town": false
 		}
 	],
 	"mine": [
