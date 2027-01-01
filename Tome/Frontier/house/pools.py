@@ -193,6 +193,15 @@ def _at_most(amount, units, limit=None):
     return most if limit is None else min(most, limit)
 
 
+def _check_left(coin, left):
+    """EVR left in the vault must be none or enough for the network to accept. Only giving back every share takes all of it."""
+    if coin == EVR and 0 < to_sats(left) < DUST:
+        raise ChainError(
+            f'This would leave too little EVR in the pool (under {to_amount(DUST).normalize():f} EVR), which the network '
+            'does not accept. Use a smaller amount.'
+        )
+
+
 def _check_payout(coin, amount):
     """Evrmore cannot send nothing, and does not pass on less than 546 satoshis of EVR."""
     if amount <= 0 or (coin == EVR and to_sats(amount) < DUST):
@@ -227,6 +236,7 @@ def quote_swap(state, coin_in, amount):
     size = to_sats(reserve_in) * WHOLE_FEE + kept
     receive = to_amount(_floor(to_sats(reserve_out) * kept // size, units))
     _check_payout(coin_out, receive)
+    _check_left(coin_out, reserve_out - receive)
     return SwapQuote(
         coin_in=coin_in, amount=amount, coin_out=coin_out, receive=receive,
         min_receive=_at_least(receive, units),
@@ -309,6 +319,8 @@ def quote_remove(state, shares):
     amount_b = part_of(state.reserve_b, shares, state.shares_out, state.units_b)
     _check_payout(state.pool.coin_a, amount_a)
     _check_payout(state.pool.coin_b, amount_b)
+    _check_left(state.pool.coin_a, state.reserve_a - amount_a)
+    _check_left(state.pool.coin_b, state.reserve_b - amount_b)
     return RemoveQuote(
         shares, amount_a, amount_b,
         _at_least(amount_a, state.units_a), _at_least(amount_b, state.units_b),

@@ -383,7 +383,10 @@ def _send(company, coin, least):
         rows = unpaid.filter(address__in=ready)
         if (rows.aggregate(sum=Sum('sats'))['sum'] or 0) != total:
             raise ChainError('This was just paid.')
-        Payout.objects.filter(pk__in=list(rows.values_list('pk', flat=True))).update(action=action)
+        pks = list(rows.values_list('pk', flat=True))
+        # Only rows nobody has claimed since: two payouts running at once may never both take the same row.
+        if Payout.objects.filter(pk__in=pks, action=None).update(action=action) != len(pks):
+            raise ChainError('This was just paid.')
     people_ = f'{len(ready)} {"person" if len(ready) == 1 else "people"}'
     perform(
         company.founder, 'exchange_payout', f'{company.title} paid {to_amount(total).normalize():f} {coin} to {people_}', build, record=record,
