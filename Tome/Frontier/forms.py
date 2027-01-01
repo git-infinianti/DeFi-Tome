@@ -113,7 +113,7 @@ class TownForm(forms.Form):
             title = opening.read_title(data['title'])
             opening.check_apart(wares)
             if not wrong:
-                values = town_options.to_json(town_options.read(values))
+                values = opening.settled(town_options.to_json(town_options.read(values)), title, wares)
         except opening.PlanError as exc:
             self.add_error('title' if exc.field == 'title' else f'{exc.field}-from', str(exc))
         except town_options.OptionError as exc:
@@ -153,13 +153,16 @@ class TownForm(forms.Form):
         return opening.create_land(self.user, data['title'], {unit: self.ware_values(unit) for unit in UNITS}, self.plan.options)
 
 
-def described(values):
-    """The options in words, in the groups of the form: [(group, [(label, text)])]. values: Land.rules or a plan's options."""
+def described(values, names=None):
+    """The options in words, in the groups of the form: [(group, [(label, text)])]. values: Land.rules or a plan's options.
+    names: unit -> what the coin and goods are called in this town."""
     found = {}
     for option in town_options.all_options():
         value = values.get(option.key, option.default)
         if option.kind == option_kinds.YES_NO:
             text = 'Yes' if value else 'No'
+        elif option.kind == option_kinds.CHOICE:
+            text = (names or {}).get(value) or dict(option.choices).get(value, str(value))
         else:
             number = Decimal(str(value)).normalize()
             text = f'{number:,f}' + ('%' if option.kind == option_kinds.PERCENT else '')

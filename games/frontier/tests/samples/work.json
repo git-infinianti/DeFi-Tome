@@ -28,6 +28,12 @@
   "left": 2300,
   "damage": 22.2
  },
+ "specialty": {
+  "rich": "timber",
+  "rich_percent": 30,
+  "poor": "crystal",
+  "poor_percent": 30
+ },
  "fairness": {
   "day": 23149,
   "commitment": "f12c7bee4c915172dfea70b325cfbd3476a81c30a86627fbff591abe22948f01",

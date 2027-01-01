@@ -103,6 +103,22 @@ All numbers are defaults. An admin can change them when opening a town, and they
 
 See `work.py` and `build.py`.
 
+## Rich in one good, short of another
+
+No two places have the same land. A town is **rich in one good**: the wild there gives 25% more of it a day. It is **short of another**,
+which the wild gives 25% less of (`specialty.py`, options `rich_good`, `rich_percent`, `poor_good`, `poor_percent`). That is one factor in what
+every quib finds, so trips, lunch, food and repairs follow it. What a town is short of gets dearer in its market, and what it is rich in cheaper.
+
+- The admin chooses both goods, or none, or leaves them to the site. Then the site picks two different goods from the SHA-256 of the name of the
+  town and its four assets, before the rules are stored. So the rules, their fingerprint and the public record name the goods themselves.
+- A town can't be rich in the good that it is short of.
+- The town screen says it under the map ("Rich in Timber, short of Crystal"), and so do the arcade, "How this town works" and the list of
+  towns that other copies see. That list carries it as a tag of its own, which older copies ignore.
+- In 60 days of play with each pair, prices stayed within half and double of where they started. At 30% the good that a town is short of
+  rose to 2.2 times, so the default is 25%.
+
+Towns opened before this have neither and find what they always found.
+
 ## Food and wear
 
 Goods are used up all the time, so gatherers always have buyers (`upkeep.py`). **Only towns opened since this came have it.** Older towns keep their rules.

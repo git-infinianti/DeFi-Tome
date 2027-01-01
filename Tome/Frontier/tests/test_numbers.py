@@ -75,3 +75,16 @@ class AgreedPriceTests(TownCase):
         honest = [self.report(100) for _ in range(3)]
         self.wait(5 * 3600)
         self.assertTrue(all(self.has(one) > 10 * SATS for one in honest))
+
+
+class SpecialtyTests(TownCase):
+    """Months of play with each pair (scripts/quib_economy/months.py) kept prices within half and double of the start at 25%. At 30%
+    the good that a town is short of rose to 2.2 times."""
+    USUAL = {}
+
+    def test_a_new_town_is_rich_in_one_good_and_short_of_another(self):
+        rules = self.land.rules
+        self.assertEqual((rules['rich_percent'], rules['poor_percent']), (25, 25))
+        self.assertIn(rules['rich_good'], GOODS)
+        self.assertIn(rules['poor_good'], GOODS)
+        self.assertNotEqual(rules['rich_good'], rules['poor_good'])

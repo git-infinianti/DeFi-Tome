@@ -10,6 +10,8 @@ const WORK := {"meadow": "berry", "wood": "timber", "caves": "crystal"}
 
 var map: TownMap
 var step: NextStep
+## What the wild here gives more and less of (specialty.py), under the map. Hidden where the town has neither.
+var rich_line: Label
 var _band: StormBand
 var _band_of := ""
 var _intro: IntroSheet
@@ -21,11 +23,14 @@ func _init() -> void:
 	title = "Your town"
 	map = TownMap.new()
 	add_child(map)
+	rich_line = UiTheme.label("", UiTheme.SMALL, UiTheme.MUTED, true)
 	map.place_pressed.connect(enter)
 	map.quib_pressed.connect(show_quib)
 	map.resized.connect(func() -> void:
 		_band_of = ""
 		_draw_band())
+	add_child(UiTheme.margin(rich_line, 12, 2))
+	rich_line.get_parent().visible = false
 	step = NextStep.new()
 	step.wanted.connect(do_it)
 	add_child(step)
@@ -39,6 +44,8 @@ func _exit_tree() -> void:
 ## Called at first and whenever Town.state is new. The map stays, so that nobody jumps.
 func draw_state() -> void:
 	map.refresh()
+	rich_line.text = specialty_line()
+	rich_line.get_parent().visible = rich_line.text != ""
 	step.draw_state()
 	_draw_band()
 	if not Town.recall("intro_done", false) and not is_instance_valid(_intro):
@@ -137,6 +144,20 @@ func _brought(result: Dictionary) -> void:
 		parts.append("%s %s" % [Money.text(got[good]), _many(good)])
 	Sfx.play("collect")
 	Town.told.emit("Your quibs brought %s." % " and ".join(parts) if parts.size() else "Everybody is home.", true)
+
+
+## "Rich in Timber, short of Crystal", or "" in a town that is neither.
+static func specialty_line() -> String:
+	var found: Variant = Town.state.get("work", {}).get("specialty")
+	if not found is Dictionary:
+		return ""
+	var parts: Array[String] = []
+	for side: String in ["rich", "poor"]:
+		var good: Variant = found.get(side)
+		if good is String and good != "":
+			parts.append(("rich in %s" if side == "rich" else "short of %s") % Town.name_of(good))
+	var text := ", ".join(parts)
+	return text.left(1).to_upper() + text.substr(1)
 
 
 static func _many(good: String) -> String:
