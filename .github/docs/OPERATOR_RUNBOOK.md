@@ -183,7 +183,7 @@ found in one check goes in one email.
 Lending in the practice area needs a current price for the borrowed and the locked coin. Without one, nobody can
 borrow them or pay off an unsafe loan, and lenders lose what its locked coins stop covering.
 
-- When the alert names coins, ask the price sources to report them (`/defi/oracle/`), or add a source.
+- When the alert names coins, ask the price sources to report them (`/arcade/frontier/counting-house/prices/`), or add a source.
 - `PRACTICE_MIN_PRICE_SOURCES` sets how many sources a coin needs. Raising it stops borrowing and paying off for
   coins with fewer, so check the price page first.
 - `PRACTICE_LIQUIDATION_WAIT_MINUTES` (60 by default) is how long a loan must be unsafe at every price before

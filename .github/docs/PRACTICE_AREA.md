@@ -1,7 +1,8 @@
-# Practice area
+# Counting House
 
-Token pools, lending, savings and price reports, made only from Evrmore assets and the
-node's own commands. It runs on the network that the site is on. Each network has its own main asset,
+The Counting House of [Quib Frontier](FRONTIER.md) (`/arcade/frontier/counting-house/`) has token pools, lending, savings and price
+reports, made only from Evrmore assets and the node's own commands. Until January 2027 it was the practice area under `/defi/`;
+those links lead here, and every pool share, receipt, ticket and certificate made there works here unchanged. It runs on the network that the site is on. Each network has its own main asset,
 pools, pots, desks, prices and history, and real and test coins never meet. After a switch, what was made
 on the other network waits there: it is shown again when the site is back. Checked with Evrmore 1.1.0 and the 2.0.0 testnet build.
 
@@ -39,11 +40,11 @@ running, and EVR in a staff account: real EVR on the main network. The network b
 
 | Step | Page | EVR |
 |---|---|---|
-| 1. Main asset | `/defi/testnet/setup/` | 500 |
-| 2. A pool | `/defi/testnet/pools/open/` | 100 each |
-| 3. A price source, then a price | `/defi/oracle/manage/`, `/defi/oracle/submit-price/` | 100 each, reports only a fee |
-| 4. A lending market | `/defi/lending/open/` | 100 each |
-| 5. A savings desk and its interest | `/defi/rates/open/` | What you put in |
+| 1. Main asset | `/arcade/frontier/counting-house/setup/` | 500 |
+| 2. A pool | `/arcade/frontier/counting-house/pools/open/` | 100 each |
+| 3. A price source, then a price | `/arcade/frontier/counting-house/prices/sources/`, `/arcade/frontier/counting-house/prices/report/` | 100 each, reports only a fee |
+| 4. A lending market | `/arcade/frontier/counting-house/lending/open/` | 100 each |
+| 5. A savings desk and its interest | `/arcade/frontier/counting-house/savings/open/` | What you put in |
 
 A loan ticket or savings certificate costs the person who gets it 5 EVR. Wait for a
 block (about a minute) after each step. Borrowing needs a price from the last 24 hours for

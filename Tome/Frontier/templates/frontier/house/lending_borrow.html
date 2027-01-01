@@ -1,10 +1,10 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}Borrow{% endblock %}
 {% block heading %}Borrow against what you own{% endblock %}
 {% block lead %}Lock up one coin and receive another, without selling anything.{% endblock %}
-{% block practice %}
-{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+{% block house %}
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
 {% if markets %}
 <section class="panel">
     <h2>{% if quote %}Change the loan{% else %}Plan your loan{% endif %}</h2>
@@ -49,7 +49,7 @@
             <tbody>
             {% for state in markets %}
                 <tr>
-                    <td>{{ state.market.coin|asset_label }}{% include "practice/_place.html" with item=state.market.elsewhere %}</td>
+                    <td>{{ state.market.coin|asset_label }}{% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}</td>
                     <td>{{ state.borrow_rate|floatformat:2 }}%</td>
                     <td>{{ state.market.borrow_limit|amount }}% of what you lock up</td>
                     <td>{{ state.market.liquidation_limit|amount }}%</td>

@@ -1,15 +1,20 @@
-{% extends "practice/base.html" %}
-{% load market_tags site_tags %}
-{% block title %}Practice area{% endblock %}
-{% block heading %}Practice area{% endblock %}
-{% block lead %}Swap, save, lend and borrow with {% if user_network_mode == 'testnet' %}test{% else %}real{% endif %} coins, and see how money tools work without a bank.{% endblock %}
+{% extends "frontier/house/base.html" %}
+{% load market_tags site_tags static %}
+{% block title %}Counting House of Quib Frontier{% endblock %}
+{% block heading %}Counting House{% endblock %}
+{% block lead %}Swap, save, lend and borrow {% if user_network_mode == 'testnet' %}test{% else %}real{% endif %} coins on the Evrmore network itself, with no bank in between. Every share, receipt, loan ticket and certificate here is an asset in your own wallet.{% endblock %}
 {% block styles %}
 <style>
     .practice .nav-card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }
     .practice .nav-card { padding: 1.25rem; }
 </style>
 {% endblock %}
-{% block practice %}
+{% block house %}
+<img class="town-view" src="{% static 'images/frontier/town.png' %}" alt="A pixel town at night with market stalls, a tower, a lodge and a harbour." width="640" height="270">
+<details class="explain">
+    <summary>How is this different from a town?</summary>
+    <div><p>Inside a town of Quib Frontier, the site keeps count of who owns what, which makes it quick and free. Here every step is a transaction on the network: pool shares, lending receipts, loan tickets and savings certificates are Evrmore assets that you hold and can send to anyone. Take coins or goods out of a town at its wharf to use them here.</p></div>
+</details>
 <details class="explain">
     <summary>What is a token pool?</summary>
     <div><p>A pool is a shared pot of two coins. Anyone can put one coin in and take the other out, at a price set by how much of each is in the pot. Each swap pays a small fee, and the people who filled the pot share it.</p></div>
@@ -22,7 +27,7 @@
     <a href="{% url 'lending_home' %}" class="nav-card"><h2>Lend and borrow</h2><p>Earn interest on coins, or borrow against ones you hold.{% if market_count %} {{ market_count }} coin{{ market_count|pluralize }} so far.{% endif %}</p></a>
     <a href="{% url 'rates_marketplace' %}" class="nav-card"><h2>Savings</h2><p>Lock coins for a set time at a set rate.{% if desk_count %} {{ desk_count }} coin{{ desk_count|pluralize }} so far.{% endif %}</p></a>
     <a href="{% url 'price_feeds' %}" class="nav-card"><h2>Prices</h2><p>See what coins are worth, according to people who report prices.{% if source_count %} {{ source_count }} reporter{{ source_count|pluralize }} so far.{% endif %}</p></a>
-    <a href="{% url 'transactions' %}" class="nav-card"><h2>Your history</h2><p>Every practice transaction you made, and whether it went through.</p></a>
+    <a href="{% url 'transactions' %}" class="nav-card"><h2>Your history</h2><p>Every transaction you made here, and whether it went through.</p></a>
     {% if user.is_staff %}<a href="{% url 'practice_setup' %}" class="nav-card"><h2>Setup</h2><p>For the people who run this site: the name everything here is issued under.</p></a>{% endif %}
 </nav>
 
@@ -30,7 +35,7 @@
 <section class="panel">
     <h2>Pools</h2>
     {% if pools %}
-    {% include "practice/_pools.html" with link="swap" %}
+    {% include "frontier/house/_pools.html" with link="swap" %}
     {% else %}
     <p>There are no pools yet. Be the first to open one.</p>
     {% endif %}
@@ -38,4 +43,4 @@
 </section>
 {% endif %}
 {% endblock %}
-{% block back %}<a href="{% url 'home' %}" class="back-link">← Back to Home</a>{% endblock %}
+{% block back %}<a href="{% url 'dec_poker_lobby' %}#frontier-games" class="back-link">← Back to Quib Frontier</a>{% endblock %}

@@ -35,7 +35,7 @@
     <section class="panel club-card">
         <h3>{{ club.title }}</h3>
         <p><span class="badge-name">{{ club.badge }}</span></p>
-        {% include "practice/_place.html" with item=club.elsewhere %}
+        {% include "site/_elsewhere_place.html" with item=club.elsewhere %}
         {% if club.about %}<p>{{ club.about|truncatechars:140 }}</p>{% endif %}
         <p class="muted">{% if club.joining == 'ask' %}Ask, and the owner decides{% elif club.price %}{{ club.price|amount }} EVR to join{% else %}Free to join{% endif %}</p>
         <a class="btn" href="{% url 'club' club.ref %}">Look inside</a>

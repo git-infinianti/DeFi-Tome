@@ -56,7 +56,7 @@ def _home_page(request, quote_for=None):
             'unsafe_loans': lending.unsafe_loans(),
             'quote': attempt(request, _liquidation_quote, quote_for) if quote_for else None,
         }
-    return practice_page(request, 'practice/lending_home.html', load)
+    return practice_page(request, 'frontier/house/lending_home.html', load)
 
 
 @practice_view
@@ -76,7 +76,7 @@ def open_market(request):
             return redirect('lending_home')
     defaults = {setting.name: LendingMarket._meta.get_field(setting.name).default for setting in lending.SETTINGS}
     values = request.POST or defaults
-    return practice_page(request, 'practice/lending_open.html', lambda: {
+    return practice_page(request, 'frontier/house/lending_open.html', lambda: {
         'coin': request.POST.get('coin', ''),
         # Each coin has one pot.
         'coins': coin_choices(request.user, skip=set(LendingMarket.objects.here().values_list('coin', flat=True))),
@@ -130,7 +130,7 @@ def deposit_funds(request):
             'form': _form(request),
             'quote': _preview(request, _deposit_quote),
         }
-    return practice_page(request, 'practice/lending_deposit.html', load)
+    return practice_page(request, 'frontier/house/lending_deposit.html', load)
 
 
 def _form(request):
@@ -213,7 +213,7 @@ def borrow_funds(request):
         if action:
             announce(request, action, f'{action.summary}.')
             return redirect('manage_positions')
-    return practice_page(request, 'practice/lending_borrow.html', lambda: {
+    return practice_page(request, 'frontier/house/lending_borrow.html', lambda: {
         'markets': [state for state in lending.list_markets() if state.is_ready and state.market.is_open],
         'collateral_coins': _priced_coins(),
         'form': _form(request),
@@ -239,7 +239,7 @@ def repay_loan(request):
 @login_required
 @practice_view
 def manage_positions(request):
-    return practice_page(request, 'practice/lending_manage.html', lambda: {
+    return practice_page(request, 'frontier/house/lending_manage.html', lambda: {
         'deposits': [state for state in lending.list_markets(request.user) if state.user_receipts],
         'loans': lending.held_loans(request.user),
         'ended_loans': Loan.objects.filter(

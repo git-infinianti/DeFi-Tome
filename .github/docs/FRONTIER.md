@@ -2,8 +2,8 @@
 
 Quib Frontier is the trading town of the arcade. Grown quibs work there: they gather goods, keep watch and sail on expeditions.
 Players trade what they bring home, save, lend, and compete for the regions of the town in guilds. Admins can open as many towns
-as they like, each with its own coin, three goods and rules. It is built on the [practice area](PRACTICE_AREA.md), like
-[Quibloom](QUIBLOOM.md), and runs on the network that the site is on. On the test network nothing in it has money value.
+as they like, each with its own coin, three goods and rules. Its [Counting House](PRACTICE_AREA.md) has pools, lending, savings and prices on the network itself. Towns are built on the same transactions, like
+[Quibloom](QUIBLOOM.md), and run on the network that the site is on. On the test network nothing in it has money value.
 **On the main network the coins, goods and quibs are real**, and everything works the same.
 
 A town belongs to the network it was opened on. While the site is on the other network its pages are not there, and time stands
@@ -167,6 +167,15 @@ What a quib counts for (50, 100, 250, 750 and 2,500 coins by rarity) is set by t
 Otherwise people borrow, never pay back, and the savers pay for it. A new quib costs 5 EVR, whatever its rarity, so these numbers are only safe while a coin is worth less than about 0.06 EVR.
 
 See `granary.py` and `lodge.py`.
+
+## The Counting House
+
+`/arcade/frontier/counting-house/` is the part of Quib Frontier that lives on the network itself: token pools, lending, savings
+and price reports, all made of Evrmore assets. A pool share, a lending receipt, a loan ticket or a savings certificate is an asset in the
+player's own wallet, which they can send or swap. Inside a town the site keeps count instead, which is quick and free. The two don't
+mix: coins and goods go through the wharf to a wallet first, and the wharf shows what the Counting House has for them. Quib Exchange
+borrows from its lending for bets on a fall, and the casino refills chips from its pools. The Counting House was the practice area
+under `/defi/` until January 2027, and its old links lead here. See [how it works](PRACTICE_AREA.md).
 
 ## Guards and scouts
 

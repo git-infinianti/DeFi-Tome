@@ -1,4 +1,4 @@
-"""Practice area home, first-time setup and history."""
+"""Counting House home (Quib Frontier), first-time setup and history."""
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.shortcuts import redirect
@@ -21,25 +21,25 @@ def testnet_home(request):
             'desk_count': SavingsDesk.objects.here().count() + len(elsewhere.desks()),
             'source_count': PriceSource.objects.here().filter(is_active=True).count(),
         }
-    return practice_page(request, 'practice/home.html', load)
+    return practice_page(request, 'frontier/house/home.html', load)
 
 
 @login_required
 @user_passes_test(lambda user: user.is_staff)
-@password_required('set up the practice area', recent_ok=True)
+@password_required('set up the Counting House', recent_ok=True)
 @practice_view
 def practice_setup(request):
     if request.method == 'POST':
         if attempt(request, issuers.set_up, request.user, request.POST.get('root_name')):
-            messages.success(request, 'The practice area is being set up. It is ready after the next block.')
+            messages.success(request, 'The Counting House is being set up. It is ready after the next block.')
         return redirect('practice_setup')
-    return practice_page(request, 'practice/setup.html', dict)
+    return practice_page(request, 'frontier/house/setup.html', dict)
 
 
 @login_required
 @practice_view
 def transactions(request):
-    return practice_page(request, 'practice/transactions.html', lambda: {
+    return practice_page(request, 'frontier/house/transactions.html', lambda: {
         'actions': ChainAction.objects.here().filter(user=request.user)[:200],
         'requests': OutsideRequest.objects.here().filter(user=request.user).exclude(status=OutsideRequest.STATUS_DONE)[:50],
         'is_waiting': OutsideRequest.objects.filter(user=request.user, status__in=OutsideRequest.OPEN_STATUSES).exists(),

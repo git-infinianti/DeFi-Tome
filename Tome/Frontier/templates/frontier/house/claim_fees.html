@@ -1,16 +1,16 @@
-{% extends "practice/base.html" %}
+{% extends "frontier/house/base.html" %}
 {% load market_tags site_tags %}
 {% block title %}Collect pool fees{% endblock %}
 {% block heading %}Collect pool fees{% endblock %}
 {% block lead %}Take out what your shares earned from swaps, and leave what you put in to keep earning.{% endblock %}
-{% block practice %}
-{% if quote %}{% include "practice/_quote.html" %}{% endif %}
+{% block house %}
+{% if quote %}{% include "frontier/house/_quote.html" %}{% endif %}
 {% if fees %}
 <div class="practice-grid">
     {% for item in fees %}{% with pool=item.state.pool %}
     <section class="panel">
         <h2>{% pair_label pool.coin_a pool.coin_b %}</h2>
-        {% include "practice/_place.html" with item=pool.elsewhere %}
+        {% include "site/_elsewhere_place.html" with item=pool.elsewhere %}
         <dl>
             <div><dt>Your shares</dt><dd>{{ item.state.user_shares|amount }} ({{ item.state.user_percent }}% of the pool)</dd></div>
             <div><dt>Earned in {{ pool.coin_a|market_symbol }}</dt><dd>{{ item.earned_a|amount }}</dd></div>
