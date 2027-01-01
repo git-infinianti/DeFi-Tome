@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from statistics import median
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
@@ -111,29 +112,48 @@ def live_reports(coin=None):
     return {name: tuple(by_source.values()) for name, by_source in newest.items()}
 
 
+def sources_needed():
+    """How many sources must have reported a coin before lending decides anything with its price."""
+    return max(1, int(getattr(settings, 'PRACTICE_MIN_PRICE_SOURCES', 1) or 1))
+
+
 def trusted_price(coin):
-    """EVR per coin, for deciding who can borrow. Raises PracticeError without a current report."""
+    """EVR per coin, for deciding who can borrow. Raises PracticeError without enough current reports."""
     if coin == EVR:
         return Decimal(1)
-    price = combine(live_reports(coin).get(coin))
-    if price is None:
+    reports = live_reports(coin).get(coin) or ()
+    if not reports:
         raise PracticeError(f'Nobody has reported a price for {coin} in the last 24 hours.')
-    return price
+    needed = sources_needed()
+    if len(reports) < needed:
+        raise PracticeError(
+            f'Only {len(reports)} of the {needed} price sources this site needs have reported {coin} in the last '
+            '24 hours, so its price is not used for lending yet.'
+        )
+    return combine(reports)
 
 
-def price_range(coin):
-    """The lowest and highest combined price of a coin over the last 24 hours, for new loans.
+def price_range(coin, since=None):
+    """The lowest and highest combined price of a coin since a moment, and the price now.
 
-    A loan has to be covered at both. So a wrong or stolen report can't empty a lending pot at once,
-    and there is a day to notice it.
+    Without since: over the last 24 hours, for new loans. A loan has to be covered at both. So a wrong or stolen
+    report can't empty a lending pot at once, and there is a day to notice it.
+    With since: every combined price that counted at some time from then on, also the one that counted at since.
+    Paying off someone's loan uses this, so that a report that was only briefly wrong can't take their coins.
     """
     if coin == EVR:
         return Decimal(1), Decimal(1)
     now = timezone.now()
-    reports = _reports().filter(coin=coin, expires_at__gt=now).exclude(
+    reports = _reports().filter(coin=coin, expires_at__gt=since or now).exclude(
         action__status=ChainAction.STATUS_FAILED,
     ).select_related('source')
-    known = [change.price for change in combined_history(reports, now) if change.price is not None]
+    changes = combined_history(reports, now)
+    if since is None:
+        known = [change.price for change in changes]
+    else:
+        before = [change for change in changes if change.at <= since]
+        known = [change.price for change in before[-1:] + [change for change in changes if change.at > since]]
+    known = [price for price in known if price is not None]
     # Raises when there is no price now.
     known.append(trusted_price(coin))
     return min(known), max(known)

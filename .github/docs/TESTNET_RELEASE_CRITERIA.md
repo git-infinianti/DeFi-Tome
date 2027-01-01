@@ -53,3 +53,28 @@ For each: no funds lost, no swap both settled and cancelled, no lock left behind
 - [ ] 30 days on testnet meeting the criteria above
 - [ ] A pilot with a fixed value limit, named operators and a rehearsed pause
 - [ ] Legal review of custody, the paid games, the age of players, lending, and the interest that Quibloom's pets earn
+
+## Recording the testnet run
+
+The regtest scenarios show that the transactions are valid. Criteria 6 to 9 need the same on the live Evrmore
+testnet, with real (test) coins and a real network between the site and the node. This sends transactions, so the
+owner runs it, on the test site with its own synced testnet node.
+
+1. Two accounts, a seller and a buyer, each with test EVR. Issue one fungible asset and 20 unique items to the seller.
+2. Criterion 6: list and accept 10 items for EVR and 10 for the fungible asset, through the pages. After each, note
+   the transaction id and run `evrmore-cli -testnet getrawtransaction <txid> true`: it needs 1 or more confirmations
+   and the agreed amounts.
+3. Criterion 8: on one market, place orders that fill 10 times in full and 5 times in part, and compare each fill in
+   "My orders" with its transaction.
+4. Criterion 7: for drills 1 and 2, stop the node (`docker compose stop node`) just before pressing Accept, and once
+   just after; for drill 3, stop the site container right after pressing Accept. Start them again, wait for the
+   reconcile job, and check that nothing was both settled and cancelled and no lock was left. Drills 4 to 7 follow
+   their names. The regtest versions are in `scripts/e2e_regtest.py` (`node-stopped`, `reply-lost`, `double-spend`,
+   `expired`).
+5. Criterion 9: press "Pause sending" in Settings, try a send and a swap, check both are refused and `getrawmempool`
+   is empty of them, then start sending again.
+
+Keep a log beside this file, one row per check:
+
+| Date | Commit | Criterion | What was done | Transaction ids | Result |
+| --- | --- | --- | --- | --- | --- |

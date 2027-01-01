@@ -77,6 +77,12 @@
                     <label for="replace_password">Your DeFi Tome password</label>
                     <input type="password" id="replace_password" name="confirm_password" autocomplete="current-password" required>
                 </div>
+                {% if user|uses_two_step %}
+                <div class="form-group">
+                    <label for="replace_code">Code from your authenticator app</label>
+                    <input type="text" id="replace_code" name="confirm_code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required>
+                </div>
+                {% endif %}
                 <button type="submit" class="btn btn-secondary">Replace my wallet</button>
             </form>
             {% endif %}

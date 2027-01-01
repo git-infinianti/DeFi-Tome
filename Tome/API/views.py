@@ -12,6 +12,7 @@ from .models import (
     ContractAsset,
     MessageChannelPolicy,
 )
+from . import openapi
 from .rpc import evrmore_rpc
 from .authentication import api_key_required
 from .limits import (
@@ -84,19 +85,27 @@ def api_info(request):
         
         return JsonResponse({
             'success': True,
-            'api_version': '1.0.0',
+            'api_version': openapi.VERSION,
             'blockchain': {
                 'chain': blockchain_info.get('chain', 'unknown'),
                 'blocks': blockchain_info.get('blocks', 0),
                 'difficulty': blockchain_info.get('difficulty', 0),
             },
             'endpoints': {
+                'openapi': '/api/v1/openapi.json',
                 'rpc_procedures': '/api/v1/rpc/procedures/',
                 'rpc_execute': '/api/v1/rpc/execute/',
             }
         })
     except Exception:
         return node_trouble('api_info')
+
+
+@rate_limited('public', 'API_PUBLIC_REQUESTS_PER_MINUTE')
+@require_http_methods(["GET"])
+def openapi_document(request):
+    """The stable part of the API as OpenAPI 3.1, for tools and the Python client in sdk/python."""
+    return JsonResponse(openapi.document(), json_dumps_params={'indent': 1})
 
 
 # ============================================================

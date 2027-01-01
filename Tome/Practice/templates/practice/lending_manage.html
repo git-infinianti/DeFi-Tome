@@ -83,7 +83,7 @@
                 <tr>
                     <td><a href="{% url 'transaction_detail' loan.close_action.txid %}">{{ loan.ticket_asset|asset_label }}</a></td>
                     <td>{{ loan.collateral_amount|amount }} {{ loan.collateral_coin|market_symbol }}</td>
-                    <td>{% if loan.status == 'liquidated' %}Unsafe, paid off by someone else{% else %}Paid back{% endif %}</td>
+                    <td>{% if loan.status == 'liquidated' %}Unsafe, paid off by someone else{% if loan.shortfall %}. The locked coins no longer covered it, so you owe nothing more{% endif %}{% else %}Paid back{% endif %}</td>
                 </tr>
             {% endfor %}
             </tbody>

@@ -152,6 +152,8 @@ Staff get an email when something needs a person, through the email settings the
 - scheduled jobs that have not reported for 30 minutes, a job that failed 3 times in a row, the site's node not
   ready for an hour (so its jobs don't run), a daily backup that failed or is more than 26 hours old, and a
   background worker (`run_lightning`) that stopped;
+- open practice-area loans whose coins have too few current price reports, and running Quib Frontier loans secured
+  by goods that have no price in their town (see "Prices for lending");
 - sending paused by an admin in Settings, for as long as it lasts.
 
 The background worker and `deploy/jobs.py` both check every 15 minutes, so each notices when the other stops. If
@@ -175,6 +177,24 @@ found in one check goes in one email.
 - The log has no burst of `Sign-in attempt limit reached` or `RPC call failed` lines.
   Each sign-in line names an account someone is guessing at. The lock lifts by
   itself after 15 minutes, and signing in with a linked wallet still works.
+
+## Prices for lending
+
+Lending in the practice area needs a current price for the borrowed and the locked coin. Without one, nobody can
+borrow them or pay off an unsafe loan, and lenders lose what its locked coins stop covering.
+
+- When the alert names coins, ask the price sources to report them (`/defi/oracle/`), or add a source.
+- `PRACTICE_MIN_PRICE_SOURCES` sets how many sources a coin needs. Raising it stops borrowing and paying off for
+  coins with fewer, so check the price page first.
+- `PRACTICE_LIQUIDATION_WAIT_MINUTES` (60 by default) is how long a loan must be unsafe at every price before
+  someone else may pay it off. Lower it if lenders matter more to you than protection from one wrong report.
+- A loan sold for less than it owed shows its shortfall in the admin (Practice > Loans). That is what the lenders
+  of that coin lost.
+
+Quib Frontier's loans are separate: a town's goods are priced by its own market and scouts (`Frontier/watch.py`).
+While a good has no price, none of the loans it secures can get into trouble, and the town savings may lose what the
+goods stop covering. When the alert names a town, check its market: a stall that emptied or scouting rounds that
+stopped. It clears by itself once the good has a price again.
 
 ## Someone lost their phone
 
