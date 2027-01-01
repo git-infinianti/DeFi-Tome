@@ -32,7 +32,7 @@ Options are fixed when a town, game or wheel opens, so what is open already keep
 ## Still open
 
 - **Pushing up a price** and never paying the loan still works for somebody with very many coins (400,000 in the test). Savers lost up to about 3,500 of 180,000.
-- **Quibs as security** are only safe while a coin is worth less than about 0.06 EVR. Nothing watches that price.
+- **Quibs as security** are only safe while a coin is worth less than about 0.05 EVR. Nothing watches that price.
 - **One person with many accounts** is stopped nowhere for good, only made less worthwhile.
 - **Sharing one coin** between Quibloom, a casino and a town: a Quibloom fund of a billion brings out several town chests of coins in a year, which then
   compete with the chips that the casino sells, and can win its EVR jackpot. Use a chip price near what the coin really costs, or a coin for each.
