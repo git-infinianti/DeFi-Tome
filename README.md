@@ -101,6 +101,7 @@ collection of disconnected protocol demos. The near-term priorities are:
 - Kubo/IPFS upload, preview, edit, and deletion workflows.
 - RIP-0010 address metadata tags and verification.
 - API key management and a restricted RPC procedure catalog.
+- A stable version 1 of the API, described at `/api/v1/openapi.json`, with a Python client in `sdk/python`.
 - API surfaces for chain reads, assets, contracts, and message-channel
   administration.
 - Public welcome page at `/` and a plain-English guide at `/learn/` for people
@@ -323,7 +324,7 @@ Roadmap status reflects repository implementation, not production readiness.
 - [ ] Harden liquidity and fee-distribution workflows
 - [ ] Validate decentralized price-feed and oracle assumptions
 - [ ] Harden lending, liquidation, and rate-market workflows
-- [ ] Stabilize versioned external API and developer SDK
+- [x] Stabilize versioned external API and developer SDK
 - [ ] Add governance only after operational and security foundations mature
 
 ## Documentation
@@ -331,6 +332,7 @@ Roadmap status reflects repository implementation, not production readiness.
 Maintainer references are collected in [`.github/docs/`](.github/docs/README.md):
 
 - [Operator runbook](.github/docs/OPERATOR_RUNBOOK.md)
+- [External API, version 1](.github/docs/API.md)
 - [Testnet release criteria](.github/docs/TESTNET_RELEASE_CRITERIA.md)
 - [Threat model](.github/docs/THREAT_MODEL.md)
 - [EVRMore command cheatsheet](.github/docs/commands-cheatsheet.md)

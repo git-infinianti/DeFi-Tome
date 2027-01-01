@@ -32,6 +32,7 @@ than adding standalone Markdown files at the repository root.
 ### Protocol Integrations
 
 - [RIP-0010 address metadata tags](RIP-0010_ADDRESS_METADATA_TAGS.md)
+- [External API, version 1](API.md): what it promises, and the Python client
 - [Discord companion setup and API](DISCORD_COMPANION.md)
 - [Selling for bitcoin over Lightning (EvrLight)](LIGHTNING.md)
 - [Swaps on every copy of DeFi Tome](SHARED_SWAPS.md)

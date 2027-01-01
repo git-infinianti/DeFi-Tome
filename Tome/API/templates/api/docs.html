@@ -204,6 +204,23 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
         </div>
 
         <div class="api-section">
+            <h2>Version 1</h2>
+
+            <div class="api-endpoint">
+                <p class="endpoint-description">
+                    What <a href="/api/v1/openapi.json">/api/v1/openapi.json</a> describes keeps working for as long as
+                    the site serves version 1. Every answer under /api/v1/ carries the header <code>API-Version: 1</code>.
+                    A change that could break a program comes as version 2, beside version 1, with notice first.
+                    Endpoints that are not in that file only answer 403. Errors always look like
+                    <code>{"success": false, "error": "..."}</code>.
+                </p>
+                <p class="endpoint-description">
+                    A Python client that needs nothing but Python is in the repository under <code>sdk/python</code>.
+                </p>
+            </div>
+        </div>
+
+        <div class="api-section">
             <h2>API information</h2>
 
             <div class="api-endpoint">
@@ -217,17 +234,16 @@ X-API-Key: YOUR_API_KEY_HERE</code></pre>
                 <div class="code-block">
                     <pre><code>{
   "success": true,
-  "api_version": "1.0.0",
+  "api_version": "1.1.0",
   "blockchain": {
     "chain": "main",
     "blocks": 123456,
     "difficulty": 1234.56
   },
   "endpoints": {
-    "contracts": "/api/v1/contracts/",
-    "assets": "/api/v1/assets/",
-    "blockchain": "/api/v1/blockchain/",
-    "messages": "/api/v1/messages/"
+    "openapi": "/api/v1/openapi.json",
+    "rpc_procedures": "/api/v1/rpc/procedures/",
+    "rpc_execute": "/api/v1/rpc/execute/"
   }
 }</code></pre>
                 </div>
