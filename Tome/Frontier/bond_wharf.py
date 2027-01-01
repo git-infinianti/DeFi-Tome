@@ -28,7 +28,7 @@ from Quibloom.network import evr_name
 from Wallet.rpc import _resolve_burn_address
 
 from . import bonds, deeds, play, wharf
-from .models import COIN, BondPassage, RateNote, TownBond
+from .models import COIN, BondPassage, TownBond
 from .network import on_its_network
 from .open import require_open, require_ready
 from .turn import plain, take_turn
@@ -112,13 +112,12 @@ def record_of(land, bond):
     """The terms as the record of the town has them, and where in that record: the deed that the record had reached when the asset
     was made. Whoever replays the record up to there finds the bond with these terms."""
     last = deeds.last_of(land)
-    note = RateNote.objects.filter(land=land).first()
     return {
         'version': METADATA_VERSION, 'town': land.title, 'pot': land.pot.address, 'bond': bond.pk, 'coin': land.wares[COIN].asset,
         'face': plain(bond.face), 'coupon': plain(bond.coupon), 'rate_bp': bond.rate, 'reference_bp': bond.reference, 'weeks': bond.weeks,
         'began': bond.began, 'ends': bond.ends, 'paid_weeks': bond.due_count, 'still_pays': plain(bonds.left_to_pay(bond)),
         'record': {'deed': last.number if last else 0, 'digest': last.digest if last else ''},
-        'rate_source': note.source if note else {'kind': 'town_rules'},
+        'rate_source': 'quibery' if land.rules.get('follows_reference') else 'town_rules',
     }
 
 

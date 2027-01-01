@@ -30,8 +30,8 @@ game around it: `Tome/Quibery` on the site, `games/quibery` in the browser, at `
 
 In every Quib Frontier town that sells bonds, the Quibery keeps a reserve and trades town bonds with players at its rate: it buys at the
 reference rate and a band above it, and sells the bonds that it holds at the band below it, a part of its reserve a day. See
-[Town bonds](FRONTIER.md#town-bonds). The rate enters each town's record with `Frontier.bonds.note_rate(land, basis_points, source)`;
-`Frontier.bonds.published_rate()` reads it from `Quibery.central.reference_rate()` once the Quibery sets one.
+[Town bonds](FRONTIER.md#town-bonds). Bonds read the Quibery rate as the town's record has it (`Frontier.granary.followed_rate`),
+where the town follows it; other towns count with their option `bond_base_rate`.
 
 ## Ranks and the seal
 

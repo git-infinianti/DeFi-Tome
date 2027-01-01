@@ -20,9 +20,10 @@ This is how real governments and central banks do it:
   that it holds at the price that earns the band below it. Players trade bonds on the notice board
   at any price, but nobody sells for less than the Quibery pays or buys for more than it asks. So the reference rate steers what
   money costs in the town. It trades at most a part of its reserve a day, so one player can't empty it.
-- **Proof of game.** Every step is a deed that the guards of the town do again. The reference rate enters the town as a deed of
-  its own with where it came from (RateNote), so a Replay needs no setting from outside the record. A bond in a wallet is a unique
-  asset whose metadata holds its terms and the record that they come from (bond_wharf.py).
+- **Proof of game.** Every step is a deed that the guards of the town do again. The reference rate is the Quibery rate as the
+  record of the town has it, where the town follows it (granary.followed_rate; each change is a deed of its own), and otherwise the
+  option bond_base_rate, so a Replay needs no setting from outside the record. A bond in a wallet is a unique asset whose metadata
+  holds its terms and the record that they come from (bond_wharf.py).
 
 Owners: 'treasury' (the taxes of the town), 'quibery' (the reserve of the Quibery here) and 'townbond:ID' (what fell due to a bond
 while it was in a wallet).
@@ -33,9 +34,9 @@ from django.db.models import Sum
 
 from . import deeds
 from .clock import DAY, WEEK
-from .models import COIN, BoardOffer, Line, RateNote, TownBond
+from .models import COIN, BoardOffer, Line, TownBond
 from .options import COIN as COIN_AMOUNT, PERCENT, WHOLE, Option
-from .turn import SATS, TownError, plain, read_number, read_sats, take_turn
+from .turn import SATS, TownError, plain, read_number, read_sats
 
 GROUP = 'Town bonds'
 TREASURY = 'treasury'
@@ -53,7 +54,8 @@ OPTIONS = (
     Option('bond_limit_weeks', GROUP, 'Most that the town may owe on bonds, in weeks of its taxes', WHOLE, 26, 0, 520, missing=0,
            help='What it owes on all bonds, coupons included, can be at most this many times its average weekly taxes of the last 4 weeks. '
                 '0: this town sells no bonds.'),
-    Option('bond_base_rate', GROUP, 'Reference rate until the Quibery sets one, a year', PERCENT, Decimal(4), 0, 50, places=2, missing=Decimal(0)),
+    Option('bond_base_rate', GROUP, 'Reference rate where the town does not follow the Quibery rate, a year', PERCENT, Decimal(4), 0, 50, places=2,
+           missing=Decimal(0)),
     Option('bond_spread', GROUP, 'Interest above the reference rate, a year', PERCENT, Decimal(1), 0, 20, places=2, missing=Decimal(0)),
     Option('bond_term_premium', GROUP, 'More interest for each year that a bond runs', PERCENT, Decimal('0.5'), 0, 10, places=2, missing=Decimal(0)),
     Option('bond_risk', GROUP, 'More interest when the town owes all that it may', PERCENT, Decimal(4), 0, 50, places=2, missing=Decimal(0),
@@ -83,54 +85,22 @@ def _percent(bp):
 
 # ---------- The reference rate ----------
 
+def _followed(turn):
+    """The Quibery rate as the record of the town has it (Decimal percent), where the town follows it (granary.followed_rate, from the
+    Quibery central bank), or None. Each change of it is a deed of the town, so the guards replay bonds with the rate that was in force."""
+    from . import granary
+    followed = getattr(granary, 'followed_rate', None)
+    return followed(turn.land) if followed else None
+
+
 def reference(turn):
-    """Basis points a year: what the Quibery set, as the town has it in its record, or the option of the town until then."""
-    note = RateNote.objects.filter(land=turn.land).first()
-    return note.rate if note else _bp(turn.rules['bond_base_rate'])
+    """Basis points a year: the Quibery rate where the town follows it, or the option of the town."""
+    followed = _followed(turn)
+    return _bp(followed) if followed is not None else _bp(turn.rules['bond_base_rate'])
 
 
 def _source(turn):
-    note = RateNote.objects.filter(land=turn.land).first()
-    return note.source if note else {'kind': 'town_rules'}
-
-
-@deeds.deed('reference_rate')
-def _reference_rate(turn, data):
-    rate, source = data['rate'], data['source']
-    if type(rate) is not int or not 0 <= rate <= 100 * BP or not isinstance(source, dict):
-        raise ValueError('That is not a rate.')
-    RateNote.objects.create(land=turn.land, rate=rate, at=turn.now, source=source)
-    turn.note('reference_rate', settler=None, rate=rate, source=source)
-
-
-def note_rate(land, rate, source):
-    """What the Quibery publishes, written into the record of a town. rate: basis points a year. source: where anybody can check it,
-    such as {'kind': 'quibery', 'record': <digest>, 'cid': <metadata>}. Does nothing when the town has it already."""
-    data = deeds.as_read({'rate': int(rate), 'source': source})
-    last = RateNote.objects.filter(land=land).first()
-    if last and last.rate == data['rate'] and last.source == data['source']:
-        return
-    with take_turn(land, deed=('reference_rate', data)) as turn:
-        _reference_rate(turn, data)
-
-
-def published_rate():
-    """(basis points a year, source) that the Quibery has set, or None while it sets none. The Quibery central bank fills this in."""
-    try:
-        from Quibery import central
-    except ImportError:
-        return None
-    found = getattr(central, 'reference_rate', lambda: None)()
-    return found if found and type(found[0]) is int else None
-
-
-def sync_rate(land):
-    """Before time passes in a town (play.pass_time): take over a rate that the Quibery set since."""
-    if not is_on(land.rules):
-        return
-    found = published_rate()
-    if found is not None:
-        note_rate(land, *found)
+    return 'quibery' if _followed(turn) is not None else 'town_rules'
 
 
 # ---------- What the town owes and can borrow ----------
@@ -425,7 +395,7 @@ def show(turn, bond, quibery_price=True):
 def state(turn):
     """
     is_on        whether this town sells bonds
-    reference    the reference rate (percent a year) and source: where it comes from (kind 'town_rules' until the Quibery sets one)
+    reference    the reference rate (percent a year) and source: 'quibery' where the town follows the Quibery rate, else 'town_rules'
     owes         all that the town still pays on bonds, most: what its taxes allow, taxes: its average weekly taxes, is_late
     terms        what it sells now: weeks, rate (percent a year for a small bond), most (the largest bond)
     mine         the bonds of this player in town: id, face, rate, coupon, weeks, paid_weeks, next and left (seconds), owed, is_late,
@@ -437,7 +407,7 @@ def state(turn):
         return {'is_on': False}
     rate = reference(turn)
     found = {
-        'is_on': is_on(rules), 'reference': _percent(rate), 'source': _source(turn).get('kind', ''), 'owes': plain(owes(turn.land)),
+        'is_on': is_on(rules), 'reference': _percent(rate), 'source': _source(turn), 'owes': plain(owes(turn.land)),
         'most': plain(most(turn)), 'taxes': plain(weekly_taxes(turn)), 'is_late': is_late(turn.land), 'terms': _terms(turn),
         'mine': [] if turn.settler is None else [
             show(turn, bond) for bond in turn.settler.bonds.filter(status=TownBond.HERE).order_by('ends', 'id')],

@@ -56,8 +56,6 @@ def tick(turn):
 def pass_time(land):
     """Let time catch up, whoever looks. Returns the turn."""
     uptime.ensure()
-    from .bonds import sync_rate
-    sync_rate(land)
     with take_turn(land, draws=draws.look(land), deed=('tick', {})) as turn:
         tick(turn)
     return turn

@@ -5,7 +5,7 @@ from Chain.chain import EVR, ChainError, to_amount, to_sats
 from Frontier import bond_wharf, bonds, deeds, wharf
 from Frontier.bonds import QUIBERY, TREASURY
 from Frontier.clock import DAY, WEEK
-from Frontier.models import COIN, EVR as EVR_UNIT, BoardOffer, Deed, RateNote, TownBond
+from Frontier.models import COIN, EVR as EVR_UNIT, BoardOffer, Deed, TownBond
 from Frontier.testing import SATS, TownCase
 from Frontier.turn import TownError, take_turn
 from Media.asset_metadata import read_asset_metadata
@@ -122,15 +122,17 @@ class SellingTests(BondCase):
             with self.subTest(data), self.assertRaises(TownError):
                 self.do(self.ann, 'buy_bond', **data)
 
-    def test_the_reference_rate_comes_from_the_record(self):
+    def test_the_reference_rate_follows_the_quibery_where_the_town_does(self):
         self.weeks_of_taxes(1000)
-        bonds.note_rate(self.land, 650, {'kind': 'quibery', 'record': 'ab' * 32})
-        bonds.note_rate(self.land, 650, {'kind': 'quibery', 'record': 'ab' * 32})  # nothing new
-        self.assertEqual(RateNote.objects.filter(land=self.land).count(), 1)
-        bond = TownBond.objects.get(pk=self.lend(self.ann, 100)['bond'])
+        # The Quibery central bank writes its rate into the record of a town that follows it (granary.followed_rate). Here it is made up,
+        # so the record can't come out.
+        self.is_real = False
+        with patch('Frontier.granary.followed_rate', lambda land: Decimal('6.5'), create=True):
+            bond = TownBond.objects.get(pk=self.lend(self.ann, 100)['bond'])
+            shown = self.see(self.ann)['bonds']
         self.assertEqual(bond.reference, 650)
-        shown = self.see(self.ann)['bonds']
         self.assertEqual((shown['reference'], shown['source']), ('6.5', 'quibery'))
+        self.assertEqual(self.see(self.ann)['bonds']['source'], 'town_rules')
 
     def test_old_towns_have_no_bonds(self):
         land = self.open_land(taxes=False)
@@ -209,15 +211,22 @@ class QuiberyTests(BondCase):
         self.assertLessEqual(self.has(self.ann), before)
 
     def test_it_buys_at_the_reference_rate_and_the_band(self):
-        bonds.note_rate(self.land, 800, {'kind': 'quibery', 'record': 'cd' * 32})
         bond = TownBond.objects.get(pk=self.number)
-        shown = self.see(self.ann)['bonds']
-        self.assertEqual((shown['quibery']['buys_at'], shown['quibery']['sells_at']), ('8.5', '7.5'))
+        self.is_real = False  # a made-up Quibery rate, as above
+        with patch('Frontier.granary.followed_rate', lambda land: Decimal(8), create=True):
+            shown = self.see(self.ann)['bonds']
+            self.assertEqual((shown['quibery']['buys_at'], shown['quibery']['sells_at']), ('8.5', '7.5'))
+            with take_turn(self.land) as turn:
+                buys = bonds.price_at(turn, bond, 850)
+            # The rate went up after it was sold, so it is worth less than its face now.
+            self.assertLess(buys, 1000 * SATS)
+            self.assertEqual(shown['mine'][0]['quibery_pays'], bonds.plain(buys))
+            self.assertEqual(self.do(self.ann, 'sell_bond', bond=self.number)['result']['price'], bonds.plain(buys))
+
+    def test_its_reserve_and_the_coupons(self):
+        bond = TownBond.objects.get(pk=self.number)
         with take_turn(self.land) as turn:
-            buys = bonds.price_at(turn, bond, 850)
-        # The rate went up after it was sold, so it is worth less than its face now.
-        self.assertLess(buys, 1000 * SATS)
-        self.assertEqual(shown['mine'][0]['quibery_pays'], bonds.plain(buys))
+            buys = bonds.price_at(turn, bond, bonds._buys_at(turn, bond))
         before = self.has(self.ann)
         self.assertEqual(self.do(self.ann, 'sell_bond', bond=self.number)['result']['price'], bonds.plain(buys))
         self.assertEqual(self.has(self.ann), before + buys)
@@ -229,6 +238,7 @@ class QuiberyTests(BondCase):
         sale = Decimal(self.see(self.ben)['bonds']['quibery']['for_sale'][0]['price'])
         self.do(self.ben, 'buy_quibery_bond', bond=self.number)
         self.assertEqual(TownBond.objects.get(pk=self.number).holder, self.ben)
+        self.wait(DAY)
         back = Decimal(self.do(self.ben, 'sell_bond', bond=self.number)['result']['price'])
         self.assertLess(back, sale)
 

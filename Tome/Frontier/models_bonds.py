@@ -1,4 +1,4 @@
-"""Town bonds: what a town owes to the players who lent it coins against its taxes, and the rate that the Quibery sets. See bonds.py."""
+"""Town bonds: what a town owes to the players who lent it coins against its taxes. See bonds.py."""
 from django.db import models
 
 from .models import Land, Settler
@@ -55,23 +55,6 @@ class TownBond(models.Model):
     @property
     def is_over(self):
         return self.status == self.PAID
-
-
-class RateNote(models.Model):
-    """The reference rate of the Quibery as a town knows it, with where it came from. Each one is a deed, so that a Replay needs
-    no setting from outside the record."""
-
-    land = models.ForeignKey(Land, on_delete=models.PROTECT, related_name='rate_notes')
-    rate = models.PositiveIntegerField()  # basis points a year
-    at = models.BigIntegerField()
-    # What the Quibery published: the kind of source, and its proof (the digest of its record, a txid, a CID).
-    source = models.JSONField(default=dict)
-
-    class Meta:
-        ordering = ('-at', '-id')
-
-    def __str__(self):
-        return f'RateNote({self.rate} bp)'
 
 
 class BondPassage(models.Model):

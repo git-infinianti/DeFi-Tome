@@ -365,9 +365,9 @@ A town can borrow from its players against the taxes that it will get (`bonds.py
   higher, so lending and selling to it at once gains nothing. It sells the bonds that it holds at the price that earns the band less.
   Prices on the notice board stay between the two, so the reference rate steers what money costs in the town. It trades at most
   `quibery_daily` (5%) of its reserve and bonds a day.
-- **The reference rate** is the rate that the Quibery sets. It enters a town as a deed of its own (`reference_rate`, a `RateNote`
-  with where it came from), so the guards need no setting from outside the record. Until the Quibery sets one, a town counts with
-  `bond_base_rate` (4%).
+- **The reference rate** is the Quibery rate as the record of the town has it, where the town follows it (each change is a deed of the
+  town, see the Quibery central bank), so the guards need no setting from outside the record. A town that doesn't follow it counts
+  with `bond_base_rate` (4%).
 - **In a wallet.** A bond can go to a wallet as a unique asset, `ROOT#BOND-XXXXXXXX`, for the 5 EVR of a new asset and the network
   fee (`bond_wharf.py`). Its metadata holds the terms and the number and digest of the deed that the record had reached, so anybody
   can replay the record to there and find the bond. What falls due while it is in a wallet waits in town (`townbond:ID`). Whoever
