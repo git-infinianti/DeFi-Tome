@@ -54,6 +54,8 @@ class NetworkCase(QuibTestCase):
         )
 
     def open_town(self, title='Harbour Town', wares=None, **options):
+        # Players start at once with the free helper, as in towns from before, unless a test asks for a grown quib first (test_hire.py).
+        options.setdefault('start_grown', False)
         land = opening.create_land(self.staff, title, wares or {}, options)
         self.confirm()
         opening.refresh_land(land)

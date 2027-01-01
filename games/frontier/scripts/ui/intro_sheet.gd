@@ -51,7 +51,10 @@ func _draw_step() -> void:
 		pictures.add_child(UiTheme.sprite(others[i], 76 if i == 1 else 50))
 	stage.add_child(pictures)
 	body.add_child(stage)
-	var text := UiTheme.label(one[2], UiTheme.BODY)
+	var words: String = one[2]
+	if step == 1 and Town.starts_grown():
+		words = words.replace("You have a free helper to begin with.", "You start with a quib that you raised to maturity in Quibloom.")
+	var text := UiTheme.label(words, UiTheme.BODY)
 	# As high for each step, so that the button stays under the finger.
 	text.custom_minimum_size.y = 128
 	body.add_child(text)

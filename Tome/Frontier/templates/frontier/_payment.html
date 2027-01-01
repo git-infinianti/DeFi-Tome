@@ -3,7 +3,7 @@
 <li>
     <div>
         <strong>{{ one.amount|amount }} {{ one.name }}</strong>
-        <small>{{ one.is_out|yesno:"To your wallet,Into town" }}, {{ one.shipment.created_at|date:"M j, H:i" }} UTC{% if not one.is_signed %}. It waits for the sites that guard the town.{% endif %}{% if one.failed %}. <span class="is-failed">It did not go through, and nothing was moved.</span>{% endif %}</small>
+        <small>{% if one.is_hire %}Rent of the town helper{% else %}{{ one.is_out|yesno:"To your wallet,Into town" }}{% endif %}, {{ one.shipment.created_at|date:"M j, H:i" }} UTC{% if not one.is_signed %}. It waits for the sites that guard the town.{% endif %}{% if one.failed %}. <span class="is-failed">It did not go through, and nothing was moved.</span>{% endif %}</small>
     </div>
     <span class="town-links">
         {% if one.is_out and not one.failed %}<a href="{% url 'frontier_statement' one.shipment.pk %}">Statement</a>&nbsp;&nbsp;{% endif %}

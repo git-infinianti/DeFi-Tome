@@ -109,7 +109,7 @@ func do_it(what: String, data := {}) -> void:
 		"wharf": Town.site.go("wharf")
 		"work":
 			if Town.me().is_empty():
-				Town.told.emit("Sign in first. Then your free helper can go to work.", false)
+				Town.told.emit("Sign in first, and bring a grown quib from Quibloom." if Town.starts_grown() else "Sign in first. Then your free helper can go to work.", false)
 			else:
 				_open("work_sheet", [data.get("good", ""), data.get("resident", 0)])
 		"build":

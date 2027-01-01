@@ -36,7 +36,7 @@ def talent_of(quib):
 
 
 def add_helper(settler):
-    """A grown quib that everybody starts with. It is no asset: it can't leave, be sold or be security."""
+    """The free helper that everybody starts with in an older town. It is no asset: it can't leave, be sold or be security."""
     return Resident.objects.create(
         land=settler.land, settler=settler, status=Resident.HERE, power=settler.land.rules['helper_power'] * 100, talent=BERRY,
     )
@@ -71,9 +71,10 @@ def check_free(resident):
 
 def give_job(turn, resident, job, ends=None, **data):
     """ends: town time, or None when it goes on until somebody ends it."""
-    from . import rentals, upkeep
+    from . import hire, rentals, upkeep
     upkeep.before_job(turn, resident, job)
     rentals.before_job(turn, resident, job, ends)
+    hire.before_job(turn, resident, job, ends)
     upkeep.comes_back(resident, turn.now)
     resident.job, resident.job_began, resident.job_ends, resident.job_data = job, turn.now, ends, data
     resident.save(update_fields=['job', 'job_began', 'job_ends', 'job_data'])
@@ -108,6 +109,8 @@ def show(resident, now):
         'lasts': None if resident.job_ends is None else resident.job_ends - resident.job_began,
         'doing': {key: value for key, value in resident.job_data.items() if not key.startswith('_')},
         'status': resident.status,
+        # Seconds until the rent of a rented helper ends. None for the free helper and for quibs.
+        'rent_left': None if resident.until is None else max(0, resident.until - now),
     }
 
 

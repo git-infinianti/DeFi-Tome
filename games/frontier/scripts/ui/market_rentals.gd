@@ -76,7 +76,7 @@ static func _days(count: int) -> String:
 
 
 static func _about(one: Dictionary) -> String:
-	return "%s, strength %d, best at %s" % [one.rarity if one.rarity else "Free helper", roundi(float(one.power)), Town.name_of(one.talent)]
+	return "%s, strength %d, best at %s" % [one.rarity if one.rarity else "Town helper", roundi(float(one.power)), Town.name_of(one.talent)]
 
 
 ## What it costs, one line for each part.
@@ -267,7 +267,7 @@ static func is_offered(id: int) -> bool:
 func _tell_why_none() -> void:
 	var own: Array = Town.me().get("residents", []).filter(func(one: Dictionary) -> bool: return not one.is_helper and one.hold != "rented")
 	var is_new: bool = own.is_empty() and _state().get("lent", []).is_empty()
-	var sheet := UiSheet.new("Rent out a quib", "You need a grown quib of your own for this. Bring one from your wallet. Your free helper always stays with you." if is_new
+	var sheet := UiSheet.new("Rent out a quib", "You need a grown quib of your own for this. Bring one from your wallet. The town helper always stays with you." if is_new
 		else "None of your quibs can be rented out right now. They are out of town, work for another player already, or are security for a loan.")
 	if is_new:
 		sheet.add_button("Bring one", "Primary", func() -> void: Town.site.go("wharf"))
