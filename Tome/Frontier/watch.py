@@ -140,7 +140,7 @@ def end_guard(turn, resident):
     sats = _due(resident, _set_aside(turn, turn.now))
     turn.move('wages', resident.settler.owner, COIN, sats)
     sats += _pay_rune(turn, resident, sats)
-    turn.earn(resident.settler, sats)
+    turn.earn(resident.settler, sats, income=True)
     residents.give_job(turn, resident, Resident.STANDING_DOWN, turn.now + turn.rules['guard_leave_hours'] * clock.HOUR)
     turn.note('stand_down', settler=resident.settler, resident=resident.pk, wages=plain(sats))
     return sats
@@ -166,7 +166,7 @@ def collect_wages(turn, data):
         raise TownError('There are no wages to collect yet.')
     turn.move('wages', turn.me, COIN, sats)
     sats += more
-    turn.earn(turn.settler, sats)
+    turn.earn(turn.settler, sats, income=True)
     turn.note('collect_wages', wages=plain(sats))
     return {'wages': plain(sats)}
 
@@ -270,7 +270,7 @@ def _end_round(turn, found):
         turn.move(report.owner, 'chest', COIN, report.bond_sats - report.back_sats)
         turn.move(report.owner, report.settler.owner, COIN, report.back_sats)
         turn.move('chest', report.settler.owner, COIN, report.earned_sats)
-        turn.earn(report.settler, report.earned_sats)
+        turn.earn(report.settler, report.earned_sats, income=True)
         report.save(update_fields=['result', 'back_sats', 'earned_sats'])
         turn.note('scout_back', settler=report.settler, report=report.pk, result=report.result)
         if report.resident.job == Resident.SCOUT and report.resident.job_ends == found.ends_at:

@@ -153,7 +153,7 @@ def take(turn, data):
     burning.pay_fee(turn, turn.me, fee)
     turn.move(turn.me, owner.owner, COIN, paid - fee)
     # What somebody gets for something pays their debts first, as everywhere in town.
-    turn.earn(owner, paid - fee)
+    turn.earn(owner, paid - fee, income=True)
     lease.renter, lease.days, lease.status = turn.settler, days, Lease.RUNNING
     lease.began, lease.ends, lease.worked_at = turn.now, turn.now + days * DAY, turn.now
     lease.save()

@@ -149,3 +149,41 @@ func check_a_visitor_and_a_new_town() -> void:
 func check_the_badge() -> void:
 	await _open("guild")
 	need(await press("Badge of the guild") and site.went == ["guild"], "opens the page of the badge")
+
+
+func check_the_town_hall() -> void:
+	await _open("hall")
+	var seen := texts()
+	need("Sales tax on each trade" in seen and "0.5%" in seen and "812 Spark" in seen, "the rates and the treasury")
+	need("Public stores" in seen and "Roads, level 1 of 5" in seen and "3% more of every haul" in seen and "Not built yet" in seen, "lines and works")
+	need("Your vote weighs 31.5" in seen and "12.5%" in seen, "what my vote weighs")
+	await press("Vote on the budget")
+	var sheet: HallSheet = main.sheet
+	need(sheet != null and sheet.total() == 100, "the vote adds up to 100")
+	sheet.change("roads", 2)
+	need(int(sheet.split.roads) == 25 and int(sheet.split.reserve) == 10 and sheet.total() == 100, "what goes to roads comes from the chest")
+	sheet.change("roads", 10)
+	need(int(sheet.split.roads) == 35 and int(sheet.split.reserve) == 0, "never more than there is")
+	sheet.change("sales", 20)
+	sheet.change("income", -1)
+	need(sheet.sales == 2.0 and sheet.income == 4, "rates stay within the limits")
+	await press("Vote", sheet)
+	var body := _did("budget_vote")
+	need(body.get("sales_tax") == "2" and body.get("income_tax") == "4" and int(body.split.roads) == 35, "sends the vote")
+
+
+func check_no_taxes() -> void:
+	site.state.taxes = null
+	await Town.fetch()
+	await _open("hall")
+	need("no taxes" in texts(), "a town without taxes says so")
+
+
+func check_the_sales_tax_in_a_trade() -> void:
+	var cases: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/samples/taxed_cases.json"))
+	var wrong := 0
+	for one: Array in cases:
+		var told := MarketMath.taxed(one[0].to_int(), one[1].to_int(), one[2], one[3].to_int(), one[4].to_int(), one[5].to_int())
+		if [told.get, told.tax, told.fee] != [one[6].to_int(), one[7].to_int(), one[8].to_int()]:
+			wrong += 1
+	need(cases.size() == 200 and wrong == 0, "the game counts the tax like the site, but for %d" % wrong)

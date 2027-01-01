@@ -18,6 +18,7 @@ Owners:
     term:ID      a Certificate, with all of its interest
     bond:ID      coins behind a price Report    voyage:ID   what was put into a Voyage
     guild:ID     the treasury of a Guild        banner:ID   coins locked for a region
+    treasury     taxes, until the budget shares them out (taxes.py)    fund:LINE   what a line of the budget has to spend
     dues:PLACE   the part of the fees for whoever holds the region: berry, timber, crystal, lodge, harbour, night
     tips         the tip jar of the night district     shift_pay   tips that quibs on a night shift earned, not paid yet
     wrecks       what expeditions lost, from which later treasures come
@@ -106,6 +107,7 @@ class Turn:
         self._lines = []
         self.happened = []  # everything that was noted, for the record
         self.earned, self.repaid = {}, {}  # Settler id -> satoshis
+        self.taxed = {}  # Settler id -> satoshis of what they earned that is income, see taxes.py
 
     @property
     def me(self):
@@ -141,10 +143,13 @@ class Turn:
             self._add(source, unit, -sats)
             self._lines.append((source, '', unit, sats))
 
-    def earn(self, settler, sats):
-        """Coins that a player got for something, after they moved. When the turn ends, they pay back what that player owes first."""
+    def earn(self, settler, sats, income=False):
+        """Coins that a player got for something, after they moved. When the turn ends, they pay back what that player owes first.
+        income: whether it is income for the income tax (taxes.py), which is taken before that."""
         if sats:
             self.earned[settler.pk] = self.earned.get(settler.pk, 0) + sats
+            if income:
+                self.taxed[settler.pk] = self.taxed.get(settler.pk, 0) + sats
 
     def note(self, kind, settler='', **data):
         """Write down what happened, with all that moved since the last note. settler: whose event it is, if not of whose turn it is."""
@@ -162,6 +167,9 @@ class Turn:
     def finish(self):
         if self._lines:
             raise AssertionError('Something moved in this turn that no note tells of.')
+        if self.taxed:
+            from .taxes import take_income_tax
+            take_income_tax(self)
         if self.earned:
             from .lodge import pay_debts
             pay_debts(self)

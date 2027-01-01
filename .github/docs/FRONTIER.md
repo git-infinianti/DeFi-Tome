@@ -269,6 +269,48 @@ Once a week the council votes which stall gets 0.1% of the chest as a bonus over
 
 See `guilds.py`.
 
+## Taxes and the town budget
+
+A town runs like a country with a central bank and a treasury kept apart (`taxes.py`). **Only towns opened since this came have it.**
+
+- **The chest is the central bank.** It holds the money of the town, pays guards their wages and buys goods by the rules fixed when the town
+  opened. Nobody votes on it, and the budget can never take anything from it.
+- **The treasury is the government.** It only has what taxes bring in and can't borrow. The players who pay the taxes decide how it is spent.
+
+**Taxes**, in the town's coin:
+
+- **Sales tax** on every trade at a stall, 0.5% at the start, on top of the fee. A buyer pays it out of the coins they give, a seller out of
+  the coins they get. The game shows it before the trade and counts it like the site (`MarketMath.taxed`, `tests/samples/taxed_cases.json`).
+- **Income tax**, 5% at the start, on guard wages, pay for scouting, the fees of a region, rent, interest of fixed savings, pay for repairing
+  runes, tips of the night shift and the bonus of a stall. It is taken in the same turn, before the rest pays loans. Selling goods or quibs is
+  not income, and neither is what the budget itself pays. Sales on the notice board and the daycare's upkeep in EVR are not taxed.
+
+**The budget** has rounds of 7 days. During a round everybody who has started can vote on the two tax rates, up to 2% and 20%, and on how the
+treasury is shared out. When it ends:
+
+1. A vote weighs what its player paid in taxes during the last 4 rounds. Many accounts of one person weigh no more than one, and nobody
+   gets weight without paying the tax first. With fewer than 3 voters everything stays as it was.
+2. The new rates are the weighted middle (median) of the votes, so a few extreme votes move nothing. The new split is the weighted average.
+3. The treasury goes to the lines at once. What a line does not spend stays with it.
+
+| Line | What it does |
+|---|---|
+| Public stores | Buys goods when a price is below its average of the day, spread over the round. The goods go back to the wild. This comes on top of what the chest buys |
+| Repair grants | Pays back half of what repairing a building cost, in coins at the stall price, while the fund lasts |
+| Guard pay | Shared hour by hour among the quibs on guard, by power, on top of their wages |
+| Roads | A public work: each level brings 3% more of every haul, for everybody |
+| Sea wall | A public work: each level takes 8% off storm damage, for everybody |
+| Storm relief | Pays half of what a storm took, in coins at the stall price. When the fund is short, everybody hit gets the same part of their loss |
+| Back to the chest | Returns coins to the central bank |
+
+Public works have 5 levels. The first costs 100 coins, each further one twice as much. Every round they cost 5% of what their levels cost to
+keep, and a work whose fund can't pay loses a level. What works cost goes to the chest, so nothing vanishes. The first split, until a vote
+counts: 20% stores, 10% repairs, 15% guards, 15% roads, 10% sea wall, 10% relief, 20% back to the chest.
+
+Every tax, vote, share and payment is a deed with its lines, so the statements on IPFS show what each player paid and got, and every site that
+replays the town gets the same treasury. The game has it under **Guilds → Hall**. In 60 days of `months.py` with 50 players, taxes brought in
+about 20 coins a day, prices stayed within 1% of a town without taxes, and roads took about 5 weeks to reach their first level at the first split.
+
 ## The night district
 
 An admin can make a casino of this site the **night district** of a town (in the casino's admin page, under Night district). Both have to use

@@ -48,6 +48,21 @@ static func trade(coins: int, goods: int, side: String, amount: int, fee_parts: 
 	return {"get": gets, "fee": fee_now, "coins": coins - gets - fee_now / LEAVES, "goods": goods + amount}
 
 
+## trade() with the sales tax of the town, tax_parts of 10000, in coins: out of what a buyer gives, or out of what a seller gets. The answer
+## has what trade() has, with get after the tax, and tax. Counts like with_tax() in Tome/Frontier/market.py, see tests/samples/taxed_cases.json.
+static func taxed(coins: int, goods: int, side: String, amount: int, fee_parts: int, tax_parts: int) -> Dictionary:
+	if side == "buy":
+		var tax := part(amount, tax_parts, 10000, true)
+		var told := trade(coins, goods, side, amount - tax, fee_parts)
+		told["tax"] = tax
+		return told
+	var sold := trade(coins, goods, side, amount, fee_parts)
+	var tax_now := mini(part(sold.get, tax_parts, 10000, true), sold.get) if sold.get > 0 else 0
+	sold["get"] = sold.get - tax_now
+	sold["tax"] = tax_now
+	return sold
+
+
 ## How far that moves the price, in percent. Only for showing.
 static func moves(coins: int, goods: int, after: Dictionary) -> float:
 	return absf(float(after.coins) / coins * goods / after.goods - 1.0) * 100.0

@@ -265,7 +265,7 @@ def collect(turn, data):
         one.save(update_fields=['pay_sats'])
     if not total:
         raise TownError('There is nothing to collect yet.')
-    turn.earn(turn.settler, total)
+    turn.earn(turn.settler, total, income=True)
     turn.note('guild_collect')
     return {'coins': plain(total)}
 

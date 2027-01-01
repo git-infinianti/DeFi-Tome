@@ -165,7 +165,9 @@ func _trade_panel(stall: Dictionary) -> Control:
 		return panel
 	var coins := Money.to_sats(stall.coins)
 	var goods := Money.to_sats(stall.goods)
-	var told := MarketMath.trade(coins, goods, side, amount, int(Town.state.market.fee_parts))
+	var taxes: Variant = Town.state.get("taxes")
+	var tax_parts := int(taxes.sales_parts) if taxes is Dictionary else 0
+	var told := MarketMath.taxed(coins, goods, side, amount, int(Town.state.market.fee_parts), tax_parts)
 	if told.get <= 0:
 		panel.add_child(UiTheme.label("That is too little. You would get nothing for it.", UiTheme.SMALL, UiTheme.WARN))
 		panel.add_child(_primary("", Callable()))
@@ -173,6 +175,8 @@ func _trade_panel(stall: Dictionary) -> Control:
 	var moves := MarketMath.moves(coins, goods, told)
 	panel.add_child(UiTheme.line(gets, "You get", UiTheme.word("%s %s" % [Money.show(told.get), Town.name_of(gets)], 17, UiTheme.GOLD, true)))
 	panel.add_child(_fact("Fee, already counted", "%s %s" % [Money.show(told.fee), Town.name_of("coin")]))
+	if told.tax > 0:
+		panel.add_child(_fact("Sales tax of %s%%, already counted" % taxes.sales_tax, "%s %s" % [Money.show(told.tax), Town.name_of("coin")]))
 	var full := int(Town.state.market.get("full_fee_parts", 0))
 	if int(Town.state.market.fee_parts) < full:
 		panel.add_child(UiTheme.label("Your rune of Trade lowers the fee from %s%% to %s%%." % [String.num(full / 100.0, 2).trim_suffix(".0"), String.num(int(Town.state.market.fee_parts) / 100.0, 2).trim_suffix(".0")], UiTheme.SMALL, UiTheme.TIDE))

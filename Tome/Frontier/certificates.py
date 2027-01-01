@@ -97,7 +97,7 @@ def cash_certificate(turn, data):
     turn.move(one.owner, turn.me, COIN, one.sats)
     turn.move(one.owner, CHEST if is_early else turn.me, COIN, one.interest)
     if not is_early:
-        turn.earn(turn.settler, one.interest)
+        turn.earn(turn.settler, one.interest, income=True)
     one.status = Certificate.EARLY if is_early else Certificate.PAID
     one.save(update_fields=['status'])
     turn.note('cash_certificate', certificate=one.pk, early=is_early)
