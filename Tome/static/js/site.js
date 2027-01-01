@@ -221,6 +221,32 @@
         form.append(element('input', {type: 'hidden', name: 'page_network', value: network}));
     }, true);
 
+    // ---------- Items someone created ----------
+
+    // <section data-issuance-states="url"> asks the site's node where each creation stands, and
+    // writes it into the [data-issuance-state="txid"] beside it.
+    const issuances = document.querySelector('[data-issuance-states]');
+    if (issuances) {
+        const cells = [...issuances.querySelectorAll('[data-issuance-state]')];
+        fetch(issuances.dataset.issuanceStates, {headers: {Accept: 'application/json'}, redirect: 'error'}).then(response => {
+            if (!response.ok) throw new Error();
+            return response.json();
+        }).then(states => {
+            for (const cell of cells) {
+                const found = states[cell.dataset.issuanceState];
+                if (!found) continue;
+                cell.textContent = found.text;
+                cell.title = found.hint || '';
+                cell.classList.add(found.state);
+            }
+        }).catch(() => {
+            for (const cell of cells) {
+                cell.textContent = "Can't check right now";
+                cell.classList.add('unknown');
+            }
+        });
+    }
+
     // ---------- Balances ----------
 
     // <p data-refresh-balances="url"> asks the network what the wallet holds now, and shows the

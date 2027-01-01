@@ -320,9 +320,25 @@
         white-space: nowrap;
     }
 
-    .chain-state.confirmed {
+    .chain-state.settled {
         background: var(--app-accent-soft);
         color: var(--app-accent);
+    }
+
+    .chain-state.missing {
+        background: var(--app-danger-soft);
+        color: var(--app-danger);
+    }
+
+    .chain-state.unknown {
+        background: transparent;
+        color: var(--app-muted);
+    }
+
+    .issuance-name .asset-under {
+        display: block;
+        color: var(--app-muted);
+        font-size: 0.8rem;
     }
 
     /* ---------- More wallet tools ---------- */
@@ -626,7 +642,7 @@
         </section>
 
         {% if recent_asset_issuances %}
-        <section class="asset-collection" aria-labelledby="issuance-activity-title">
+        <section class="asset-collection" aria-labelledby="issuance-activity-title" data-issuance-states="{% url 'issuance_states' %}">
             <div class="section-heading">
                 <div>
                     <h2 id="issuance-activity-title">Items recently created</h2>
@@ -639,12 +655,10 @@
                 <div class="issuance-row">
                     <div class="issuance-name">
                         <strong>{{ issuance.asset_name|asset_name }}</strong>
-                        <span>{{ issuance.asset_kind }}</span>
+                        <span>{{ issuance.asset_name|asset_type_label }}</span>
                     </div>
-                    <div class="issuance-txid" title="{{ issuance.txid }}">{{ issuance.txid }}</div>
-                    <div class="chain-state{% if issuance.is_confirmed %} confirmed{% endif %}">
-                        {% if issuance.is_confirmed %}{{ issuance.confirmations }} confirmation{{ issuance.confirmations|pluralize }}{% else %}Pending confirmation{% endif %}
-                    </div>
+                    <a class="issuance-txid" href="{% url 'transaction_detail' issuance.txid %}" title="See it in the explorer">{{ issuance.txid }}</a>
+                    <div class="chain-state" data-issuance-state="{{ issuance.txid }}" aria-live="polite">Checking the network...</div>
                 </div>
                 {% endfor %}
             </div>

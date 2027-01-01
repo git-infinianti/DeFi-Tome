@@ -78,7 +78,7 @@ It shows that the amounts add up and that nothing was left out. It does not show
 
 ### Quibs
 
-Only fully grown quibs can live in a town. A quib comes from a wallet and goes to its vault, the same address as while it plays in
+Only fully grown quibs can live in a town, except in the daycare (below). A quib comes from a wallet and goes to its vault, the same address as while it plays in
 Quibloom, with 0.04 EVR for its way back. When it leaves, that EVR pays the fee, and the rest goes to whoever owns the quib by then:
 it can have been sold at the lodge. If fees rose above that, the wallet pays instead.
 
@@ -127,6 +127,28 @@ A player can offer a grown quib for up to 14 days, for coins a day, for a share 
 - The renter can give it back earlier, without getting coins back. An owner who asked only for a share can call it back when it did nothing for 2 days.
 
 Players who trust each other can avoid the fee by paying with a gift. That is known, and left as it is.
+
+## The daycare
+
+Grown quibs raise eggs and baby quibs of any player (`daycare.py`). **Only towns opened since this came have it** (`daycare_places` above 0).
+
+- **Bringing one.** An egg or a baby comes from a wallet at the wharf like any quib, and takes a place in the cabin. An egg hatches when it arrives.
+  A quibling can't work, be security or be rented out until it is grown. Its owner can take it back to their cabin, or out of town, at any time.
+- **How long.** Twice the time that it had left to grow up in the Quibloom game that it comes from, and a day: 2x + 1 days for a baby that takes x days there.
+  It only grows while a caretaker looks after it.
+- **Caretakers.** Any player gives a grown quib of their own the job. It looks after up to 3 quiblings of anybody, and can stop at any time: its quiblings then
+  wait for another caretaker, with the care that they had. The first to pay is the first to get a place.
+- **Upkeep.** Paid ahead, in EVR that the owner brought into the town, for 1 to 60 days. In all it is 10% more than what the game of the quib asks in EVR upkeep
+  for the days that it had left to grow there, spread over its longer time here, and at least 0.01 EVR a day. It goes to the owner of the caretaker for each second of care.
+  What is not used goes back when it is grown or taken home.
+- **Unpaid.** When what was paid ahead runs out, the quibling goes back to its owner's cabin, still a baby, and keeps its care. Nothing is lost. It goes on once they pay again.
+- **Skill.** Each quibling that a caretaker raises in the town makes it more skilled, up to 10. A fully skilled one costs 50% more a day, and the quibs that it raises
+  are 5% stronger as long as they live in that town. The price of a quibling stays the same while one caretaker looks after it.
+- **Growing up.** It grows into the form of the same path as its caretaker: sun-fed, moon-fed, or like a quib raised with little care. It is then a resident of the
+  town, ready to work, and in a town where players start with a grown quib its owner has started.
+- **Proof.** Every step is a deed in the record of the town, which the sites that guard it do again. When a quib that grew up here leaves, it gets a new record of
+  its stats from Quibloom, stored on IPFS and carried by the transfer, with `pet.daycare`: the town, its pot, when it was grown, the asset of its caretaker and its care.
+  Only the site of the quib knows its game, so how long it takes and the upkeep of its game are in the record when it arrives, like its strength.
 
 ## Market
 

@@ -182,7 +182,7 @@ def wharf_page(request, land_id):
         'waiting': [_payment(one, land) for one in shipments], 'travelling': [_travel(one) for one in passages],
         'is_leaving': any(one.kind == Shipment.OUT for one in shipments), 'last': [_payment(one, land) for one in done],
         'can_manage': _can_manage_dec_admin(request.user), 'night': _night(land, settler), 'house': _at_the_house(land),
-        'helper': _helper(land, settler),
+        'helper': _helper(land, settler), 'rules': land.rules,
     })
 
 

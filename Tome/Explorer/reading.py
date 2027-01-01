@@ -217,12 +217,8 @@ def read(raw, inputs_shown=INPUTS_ON_PAGE):
     is_coinbase = bool(raw_inputs and raw_inputs[0].get('coinbase'))
     inputs_known = is_coinbase or (len(inputs) == len(raw_inputs) and all(entry['coin'] for entry in inputs))
 
-    confirmations = int(raw.get('confirmations') or 0)
+    confirmations = chain.confirmations_of(raw)
     height = raw.get('height')
-    if confirmations and height is not None and height >= 0:
-        # A remembered answer keeps counting.
-        tip = chain.quietly(chain.status, default={}).get('height')
-        confirmations = max(confirmations, tip - height + 1) if tip else confirmations
     spent = sum(entry['sats'] for entry in inputs if entry['coin'] == 'EVR')
     paid = sum(entry['sats'] for entry in outputs if entry['coin'] == 'EVR')
     tx = {
