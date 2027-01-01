@@ -74,7 +74,13 @@ def check_record(case, land):
 class TownCase(TestCase):
     """self.land is open, and time only passes with self.wait()."""
 
-    CHOSEN = {}  # options that differ from the defaults
+    # Round numbers to count with, and a town that buys nothing by itself. test_numbers.py has the real ones.
+    USUAL = {
+        'gather_berry': '1.2', 'gather_timber': '0.5', 'gather_crystal': '0.1', 'wage_percent': '0.3', 'scout_percent': '0.1', 'council_percent': '0.5',
+        'pledge_percent': 50, 'town_buys': 0, 'quib_worth_common': 100, 'quib_worth_uncommon': 200, 'quib_worth_rare': 500, 'quib_worth_epic': 1500,
+        'quib_worth_ultra': 5000,
+    }
+    CHOSEN = {}  # options that differ from those
     is_real = True  # whether all that happens follows from the rules. Not where a test makes up prices or weather, so its record can't come out
 
     def setUp(self):
@@ -103,7 +109,7 @@ class TownCase(TestCase):
         pot = WalletAddress.objects.create(wallet=wallet, network_mode='testnet', address=f'pot{number}', wif='x', account=0, index=0)
         land = Land.objects.create(
             network_mode='testnet', title=f'Town {number}', pot=pot, created_by=admin, status=Land.STATUS_OPEN,
-            options=options.to_json(options.read({**self.CHOSEN, **chosen})),
+            options=options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen})),
         )
         for unit, name in ((COIN, 'Spark'), *((good, good.capitalize()) for good in GOODS)):
             Ware.objects.create(land=land, unit=unit, asset=f'ROOT/{name.upper()}{number}', name=name, amount_sats=SUPPLY[unit] * SATS)

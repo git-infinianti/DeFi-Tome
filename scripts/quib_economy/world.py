@@ -90,6 +90,7 @@ def _no_record(turn, _deed):
 
 class World(TownCase):
     is_real = False
+    USUAL = {}  # the defaults of the game
 
     def __init__(self, seed=1, options=None, supply=None):
         super().__init__('look_at_nothing')
@@ -214,7 +215,8 @@ class World(TownCase):
 
     def check(self):
         """Every coin and good is somewhere: what the accounts have is what ever came in, less what went out."""
-        has, came = turns.totals(self.land), dict.fromkeys((COIN, *GOODS), 0)
+        came = dict.fromkeys((COIN, *GOODS), 0)
+        has = {unit: sats for unit, sats in turns.totals(self.land).items() if unit in came}
         for (_kind, source, target, unit), sats in self.flows.items():
             if unit in came:
                 came[unit] += sats * (source == 'outside') - sats * (target == 'outside')

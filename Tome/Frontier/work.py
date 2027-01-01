@@ -30,8 +30,8 @@ OPTIONS = (
     *(Option(f'gather_{good}', WORK, f'{name} that can be gathered in a day', PERCENT, Decimal(share), Decimal('0.01'), 5, places=2,
              help=text)
       for good, name, share, text in (
-          (BERRY, 'Berries', '1.2', 'A part of what is left in the wild, shared by everybody who gathers. It gets less by itself, and never runs out.'),
-          (TIMBER, 'Timber', '0.5', ''), (CRYSTAL, 'Crystal', '0.1', ''),
+          (BERRY, 'Berries', '0.3', 'A part of what is left in the wild, shared by everybody who gathers. It gets less by itself, and never runs out.'),
+          (TIMBER, 'Timber', '0.12', ''), (CRYSTAL, 'Crystal', '0.03', ''),
       )),
     Option('crowd_quibs', WORK, 'Average quibs that it takes to gather all of that', WHOLE, 100, 1, 100_000,
            help='While fewer are out, each gets one part of so many. So a few early players can not take everything.'),

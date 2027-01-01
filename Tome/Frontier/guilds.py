@@ -31,7 +31,7 @@ OPTIONS = (
            help='The rest goes to the treasury of the guild.'),
     Option('guard_bonus', GROUP, 'Most that guards add to the strength of a guild', PERCENT, 20, 0, 20,
            help='Reached when quibs with the power of ten average ones are on guard.'),
-    Option('council_percent', GROUP, 'Part of the chest that the council shares out each week', PERCENT, Decimal('0.5'), 0, 10, places=2),
+    Option('council_percent', GROUP, 'Part of the chest that the council shares out each week', PERCENT, Decimal('0.1'), 0, 10, places=2),
 )
 
 REGIONS = {

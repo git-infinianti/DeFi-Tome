@@ -20,7 +20,7 @@ from .turn import SATS, TownError, plain, read_sats
 
 GUARDS, SCOUTS = 'Guards', 'Scouts'
 OPTIONS = (
-    Option('wage_percent', GUARDS, 'Wages of all guards, in percent of the chest a day', PERCENT, Decimal('0.3'), 0, 5, places=2,
+    Option('wage_percent', GUARDS, 'Wages of all guards, in percent of the chest a day', PERCENT, Decimal('0.1'), 0, 5, places=2,
            help='Shared by power. Below 100 average quibs on guard, the share of the missing ones stays in the chest.'),
     Option('guard_leave_hours', GUARDS, 'Hours that a quib needs to come back from guard', WHOLE, 24, 1, 168,
            help='It earns nothing in that time.'),
@@ -28,8 +28,10 @@ OPTIONS = (
     Option('scout_hours', SCOUTS, 'Hours that a round of scouting takes', WHOLE, 4, 1, 12),
     Option('scout_bond', SCOUTS, 'Coins that are put behind each report', AMOUNT, Decimal(5),
            help='Half of them are lost when the report is far off.'),
-    Option('scout_percent', SCOUTS, 'What good reports get each round, in percent of the chest', PERCENT, Decimal('0.1'), 0, 2, places=2,
+    Option('scout_percent', SCOUTS, 'What good reports get each round, in percent of the chest', PERCENT, Decimal('0.02'), 0, 2, places=2,
            help='Shared by power and by how long a quib was out. A player gets at most a quarter of it.'),
+    Option('scout_market', SCOUTS, 'Nobody is paid for a report that is further from the market than', PERCENT, 5, 0, 100, missing=0,
+           help='Otherwise a few players who agree on a wrong price could take the pay of the honest ones. With 0 only the middle report counts.'),
 )
 
 SCALE = 10 ** 18
@@ -229,12 +231,19 @@ def _middle(reports, good):
     return int(median(Fraction(median(map(Fraction, prices))) for prices in said.values()))
 
 
-def _judge(report, middle, goods, average):
-    """The worst of its prices decides. Nobody loses a bond for a report that is near the market, whatever the others said."""
+def _is_near(report, goods, average, percent):
+    return all(abs(Fraction(report.prices[good], SATS) - average[good]) * 100 <= percent * average[good] for good in goods)
+
+
+def _judge(report, middle, goods, average, market_percent=0):
+    """The worst of its prices decides. Nobody loses a bond for a report that is near the market, whatever the others said, and
+    nobody is paid for one that is far from it."""
     if not goods:
         return Report.VOID
     off = max(Fraction(abs(report.prices[good] - middle[good]) * 100, middle[good]) for good in goods)
-    if off > FAR and all(abs(Fraction(report.prices[good], SATS) - average[good]) * 100 <= FAR * average[good] for good in goods):
+    if off > FAR and _is_near(report, goods, average, FAR):
+        return Report.FAIR
+    if off <= CLOSE and market_percent and not _is_near(report, goods, average, market_percent):
         return Report.FAIR
     return Report.CLOSE if off <= CLOSE else Report.WRONG if off > FAR else Report.FAIR
 
@@ -251,7 +260,7 @@ def _end_round(turn, found):
                  if average[good] and abs(Fraction(sats, SATS) - average[good]) * 100 <= REACH * average[good]]
     pot = turn.balance('chest') * Fraction(turn.rules['scout_percent']) // 100
     for report in reports:
-        report.result = _judge(report, found.middle, goods, average)
+        report.result = _judge(report, found.middle, goods, average, turn.rules['scout_market'])
         report.back_sats = report.bond_sats // 2 if report.result == Report.WRONG else report.bond_sats
     good_ones = [report for report in reports if report.result == Report.CLOSE]
     lost = sum(report.bond_sats - report.back_sats for report in reports)
