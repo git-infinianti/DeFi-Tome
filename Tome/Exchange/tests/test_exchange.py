@@ -14,14 +14,16 @@ from django.utils import timezone
 
 from Casino import shared_games
 from Casino.models import SharedGame
-from Exchange import companies, earnings, fees, notices, rules, trade, work
+from Exchange import companies, earnings, fees, founding, notices, rules, trade, work
 from Exchange.models import Company, Handover, Job, Notice, Payout, Purchase, Term, TradeFee
 from Listings.models import MarketFillSettlement, OrderExecution, TradingPair
 from Chain.actions import fail_action
 from Chain.chain import EVR, Output, to_sats
 from Chain.models import ChainAction
+from Media.kubo_api import StorageUnavailable
 from User.models import EmailVerification
 from User.testing import confirm_password_recently
+from Wallet.rpc import TransactionRejected
 
 from .network import APPLES, TERMS, ExchangeCase
 
@@ -55,6 +57,108 @@ class FoundTests(ExchangeCase):
         self.site.user.save()
         self.ledger['holder', 'APPLES!'] = to_sats(1)
         self.assertEqual(self.found().founder, self.staff)
+
+
+class FoundingTests(ExchangeCase):
+    """Starting a company costs a fee, and writes the company into the coin, which has to be one that more can be made of."""
+
+    def test_a_coin_made_before_gets_the_company_in_its_metadata_and_the_site_gets_the_fee(self):
+        self.cids[APPLES] = 'theirs'
+        self.published['theirs'] = {'name': 'Apples', 'issuer': 'Staff', 'practice': {'agreement': 'game coin', 'supply': '1000'}}
+        before = self.held('staff', EVR)
+        company = companies.found(self.staff, APPLES, 'Apple Orchard', 'Food for pets', Company.FARM, TERMS)
+        self.assertTrue(founding.setting_up(company))
+        self.confirm()
+        self.assertFalse(founding.setting_up(company))
+        self.assertEqual(before - self.held('staff', EVR), Decimal('350.01'))
+        self.assertEqual((self.held('treasury', EVR), self.supply.get(APPLES, 1000), self.held('staff', f'{APPLES}!')), (250, 1000, 1))
+        metadata = self.published[self.cids[APPLES]]
+        self.assertEqual((metadata['name'], metadata['issuer'], metadata['practice']['agreement'], metadata['practice']['supply']), ('Apples', 'Staff', 'game coin', '1000'))
+        self.assertEqual(metadata['practice']['company']['name'], 'Apple Orchard')
+        self.assertEqual(metadata['practice']['company']['vault'], company.vault.address)
+        self.assertIn(APPLES, self.reissuable)
+        action = ChainAction.objects.get(kind=founding.KIND)
+        self.assertEqual((action.details['company'], action.details['metadata_before']), (company.pk, 'theirs'))
+
+    def test_a_coin_whose_supply_is_fixed_can_have_no_company(self):
+        self.reissuable.discard(APPLES)
+        self.refuses('supply of APPLES is fixed for good', companies.found, self.staff, APPLES, 'Apple Orchard', '', Company.FARM, TERMS)
+        self.assertEqual((Company.objects.count(), self.payers, ChainAction.objects.filter(kind=founding.KIND).count()), (0, [], 0))
+        self.refuses('Nobody owns EVR', companies.found, self.staff, EVR, 'Apple Orchard', '', Company.FARM, TERMS)
+
+    def test_details_that_cant_be_read_are_not_overwritten(self):
+        self.cids[APPLES] = 'lost'
+        with patch('Exchange.founding.fetch_metadata_json', side_effect=ValueError('off')):
+            self.refuses('could not be read', self.found)
+        with patch('Exchange.founding.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.cids[APPLES] = ''
+            self.refuses('file storage (IPFS) is off', self.found)
+        self.assertFalse(Company.objects.exists())
+
+    def test_a_new_coin_from_scratch_is_all_the_founders(self):
+        company = companies.found_new(self.anna, 'Cider', '5000', '2', 'Cider House', 'Pressed apples', Company.WORKSHOP, {**TERMS, 'lunch': ''})
+        self.confirm()
+        coin = 'PRACTICE/CIDER'
+        self.assertEqual((company.coin, company.units, company.founder, company.manager), (coin, 2, self.anna, self.anna))
+        self.assertEqual((self.held('anna', coin), self.held('anna', f'{coin}!'), self.held('anna', EVR)), (5000, 1, Decimal('149.99')))
+        self.assertEqual((self.held('treasury', EVR), self.held('treasury', 'PRACTICE!')), (250, 1))
+        self.assertIn(coin, self.reissuable)
+        metadata = self.published[self.cids[coin]]
+        self.assertEqual((metadata['name'], metadata['description'], metadata['symbol']), ('Cider House', 'Pressed apples', coin))
+        self.assertEqual((metadata['practice']['supply'], metadata['practice']['more_can_be_made'], metadata['practice']['company']['trade']), ('5000', True, 'Building and crafts'))
+        self.assertEqual(earnings.market_of(company).base_token, coin)
+        self.assertTrue(companies.owns_coin(self.anna, coin))
+        self.refuses('already exists', companies.found_new, self.ben, 'Cider', '10', '0', 'Other Cider', '', Company.FARM, TERMS)
+
+    def test_what_a_new_coin_cant_be(self):
+        for name, supply, units, why in (
+            ('c', '10', '0', '2 to 13 letters'), ('CIDER__X', '10', '0', 'single underscores'), ('CIDER', '0', '0', 'number of coins'),
+            ('CIDER', '10', '9', 'decimal places'), ('CIDER', '2.5', '0', 'number of coins'),
+        ):
+            self.refuses(why, companies.found_new, self.anna, name, supply, units, 'Cider House', '', Company.FARM, TERMS)
+        self.refuses('Give the company a name', companies.found_new, self.anna, 'CIDER', '10', '0', 'x', '', Company.FARM, TERMS)
+        self.ledger['ben', EVR] = to_sats(300)
+        self.refuses('You need 350.01 EVR', companies.found_new, self.ben, 'CIDER', '10', '0', 'Cider House', '', Company.FARM, TERMS)
+        self.assertEqual((Company.objects.count(), ChainAction.objects.filter(kind=founding.KIND).count()), (0, 0))
+
+    def test_the_fee_and_where_it_goes_are_settings(self):
+        with self.settings(EXCHANGE_FOUNDING_FEE_EVR=Decimal('40'), EXCHANGE_FOUNDING_FEE_ADDRESS_TESTNET='fees'):
+            self.found()
+        self.assertEqual((self.held('fees', EVR), self.held('treasury', EVR)), (40, 0))
+
+    def test_a_refused_start_takes_the_company_back(self):
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', companies.found_new, self.anna, 'CIDER', '10', '0', 'Cider House', '', Company.FARM, TERMS)
+        self.assertEqual((Company.objects.count(), Term.objects.count(), self.held('anna', EVR)), (0, 0, 500))
+        company = companies.found(self.staff, APPLES, 'Apple Orchard', '', Company.FARM, TERMS)
+        fail_action(ChainAction.objects.get(kind=founding.KIND, details__company=company.pk), 'lost')
+        self.assertFalse(Company.objects.filter(pk=company.pk).exists())
+        self.found()
+
+    def test_a_refused_start_after_something_happened_closes_the_company(self):
+        quib = self.grown()
+        company = companies.found(self.staff, APPLES, 'Apple Orchard', '', Company.FARM, TERMS)
+        work.start(self.anna, company, quib.pk, Job.WORK)
+        fail_action(ChainAction.objects.get(kind=founding.KIND, details__company=company.pk), 'lost')
+        company.refresh_from_db()
+        self.assertEqual((company.status, company.term), (Company.CLOSED, None))
+
+    def test_the_page(self):
+        self.reissuable.discard(APPLES)
+        self.client.force_login(self.staff)
+        page = self.client.get(reverse('exchange_found'))
+        self.assertContains(page, 'founding fee')
+        self.assertContains(page, 'their supply is fixed for good')
+        self.client.force_login(self.anna)
+        confirm_password_recently(self.client)
+        response = self.client.post(reverse('exchange_found'), {
+            'kind': 'new', 'coin_name': 'cider', 'supply': '100', 'units': '0', 'title': 'Cider House', 'trade': Company.FARM, **TERMS,
+        })
+        company = Company.objects.get(coin='PRACTICE/CIDER')
+        self.assertRedirects(response, reverse('exchange_company', args=[company.pk]), fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse('exchange_company', args=[company.pk])), 'This company is starting')
+        self.confirm()
+        self.assertEqual(self.client.get(reverse('exchange_company', args=[company.pk])).status_code, 200)
 
 
 class FeeTests(ExchangeCase):
@@ -102,10 +206,13 @@ class FeeTests(ExchangeCase):
 
     def test_the_basket_buys_the_same_amount_of_each_and_keeps_to_the_budget(self):
         self.units['PEARS'] = 0
+        self.add('staff', EVR, to_sats(1000))  # for two more founding fees
         self.ledger['staff', 'PEARS!'], self.ledger['staff', 'PEARS'] = to_sats(1), to_sats(50)
+        self.reissuable.add('PEARS')
         pears = self.found('PEARS', 'Pear Lab')
         self.units['PLUMS'] = 0
         self.ledger['staff', 'PLUMS!'] = to_sats(1)
+        self.reissuable.add('PLUMS')
         self.found('PLUMS', 'Plum Post')
         self.offer(self.staff, 'sell', '2', '4')
         self.offer(self.staff, 'sell', '3', '100')
@@ -388,6 +495,8 @@ class ControlTests(ExchangeCase):
 
     def test_making_more_tells_the_shareholders(self):
         self.give(100)
+        # Its owner fixed the supply for good after the company started.
+        self.reissuable.discard(APPLES)
         self.refuses('supply is fixed', companies.make_more, self.staff, self.company, '5', APPLES)
         self._reissuable()
         self.refuses('Type APPLES', companies.make_more, self.staff, self.company, '5', '')

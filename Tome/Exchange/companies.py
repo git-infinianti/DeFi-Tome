@@ -5,22 +5,17 @@ company in the game is run by its manager: the founder, or whoever has more than
 """
 from decimal import Decimal
 
-from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from Listings.dec_views import _can_manage_dec_admin
-from Listings.models import TradingPair
 from Chain.actions import perform, undo_for
 from Chain.chain import (
-    EVR,
     AtomicTransaction,
     ChainError,
     balance,
     call,
     coin_data,
     held_coins,
-    new_vault,
-    normalize_coin,
     parse_amount,
     user_addresses,
     user_party,
@@ -32,7 +27,7 @@ from Tome.rpc_client import get_current_network_mode
 from Wallet.addresses import public_address
 from Wallet.models import WalletAddress
 
-from . import earnings, rules
+from . import earnings, founding, rules
 from .models import Ballot, Company, Handover, Job
 from .notices import tell
 
@@ -68,6 +63,13 @@ def coins_to_found(user):
     return sorted(coin for coin in tokens - taken if not any(mark in coin for mark in '#~$'))
 
 
+def coins_to_found_split(user):
+    """coins_to_found(), as (those that can have a company, those whose supply is fixed and so can't)."""
+    coins = coins_to_found(user)
+    fixed = [coin for coin in coins if not founding.is_remintable(coin)]
+    return [coin for coin in coins if coin not in fixed], fixed
+
+
 def _game_coins():
     from Frontier.models import Ware
     from Lucky.models import District, House
@@ -96,52 +98,14 @@ def used_in(company):
 
 # ---------- Founding ----------
 
-def _read_text(title, about):
-    title, about = ' '.join(str(title or '').split()), ' '.join(str(about or '').split())
-    if not 3 <= len(title) <= 60 or not title.isprintable():
-        raise ChainError('Give the company a name of 3 to 60 letters.')
-    if len(about) > 280 or not about.isprintable() and about:
-        raise ChainError('Describe the company in at most 280 letters.')
-    return title, about
-
-
 def found(user, coin, title, about, trade, terms):
-    """Start a company around a coin. Costs nothing on the network. Only its creator can."""
-    coin = normalize_coin(coin)
-    if coin == EVR:
-        raise ChainError('Nobody owns EVR, so it can have no company.')
-    title, about = _read_text(title, about)
-    if trade not in dict(Company.TRADES):
-        raise ChainError('Choose what its quibs do.')
-    if not may_found(user, coin):
-        raise ChainError(f'Only the creator of {coin} can start its company. The administrator token {coin}! has to be in your wallet.')
-    units = int(coin_data(coin).get('units') or 0)
-    company = Company(
-        coin=coin, units=units, title=title, about=about, trade=trade, founder=user, manager=user, vault=new_vault(),
-    )
-    terms = {key: terms.get(key, '') for key in (one.key for one in rules.TERMS)}
-    if not str(terms['lunch']).strip():
-        terms['lunch'] = rules.suggested_lunch(earnings.last_price(company), units)
-    company.terms = rules.read_terms(terms, units)
-    first = earnings.new_term(company, timezone.now(), 1)
-    try:
-        with transaction.atomic():
-            company.save()
-            first.company = company
-            first.save()
-            _open_market(user, company)
-    except IntegrityError as exc:
-        raise ChainError(f'{coin} has a company already.') from exc
-    return company
+    """Start a company around a coin that somebody made before, for the founding fee. Only its creator can. See founding.py."""
+    return founding.found_existing(user, coin, title, about, trade, terms, may_found)
 
 
-def _open_market(user, company):
-    """The coin is traded in the market of the site and nowhere else, so there has to be one. One that an admin closed stays closed."""
-    from Listings.views import _market_instrument_type
-    TradingPair.objects.get_or_create(
-        network_mode=company.network_mode, base_token=company.coin, quote_token=EVR,
-        defaults={'instrument_type': _market_instrument_type(company.coin), 'created_by': user, 'is_active': True},
-    )
+def found_new(user, name, supply, units, title, about, trade, terms):
+    """Start a company with a new coin made for it, for the founding fee. Anybody can. See founding.py."""
+    return founding.found_new(user, name, supply, units, title, about, trade, terms)
 
 
 # ---------- Running ----------
@@ -156,7 +120,7 @@ def _require_manager(user, company):
 def change(user, company, about, terms):
     """New terms start after the next earnings day, so that nobody's change halfway."""
     _require_manager(user, company)
-    _title, about = _read_text(company.title, about)
+    _title, about = founding.read_text(company.title, about)
     terms = rules.read_terms(terms, company.units)
     Company.objects.filter(pk=company.pk).update(about=about, next_terms=terms if terms != company.terms else {})
 
