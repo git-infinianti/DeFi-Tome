@@ -313,7 +313,7 @@ Roadmap status reflects repository implementation, not production readiness.
 ### Milestone 4: Security and Controlled Mainnet - Planned
 
 - [x] Threat model of key custody and settlement
-- [ ] Security review of the threat model's open items
+- [x] Security review of the threat model's open items
 - [ ] Independent audit of transaction and authorization paths
 - [x] Production secrets, database, backup, monitoring, and alerting plan
 - [ ] Limited-value mainnet pilot with emergency pause procedures
