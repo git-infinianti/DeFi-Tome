@@ -231,6 +231,8 @@ class TownCase(TestCase):
         'taxes': False,
         # All fees go to the chest, as in towns from before. test_burning.py has the other way.
         'fee_burn_percent': 0,
+        # No land, as in towns from before. test_land.py has it.
+        'land': False,
     }
     CHOSEN = {}  # options that differ from those
     # Whether all that happens follows from the rules. A test that makes up prices or weather does that with make_up(), so that its record

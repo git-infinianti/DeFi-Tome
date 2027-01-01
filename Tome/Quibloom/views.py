@@ -418,7 +418,7 @@ def _interest_rates(garden):
     """What quibs in a game earn on what was paid into them, or () where there is none."""
     if not interest.applies(garden) or not upkeep.offered(garden.rules):
         return ()
-    values = garden.rules
+    values = interest.values_for(garden)
     has_coin = any(offer['coin_price'] for offer in upkeep.offered(values))
     return [
         {'days': days, 'evr': evr, 'coin': in_coin if has_coin else None}
@@ -442,7 +442,7 @@ def _interest(keeper):
         following = next((days for days in interest.STEPS if days * DAY > playing.cared_for), None)
         found.update(
             deposit={kind: to_amount(sats) for kind, sats in paid.items()},
-            rate={kind: interest.rate_now(garden.rules, kind, playing.cared_for) for kind in interest.KINDS},
+            rate={kind: interest.rate_now(interest.values_for(garden), kind, playing.cared_for) for kind in interest.KINDS},
             days=int(playing.cared_for // DAY), following=following,
             has_coin=bool(paid['coin'] or earned['coin']),
             empty=[name for kind, name in (('evr', evr_name(garden.network_mode)), ('coin', garden.coin_name)) if paid[kind] and not left[kind]],

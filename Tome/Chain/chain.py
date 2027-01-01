@@ -525,15 +525,25 @@ class AtomicTransaction:
         locks = {address: sender.lock for sender, *_rest in self.moves if sender.lock for address in sender.keys}
         picked, payer_evr = self._collect()
         inputs, transfers = [], []
-        for party, coin, needed, outputs in picked.values():
-            inputs += outputs
+        for key, (party, coin, needed, outputs) in list(picked.items()):
             change = sum(output.sats for output in outputs) - needed
+            if coin == EVR and 0 < change < DUST and not party.spend_all:
+                # EVR change under dust can't go back. Take one more piece, so that what comes back is enough.
+                try:
+                    outputs = self._pick(party, coin, needed + DUST)
+                except ChainError as exc:
+                    raise ChainError(_too_little(party.change)) from exc
+                picked[key] = (party, coin, needed, outputs)
+                change = sum(output.sats for output in outputs) - needed
+            inputs += outputs
             if change:
                 # Back to the output it came from, so that no toll is due on change.
                 target = party.change if party.spend_all or coin == EVR else outputs[-1].address
                 transfers.append((target, coin, change, '', 0))
         for _sender, address, coin, sats, message, expires in self.moves:
             transfers.append((address, coin, sats, message, expires))
+
+        self._check_dust(transfers, {party.change for party, *_rest in picked.values()})
 
         for address, sats in self._tolls(transfers, inputs).items():
             transfers.append((address, EVR, sats, '', 0))
@@ -583,6 +593,25 @@ class AtomicTransaction:
             return {'raw': raw, 'keys': [keys[address] for address in used if keys[address]], 'fee': self.fee}
         signed = sign_raw_transaction(raw, wif_keys=[keys[address] for address in used])
         return {'signed': signed, 'txid': signed_transaction_id(signed), 'fee': self.fee}
+
+    @staticmethod
+    def _check_dust(transfers, changes):
+        """Evrmore refuses an EVR output under 546 satoshis, so no payout and no sender's change may be one.
+
+        The payer's own change is not in transfers yet: under dust it becomes part of the network fee, which the payer pays anyway.
+        """
+        evr = {}
+        for address, coin, sats, *_rest in transfers:
+            if coin == EVR:
+                evr[address] = evr.get(address, 0) + sats
+        for address, sats in sorted(evr.items()):
+            if 0 < sats < DUST:
+                if address in changes:
+                    raise ChainError(_too_little(address))
+                raise ChainError(
+                    f'This is too small: {to_amount(sats).normalize():f} EVR to one address is less than the network passes on '
+                    f'({to_amount(DUST).normalize():f} EVR).'
+                )
 
     def _check_holders(self, inputs, transfers):
         """Say in time who can't receive a members-only coin."""
@@ -696,6 +725,13 @@ class AtomicTransaction:
             return
         if (bool(asset.get('reissuable')), asset.get('ipfs_hash') or '') != (issue['reissuable'], issue['cid']):
             raise ChainError('The transaction did not match what you asked for, so it was not signed.')
+
+
+def _too_little(address):
+    return (
+        f'This would leave too little EVR at {address}: less than {to_amount(DUST).normalize():f} EVR, which the network does not '
+        'accept. Use an amount that leaves more behind, or takes all of it.'
+    )
 
 
 def locked_inputs(raw, address, lock):

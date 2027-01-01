@@ -341,6 +341,7 @@ def found(request):
     }
     try:
         context['coins'], context['fixed'] = companies.coins_to_found_split(request.user)
+        context['towns'] = companies.towns_to_list(context['coins'])
         context['evr_held'] = balance(user_addresses(request.user), EVR)
         context['costs']['fee_address'] = founding.fee_address()
     except NodeUnavailable as exc:
@@ -367,7 +368,7 @@ def run(request, company_id):
         'runs': user.pk == one.manager_id, 'founded': user.pk == one.founder_id, 'gave_back': user.pk == one.stepped_down_id,
         'was_taken': one.manager_id != one.founder_id, 'why_not_more': companies.why_not_more(user, one, supply), 'reissue_cost': REISSUE_COST, 'can_claim': companies.can_claim(user, one),
         'heir_address': new and public_address(new, one.network_mode), 'top_percent': one.largest.get('percent'), 'term': one.term,
-        'handover_fee': fee_for(600), 'step': f'{Decimal(1).scaleb(-one.units):f}', 'is_open': one.status == Company.OPEN,
+        'why_not_close': companies.why_not_close(user, one), 'handover_fee': fee_for(600), 'step': f'{Decimal(1).scaleb(-one.units):f}', 'is_open': one.status == Company.OPEN,
     })
 
 

@@ -11,14 +11,15 @@ import json
 import statistics
 import sys
 import time
+from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from world import COIN, DAY, GOODS, HOUR, SATS, World  # noqa: E402
 
-from Frontier import build, work  # noqa: E402
-from Frontier.models import Loan, Weather  # noqa: E402
+from Frontier import build, land, work  # noqa: E402
+from Frontier.models import Loan, Plot, Resident, Weather  # noqa: E402
 
 # kind -> (part of all players in percent, hours between two visits, hours of a trip, feeds its quibs)
 KINDS = {
@@ -40,6 +41,7 @@ def plan(players):
 
 class Life:
     COINS = 50  # what somebody comes with
+    HORIZON = 45  # days of what a plot brings that a player would pay for it
 
     def __init__(self, world, args):
         self.world, self.args, self.random = world, args, world.random
@@ -47,6 +49,9 @@ class Life:
         self.has_food = 'food_percent' in world.land.rules and world.land.rules['food_percent'] > 0
         self.has_wear = world.land.rules.get('wear_hours', 0) > 0
         self.tools = [build.CART, *([build.TOOLS] if hasattr(build, 'TOOLS') else [])]
+        self.has_land = bool(world.land.rules.get('land'))
+        # Land: player id -> coins that the plots brought them more, and what they paid for plots and got for them.
+        self.from_land = defaultdict(float)
 
     def arrive(self, kind, quibs):
         world = self.world
@@ -75,8 +80,48 @@ class Life:
             good: self.prices[good] * wild[good] * float(rules[f'gather_{good}']) * float(work.specialty.factor(rules, good))
             * (percent[work.condition(secret, half, good)] if secret else 100) for good in GOODS}
 
-    def best(self, talent):
-        return max(GOODS, key=lambda good: self.worth[good] * (1.25 if good == talent else 1) * self.random.uniform(0.9, 1.1))
+    def best(self, talent, owns=()):
+        more = 1 + self.world.land.rules.get('land_percent', 0) / 100
+        return max(GOODS, key=lambda good: self.worth[good] * (1.25 if good == talent else 1) * (more if good in owns else 1) * self.random.uniform(0.9, 1.1))
+
+    def owns(self, one):
+        return set(Plot.objects.filter(land=self.world.land, owner=one).values_list('good', flat=True)) if self.has_land else set()
+
+    def land(self, one):
+        """Buy a plot where it brings its price back within HORIZON days, and now and then say again what it is worth."""
+        _part, every, hours, _feeds = KINDS[one.kind]
+        if not self.has_land or not one.quibs or not hours or self.random.random() > 0.3:
+            return
+        world, rules = self.world, self.world.land.rules
+        if not hasattr(one, 'thrift'):
+            one.thrift = self.random.uniform(0.5, 1.0)  # how much of what a plot is worth to them they say it is worth
+        owns, more = self.owns(one), rules['land_percent'] / 100
+        with world.reading(one) as turn:
+            look, prices = work.Outlook(turn), {good: world.price(good) for good in GOODS}
+            quibs = list(Resident.objects.filter(pk__in=[pk for pk, *_rest in one.quibs]))
+            # Coins a day that a plot brings in each region, for the quibs as they gather now.
+            brings = {good: sum(look.hauls(quib, good, 8)[0] / (1 + more if good in owns else 1) for quib in quibs) / 8 * hours * 24 / every
+                      / SATS * prices[good] * more for good in GOODS}
+            plots = list(Plot.objects.filter(land=world.land).select_related('owner'))
+            costs = {plot.pk: land.price_of(turn, plot) for plot in plots}
+        good = max(GOODS, key=lambda one_good: brings[one_good])
+        worth = brings[good] * self.HORIZON * SATS
+        has = self.purse(one)[COIN]
+        for plot in plots:
+            if plot.owner_id == one.pk and self.random.random() < every / 168:
+                world.tries(one, 'land_value', plot=plot.pk, value=f'{max(land.least(rules), min(land.most(rules), int(worth * one.thrift))) / SATS:.8f}')
+        if good in owns or len(owns) >= rules['most_plots']:
+            return
+        here = [plot for plot in plots if plot.good == good and plot.owner_id != one.pk and (plot.changed_at is None or plot.changed_at + DAY <= world.time)]
+        if not here:
+            return
+        plot = min(here, key=lambda each: costs[each.pk])
+        price = costs[plot.pk]
+        value = max(price, land.least(rules), min(land.most(rules), int(worth * one.thrift)))
+        if price > worth or has < price + land.day_tax(rules, value) + 20 * SATS:
+            return
+        if world.tries(one, 'land_buy', plot=plot.pk, value=f'{value / SATS:.8f}'):
+            one.plot_spent = getattr(one, 'plot_spent', 0) + price
 
     def purse(self, one):
         found = dict(self.world.land.accounts.filter(owner=one.owner).values_list('unit', 'sats'))
@@ -173,13 +218,19 @@ class Life:
             if done is None:
                 world.tries(one, 'voyage_open', route='near', residents=[])
         else:
+            owns = self.owns(one)
+            more = self.world.land.rules.get('land_percent', 0)
             for pk, talent, _power in one.quibs:
-                world.tries(one, 'gather', resident=pk, good=self.best(talent), hours=hours)
+                good = self.best(talent, owns)
+                sent = world.tries(one, 'gather', resident=pk, good=good, hours=hours)
+                if sent and good in owns:
+                    self.from_land[one.pk] += float(sent['sats']) * more / (100 + more) * self.prices[good]
         if one.helper:
             world.tries(one, 'gather', resident=one.helper, good=self.best('berry'), hours=8)
         self.repair(one)
         self.build(one)
         self.sell(one)
+        self.land(one)
         self.spend(one)
 
     def hour(self):
@@ -210,6 +261,7 @@ class Life:
             'with players': round(sum(mine)),
             'taken home': round(sum(-sats for (_pk, kind, unit), sats in self.world.of_player.items() if kind == 'out' and unit == COIN) / SATS),
             'idle savings': round(found['granary'].get(COIN, 0) / SATS), 'loans': Loan.objects.filter(land=land, status__in=Loan.RUNNING).count(),
+            **self.land_report(),
             **({'taxes': self.taxes(found)} if land.rules.get('taxes') else {}),
         }
 
@@ -225,6 +277,23 @@ class Life:
             'works': dict(Works.objects.filter(land=land).values_list('what', 'level')),
             'rates': budget and [budget.sales_tax / 100, budget.income_tax / 100],
         }
+
+    def land_report(self):
+        if not self.has_land:
+            return {}
+        world = self.world
+        plots = list(Plot.objects.filter(land=world.land))
+        owned = [plot for plot in plots if plot.owner_id]
+        values = sorted(plot.value / SATS for plot in owned)
+        taxed = -sum(sats for (_pk, kind, unit), sats in world.of_player.items() if kind in ('land_tax', 'land_arrears') and unit == COIN) / SATS
+        return {'land': {
+            'owned': f'{len(owned)} of {len(plots)}', 'owners': len({plot.owner_id for plot in owned}),
+            'value': values and {'low': round(values[0], 1), 'middle': round(values[len(values) // 2], 1), 'high': round(values[-1], 1)},
+            'bought': world.happened['land_buy'], 'taken back': world.happened['land_taken'],
+            'land tax': round(taxed, 1), 'paid to the treasury for plots': round(world.flows['land_buy', 'settler', 'treasury', COIN] / SATS, 1),
+            'plots brought': round(sum(self.from_land.values()), 1),
+            'treasury': round(world.accounts()['treasury'].get(COIN, 0) / SATS),
+        }}
 
     def who_earned(self):
         rows = {}

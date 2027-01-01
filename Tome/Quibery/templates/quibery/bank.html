@@ -1,0 +1,47 @@
+{% extends "frontier/house/base.html" %}
+{% block title %}The Quibery rate{% endblock %}
+{% block heading %}The Quibery rate: {{ rate }}% a year{% endblock %}
+{% block lead %}The Quibery is the central bank of the quib games. Its admins set this rate, and the rates of towns and games that follow it move with it, each with a margin of its own.{% endblock %}
+{% block house %}
+<section class="panel">
+    <h2>What follows it</h2>
+    <p>Town savings and loans, fixed savings in towns and Quibloom interest are the Quibery rate plus a margin that each town or game chose when it opened, and never below 0. A certificate or loan keeps the rate it started with. Towns and games from before the Quibery rate keep their own fixed rates.</p>
+    {% if followers %}
+    <div class="table-wrap"><table>
+        <thead><tr><th>Game</th><th>Name</th><th>Rates now</th></tr></thead>
+        <tbody>{% for one in followers %}<tr><td>{{ one.game }}</td><td>{{ one.title }}</td><td>{{ one.rates }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">No open town or game follows the Quibery rate yet.</p>{% endif %}
+    {% if market_rate is not None %}<p>Borrowers in the Counting House pay {{ market_rate }}% a year on average now, weighted by how much each market has lent out. That is what the market says money costs, next to the rate the admins set.</p>{% endif %}
+    <p><a href="{% url 'money_record' %}">See every coin made, destroyed and in circulation in the money record</a>.</p>
+</section>
+
+<section class="panel">
+    <h2>Changes</h2>
+    {% if changes %}
+    <div class="table-wrap"><table>
+        <thead><tr><th>From</th><th>Rate</th><th>Why</th><th>Check it</th></tr></thead>
+        <tbody>{% for row in changes %}<tr>
+            <td>{{ row.set_at|date:"M j, Y H:i" }} UTC</td><td>{{ row.percent }}%</td><td>{{ row.reason }}</td>
+            <td><span class="hash-value" title="SHA-256 of this change">{{ row.digest|truncatechars:20 }}</span>{% if row.cid %}<br><span class="hash-value" title="On IPFS">{{ row.cid }}</span>{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">Nobody has changed it yet. It starts at {{ default }}%, which gives the same rates as the games' own defaults.</p>{% endif %}
+    <p><a href="{% url 'quibery_bank_record' %}">Download every change</a>. Each one names the SHA-256 of the one before, so none can be changed or left out later.</p>
+</section>
+
+{% if is_admin %}
+<section class="panel">
+    <h2>Set the rate</h2>
+    <p>Every town and game that follows it gets the new rate at once: towns as a line in their own record, which their guards replay. Interest up to now is counted at the old rate. The change goes into the money record first, with your reason, so file storage (IPFS) has to be on.</p>
+    <form method="post" action="{% url 'quibery_bank' %}" class="stack-form">
+        {% csrf_token %}
+        <div class="form-group"><label for="percent">New rate, % a year</label><input type="text" id="percent" name="percent" inputmode="decimal" value="{{ rate }}" required><small>At most {{ most_step }} points from the rate now, with up to 2 decimal places.</small></div>
+        <div class="form-group"><label for="reason">Why</label><input type="text" id="reason" name="reason" maxlength="200" required placeholder="For example: prices in towns are rising fast, so saving should pay more"><small>Written into the record with the change, for everyone to read.</small></div>
+        {% include "site/password_field.html" %}
+        <button type="submit" class="btn">Set the Quibery rate</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}
+{% block back %}<a href="{% url 'quibery' %}" class="back-link">← Back to the Quibery</a>{% endblock %}

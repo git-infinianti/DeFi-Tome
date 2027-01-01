@@ -317,6 +317,7 @@ class Record(QuiberyCase):
         self.assertEqual(len(playing['clerks']), 2)
         self.assertEqual(len(playing['wallet']), 3)
         self.assertEqual(playing['progress']['works'], 4)
+        self.assertEqual((playing['quibery_rate'], playing['market_rate']), ('4.00', '6.25'), 'the rate the admins set, and the market\'s')
         text = json.dumps({'visitor': visitor, 'playing': playing}, indent=1, sort_keys=True, default=str)
         if os.environ.get('QUIBERY_RECORD'):
             Path(settings.BASE_DIR).parent.joinpath('games', 'quibery', 'tests', 'site.json').write_text(text + '\n')

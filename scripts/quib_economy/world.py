@@ -98,6 +98,7 @@ class World(TownCase):
         # (kind of event, from, to, unit) -> satoshis, of all that ever moved. And what each player got or gave, by kind of event.
         self.flows, self.of_player = defaultdict(int), defaultdict(int)
         self.refused = defaultdict(int)
+        self.happened = defaultdict(int)  # kind of event -> how often
 
     def look_at_nothing(self):
         pass
@@ -125,6 +126,7 @@ class World(TownCase):
 
         def note(turn, kind, settler='', **data):
             whose = turn.settler if settler == '' else settler
+            world.happened[kind] += 1
             for source, target, unit, sats in turn._lines:
                 world.flows[kind, kind_of(source), kind_of(target), unit] += sats
                 for owner, sign in ((source, -1), (target, 1)):

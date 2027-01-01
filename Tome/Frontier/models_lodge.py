@@ -20,6 +20,8 @@ class Granary(models.Model):
     cut_shares = WholeField()
     # Debts that nothing covered any more, in satoshis. Only for showing.
     lost = WholeField()
+    # The Quibery rate that the town follows, as text ('4.5'), from its record. Empty in a town that keeps its own rates.
+    reference = models.CharField(max_length=8, blank=True, default='')
 
     def __str__(self):
         return f'Granary(land_id={self.land_id})'
