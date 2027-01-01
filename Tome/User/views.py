@@ -9,7 +9,9 @@ from django.db.models import Q
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from .models import EmailVerification, EvrmoreAuthenticationAddress
-from .sign_in_limit import LOCKED_MESSAGE, is_sign_in_locked
+from .sign_in_limit import (
+    ADDRESS_LOCKED_MESSAGE, LOCKED_MESSAGE, count_address_failure, is_address_locked, is_sign_in_locked,
+)
 from .two_step import finish_sign_in
 from .evrmore_auth import (
     EvrmoreAuthenticationUnavailable,
@@ -128,19 +130,27 @@ def login(request):
             return render(request, 'login/index.html')
         
         # Check if username exists (per requirements: redirect to register if user doesn't exist)
-        if not User.objects.filter(username=username).exists():
+        existing = User.objects.filter(username=username).first()
+        if existing is None and not is_address_locked(request):
+            # Guessing names counts against the address, like guessing passwords.
+            count_address_failure(request)
             messages.error(request, 'User does not exist. Please register first.')
             return redirect('register')
         
         # Authenticate the user
-        user = authenticate(request, username=username, password=password)
+        user = authenticate(request, username=username, password=password) if existing else None
         
         if user is not None:
             # Login successful
             return finish_sign_in(request, user, requested_next_url(request))
         else:
-            locked = is_sign_in_locked(request, username)
-            messages.error(request, LOCKED_MESSAGE if locked else 'Invalid password. Please try again.')
+            if is_sign_in_locked(request, username):
+                locked, message = True, LOCKED_MESSAGE
+            elif is_address_locked(request, existing):
+                locked, message = True, ADDRESS_LOCKED_MESSAGE
+            else:
+                locked, message = False, 'Invalid password. Please try again.'
+            messages.error(request, message)
             return render(
                 request,
                 'login/index.html',

@@ -15,15 +15,20 @@ from Tome.qr import build_qr_data_uri
 from Wallet.encryption import decrypt_secret, encrypt_secret
 
 from .models import TwoStepSignIn
+from .next_url import requested_next_url
 from .password_check import LOCK_MINUTES, PASSWORD_LOCKED, PASSWORD_OK, password_required
+from .sign_in_limit import ADDRESS_LOCKED_MESSAGE, count_address_failure, is_address_locked
 from .two_step import (
     PENDING_SECONDS,
     PENDING_SESSION_KEY,
     check_code,
+    mark_two_step_passed,
     matching_step,
     new_secret,
     replace_backup_codes,
     setup_uri,
+    staff_needs_code,
+    staff_two_step_required,
     uses_two_step,
 )
 
@@ -61,13 +66,18 @@ def sign_in_code(request):
 
     error, status = '', 200
     if request.method == 'POST':
-        result = check_code(two_step, request.POST.get('code', ''))
-        if result == PASSWORD_OK:
-            del request.session[PENDING_SESSION_KEY]
-            auth_login(request, two_step.user, backend=pending['backend'])
-            messages.success(request, 'Login successful!')
-            return redirect(pending['next'] or 'home')
-        error, status = (LOCKED, 429) if result == PASSWORD_LOCKED else (WRONG_CODE, 403)
+        if is_address_locked(request, two_step.user):
+            error, status = ADDRESS_LOCKED_MESSAGE, 429
+        else:
+            result = check_code(two_step, request.POST.get('code', ''))
+            if result == PASSWORD_OK:
+                del request.session[PENDING_SESSION_KEY]
+                auth_login(request, two_step.user, backend=pending['backend'])
+                mark_two_step_passed(request, two_step.user)
+                messages.success(request, 'Login successful!')
+                return redirect(pending['next'] or 'home')
+            count_address_failure(request)
+            error, status = (LOCKED, 429) if result == PASSWORD_LOCKED else (WRONG_CODE, 403)
 
     return render(request, 'two_step/code.html', {
         'error': error,
@@ -114,6 +124,8 @@ def setup(request):
                 )
                 codes = replace_backup_codes(two_step) if created else None
             del request.session[SETUP_SESSION_KEY]
+            # The working code proves this session holds the app.
+            mark_two_step_passed(request, request.user)
             if created:
                 return _show_backup_codes(request, codes, just_turned_on=True)
             return redirect('settings')
@@ -148,6 +160,40 @@ def new_backup_codes(request):
 @password_required('turn off two-step sign-in')
 def turn_off(request):
     """Needs only the password, so someone still signed in can recover from a lost phone."""
+    if staff_two_step_required(request.user):
+        messages.error(
+            request,
+            'Staff accounts must keep two-step sign-in on. To move it to a new phone, '
+            'ask the person who runs this site to turn it off for you, then set it up again.',
+        )
+        return redirect('settings')
     TwoStepSignIn.objects.filter(user=request.user).delete()
     messages.success(request, 'Two-step sign-in is off. Your password is now enough to sign in.')
     return redirect('settings')
+
+
+@sensitive_post_parameters('code')
+@login_required
+@never_cache
+@require_http_methods(['GET', 'POST'])
+def staff(request):
+    """Where staff sessions wait until they pass a code: set up an app, or enter a code from one."""
+    next_url = requested_next_url(request)
+    if not staff_needs_code(request):
+        return redirect(next_url or 'home')
+
+    two_step = TwoStepSignIn.objects.filter(user=request.user).first()
+    error, status = '', 200
+    if request.method == 'POST' and two_step is not None:
+        result = check_code(two_step, request.POST.get('code', ''))
+        if result == PASSWORD_OK:
+            mark_two_step_passed(request, request.user)
+            return redirect(next_url or 'home')
+        error, status = (LOCKED, 429) if result == PASSWORD_LOCKED else (WRONG_CODE, 403)
+
+    return render(request, 'two_step/staff.html', {
+        'two_step': two_step,
+        'error': error,
+        'next_url': next_url,
+        'backup_open': 'backup' in request.POST,
+    }, status=status)

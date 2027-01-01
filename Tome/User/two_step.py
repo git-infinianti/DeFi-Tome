@@ -2,6 +2,10 @@
 
 Codes follow the TOTP standard (RFC 6238) with the settings every app supports:
 SHA-1, 6 digits, a new code every 30 seconds.
+
+Staff must use it (STAFF_TWO_STEP_REQUIRED). A staff session that has not
+passed a code, whether the account has no app yet or the session was opened
+before the rule, reaches only the pages for setting it up or entering a code.
 """
 
 import base64
@@ -12,10 +16,15 @@ import time
 
 from cryptography.hazmat.primitives.hashes import SHA1
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
+from urllib.parse import urlencode
+
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login as auth_login
 from django.db import transaction
+from django.http import JsonResponse
 from django.shortcuts import redirect
+from django.urls import Resolver404, resolve, reverse
 from django.views.decorators.debug import sensitive_variables
 
 from .models import BackupCode, TwoStepSignIn
@@ -35,10 +44,38 @@ BACKUP_CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
 
 PENDING_SESSION_KEY = 'two_step_pending'
 PENDING_SECONDS = 10 * 60
+# The account whose code this session passed, or which turned two-step sign-in on in it.
+PASSED_SESSION_KEY = 'two_step_passed'
+
+# What a staff session that has not passed a code may still open.
+STAFF_SETUP_PAGES = {'two_step_staff', 'two_step_start', 'two_step_setup', 'logout'}
 
 
 def uses_two_step(user):
     return TwoStepSignIn.objects.filter(user=user).exists()
+
+
+def is_staff_account(user):
+    return bool(user.is_authenticated and (user.is_staff or user.is_superuser))
+
+
+def staff_two_step_required(user):
+    return settings.STAFF_TWO_STEP_REQUIRED and is_staff_account(user)
+
+
+def mark_two_step_passed(request, user):
+    request.session[PASSED_SESSION_KEY] = user.pk
+
+
+def staff_needs_code(request):
+    """A staff session that has not passed a code, so it may not use the account's staff powers."""
+    user = request.user
+    return staff_two_step_required(user) and request.session.get(PASSED_SESSION_KEY) != user.pk
+
+
+def staff_gate_url(next_url=''):
+    url = reverse('two_step_staff')
+    return f'{url}?{urlencode({"next": next_url})}' if next_url else url
 
 
 def new_secret():
@@ -127,4 +164,36 @@ def finish_sign_in(request, user, next_url, message='Login successful!'):
         return redirect('two_step_code')
     auth_login(request, user)
     messages.success(request, message)
+    if staff_needs_code(request):
+        return redirect(staff_gate_url(next_url))
     return redirect(next_url or 'home')
+
+
+class StaffTwoStepMiddleware:
+    """Keep staff sessions that have not passed a code to the pages that set one up.
+
+    Staff powers are checked in many views and in the admin, so the check sits
+    here, in front of all of them.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if staff_needs_code(request) and not self._always_open(request):
+            if request.path_info.startswith('/api/') or request.headers.get('Accept', '').startswith('application/json'):
+                return JsonResponse(
+                    {'success': False, 'error': 'Staff accounts must finish two-step sign-in first.'}, status=403,
+                )
+            next_url = request.get_full_path() if request.method == 'GET' else ''
+            return redirect(staff_gate_url(next_url))
+        return self.get_response(request)
+
+    @staticmethod
+    def _always_open(request):
+        if request.path_info.startswith('/' + settings.STATIC_URL.lstrip('/')):
+            return True
+        try:
+            return resolve(request.path_info).url_name in STAFF_SETUP_PAGES
+        except Resolver404:
+            return True
