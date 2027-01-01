@@ -12,6 +12,7 @@
         </div>
         <div class="page-actions">{% if can_run %}<a class="btn" href="{% url 'exchange_run' company.pk %}">Run this company</a>{% endif %}<a class="btn" href="{% url 'exchange_how' %}">How it works</a></div>
     </div>
+    {% if setting_up %}<p class="exchange-note is-warning" role="status">This company is starting. It is open once its transaction is in a block, in about a minute.</p>{% endif %}
     {% if node_problem %}<p class="exchange-note is-warning" role="alert">{{ node_problem }} Some numbers can't be shown right now.</p>{% endif %}
     {% if company.status == 'closed' %}<p class="exchange-note is-warning">This company closed. Its coin is still yours and still trades.</p>
     {% elif company.status == 'closing' %}<p class="exchange-note is-warning">This company closes on the next earnings day, when everything it earned is paid out. The coin stays.</p>{% endif %}

@@ -285,6 +285,12 @@ ALERT_REPEAT_HOURS = config('ALERT_REPEAT_HOURS', default=12, cast=int)
 # Where deploy/jobs.py writes what it last did. Empty = beside the database, where it writes by default.
 JOBS_STATUS_FILE = config('JOBS_STATUS_FILE', default='')
 
+# Quib Exchange (Exchange/founding.py). What starting a company costs in EVR, on top of what Evrmore itself burns and the
+# network fee, and where it goes. An empty address sends it to the site's own address that holds its main asset.
+EXCHANGE_FOUNDING_FEE_EVR = config('EXCHANGE_FOUNDING_FEE_EVR', default='250', cast=lambda value: Decimal(value or '0'))
+EXCHANGE_FOUNDING_FEE_ADDRESS_MAINNET = config('EXCHANGE_FOUNDING_FEE_ADDRESS_MAINNET', default='')
+EXCHANGE_FOUNDING_FEE_ADDRESS_TESTNET = config('EXCHANGE_FOUNDING_FEE_ADDRESS_TESTNET', default='')
+
 # Practice-area lending (Practice/lending.py and prices.py).
 # How many price sources must have reported a coin in the last 24 hours before it can be borrowed, locked up or
 # paid off. With one, a single wrong report decides. Use at least 3 for coins that matter.
