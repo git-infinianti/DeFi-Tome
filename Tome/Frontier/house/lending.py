@@ -307,6 +307,8 @@ def open_market(user, coin, values):
     build.issue_asset(
         'sub', receipt, vault.address,
         quantity=RECEIPT_SUPPLY, units=8, metadata_cid=cid, owner=treasury_party(issuer),
+        # Never more: a receipt is worth its part of the pot, and new receipts would take that from everyone who holds one.
+        reissuable=False,
     )
 
     def record(action):

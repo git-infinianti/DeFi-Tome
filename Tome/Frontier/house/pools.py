@@ -473,6 +473,8 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
     build = AtomicTransaction(payer)
     build.issue_asset(
         'sub', asset, vault.address, quantity=SHARE_SUPPLY, units=8, metadata_cid=cid, owner=treasury_party(issuer),
+        # Never more: a share is worth its part of the pool, and new shares would take that from everyone who holds one.
+        reissuable=False,
     )
     opened = []
 

@@ -252,7 +252,8 @@ def open_casinos(all_):
     check((night.status, orchard.status) == ('open', 'open'), 'the casinos did not open')
 
     data = node.rpc('getassetdata', night.coin)
-    check((data['amount'], data['units'], data['reissuable']) == (SUPPLY, 0, 0), f'the coin is wrong: {data}')
+    from Settings import coin_supply
+    check((data['amount'], data['units'], data['reissuable']) == (SUPPLY, 0, int(coin_supply.new_coins_reissuable())), f'the coin is wrong: {data}')
     terms = world.ipfs.json(data['ipfs_hash'])['practice']
     check((terms['bank'], terms['jackpot'], terms['rules_hash']) == (night.pot.address, night.till.address, night.rules_hash),
           f'the terms are {terms}')
@@ -670,7 +671,8 @@ def new_coin_scene(all_, night, kim):
     check((machine.status, machine.coin_name, coins(machine.pool_sats)) == ('open', 'Glow', 50000), f'the machine is {machine.status}')
     check(evr - node.evr(operator.address) == SETUP_COST + machine.open_action.fee_evr, 'the coin cost something else')
     data = node.rpc('getassetdata', machine.coin)
-    check((data['amount'], data['units'], data['reissuable']) == (50000, 2, 0), f'the coin is wrong: {data}')
+    from Settings import coin_supply
+    check((data['amount'], data['units'], data['reissuable']) == (50000, 2, int(coin_supply.new_coins_reissuable())), f'the coin is wrong: {data}')
     terms = world.ipfs.json(data['ipfs_hash'])['practice']
     check((terms['machine'], terms['bank'], terms['supply']) == ('Glow worms', night.pot.address, '50000'), f'the terms are {terms}')
     check(node.asset(night.pot.address, machine.coin) == 50000, 'the coins are not in the pot')
