@@ -35,10 +35,10 @@ def casinos_elsewhere():
 
 @register.simple_tag
 def games_elsewhere():
-    """Open games of other copies of DeFi Tome. Their towns are with the towns of this one."""
+    """Open games of other copies of DeFi Tome. Their towns and companies are with those of this one."""
     from Casino import shared_games
     from Casino.models import SharedGame
-    return list(shared_games.open_elsewhere().exclude(kind=SharedGame.FRONTIER)[:shared_games.SHOWN])
+    return list(shared_games.open_elsewhere().exclude(kind__in=(SharedGame.FRONTIER, SharedGame.EXCHANGE))[:shared_games.SHOWN])
 
 
 @register.simple_tag

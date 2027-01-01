@@ -126,6 +126,7 @@ Rehearse this on a separate machine at least once a quarter.
 | `refresh_quibloom` | 5 minutes |
 | `refresh_lucky` | 5 minutes |
 | `refresh_frontier` | 5 minutes |
+| `refresh_exchange` | 5 minutes |
 | `reconcile_unique_mint_requests` | 5 minutes |
 | `purge_expired_swap_offers` | Hourly |
 | `reconcile_channel --channel <key>` | 15 minutes |

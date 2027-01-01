@@ -647,6 +647,43 @@ def running(towns, land, ann):
     check(land.title in page and not Shipment.objects.filter(action__status='sending').exists(), 'something is still open')
 
 
+def guild_badges(towns, land):
+    """A guild with a badge on Evrmore: made by its leader, collected by a member, and taken back after the member left."""
+    from Frontier.models import GuildBadge
+    gil, gus, eve = (towns.person(f'{name}-of-town', evr=evr, apples=150) for name, evr in (('gil', 1005), ('gus', 5), ('eve', 5)))
+    for one in (gil, gus, eve):
+        bring(towns, one, land, 'coin', 120)
+    guild = towns.ask(gil, land, 'guild_found', name='Tide Riders', crest=1)['result']['guild']
+    towns.ask(gil, land, 'guild_open', open=True)
+    towns.ask(gus, land, 'guild_join', guild=guild)
+    has = lambda one: towns.node.rpc('checkaddresstag', one.address, '#TIDERIDERS') is True  # noqa: E731
+
+    def press(one, do, expect, **data):
+        return towns.world.post(one, 'frontier_guild', {'do': do, **data}, (land.pk,), expect=expect)
+    press(gus, 'make', 'Only the leader', name='TIDERIDERS')
+    press(gus, 'collect', 'no badge yet')
+    press(gil, 'make', 'is being made', name='tideriders')
+    press(gus, 'collect', 'no badge yet')
+    towns.block()
+    check(GuildBadge.objects.get().club.badge == '#TIDERIDERS' and towns.held(gil.address, '#TIDERIDERS') == 1, 'the badge was not made')
+    before, leader = towns.node.evr(gus.address), towns.node.evr(gil.address)
+    press(gus, 'collect', 'on its way')
+    towns.block()
+    paid = before - towns.node.evr(gus.address)
+    check(has(gus) and Decimal('0.1') < paid < Decimal('0.2'), f'the badge did not arrive, or cost {paid}')
+    check(towns.node.evr(gil.address) == leader and towns.held(gil.address, '#TIDERIDERS') == 1, 'the leader paid for the badge of a member')
+    press(gus, 'collect', 'have the badge already')
+    answer = towns.world.client(eve).post(f'/arcade/frontier/{land.pk}/guild/', {'do': 'collect'})
+    check(answer.status_code == 404 and not has(eve), 'a stranger got the badge')
+    press(gil, 'take', 'belongs to somebody in your guild', address=gus.address)
+    towns.ask(gus, land, 'guild_leave')
+    check('Not in the guild now' in towns.town_page(gil, land, 'guild'), 'the page does not say who left')
+    press(gil, 'take', 'is being taken back', address=gus.address)
+    towns.block()
+    check(not has(gus), 'the badge is still there')
+    return paid
+
+
 def everything_adds_up(towns, supplies):
     """Nothing appeared or vanished, nothing is on its way, and no town paid for anything."""
     from Frontier import wharf
@@ -690,10 +727,11 @@ def run(world):
         lost_answers(towns, land, ann, ben)
         presses = at_once(towns, land, ann, ben)
         days, price, quib_in, quib_out = life_of_a_quib(towns, land, haven, ann, ben)
+        badge = guild_badges(towns, land)
         running(towns, land, ann)
         count = everything_adds_up(towns, supplies)
     return (
-        f'fees in EVR: open with two new assets {mixed_fee}, with four {new_fee}, bring {in_fee}, take {out_fee}, quib in {quib_in}, quib out {quib_out}; '
+        f'fees in EVR: open with two new assets {mixed_fee}, with four {new_fee}, bring {in_fee}, take {out_fee}, quib in {quib_in}, quib out {quib_out}, guild badge {badge}; '
         f'a quib was for sale after {days} days and sold for {price.normalize():f}; five presses of bring made {presses} payments; '
         f'{count} payments confirmed, and the books were right after each of {towns.blocks} blocks'
     )

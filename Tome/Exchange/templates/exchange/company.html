@@ -1,0 +1,137 @@
+{% extends "site/base.html" %}
+{% load static site_tags market_tags quibloom_tags %}
+{% block title %}{{ company.title }}{% endblock %}
+{% block head %}{% include "exchange/_head.html" %}{% endblock %}
+{% block content %}
+<div class="container exchange">
+    <div class="page-head">
+        <div>
+            <a class="back-link" href="{% url 'exchange' %}">← Quib Exchange</a>
+            <h1>{{ company.title }}</h1>
+            <p class="lead">{% if company.about %}{{ company.about }} {% endif %}Its stock is the coin <a href="{% url 'explorer_asset_detail' company.coin %}?network={{ company.network_mode }}" title="{{ company.coin }}">{{ company.coin|market_symbol }}</a>.</p>
+        </div>
+        <div class="page-actions">{% if can_run %}<a class="btn" href="{% url 'exchange_run' company.pk %}">Run this company</a>{% endif %}<a class="btn" href="{% url 'exchange_how' %}">How it works</a></div>
+    </div>
+    {% if node_problem %}<p class="exchange-note is-warning" role="alert">{{ node_problem }} Some numbers can't be shown right now.</p>{% endif %}
+    {% if company.status == 'closed' %}<p class="exchange-note is-warning">This company closed. Its coin is still yours and still trades.</p>
+    {% elif company.status == 'closing' %}<p class="exchange-note is-warning">This company closes on the next earnings day, when everything it earned is paid out. The coin stays.</p>{% endif %}
+
+    <div class="exchange-columns">
+        <section class="exchange-card is-{{ company.trade }}" aria-labelledby="now-title">
+            <h2 id="now-title">Right now</h2>
+            <dl class="quib-facts">
+                <div><dt>Last price</dt><dd>{% if last_price %}{{ last_price|amount }} {% evr %}{% else %}Not traded yet{% endif %}</dd></div>
+                {% if term %}<div><dt>Next earnings day</dt><dd>{{ term.ends_at|date:"j M, H:i" }} UTC</dd></div>
+                <div><dt>In demand until then</dt><dd>{{ wanted }}</dd></div>{% endif %}
+                <div><dt>Earns from each trade</dt><dd>{{ fee }}%</dd></div>
+                <div><dt>For the quibs that work</dt><dd>{{ workers_part|default:"0" }}% of the earnings</dd></div>
+                <div><dt>Quibs at work</dt><dd>{{ working }}{% if chief_name %} led by {{ chief_name }}{% endif %}</dd></div>
+                <div><dt>Coins that exist</dt><dd>{% if supply is not None %}{{ supply|amount }}{% else %}Not known now{% endif %}</dd></div>
+                <div><dt>Can more be made?</dt><dd>{% if can_grow %}Yes, by whoever owns the coin{% else %}No, never{% endif %}</dd></div>
+            </dl>
+            {% if used_in %}<p>The coin is used in {% for title, kind, number in used_in %}<a href="{% if kind == 'lucky' %}{% url 'lucky' number %}{% elif kind == 'frontier' %}{% url 'frontier' number %}{% else %}{% url 'quibloom' number %}{% endif %}">{{ title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+        </section>
+
+        <section class="exchange-card" id="trade" aria-labelledby="trade-title">
+            <h2 id="trade-title">Buy or sell</h2>
+            {% if not pair %}<p>This coin has no open market here right now.</p>
+            {% else %}
+            <p>These are the orders of the <a href="{% url 'dex_orderbook' pair.pair_slug %}">{{ company.coin|market_symbol }} market</a>, at the same prices. There you can also name your own price.</p>
+            {% if user.is_authenticated %}
+            <p>You have <strong>{{ held|amount }} {{ company.coin|market_symbol }}</strong> and {{ evr_held|amount }} {% evr %}.</p>
+            <form method="post" action="{% url 'exchange_trade' company.pk %}">
+                {% csrf_token %}
+                <label for="quantity">How many {{ company.coin|market_symbol }}</label>
+                <input type="number" inputmode="decimal" id="quantity" name="quantity" min="0" step="any" required>
+                <div class="exchange-actions"><button type="submit" name="side" value="buy" class="btn-primary">Buy at the best price</button><button type="submit" name="side" value="sell" class="btn-secondary">Sell at the best price</button></div>
+            </form>
+            <p class="exchange-note">You pay {{ fee }}% to the company and a small network fee. The price is what others ask or offer now, and it can change until your order arrives.</p>
+            {% else %}<div class="exchange-actions"><a class="btn btn-primary" href="{% url 'login' %}?next={{ request.path }}">Log in to trade</a></div>{% endif %}
+            {% endif %}
+        </section>
+    </div>
+
+    <section class="exchange-card" id="reports" aria-labelledby="reports-title">
+        <h2 id="reports-title">Earnings days</h2>
+        {% if past %}
+        <div class="exchange-table"><table>
+            <thead><tr><th scope="col">Day</th><th scope="col" class="is-number">Earned</th><th scope="col" class="is-number">Shareholders</th><th scope="col" class="is-number">For 1 coin</th><th scope="col" class="is-number">Quibs</th><th scope="col" class="is-number">Growth</th><th scope="col" class="is-number">Trades</th></tr></thead>
+            <tbody>{% for one in past %}<tr>
+                <th scope="row">{{ one.term.ended_at|date:"j M Y" }}</th>
+                <td class="is-number">{{ one.total|amount }} {% evr %}</td><td class="is-number">{{ one.evr_holder|amount }}</td>
+                <td class="is-number">{% if one.each is not None %}{{ one.each|floatformat:"-8" }}{% else %}0{% endif %}</td>
+                <td class="is-number">{{ one.evr_worker|amount }}</td><td class="is-number">{{ one.growth|amount }}</td><td class="is-number">{{ one.raw.trades }}</td>
+            </tr>{% endfor %}</tbody>
+        </table></div>
+        <p class="exchange-note">Lunches that quibs ate are shared out too, in {{ company.coin|market_symbol }}. When a company earned less than sending it would cost, it keeps it for the next earnings day.</p>
+        {% else %}<p>The first one is on {{ term.ends_at|date:"j F" }}. Then everything the company earned from trades is shared out: to the quibs that worked, and to everybody who had the coin.</p>{% endif %}
+        {% if growth_waiting %}<p>{{ growth_waiting|amount }} {% evr %} are kept for growth. The company buys its coin with it, near the usual price, and shares it out next time.</p>{% endif %}
+        <p class="exchange-note">What the company earned lies at <a class="hash-value" href="{% url 'explorer_address' company.vault.address %}?network={{ company.network_mode }}">{{ company.vault.address }}</a>. Anybody can look.</p>
+    </section>
+
+    {% if user.is_authenticated and term and not node_problem %}
+    <section class="exchange-card" id="quibs" aria-labelledby="quibs-title">
+        <h2 id="quibs-title">Your quibs</h2>
+        {% if quibs %}
+        <ul class="exchange-quibs">{% for one in quibs %}
+            <li>
+                <img src="{% url 'frontier_picture' one.quib.pk %}" alt="" width="72" height="72">
+                <strong>{{ one.name }}</strong>
+                <small>{{ one.rarity }}, power {{ one.power }}%. Best at: {{ one.trade }}{% if one.fits %}, which is what this company does{% endif %}{% if one.is_wanted %}. In demand now{% endif %}.</small>
+                <div class="exchange-actions">
+                {% if one.is_here %}
+                    <p>{% if one.job.kind == 'work' %}Working here{% if one.had_lunch %}, with lunch{% endif %}.{% else %}Looking into this company.{% endif %}</p>
+                    {% if one.job.kind == 'work' and not one.had_lunch %}<form method="post" action="{% url 'exchange_lunch' one.job.pk %}">{% csrf_token %}<input type="hidden" name="price" value="{{ lunch.normalize|stringformat:'f' }}"><button type="submit" class="btn-primary">Lunch for {{ lunch|amount }} {{ company.coin|market_symbol }}</button></form>{% endif %}
+                    <form method="post" action="{% url 'exchange_stop' one.job.pk %}">{% csrf_token %}<button type="submit" class="btn-secondary">Let it rest</button></form>
+                {% else %}
+                    {% if one.job %}<p>{{ one.job.get_kind_display }} at {{ one.job.company.title }}. A new job ends that one.</p>{% endif %}
+                    {% if company.status == 'open' %}<form method="post" action="{% url 'exchange_job' company.pk %}">{% csrf_token %}<input type="hidden" name="quib" value="{{ one.quib.pk }}">
+                        <button type="submit" name="kind" value="work" class="btn-primary">Work here</button><button type="submit" name="kind" value="research" class="btn-secondary">Do research</button></form>{% endif %}
+                {% endif %}
+                </div>
+            </li>
+        {% endfor %}</ul>
+        <p class="exchange-note">Quibs stay in your wallet while they work. If one leaves it, its job ends. Lunch makes a quib get half as much more done until the earnings day.</p>
+        {% else %}<p>You have no grown quib in your wallet. Quibs are pets from <a href="{% url 'dec_poker_lobby' %}#quibloom-games">Quibloom</a>. Raise one, move it to your wallet, and it can earn wages here.</p>{% endif %}
+        {% if clue %}<p class="exchange-clue">Your research says the company earned between <strong>{{ clue.0|amount }}</strong> and <strong>{{ clue.1|amount }} {% evr %}</strong> from trades since the last earnings day. More research makes this more exact.</p>
+        {% elif research_hours is not None %}<p class="exchange-note">A quib that does research for a few hours can tell you about how much the company earned so far, before the earnings day.</p>{% endif %}
+    </section>
+
+    <section class="exchange-card" id="vote" aria-labelledby="vote-title">
+        <h2 id="vote-title">Your vote</h2>
+        {% if held %}
+        <form method="post" action="{% url 'exchange_vote' company.pk %}">
+            {% csrf_token %}
+            <label for="growth">What should happen with the shareholders' part?</label>
+            <select id="growth" name="growth">{% for value, text in growth_choices %}<option value="{{ value }}"{% if ballot.growth_percent == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+            {% if candidates %}<label for="chief">Which quib should lead?</label>
+            <select id="chief" name="chief"><option value="">Whoever works the most</option>{% for one in candidates %}<option value="{{ one.quib.pk }}"{% if ballot.chief_id == one.quib.pk %} selected{% endif %}>{{ one.name }}, {{ one.quib.asset|asset_label }}</option>{% endfor %}</select>{% endif %}
+            <div class="exchange-actions"><button type="submit" class="btn-primary">{% if ballot %}Change my vote{% else %}Vote{% endif %}</button></div>
+        </form>
+        <p class="exchange-note">Growth means that the company buys its own coin on the market and shares it out. Your vote counts by the coins you have.</p>
+        {% else %}<p>Shareholders vote on dividends or growth, and on the quib that leads. Buy some {{ company.coin|market_symbol }} to take part.</p>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if user.is_authenticated and not node_problem %}
+    <section class="exchange-card" id="bets" aria-labelledby="bets-title">
+        <h2 id="bets-title">Betting on a fall</h2>
+        {% for one in bets %}{% include "exchange/_bet.html" %}{% endfor %}
+        <p>If you think the price will fall, you can borrow coins, sell them now, and buy them back later. If the price rises instead, you lose, and there is no limit to how much more expensive a coin can get.</p>
+        {% if lending %}<div class="exchange-actions"><a class="btn" href="{% url 'exchange_fall' company.pk %}">Look at a bet</a></div>{% else %}<p class="exchange-note">Nobody lends {{ company.coin|market_symbol }} on this site yet, so this can't be done now.</p>{% endif %}
+    </section>
+    {% endif %}
+
+    <section class="exchange-card" id="control" aria-labelledby="control-title">
+        <h2 id="control-title">Who runs it</h2>
+        <dl class="quib-facts">
+            <div><dt>Runs the company</dt><dd class="hash-value">{{ manager_address|default:"Its founder" }}</dd></div>
+            {% if company.manager_id != company.founder_id %}<div><dt>Founder</dt><dd class="hash-value">{{ founder_address }}</dd></div>{% endif %}
+            {% if top_percent %}<div><dt>Has the most coins</dt><dd class="hash-value">{{ top_address }}, {{ top_percent }}%</dd></div>{% endif %}
+        </dl>
+        <p>Whoever has more than half of the coins in people's hands on an earnings day runs the company. They set its terms. The coin itself always stays with its creator, unless the creator hands it over.</p>
+        {% for one in handovers %}<p class="exchange-note">The coin was handed to a new owner on {{ one.action.created_at|date:"j F Y" }}.</p>{% endfor %}
+    </section>
+    <p class="exchange-note">{% if company.network_mode == 'mainnet' %}This is the Evrmore main network. Coins are real, and you can lose money.{% else %}This is the Evrmore test network. Nothing here has any money value.{% endif %}</p>
+</div>
+{% endblock %}

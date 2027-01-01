@@ -89,7 +89,8 @@ def frame(request, land_id):
     urls = {name: reverse(f'frontier_{name}', args=[land.pk]) for name in ('state', 'act')}
     # Other pages of the site that the game can open. site.go('wharf').
     pages = {
-        'wharf': reverse('frontier_wharf', args=[land.pk]), 'caravan': reverse('frontier_caravan', args=[land.pk]), 'how': reverse('frontier_how', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
+        'wharf': reverse('frontier_wharf', args=[land.pk]), 'caravan': reverse('frontier_caravan', args=[land.pk]), 'how': reverse('frontier_how', args=[land.pk]),
+        'guild': reverse('frontier_guild', args=[land.pk]), 'arcade': reverse('dec_poker_lobby'),
         'login': f'{reverse("login")}?next={reverse("frontier", args=[land.pk])}',
     }
     return render(request, 'frontier/frame.html', {'land': land, 'site': {'urls': urls, 'pages': pages}})

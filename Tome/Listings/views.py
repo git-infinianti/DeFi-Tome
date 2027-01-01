@@ -16,6 +16,7 @@ from django.utils.text import get_valid_filename
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 from urllib.parse import urlencode
+from Exchange import fees as company_fees
 from . import shared_markets
 from .models import (
     Listing, ListingItem, TradingPair, LimitOrder,
@@ -380,13 +381,14 @@ def _market_buy_capacity(
         status__in=['pending', 'partial'],
     ).exclude(user=user).order_by('price', 'created_at')
 
+    fee_rate = company_fees.rate(trading_pair)
     for order in orders:
         if remaining_quote <= 0 or order.price <= 0:
             break
-        affordable_quantity = remaining_quote / order.price
+        affordable_quantity = remaining_quote / (order.price * (1 + fee_rate))
         fill_quantity = min(order.matchable_quantity, affordable_quantity)
         capacity += fill_quantity
-        remaining_quote -= fill_quantity * order.price
+        remaining_quote -= fill_quantity * order.price * (1 + fee_rate)
         if fill_quantity < order.matchable_quantity:
             break
 
@@ -434,8 +436,11 @@ def _derive_user_wif_for_address(user, address):
     return wallet_instance.get_wif_for_address(address)
 
 
-def _settle_market_fill(trading_pair, buyer, seller, quantity, price):
-    """Broadcast one raw atomic settlement and return its chain txid."""
+def _settle_market_fill(trading_pair, buyer, seller, quantity, price, **company_fee):
+    """Broadcast one raw atomic settlement and return its chain txid.
+
+    company_fee: cut_address, cut_evr and seller_pays_cut, when the coin has a company (Exchange.fees).
+    """
     if buyer.pk == seller.pk:
         raise ValueError('Users cannot execute against their own market orders.')
 
@@ -469,6 +474,7 @@ def _settle_market_fill(trading_pair, buyer, seller, quantity, price):
             asset_quantity=normalized_quantity,
             payment_evr=quote_quantity,
             wif_keys=[seller_wif, buyer_wif],
+            **company_fee,
         )
     else:
         result = create_and_send_atomic_asset_asset_swap_transaction(
@@ -2008,6 +2014,10 @@ def _execute_fill(trading_pair, *, side, taker, maker_order, quantity, taker_ord
     )
     if settlement is None:
         return FILL_SKIPPED, None, ''
+    fee, company_fee = company_fees.due(trading_pair, quantity * settlement.price), {}
+    if fee:
+        company_fees.record(settlement, fee)
+        company_fee = {'cut_address': fee.address, 'cut_evr': fee.evr, 'seller_pays_cut': side == 'sell'}
 
     try:
         txid = _settle_market_fill(
@@ -2016,6 +2026,7 @@ def _execute_fill(trading_pair, *, side, taker, maker_order, quantity, taker_ord
             seller=settlement.seller,
             quantity=quantity,
             price=settlement.price,
+            **company_fee,
         )
     except (InsufficientSpendableBalance, HolderRefused) as exc:
         # The taker was checked before. Someone whose coin is frozen must not block the orders behind theirs.
@@ -2104,7 +2115,7 @@ def _execute_market_order(user, trading_pair, side, quantity, stop_loss_order=No
         unmatched = quantity
         for opposite in opposite_orders:
             fill_quantity = min(unmatched, opposite.matchable_quantity)
-            required += fill_quantity * opposite.price
+            required += fill_quantity * opposite.price + company_fees.on_top(trading_pair, fill_quantity * opposite.price)
             unmatched -= fill_quantity
             if unmatched <= 0:
                 break

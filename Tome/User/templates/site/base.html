@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static exchange_tags %}<!DOCTYPE html>
 <html lang="en" data-network="{{ user_network_mode }}">
 {% with in_arcade=request.path|default:""|slice:":8" %}
 <head>
@@ -23,6 +23,7 @@
 {% include "site/header.html" %}
 <main id="content" class="site-main">
     {% include "site/messages.html" %}
+    {% exchange_notices %}
 {% block content %}{% endblock %}
 </main>
 {% include "site/footer.html" %}
