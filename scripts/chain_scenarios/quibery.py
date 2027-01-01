@@ -35,6 +35,12 @@ def evr_pool(world):
         world.post(world.seller, 'open_pool', {'first': COIN, 'second': 'EVR', 'fee': '0.30', 'step': 'confirm'}, expect='is being opened')
         world.confirm('pool_open')
         pool = TokenPool.objects.select_related('vault').latest('id')
+    from Frontier.house.pools import load_state
+    from Tome.rpc_client import using_network_mode
+    with using_network_mode(MODE):
+        is_empty = not load_state(pool).has_coins
+    if is_empty:
+        # An earlier scenario may have left it empty.
         world.post(world.seller, 'liquidity', quote(world, world.seller, 'liquidity', pool, action='add', amount_a='1000', amount_b='4000'), expect='Put ')
         world.confirm('pool_deposit')
     return pool
