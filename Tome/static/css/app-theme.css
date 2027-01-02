@@ -1675,3 +1675,20 @@ tbody tr:hover {
 .exchange-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; max-width: var(--app-content); margin: 1rem auto; padding: 0.85rem 1.1rem; border: 1px solid var(--app-warning); border-radius: var(--app-radius-sm); background: var(--app-warning-soft); }
 .exchange-notice p { flex: 1 1 320px; margin: 0; }
 .exchange-market { margin: 0 0 1rem; color: var(--app-text-secondary); font-size: 0.95rem; }
+
+/* Public market reference, shared across both network modes. */
+.evr-market-price {
+    width: min(var(--app-content), 100% - 32px);
+    margin-inline: auto;
+    padding: 0.35rem 0 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem 0.8rem;
+    color: var(--app-muted);
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+.evr-market-price strong { color: var(--app-text); font-family: var(--app-mono); }
+.evr-market-price a { color: inherit; text-decoration: underline; }
+.evr-market-price time { white-space: nowrap; }

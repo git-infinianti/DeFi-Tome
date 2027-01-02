@@ -333,6 +333,19 @@ class PageTests(ExplorerTestCase):
         # Any nonsense in the address still gives a page.
         self.page('explorer_assets', kind='x', sort='y', page='z')
 
+    def test_asset_valuation_uses_the_displayed_network(self):
+        from Frontier.house import valuation
+        from Settings.evr_price import display_amount
+        def estimates(coins, network, market):
+            rate = Decimal(7 if network == 'mainnet' else 2)
+            return {'GOLD': {'unit_evr': display_amount(rate), 'source': 'Counting House report'}}
+        with patch.object(valuation, 'estimates', side_effect=estimates):
+            self.assertContains(self.page('explorer_assets'), '2 EVR')
+            self.assertContains(self.page('explorer_asset_detail', 'GOLD'), '2 EVR')
+            other = self.page('explorer_asset_detail', 'GOLD', network='mainnet')
+            self.assertContains(other, '7 EVR')
+            self.assertNotContains(other, 'Testnet values are simulated')
+
     def test_asset_page_tells_who_holds_and_runs_it(self):
         page = self.page('explorer_asset_detail', 'GOLD')
         self.assertEqual([(row['address'], row['share']) for row in page.context['holders']], [(BEN, 75), (ANNA, 25)])

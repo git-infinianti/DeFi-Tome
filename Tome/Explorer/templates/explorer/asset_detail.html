@@ -24,6 +24,14 @@
 
 {% if not is_control %}
 <div class="card">
+    <h2>Counting House value</h2>
+    {% if asset_valuation %}
+        <p><strong>{{ asset_valuation.unit_evr }} EVR{% if asset_valuation.unit_usd %} / ${{ asset_valuation.unit_usd }}{% endif %}</strong> per unit ({{ asset_valuation.source }}{% if asset_valuation.sources %}, {{ asset_valuation.sources }} source{{ asset_valuation.sources|pluralize }}{% endif %}).</p>
+        {% if asset_valuation.updated %}<p class="muted">Checked {{ asset_valuation.updated|date:'M j, H:i' }} UTC.{% if asset_valuation.pool_reserve %} Pool holds {{ asset_valuation.pool_reserve }} EVR; a sale may receive less.{% endif %}</p>{% endif %}
+    {% else %}<p>No current Counting House price for this asset on this network.</p>{% endif %}
+    <p class="muted">Indicative only, not a guaranteed sale price.{% if valuation_testnet %} Testnet values are simulated; testnet assets have no real market value.{% endif %}</p>
+</div>
+<div class="card">
     <h2>What the creator says</h2>
     {% if asset_metadata %}{% include "media/asset_metadata.html" %}
     {% elif metadata_error %}<p class="muted">{{ metadata_error }}</p>

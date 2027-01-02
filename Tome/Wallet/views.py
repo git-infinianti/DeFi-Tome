@@ -78,6 +78,8 @@ from hdwallet import cryptocurrencies
 from Tome.rpc_client import BroadcastBlockedError, get_current_network_mode, using_network_mode
 from Explorer import chain as explorer_chain
 from Settings import coin_supply
+from Settings.evr_price import for_request as evr_market_for_request
+from Frontier.house import valuation
 from Welcome.gifts import pay_soon
 from Welcome.recovery_words import are_locked, opened_words_required
 from User.password_check import password_required
@@ -1427,6 +1429,15 @@ def portfolio(request):
     network_mode = _active_network_mode()
     asset_balances = _get_stored_user_asset_balances(request.user, network_mode) if user_wallet else {}
     asset_balance_error = None
+    portfolio_assets = _build_portfolio_asset_items(request.user, asset_balances, network_mode)
+    market = evr_market_for_request(request)
+    values = valuation.estimates((*asset_balances, 'EVR'), network_mode, market) if user_wallet else {}
+    for item in portfolio_assets:
+        item['valuation'] = valuation.holding(values.get(item['symbol']), asset_balances[item['symbol']], market)
+    evr_value = None
+    if user_wallet:
+        balance = (user_wallet.evr_liquidity_mainnet if network_mode == 'mainnet' else user_wallet.evr_liquidity_testnet) or 0
+        evr_value = valuation.holding(values.get('EVR'), Decimal(str(balance)), market)
 
     context = {
         'user_wallet': user_wallet,
@@ -1435,7 +1446,8 @@ def portfolio(request):
         'safe_trade_credentials': safe_trade_credentials,
         'safe_trade_member_info': safe_trade_credentials.member_info if safe_trade_credentials else None,
         'safe_trade_server_ip': safe_trade_server_ip,
-        'portfolio_assets': _build_portfolio_asset_items(request.user, asset_balances, network_mode),
+        'portfolio_assets': portfolio_assets,
+        'wallet_evr_value': evr_value,
         'asset_balance_error': asset_balance_error,
         'recent_asset_issuances': _build_recent_issuance_items(request.user, network_mode),
         'has_bitcoin': bitcoin.is_available(),

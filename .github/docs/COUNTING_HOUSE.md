@@ -139,3 +139,23 @@ The fee applies only to services of this Counting House and not to company or to
 
 The main asset must be circulating for users to pay these charges. New asset setup allows an initial supply and decimal places. Existing-asset setup can update metadata and assign the control token without minting any units, or reissue a chosen amount. The admin can fund the issuer treasury from their own existing units, distribute ordinary treasury units to their wallet, or explicitly reissue more. No control token is moved by ordinary funding or distribution. Fee collection does not mint or distribute more root automatically. Existing asset-imposed EVR transfer tolls, if any, still apply.
 The confirmed Counting House main asset is its own currency, not ordinary local company stock, so it cannot be used to found a company and overwrite its metadata. Other eligible coins remain available.
+
+## Indicative asset values
+
+The wallet and explorer show an ordinary asset's estimated unit value in EVR
+and its USD equivalent, using the shared public EVR quote. The wallet also
+shows each priced holding's estimated total. The Counting House price page
+shows USD equivalents alongside its existing EVR prices. Nothing in this
+feature changes a trading price, loan decision, or transaction.
+
+For the wallet and explorer, a confirmed, unexpired median price report on the
+asset's own network is preferred, provided the existing minimum number of
+active sources is met. When no such report exists, a funded direct EVR pool can
+provide a labeled reserve-ratio spot estimate. This is not the amount a large
+sale will receive. Pool estimates come from a read-only per-network job every
+ten minutes; snapshots older than 30 minutes or from a different network are
+not used. A node outage does not block wallet rendering. No price is fabricated
+for an unpriced asset, special asset, or coin lacking an EVR price anchor; no
+USD value is displayed if the real EVR reference is unavailable or divergent.
+Mainnet and testnet have their own Counting House data. Both use the same
+real EVR/USD conversion for display, and all testnet valuations are simulated.
