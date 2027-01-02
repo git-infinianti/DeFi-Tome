@@ -49,6 +49,15 @@
             {% if commitments %}
             <p>Before you can replace this wallet:</p>
             <ul>{% for commitment in commitments %}<li>{{ commitment }}</li>{% endfor %}</ul>
+            {% if has_bitcoin_listings %}
+            <form method="post" action="{% url 'replace_wallet' %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="end_bitcoin_listings">
+                <p>This ends your listings on Mainnet and Testnet. Any sale already in progress still finishes.</p>
+                {% include "site/password_field.html" %}
+                <button type="submit" class="btn">End my bitcoin listings</button>
+            </form>
+            {% endif %}
             {% if waits_on_other_network %}
             <form method="post" action="{% url 'replace_wallet' %}">
                 {% csrf_token %}
@@ -68,6 +77,14 @@
             <form method="post" action="{% url 'replace_wallet' %}">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="replace">
+                {% if has_recoverable_receipts %}
+                <div class="form-group">
+                    <label for="confirm_old_receipts">
+                        <input type="checkbox" id="confirm_old_receipts" name="confirm_old_receipts" value="1" required>
+                        I understand a pending poker refund or prize will still go to my old wallet, where someone else may be able to spend it, and I want to replace the wallet now.
+                    </label>
+                </div>
+                {% endif %}
                 <div class="form-group">
                     <label for="passphrase">Passphrase for the new wallet (optional)</label>
                     <input type="password" id="passphrase" name="passphrase" maxlength="256" autocomplete="new-password">

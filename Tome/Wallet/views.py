@@ -33,9 +33,12 @@ from .replacement import (
     WalletBusy,
     move_old_wallets,
     read_old_wallets,
+    recoverable_poker_receipts,
     replace_wallet,
     replacement_side_effects,
     cancel_waiting,
+    active_bitcoin_listings,
+    end_bitcoin_listings,
     is_waiting,
     other_network,
     wallet_commitments,
@@ -1993,9 +1996,16 @@ def replace_wallet_view(request):
         elif request.POST.get('action') == 'cancel_waiting':
             cancel_waiting(request.user, other_network(network_mode))
             messages.success(request, f'Your offers and orders on {other_network(network_mode).title()} are cancelled.')
+        elif request.POST.get('action') == 'end_bitcoin_listings':
+            end_bitcoin_listings(request.user)
+            messages.success(request, 'Your bitcoin listings are ended. Any purchases in progress will still finish.')
         elif request.POST.get('action') == 'replace':
             try:
-                replace_wallet(request.user, passphrase=request.POST.get('passphrase', '').strip())
+                replace_wallet(
+                    request.user,
+                    passphrase=request.POST.get('passphrase', '').strip(),
+                    allow_old_receipts=request.POST.get('confirm_old_receipts') == '1',
+                )
                 messages.success(
                     request,
                     'You have a new wallet. ' + (
@@ -2018,9 +2028,13 @@ def replace_wallet_view(request):
 
     return render(request, 'portfolio/replace_wallet.html', {
         'user_wallet': user_wallet,
-        'commitments': wallet_commitments(request.user),
+        # If all remaining receipts target recoverable addresses, the page offers
+        # an explicitly acknowledged replacement instead of a dead end.
+        'commitments': wallet_commitments(request.user, allow_old_receipts=True),
+        'has_recoverable_receipts': bool(recoverable_poker_receipts(request.user)),
         'other_network': other_network(network_mode),
         'waits_on_other_network': is_waiting(request.user, other_network(network_mode)),
+        'has_bitcoin_listings': active_bitcoin_listings(request.user).exists(),
         'side_effects': replacement_side_effects(request.user),
         'has_old_wallets': has_old_wallets,
         'old_contents': old_contents,

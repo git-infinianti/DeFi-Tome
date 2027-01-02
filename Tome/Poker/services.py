@@ -740,23 +740,38 @@ def lobby_context(user):
     ).annotate(taken=Count('seats', filter=Q(seats__left_at__isnull=True)))[:MAX_OPEN_SEATS])}
 
 
-def wallet_commitments(user):
+def wallet_receipts(user):
+    """Destinations of unsettled legacy refunds and prizes, including both networks.
+
+    A refund or prize pays the saved entry address, not the current wallet address.
+    A missing address remains in the result so callers cannot assume it is recoverable.
+    """
+    seats = PokerSeat.objects.filter(player=user, table__entry_evr__gt=0)
+    refunds = seats.filter(
+        Q(entry_status__in=(PokerSeat.ENTRY_REFUND_DUE, PokerSeat.ENTRY_REFUNDING))
+        | Q(entry_status__in=PokerSeat.SPENT_STATUSES, left_at__isnull=False)
+        | Q(entry_status__in=PokerSeat.SPENT_STATUSES, table__status=PokerTable.STATUS_CANCELLED)
+    )
+    addresses = set(refunds.values_list('table__network_mode', 'entry_address'))
+    prizes = PokerTable.objects.filter(
+        entry_evr__gt=0, winner=user, prize_status__in=(
+            PokerTable.PRIZE_DUE, PokerTable.PRIZE_SENDING, PokerTable.PRIZE_CHECK,
+        ),
+    )
+    for table in prizes:
+        address = table.seats.filter(player=user, left_at__isnull=True).values_list('entry_address', flat=True).first()
+        addresses.add((table.network_mode, address))
+    return addresses
+
+
+def wallet_commitments(user, retained_addresses=()):
     """Why the user's wallet cannot be replaced yet, in plain words."""
     paid = PokerTable.objects.filter(entry_evr__gt=0)
     seats = PokerSeat.objects.filter(player=user, table__entry_evr__gt=0)
     commitments = []
     if seats.filter(left_at__isnull=True, table__status__in=OPEN_STATUSES).exists():
         commitments.append('Finish or leave your paid poker games.')
-    if (
-        seats.filter(
-            Q(entry_status__in=(PokerSeat.ENTRY_REFUND_DUE, PokerSeat.ENTRY_REFUNDING))
-            | Q(entry_status__in=PokerSeat.SPENT_STATUSES, left_at__isnull=False)
-            | Q(entry_status__in=PokerSeat.SPENT_STATUSES, table__status=PokerTable.STATUS_CANCELLED)
-        ).exists()
-        or paid.filter(winner=user, prize_status__in=(
-            PokerTable.PRIZE_DUE, PokerTable.PRIZE_SENDING, PokerTable.PRIZE_CHECK,
-        )).exists()
-    ):
+    if wallet_receipts(user) - set(retained_addresses):
         commitments.append('Wait for your poker refund or prize to arrive.')
     if paid.filter(escrow_address__wallet__user=user).exists():
         commitments.append('This wallet holds poker entries, so it cannot be replaced here.')
