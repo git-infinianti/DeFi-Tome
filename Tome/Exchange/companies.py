@@ -250,6 +250,9 @@ def _undo_hand_over(action):
 
 def why_not_more(user, company, supply):
     """Why somebody can't make more of the coin, or ''."""
+    from Frontier.policy import town_for
+    if town_for(company.coin, company.network_mode):
+        return 'This is a town currency. Use its town rules and treasury issuance form; new units go to the town chest.'
     if not is_reissuable(company.coin):
         return 'Its supply is fixed. Nobody can ever make more.'
     if not owns_coin(user, company.coin):

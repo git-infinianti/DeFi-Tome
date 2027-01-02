@@ -28,6 +28,7 @@
         </ul>
     </section>
 
+    {% include "frontier/_monetary.html" %}
     <section class="town-card">
         <h2>Where every coin comes from</h2>
         <div class="town-prose">
@@ -88,7 +89,7 @@
 
     <section class="town-card">
         <h2>The rules of this town</h2>
-        <p>They were set when the town opened and can't be changed.</p>
+        <p>These are the current rules; changes are recorded publicly and apply prospectively.</p>
         {% include "frontier/_rules.html" %}
     </section>
     <p class="town-note">{% if land.network_mode == 'mainnet' %}This town is on the Evrmore main network. Coins, goods and quibs are real.{% else %}This town is on the Evrmore test network. Nothing in it has any money value.{% endif %}</p>

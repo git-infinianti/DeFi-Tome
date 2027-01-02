@@ -77,7 +77,7 @@ def latest(network=None):
 def reference_rate(coin=None, at=None, network=None):
     """The Quibery rate in percent a year (Decimal, 2 places).
 
-    coin: accepted for later; today one rate counts for all coins, like one policy rate for one economy.
+    coin: only used by games following this reference; independent towns use their own policy.
     at: a datetime or unix seconds, for the rate in force then. network: 'mainnet' or 'testnet', the one in use if left out.
     """
     rows = changes(network)
@@ -156,7 +156,7 @@ def set_rate(percent, user, reason='', network=None, now=None):
 def pass_on(network=None):
     """Give every open town that follows the rate the one in force now. Towns also catch up by themselves (town_catch_up)."""
     from Frontier.models import Land
-    for land in Land.objects.filter(network_mode=network or get_current_network_mode(), status=Land.STATUS_OPEN):
+    for land in Land.objects.filter(network_mode=network or get_current_network_mode(), status=Land.STATUS_OPEN, options__follows_reference=True):
         try:
             town_catch_up(land)
         except Exception:  # noqa: BLE001 - one town that can't take a turn now catches up the next time it is looked at
@@ -211,7 +211,7 @@ def followers(network=None):
     from Quibloom.models import Garden
     network = network or get_current_network_mode()
     found = []
-    for land in Land.objects.filter(network_mode=network, status=Land.STATUS_OPEN).order_by('id'):
+    for land in Land.objects.filter(network_mode=network, status=Land.STATUS_OPEN, options__follows_reference=True).order_by('id'):
         rules = land.rules
         if rules.get('follows_reference'):
             low, middle, high = granary.rates_of(rules, granary.followed_rate(land))

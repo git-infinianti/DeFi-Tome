@@ -9,7 +9,7 @@ from Chain.chain import EVR, Party, to_sats
 from Chain.models import ChainAction, MainAsset
 from Exchange import companies, earnings, payroll, work
 from Exchange.models import Company, Job, Payout, Term, WageFunding
-from Exchange.tests.network import APPLES, ExchangeCase
+from Exchange.tests.network import APPLES, TERMS, ExchangeCase
 from Wallet.rpc import TransactionRejected
 
 
@@ -22,7 +22,7 @@ class CompanyPayrollTests(ExchangeCase):
         self.ledger['staff', APPLES] = to_sats(1000)
         self.ledger['staff', ROOT] = to_sats(100)
         self.units[ROOT] = 0
-        self.company = self.found()
+        self.company = self.found(weekly_payroll='7')
         for key, value in {
             'user_party': lambda user: Party({user.username: 'key'}, user.username),
             'new_vault': lambda: self.address(f'payroll{next(self.addresses)}'),
@@ -62,13 +62,13 @@ class CompanyPayrollTests(ExchangeCase):
         Term.objects.filter(company=self.company, ended_at=None).update(started_at=timezone.now() - timedelta(hours=6))
         term = self.end_term(self.company)
         row = term.payouts.get(payroll=True, kind=Payout.WORKER)
-        self.assertEqual((row.coin, row.address, row.sats), (APPLES, 'ben', to_sats(10)))
-        self.assertEqual(self.held('ben', APPLES), 10)
-        self.assertEqual(self.held(self.company.payroll_vault.address, APPLES), 0)
+        self.assertEqual((row.coin, row.address, row.sats), (APPLES, 'ben', to_sats('2.33')))
+        self.assertEqual(self.held('ben', APPLES), Decimal('2.33'))
+        self.assertEqual(self.held(self.company.payroll_vault.address, APPLES), Decimal('7.67'))
         earnings.refresh(self.company)
         self.confirm()
         earnings.refresh(self.company)
-        self.assertEqual(self.held('ben', APPLES), 10)
+        self.assertEqual(self.held('ben', APPLES), Decimal('2.33'))
 
     def test_whole_units_weighted_and_failed_payout_can_retry(self):
         self.start(self.ben)
@@ -78,11 +78,11 @@ class CompanyPayrollTests(ExchangeCase):
         self.assertEqual(term.payouts.get(payroll=True).action_id, None)
         self.assertEqual(self.held('ben', APPLES), 0)
         earnings.refresh(self.company)
-        self.assertEqual(self.held('ben', APPLES), 7)
+        self.assertEqual(self.held('ben', APPLES), Decimal('1.63'))
         earnings.refresh(self.company)
         self.confirm()
         earnings.refresh(self.company)
-        self.assertEqual(self.held('ben', APPLES), 7)
+        self.assertEqual(self.held('ben', APPLES), Decimal('1.63'))
         self.assertEqual(payroll._split(to_sats(7), {'anna': 3, 'ben': 1}, to_sats(1)),
                          {'anna': to_sats(5), 'ben': to_sats(2)})
 
@@ -134,10 +134,10 @@ class CompanyPayrollTests(ExchangeCase):
         self.start(self.ben)
         self.fund('5')
         term = self.end_term(self.company)
-        self.assertEqual(term.payouts.filter(payroll=True, kind=Payout.WORKER).get().sats, to_sats(5))
+        self.assertEqual(term.payouts.filter(payroll=True, kind=Payout.WORKER).get().sats, to_sats(1))
         self.assertFalse(term.payouts.filter(payroll=True, kind=Payout.HOLDER).exists())
         self.assertTrue(term.payouts.filter(payroll=False, coin=EVR).exists())
-        self.assertEqual(self.held(self.company.payroll_vault.address, ROOT), 0)
+        self.assertEqual(self.held(self.company.payroll_vault.address, ROOT), 4)
         self.assertEqual(earnings.owed(self.company, ROOT), 0)
 
     def test_manager_change_does_not_gift_unused_fees_to_founder(self):
@@ -175,7 +175,7 @@ class CompanyPayrollTests(ExchangeCase):
         self.reissuable.add(town_coin)
         self.published.update({f'meta{n}': doc for n, doc in enumerate(self.metadata, 1)})
         self.ledger['staff', EVR] = to_sats(1000)
-        self.company = self.found(town_coin, title='Harbour Works')
+        self.company = self.found(town_coin, title='Harbour Works', weekly_payroll='7')
         self.assertEqual(self.company.town_id, land.pk)
         self.assertNotEqual(town_coin, ROOT)
         self.assertEqual(payroll.shown(self.company)['coin'], town_coin)
@@ -188,8 +188,8 @@ class CompanyPayrollTests(ExchangeCase):
         self.assertNotEqual(self.company.payroll_vault.address, self.company.vault.address)
         term = self.end_term(self.company)
         row = term.payouts.get(payroll=True, kind=Payout.WORKER)
-        self.assertEqual((row.coin, row.address, row.sats), (town_coin, 'ben', to_sats(5)))
-        self.assertEqual(self.held('ben', town_coin), 5)
+        self.assertEqual((row.coin, row.address, row.sats), (town_coin, 'ben', to_sats('1.16')))
+        self.assertEqual(self.held('ben', town_coin), Decimal('1.16'))
         self.assertEqual(self.held('ben', ROOT), 0)
         self.client.force_login(self.staff)
         page = self.client.get(reverse('exchange_company', args=[self.company.pk]))
@@ -224,5 +224,97 @@ class CompanyPayrollTests(ExchangeCase):
         self.fund('0', '1')
         term = self.end_term(self.company)
         self.assertEqual(term.payouts.get(payroll=True).coin, ROOT)
-        self.assertEqual(self.held('ben', ROOT), 5)
+        self.assertEqual(self.held('ben', ROOT), 1)
         self.assertEqual(self.company.payroll_coin, ROOT)
+
+    def test_budget_paces_wages_and_preserves_reserve(self):
+        self.start(self.ben)
+        self.fund('30')
+        before = payroll.shown(self.company)
+        self.assertEqual((before['weekly_budget'], before['reserve_target'], before['runway_days']), (7, 30, '30'))
+        self.assertFalse(before['growth_blocked'])
+        term = self.end_term(self.company)
+        self.assertEqual(term.payouts.get(payroll=True).sats, to_sats(7))
+        self.confirm()
+        self.assertEqual(payroll.shown(self.company)['available'], 23)
+        self.assertTrue(payroll.shown(self.company)['growth_blocked'])
+        Company.objects.filter(pk=self.company.pk).update(growth_sats=to_sats(10))
+        self.company.refresh_from_db()
+        with patch('Exchange.earnings.usual_price') as price:
+            self.assertFalse(earnings.grow(self.company))
+            price.assert_not_called()
+        self.assertEqual(self.company.growth_sats, to_sats(10))
+        self.fund('7')
+        self.assertTrue(payroll.can_grow(self.company))
+
+    def test_unconfigured_budget_no_new_wages_and_prompt(self):
+        Company.objects.filter(pk=self.company.pk).update(terms=TERMS)
+        self.company.refresh_from_db()
+        self.start(self.ben)
+        self.fund('30')
+        self.assertTrue(payroll.can_grow(self.company))
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse('exchange_company', args=[self.company.pk])), 'Choose a weekly budget')
+        term = self.end_term(self.company)
+        self.assertFalse(term.payouts.filter(payroll=True, kind=Payout.WORKER).exists())
+        self.assertEqual(payroll.shown(self.company)['available'], 30)
+
+    def test_terms_apply_after_earnings_day_and_prorate(self):
+        self.start(self.ben)
+        self.fund('60')
+        companies.change(self.staff, self.company, '', {**TERMS, 'weekly_payroll': '14', 'days': '3'})
+        self.company.refresh_from_db()
+        self.assertEqual(payroll.shown(self.company)['next_weekly_budget'], 14)
+        term = self.end_term(self.company)
+        self.assertEqual(term.payouts.get(payroll=True).sats, to_sats(7))
+        self.confirm()
+        self.company.refresh_from_db()
+        self.assertEqual(payroll.shown(self.company)['weekly_budget'], 14)
+        self.assertEqual(payroll.shown(self.company)['term_budget'], 6)
+        self.assertEqual(payroll._allocation(to_sats(14), 3, to_sats(60), to_sats('.01')), to_sats(6))
+        self.refuses('decimal places', companies.change, self.staff, self.company, '', {**TERMS, 'weekly_payroll': '1.001'})
+
+    def test_fee_shortage_keeps_earned_wage_reserved(self):
+        self.start(self.ben)
+        self.fund('30', '0')
+        term = self.end_term(self.company)
+        row = term.payouts.get(payroll=True, kind=Payout.WORKER)
+        self.assertEqual(row.sats, to_sats(7))
+        self.assertIsNone(row.action_id)
+        self.assertFalse(payroll.can_grow(self.company))
+        self.assertEqual(payroll.shown(self.company)['owed'], 7)
+        self.fund('0', '1')
+        earnings.refresh(self.company)
+        self.confirm()
+        self.assertEqual(self.held('ben', APPLES), 7)
+        row.refresh_from_db()
+        self.assertEqual(row.action.status, ChainAction.STATUS_CONFIRMED)
+
+    def test_final_capped_wage_and_unused_contributions_refunded(self):
+        self.start(self.ben)
+        self.fund('30')
+        companies.close_down(self.staff, self.company)
+        term = self.end_term(self.company)
+        self.assertEqual(term.payouts.get(payroll=True, kind=Payout.WORKER).sats, to_sats(7))
+        self.assertEqual(term.payouts.get(payroll=True, kind=Payout.REFUND, coin=APPLES).sats, to_sats(23))
+        for _ in range(6):
+            self.confirm()
+            earnings.refresh(self.company)
+            self.company.refresh_from_db()
+        self.assertEqual(self.held('ben', APPLES), 7)
+        self.assertEqual(self.held('staff', APPLES), 993)
+        self.assertTrue(self.company.payroll_closed)
+
+    def test_town_season_uses_its_own_market_only(self):
+        town = self.open_town()
+        Company.objects.filter(pk=self.company.pk).update(town=town)
+        self.company.refresh_from_db()
+        with patch('Exchange.earnings.season_now', return_value=Term.BULL) as global_season, \
+                patch('Exchange.earnings.traded', side_effect=[[(Decimal('1'), Decimal('1'), 1, 2)], [(Decimal('2'), Decimal('1'), 1, 2)]]) as traded:
+            self.assertEqual(earnings.company_season(self.company, timezone.now()), Term.BEAR)
+            self.assertEqual([row.args[0].pk for row in traded.call_args_list], [self.company.pk] * 2)
+            global_season.assert_not_called()
+        Company.objects.filter(pk=self.company.pk).update(town=None)
+        self.company.refresh_from_db()
+        with patch('Exchange.earnings.season_now', return_value=Term.BULL):
+            self.assertEqual(earnings.company_season(self.company, timezone.now()), Term.BULL)

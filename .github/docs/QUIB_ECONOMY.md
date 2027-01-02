@@ -64,3 +64,16 @@ compares the coins an admin makes to keep a fund full with what burns take out a
 - Cheap mischief: filling the notice board with tiny offers, or the crew of somebody's ship without bringing coins.
 
 The players are simple. Real ones come and go, talk to each other and find tricks that nobody tried here. What a coin is worth outside is not simulated.
+
+## Independent policy and sustainable circulation
+
+New towns have local policy rates, a configurable ceiling and explicit
+issuance authorization, and a 30-day essential reserve before discretionary
+chest commitments. Company managers set a weekly wage budget in their own
+coin; the funded vault releases only the term's budget and damps future
+allocations when runway is short. Already reserved wages remain payable.
+Fees for local food, repairs and daycare services recirculate except for the
+configured retirement share. Internal retirement and confirmed on-chain burns
+are distinct; the latter is an explicit authenticated settlement. None of
+these rules changes the market exchange rate by fiat or creates a common
+currency.

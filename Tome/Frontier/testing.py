@@ -231,6 +231,8 @@ class TownCase(TestCase):
         'taxes': False,
         # All fees go to the chest, as in towns from before. test_burning.py has the other way.
         'fee_burn_percent': 0,
+        # Older-town fixtures keep the original services free of local coin fees.
+        'food_service_percent': 0, 'repair_service_percent': 0, 'daycare_coin_service': 0,
         # No town quibs, and all opening coins in the chest. test_civic.py has the other way.
         'town_quibs': False, 'civic_fund': 0,
         # No land, as in towns from before. test_land.py has it.

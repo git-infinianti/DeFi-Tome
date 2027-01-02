@@ -75,6 +75,10 @@ def coins(network=None):
         places.setdefault(issuer.root_name, set()).add('counting_house')
     else:
         issuer = None
+    from Frontier.models import COIN, Land, Ware
+    towns = {ware.asset: ware for ware in Ware.objects.filter(unit=COIN, land__network_mode=network).exclude(land__status=Land.STATUS_FAILED).select_related('land', 'action')}
+    for coin, ware in towns.items():
+        places.setdefault(coin, set()).add(f'frontier:{ware.land_id}')
     locked = locked_in_towns(network)
     rows = []
     for coin in sorted(places):
@@ -87,7 +91,13 @@ def coins(network=None):
             prior = Decimal(str(issuer.action.details['previous_supply']))
         supply = made + (prior or Decimal(0))
         known = not shared or prior is not None
+        # An imported town's earlier external supply is not a site mint. The
+        # public town page checks total issuance and burns on the node instead.
+        town = towns.get(coin)
+        if town and not town.is_new and (town.action_id is not None or not made):
+            known = False
         rows.append({
+            'town_id': town.land_id if town else None,
             'coin': coin, 'games': games, 'made': made, 'destroyed': destroyed, 'locked': held,
             'shared': shared, 'prior_supply': prior,
             'circulating': max(Decimal(0), supply - destroyed - held) if known else None,

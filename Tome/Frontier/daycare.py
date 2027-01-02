@@ -29,13 +29,14 @@ When it leaves for a wallet, it carries a new record of its stats from Quibloom 
 """
 from decimal import Decimal
 from fractions import Fraction
+from statistics import median
 
 from Quibloom.care import BABY, BABY_FORMS, EGG, EVOLVED, GROWS_INTO, path_of
 
 from . import hire, residents, civic
 from .clock import DAY, HOUR, MINUTE
-from .models import EVR, Quibling, Resident
-from .options import EVR as EVR_AMOUNT, PERCENT, WHOLE, Option
+from .models import COIN, EVR, GOODS, Quibling, Resident
+from .options import COIN as COIN_AMOUNT, EVR as EVR_AMOUNT, PERCENT, WHOLE, Option
 from .turn import SATS, TownError, plain, read_number
 
 GROUP = 'Daycare'
@@ -48,6 +49,9 @@ OPTIONS = (
                 'paid ahead by its owner with EVR that they brought into the town, and paid to the owner of its caretaker for each second of care.'),
     Option('daycare_evr', GROUP, 'Least daycare upkeep of one quibling a day', EVR_AMOUNT, Decimal('0.01'), Decimal(0), Decimal(1_000_000), missing=Decimal(0),
            help='For quiblings from games that ask little or no upkeep.'),
+    Option('daycare_coin_service', GROUP, 'Base local coin service fee for paying daycare upkeep ahead', COIN_AMOUNT,
+           Decimal('0.1'), Decimal(0), Decimal(1_000_000), missing=Decimal(0),
+           help='One non-refundable fee per payment, adjusted by the local conservative goods price index from opening. Original EVR upkeep and its refunds stay the same.'),
     Option('daycare_skilled', GROUP, 'Quiblings that a caretaker raises to be fully skilled', WHOLE, 10, 1, 1000, missing=10),
     Option('daycare_skill_fee', GROUP, 'More upkeep a day for a fully skilled caretaker', PERCENT, 50, 0, 100, missing=0,
            help='Less skilled caretakers get a part of it. The time that a quibling takes stays the same.'),
@@ -405,6 +409,20 @@ def _my_quibling(turn, data):
     return quibling
 
 
+def service_fee(turn):
+    """Local payment service fee indexed by the median goods price ratio.
+    Slow prices and the town's own starting basket are replayable without
+    an oracle, and a single thin market cannot alone inflate this fee.
+    """
+    nominal = Fraction(turn.rules['daycare_coin_service']) * SATS
+    if not nominal:
+        return 0
+    from .upkeep import service_price
+    index = median(service_price(turn, good) / Fraction(turn.rules[f'price_{good}']) for good in GOODS)
+    cost = nominal * index
+    return -(-cost.numerator // cost.denominator)
+
+
 def pay(turn, data):
     """Pay the upkeep of a quibling ahead for some days, and bring it to the daycare. caretaker: the one that it should go to, if any."""
     _check_open(turn)
@@ -426,8 +444,12 @@ def pay(turn, data):
     else:
         free = chosen or next((one for one in _caretakers(turn) if _room(turn, one) > 0), None)
         a_day = price(turn.rules, quibling, free)
+    service = service_fee(turn)
+    if service:
+        from .upkeep import _charge_service
+        _charge_service(turn, data, service)
     turn.move(turn.me, quibling.owner, EVR, a_day * days)
-    turn.note('daycare_paid', resident=quibling.resident_id, days=days, evr=plain(a_day * days))
+    turn.note('daycare_paid', resident=quibling.resident_id, days=days, evr=plain(a_day * days), **({'coin_fee': plain(service)} if service else {}))
     if chosen is not None and chosen.pk != quibling.caretaker_id:
         was_cared = quibling.status == Quibling.CARED
         _detach(quibling)
@@ -439,7 +461,7 @@ def pay(turn, data):
     else:
         _fill(turn, turn.now)
     quibling.refresh_from_db()
-    return {'cared': quibling.status == Quibling.CARED}
+    return {'cared': quibling.status == Quibling.CARED, **({'coin_fee': plain(service)} if service else {})}
 
 
 def take_home(turn, data):
@@ -527,4 +549,5 @@ def state(turn):
         'skilled': rules['daycare_skilled'], 'skill_fee': rules['daycare_skill_fee'], 'skill_power': rules['daycare_skill_power'],
         'caretakers': [_show_caretaker(turn, one) for one in _caretakers(turn)],
         'mine': mine,
+        **({'coin_service': plain(service_fee(turn))} if rules['daycare_coin_service'] else {}),
     }

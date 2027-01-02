@@ -20,11 +20,11 @@ MOST_CERTIFICATES = 20
 
 OPTIONS = (
     *(Option(f'term_rate_{days}', 'Fixed savings', f'Interest a year for {days} days', PERCENT, percent, 0, 50, missing=Decimal(0), places=2,
-             help='0 = not offered. The chest pays it.' if days == 30 else '') for days, percent in TERMS.items()),
+             help='0 = not offered. With a policy rate, any positive value enables the term; the actual rate is the policy rate plus the spread below. The chest pays it.' if days == 30 else '') for days, percent in TERMS.items()),
     Option('term_part', 'Fixed savings', 'Most of the chest that can be promised as this interest', PERCENT, 10, 1, 50,
            help='When so much is promised, new certificates have to wait until others are paid out.'),
-    *(Option(f'term_margin_{days}', 'Fixed savings', f'Over the Quibery rate for {days} days', PERCENT, margin, Decimal(-50), 50,
-             places=2, help='When interest follows the Quibery rate: the rate plus this, for the lengths offered above. A certificate keeps '
+    *(Option(f'term_margin_{days}', 'Fixed savings', f'Over the town policy rate for {days} days', PERCENT, margin, Decimal(-50), 50,
+             places=2, help='With a local policy rate (or a legacy shared rate): the reference plus this, for the lengths offered above. A certificate keeps '
                             'the rate it was bought at.' if days == 30 else '')
       for days, margin in MARGINS.items()),
 )
@@ -32,9 +32,9 @@ OPTIONS = (
 
 def rate_for(turn, days):
     """The yearly rate of a new certificate for so many days, or 0 where the town doesn't offer that length."""
-    from .granary import followed_rate
+    from .granary import policy_rate
     own = turn.rules[f'term_rate_{days}']
-    reference = followed_rate(turn.land) if own else None
+    reference = policy_rate(turn.land) if own else None
     if reference is None:
         return own
     return max(Decimal(0), reference + turn.rules[f'term_margin_{days}'])
@@ -52,7 +52,9 @@ def _promised(land):
 def _left(turn):
     """How much interest can still be promised."""
     promised, chest = _promised(turn.land), turn.balance(CHEST)
-    return max(0, (promised + chest) * turn.rules['term_part'] // 100 - promised)
+    from .treasury_reserve import discretionary
+    room = max(0, (promised + chest) * turn.rules['term_part'] // 100 - promised)
+    return min(room, discretionary(turn)) if room and turn.rules.get('reserve_policy') else room
 
 
 def fix_savings(turn, data):

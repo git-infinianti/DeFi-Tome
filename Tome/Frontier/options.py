@@ -15,7 +15,7 @@ from importlib import import_module
 from Quibloom.options import CHOICE, COIN, EVR, PERCENT, WHOLE, YES_NO, Option, OptionError, _read_one  # noqa: F401
 
 PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'bonds', 'taxes', 'burning',
-         'civic', 'land')
+         'civic', 'land', 'policy')
 
 
 def all_options():
@@ -31,7 +31,7 @@ def fixed():
 def offered():
     """The options on the form for opening a town."""
     left_out = fixed()
-    return tuple(option for option in all_options() if option.key not in left_out)
+    return tuple(option for option in all_options() if option.key not in left_out and option.key not in ('rate_low', 'rate_middle', 'rate_high'))
 
 
 def defaults():

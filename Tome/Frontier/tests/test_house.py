@@ -108,6 +108,11 @@ class TownAndHouse(NetworkCase):
         self.assertContains(page, f'name="give" value="{self.land.wares[COIN].asset}"')
         self.assertContains(page, f'<option value="{other.wares[COIN].asset}">Second Town ({other.wares[COIN].asset})</option>', html=True)
         self.assertContains(page, f'action="{reverse("swap")}"')
+        self.assertContains(page, 'Trade town goods')
+        self.assertContains(page, f'name="give" value="{self.land.wares[BERRY].asset}"')
+        for route in page.context['good_routes']:
+            self.assertTrue(all(target.unit == route['from'].unit and target.land_id == other.pk for target in route['targets']))
+        self.assertEqual(len(page.context['good_routes']), 3)
 
     def test_town_management_links_its_own_company_or_explicit_founding(self):
         from Exchange.models import Company

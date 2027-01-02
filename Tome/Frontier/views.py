@@ -29,7 +29,7 @@ from . import open as open_town
 from .api import _land
 from .clock import DAY, HOUR
 from .forms import described
-from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment, TownBond, Ware
+from .models import CARGO, COIN, GOODS, Account, Land, Resident, Rune, Settler, Shipment, TownBond, Ware
 from .residents import is_grown, name_of
 from .turn import plain
 
@@ -182,8 +182,19 @@ def wharf_page(request, land_id):
     other_currencies = list(Ware.objects.filter(unit=COIN, land__network_mode=land.network_mode,
         land__status__in=(Land.STATUS_OPEN, Land.STATUS_PAUSED)).exclude(asset=town_coin)
         .values('asset', 'land__title').order_by('land__title', 'asset'))
+    # Each town accepts only its own assets. Exchange exported goods for the
+    # matching destination commodity in a real, funded direct pool.
+    other_goods = list(Ware.objects.filter(
+        unit__in=GOODS, land__network_mode=land.network_mode,
+        land__status__in=(Land.STATUS_OPEN, Land.STATUS_PAUSED),
+    ).exclude(land=land).select_related('land').order_by('land__title', 'unit'))
+    good_routes = [
+        {'from': local, 'targets': [one for one in other_goods if one.unit == unit and one.asset != local.asset]}
+        for unit, local in land.wares.items() if unit in GOODS
+    ]
+    good_routes = [route for route in good_routes if route['targets']]
     return render(request, 'frontier/wharf.html', {
-        'town_coin': town_coin, 'other_currencies': other_currencies,
+        'town_coin': town_coin, 'other_currencies': other_currencies, 'good_routes': good_routes,
         'land': land, 'is_open': land.status == Land.STATUS_OPEN, 'fees': fees, 'problem': problem, 'wares': _wares(land, settler, fees),
         'arriving': [{'quib': quib, 'name': art.title(quib.traits), 'why_not': why} for quib, why in arriving],
         'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': why} for one, why in here],
@@ -419,7 +430,9 @@ def how(request, land_id):
     """How a town works, and what somebody can lose in it. Open to everybody."""
     land = _land(land_id)
     from .guarding import guards_of
+    from . import policy
     return render(request, 'frontier/how.html', {
+        'monetary': policy.summary(land),
         'land': land, 'guards': guards_of(land), 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
         'specialty': specialty.sentences(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
         'made': [(ware, to_amount(ware.amount_sats)) for ware in land.wares.values()], 'players': land.settlers.filter(is_town=False).count(),

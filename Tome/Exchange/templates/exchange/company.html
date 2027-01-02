@@ -77,16 +77,24 @@
         {% if payroll_problem %}<p class="exchange-note is-warning">{{ payroll_problem }}</p>{% endif %}
         {% if payroll %}
         {% if payroll.legacy_currency %}<p class="exchange-note is-warning">Earlier funded wages remain in {{ payroll.coin }} until settled. New contributions in a different currency are not accepted; EVR fee top-ups remain available.</p>{% endif %}
-        <p>Workers can earn {{ payroll.coin }}{% if company.town_id and not payroll.legacy_currency %}, the currency of {{ company.town.title }},{% endif %} from a separate pool funded by the manager. Only real, confirmed contributions can be divided by work points on the next earnings day; there is no guaranteed wage. Trade earnings, stock dividends and growth stay separate.</p>
+        <p>Workers can earn {{ payroll.coin }}{% if company.town_id and not payroll.legacy_currency %}, the currency of {{ company.town.title }},{% endif %} from a separate pool funded by the manager. Only real, confirmed contributions can be divided by verified work points on the next earnings day; there is no guaranteed wage. A weekly budget sets a ceiling prorated to the earnings period. A reserve below 30 days reduces new funded wages, never previous reservations. Trade earnings, stock dividends and growth stay separate.</p>
         <dl class="quib-facts">
             <div><dt>Confirmed contributions</dt><dd>{{ payroll.deposited|default:"0"|amount }} {{ payroll.coin }}</dd></div>
             <div><dt>Awaiting confirmation</dt><dd>{{ payroll.pending|default:"0"|amount }} {{ payroll.coin }}</dd></div>
             <div><dt>Available pool</dt><dd>{{ payroll.available|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Weekly funded wage budget</dt><dd>{{ payroll.weekly_budget|amount }} {{ payroll.coin }}</dd></div>
+            {% if payroll.next_weekly_budget != payroll.weekly_budget %}<div><dt>Next period's weekly budget</dt><dd>{{ payroll.next_weekly_budget|amount }} {{ payroll.coin }}</dd></div>{% endif %}
+            <div><dt>Budget this earnings period</dt><dd>{{ payroll.term_budget|amount }} {{ payroll.coin }}</dd></div>
+            {% if payroll.weekly_budget %}<div><dt>Projected wage pool at current reserve</dt><dd>{{ payroll.projected_wages|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>30-day reserve target (active budget)</dt><dd>{{ payroll.reserve_target|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Funded wage runway</dt><dd>{{ payroll.runway_days }} whole days</dd></div>{% endif %}
             <div><dt>Wages reserved, not yet sent</dt><dd>{{ payroll.owed|amount }} {{ payroll.coin }}</dd></div>
             <div><dt>Being confirmed</dt><dd>{{ payroll.in_flight|default:"0"|amount }} {{ payroll.coin }}</dd></div>
             <div><dt>Confirmed wages paid</dt><dd>{{ payroll.paid|default:"0"|amount }} {{ payroll.coin }}</dd></div>
             <div><dt>Network fee reserve</dt><dd>{{ payroll.evr|amount }} {% evr %}</dd></div>
         </dl>
+        {% if not payroll.weekly_budget and company.status == 'open' %}<p class="exchange-note">No weekly funded wage budget is set. Contributions stay in reserve until the manager sets one; ordinary trade earnings and previous wages are unchanged.{% if runs %} <a href="{% url 'exchange_run' company.pk %}">Choose a weekly budget</a> (effective after the next earnings day).{% endif %}</p>{% endif %}
+        {% if payroll.growth_blocked %}<p class="exchange-note is-warning">Discretionary growth purchases are paused until the 30-day wage and estimated transaction-fee reserves are funded. Shortfall: {{ payroll.reserve_shortfall|amount }} {{ payroll.coin }} and {{ payroll.fee_shortfall|amount }} {% evr %}.</p>{% endif %}
         {% if request.user.is_authenticated and payroll.vault %}
         <p>Your confirmed wages: <strong>{{ my_wages_paid|default:"0"|amount }} {{ payroll.coin }}</strong>; reserved or in flight: {{ my_wages_owed|default:"0"|amount }} {{ payroll.coin }}.</p>
         {% endif %}

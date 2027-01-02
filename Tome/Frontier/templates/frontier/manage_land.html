@@ -76,8 +76,23 @@
     {% endif %}
 
     {% if is_ready %}
+    {% include "frontier/_monetary.html" %}
+    {% if monetary.mint_enabled %}
+    <section class="town-card">
+        <h2>Issue new town currency</h2>
+        <p>Only an authorized holder of the control token may issue more, all to this town's chest after confirmation. The network reissue burn (100 EVR for positive issuance) and transaction fee are paid by your wallet. Customers and other holders may be diluted. This cannot be undone.</p>
+        <form method="post" action="{% url 'frontier_mint_currency' land.pk %}">
+            {% csrf_token %}
+            <label for="mint-amount">Units to issue</label><input id="mint-amount" name="amount" inputmode="decimal" required>
+            <label for="mint-reason">Public reason</label><input id="mint-reason" name="reason" maxlength="200" required>
+            <label for="mint-confirm">Type {{ town_asset }} to confirm</label><input id="mint-confirm" name="typed_coin" autocomplete="off" required>
+            <button type="submit">Issue to town chest</button>
+        </form>
+    </section>
+    {% endif %}
     <section class="town-card">
         <h2>Give something to the town</h2>
+        <p><a href="{% url 'frontier_retire_burn' land.pk %}">Retired coins and on-chain burn settlement</a></p>
         <p>Coins go to the chest, and goods to the wild, where quibs can find them.{% if quibery_trades %} Coins can also go to the reserve of the Quibery, from which it buys and sells town bonds to steer the rate.{% endif %} They come from your wallet, and you pay a small network fee. <strong>You can't take them out again.</strong></p>
         <form method="post" action="{% url 'frontier_supply' land.pk %}" class="town-supply">
             {% csrf_token %}

@@ -86,13 +86,13 @@ static func brings() -> String:
 
 
 ## Feeds these quibs, "all" or a list of ids, and tells about it.
-static func feed(residents: Variant, days: int) -> void:
+static func feed(residents: Variant, days: int, coin_fee := 0) -> void:
 	var name_was: String = Town.quib(residents[0]).get("name", "Your quib") if residents is Array else ""
-	var done: Dictionary = await Town.do("feed", {"residents": residents, "days": days})
+	var done: Dictionary = await Town.do("feed", {"residents": residents, "days": days, "max_coin_fee": Money.plain(coin_fee)})
 	if done.has("done"):
 		Sfx.play("collect")
 		Town.told.emit("%s enough to eat for %s. That was %s %s." % [name_was + " has" if name_was else "Your quibs have", _span(days),
-			Money.text(done.get("cost", "0")), Town.name_of("berry")], true)
+			Money.text(done.get("cost", "0")), Town.name_of("berry")] + (" Local service: %s." % LodgeWords.coins(done.coin_fee) if done.has("coin_fee") else ""), true)
 
 
 static func _span(days: int) -> String:
@@ -147,6 +147,7 @@ func _choice(id: int, icon: Control, text: String, below: Label) -> Button:
 ## A button for each number of days, and why one of them can't be pressed.
 func _meals() -> void:
 	var costs: Dictionary = food().ahead if resident == 0 else of(Town.quib(resident)).ahead
+	var coin_costs: Dictionary = (food() if resident == 0 else of(Town.quib(resident))).get("coin_ahead", {})
 	var who := "all of them" if resident == 0 else str(Town.quib(resident).name)
 	var title := UiTheme.title("Feed %s for" % who, UiTheme.BODY)
 	title.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -155,13 +156,17 @@ func _meals() -> void:
 	var row := UiTheme.row(6)
 	var fed := 0
 	var dear := 0
+	var dear_coin := 0
 	for days in DAYS:
 		var cost := Money.to_sats(costs.get(str(days), "0"))
+		var fee := _max_fee(Money.to_sats(coin_costs.get(str(days), "0")))
 		if cost <= 0:
 			fed = days
 		elif cost > Town.has("berry") and dear == 0:
 			dear = days
-		row.add_child(_meal(days, cost))
+		if fee > Town.has("coin") and dear_coin == 0:
+			dear_coin = days
+		row.add_child(_meal(days, cost, fee))
 	_foot.add_child(row)
 	var why := ""
 	if fed == DAYS[-1]:
@@ -170,16 +175,31 @@ func _meals() -> void:
 		why = "There is enough food for %s already." % _span(fed)
 	if dear > 0:
 		why += " You have %s %s, too little for %s." % [Money.show(Town.has("berry")), Town.name_of("berry"), _span(dear)]
+	if dear_coin > 0:
+		why += " Not enough %s for the local service fee." % Town.name_of("coin")
 	if why != "":
-		_foot.add_child(UiTheme.label(why.strip_edges(), UiTheme.SMALL, UiTheme.WARN if dear > 0 else UiTheme.MUTED, true))
+		_foot.add_child(UiTheme.label(why.strip_edges(), UiTheme.SMALL, UiTheme.WARN if dear > 0 or dear_coin > 0 else UiTheme.MUTED, true))
 
 
-func _meal(days: int, cost: int) -> Button:
-	var button := UiTheme.button("", "Primary", feed.bind("all" if resident == 0 else [resident], days))
+## Food accrues by the second. Agree to a clearly displayed maximum slightly
+## above the current fee so a second of elapsed time does not invalidate it.
+static func _max_fee(quoted: int) -> int:
+	if quoted <= 0:
+		return 0
+	@warning_ignore("integer_division")
+	var maximum := quoted + (quoted + 99) / 100
+	if maximum >= 1000000:
+		@warning_ignore("integer_division")
+		maximum = ((maximum + 9999) / 10000) * 10000
+	return maximum
+
+
+func _meal(days: int, cost: int, fee: int) -> Button:
+	var button := UiTheme.button("", "Primary", feed.bind("all" if resident == 0 else [resident], days, fee))
 	button.name = "days_%d" % days
-	button.custom_minimum_size = Vector2(0, 58)
+	button.custom_minimum_size = Vector2(0, 74 if fee > 0 else 58)
 	button.size_flags_horizontal = SIZE_EXPAND_FILL
-	button.disabled = cost <= 0 or cost > Town.has("berry")
+	button.disabled = cost <= 0 or cost > Town.has("berry") or fee > Town.has("coin")
 	var color := UiTheme.MUTED if button.disabled else UiTheme.INK
 	var column := UiTheme.column(0)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -187,5 +207,7 @@ func _meal(days: int, cost: int) -> Button:
 	var price := UiTheme.label("Fed" if cost <= 0 else "%s %s" % [Money.show(cost), Town.name_of("berry")], 12, color, true)
 	price.autowrap_mode = TextServer.AUTOWRAP_OFF
 	column.add_child(price)
+	if fee > 0:
+		column.add_child(UiTheme.label("+ max %s" % LodgeWords.coins(Money.plain(fee)), 11, color, true))
 	_fill(button, column, 2)
 	return button

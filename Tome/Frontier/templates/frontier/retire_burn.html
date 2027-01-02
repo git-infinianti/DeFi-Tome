@@ -1,0 +1,37 @@
+{% extends "site/base.html" %}
+{% load site_tags %}
+{% block title %}Retired coins of {{ land.title }}{% endblock %}
+{% block content %}
+<div class="container">
+    <p><a href="{% url 'frontier_manage_land' land.pk %}">← {{ land.title }}</a></p>
+    <h1>Retired coins of {{ land.title }}</h1>
+    <p>Currency: <strong>{{ asset }}</strong> ({{ land.network_mode }})</p>
+    <section class="panel">
+        <dl>
+            <dt>Internally retired and still in the town pot</dt><dd>{{ burns.retired|amount }}</dd>
+            <dt>On-chain burn pending confirmation</dt><dd>{{ burns.pending|amount }}</dd>
+            <dt>Confirmed on-chain burns of retired coins</dt><dd>{{ burns.confirmed|amount }}</dd>
+        </dl>
+        <p>Internally retired coins cannot be spent in the game. Settlement permanently sends only those coins to the protocol burn address. The admin pays the network fee; no player balance or town spending reserve is used. Nothing is burned automatically.</p>
+        {% if land.pot_script %}<p>This pot is guarded by other sites. On-chain settlement is not supported for guarded towns; the internal retirement remains locked.</p>
+        {% elif ready and burns.retired and not burns.pending %}
+        <form method="post">
+            {% csrf_token %}
+            <label for="burn-amount">How many retired coins to permanently burn</label>
+            <input id="burn-amount" name="amount" inputmode="decimal" required autocomplete="off">
+            <label for="burn-name">Type {{ asset }} to confirm the irreversible burn</label>
+            <input id="burn-name" name="typed_coin" required autocomplete="off">
+            <button type="submit">Review and confirm burn</button>
+        </form>
+        {% elif burns.pending %}<p>Wait for the current settlement to finish before starting another.</p>{% else %}<p>No retired coins can be settled right now.</p>{% endif %}
+    </section>
+    {% if burns.entries %}
+    <section class="panel"><h2>Settlement record</h2>
+        <ul>{% for entry in burns.entries %}
+            <li>{{ entry.amount|amount }} {{ asset }} · {{ entry.action.get_status_display }} · <a href="{% url 'transaction_detail' entry.txid %}?network={{ land.network_mode }}">Transaction</a> · <span title="IPFS statement">{{ entry.cid }}</span></li>
+        {% endfor %}</ul>
+        <p><a href="{% url 'money_record' %}">Public money record</a></p>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

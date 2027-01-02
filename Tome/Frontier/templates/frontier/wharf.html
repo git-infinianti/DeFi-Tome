@@ -93,6 +93,23 @@
         <p class="town-note">If a direct pool is not funded yet, someone needs to provide liquidity in both currencies before a swap is possible.</p>
     </section>
     {% endif %}
+    {% if good_routes %}
+    <section class="town-card" aria-labelledby="town-goods-swaps">
+        <h2 id="town-goods-swaps">Trade town goods</h2>
+        <p>Specialized towns gather different amounts of goods. Export surplus goods from your local town to your wallet, then exchange them for the destination's own corresponding good. Take the received asset into that town. Goods are not interchangeable by name alone, and no town pays for an unfunded exchange.</p>
+        {% for route in good_routes %}
+        <form method="get" action="{% url 'swap' %}">
+            <input type="hidden" name="give" value="{{ route.from.asset }}">
+            <label for="good-swap-{{ forloop.counter }}">Swap {{ route.from.name }} ({{ route.from.asset }}) for</label>
+            <select id="good-swap-{{ forloop.counter }}" name="receive" required>
+                {% for other in route.targets %}<option value="{{ other.asset }}">{{ other.land.title }}: {{ other.name }} ({{ other.asset }})</option>{% endfor %}
+            </select>
+            <button type="submit" class="btn">Find direct goods swaps</button>
+        </form>
+        {% endfor %}
+        <p class="town-note">Trade only if a real pool has both assets. The pool price and price impact determine the quote.</p>
+    </section>
+    {% endif %}
     {% if house %}
     <section class="town-card" id="counting-house" aria-labelledby="house-title">
         <h2 id="house-title">At the Counting House</h2>

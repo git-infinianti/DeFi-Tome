@@ -12,7 +12,7 @@ from Chain.chain import EVR, Party, to_amount, to_sats
 from Wallet.models import UserWallet, WalletAddress
 
 APPLES = 'APPLES'
-TERMS = {'fee': '1', 'workers': '40', 'lunch': '10', 'days': '7'}
+TERMS = {'fee': '1', 'workers': '40', 'lunch': '10', 'days': '7', 'weekly_payroll': '0'}
 
 
 class ExchangeCase(NetworkCase):

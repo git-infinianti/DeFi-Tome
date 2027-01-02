@@ -11,6 +11,15 @@
             <p class="lead">Change a rule the way a central bank changes its rates. It counts from now on. The change is a deed of the town record, so every guard does it again, and it is written in the <a href="{% url 'money_record' %}">money record</a> first, with why.</p>
         </div>
     </div>
+    {% if land.rules.follows_reference %}
+    <section class="town-card">
+        <h2>Adopt independent monetary policy</h2>
+        <p>Keep this town's current recorded Quibery benchmark and its interest spreads, then set future rates locally and protect 30 days of essential expenses. Existing certificates, bonds and earned wages are unchanged. This is a public rule change.</p>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="detach_rate"><button type="submit">Adopt the local policy rate</button></form>
+    </section>
+    {% else %}<p><strong>Independent monetary policy.</strong> Changing this town's rates does not change any other town or game.</p>{% endif %}
+    {% if not land.rules.reserve_policy and not land.rules.follows_reference %}<section class="town-card"><h2>Protect 30 days of essentials</h2><p>Adopt the reserve guard before new discretionary spending. Existing commitments are not touched.</p><form method="post">{% csrf_token %}<input type="hidden" name="action" value="activate_reserve"><button type="submit">Activate reserve protection</button></form></section>{% endif %}
+    {% include "frontier/_monetary.html" %}
     <p>This town has destroyed {{ destroyed|amount }} {{ coin }} so far.</p>
     <form method="post" class="town-card">
         {% csrf_token %}

@@ -54,8 +54,8 @@ OPTIONS = (
     Option('bond_limit_weeks', GROUP, 'Most that the town may owe on bonds, in weeks of its taxes', WHOLE, 26, 0, 520, missing=0,
            help='What it owes on all bonds, coupons included, can be at most this many times its average weekly taxes of the last 4 weeks. '
                 '0: this town sells no bonds.'),
-    Option('bond_base_rate', GROUP, 'Reference rate where the town does not follow the Quibery rate, a year', PERCENT, Decimal(4), 0, 50, places=2,
-           missing=Decimal(0)),
+    Option('bond_base_rate', 'Monetary policy', 'Town policy rate, a year', PERCENT, Decimal(4), 0, 50, places=2,
+           missing=Decimal(0), help='Independent benchmark for local lending, savings and bonds. Changing it affects only this town.'),
     Option('bond_spread', GROUP, 'Interest above the reference rate, a year', PERCENT, Decimal(1), 0, 20, places=2, missing=Decimal(0)),
     Option('bond_term_premium', GROUP, 'More interest for each year that a bond runs', PERCENT, Decimal('0.5'), 0, 10, places=2, missing=Decimal(0)),
     Option('bond_risk', GROUP, 'More interest when the town owes all that it may', PERCENT, Decimal(4), 0, 50, places=2, missing=Decimal(0),

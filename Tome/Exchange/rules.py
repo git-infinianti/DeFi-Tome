@@ -38,6 +38,9 @@ TERMS = (
     Setting('workers', 'Part for the quibs that work (%)', 'Of everything the company earns. The rest is for the shareholders.', Decimal(40), Decimal(20), Decimal(80), 0),
     Setting('lunch', 'Price of a lunch', 'In the coin. A quib that had lunch gets half as much more done until the earnings day, which is worth little in a quiet week, so keep it cheap. Leave it empty when you start a company to get a price worth about 0.05 EVR.', Decimal(1), None, Decimal(1_000_000), 8),
     Setting('days', 'Days between two earnings days', '', Decimal(7), Decimal(3), Decimal(30), 0),
+    Setting('weekly_payroll', 'Weekly funded payroll budget',
+            'In this company’s own coin. The budget is prorated to its earnings period and divided by work points; when the funded reserve covers less than 30 days, future wages are reduced. Zero disables new funded wages. Existing earnings and already allocated wages stay owed.',
+            Decimal(0), Decimal(0), Decimal(21_000_000_000), 8),
 )
 
 
@@ -46,10 +49,13 @@ def read_terms(values, units):
     found = {}
     for one in TERMS:
         try:
-            number = Decimal(str(values.get(one.key, '')).strip()[:40])
+            raw = values.get(one.key, '')
+            if one.key == 'weekly_payroll' and raw in ('', None):
+                raw = one.default
+            number = Decimal(str(raw).strip()[:40])
         except InvalidOperation as exc:
             raise ChainError(f'{one.label}: type a number.') from exc
-        places = min(one.places, units) if one.key == 'lunch' else one.places
+        places = min(one.places, units) if one.key in ('lunch', 'weekly_payroll') else one.places
         least = Decimal(1).scaleb(-units) if one.least is None else one.least
         if not number.is_finite() or not least <= number <= one.most:
             raise ChainError(f'{one.label}: choose from {least:f} to {one.most:f}.')

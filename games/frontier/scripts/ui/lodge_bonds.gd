@@ -15,9 +15,10 @@ func draw(into: Control) -> void:
 		column.add_child(_bond(one, bonds))
 	column.add_child(LodgeWords.small("Lend the town coins for its roads, repairs and guards. It pays you a coupon every week and the whole amount at the end, "
 		+ "from its taxes, before anything that taxpayers vote for. You can sell a bond on the notice board at any time."))
-	column.add_child(LodgeWords.fact("Quibery rate", LodgeWords.percent(bonds.get("reference", "0")) + " a year", UiTheme.TIDE))
+	var rate_label := "Town policy rate" if bonds.get("source", "") == "town_rules" else "Quibery rate"
+	column.add_child(LodgeWords.fact(rate_label, LodgeWords.percent(bonds.get("reference", "0")) + " a year", UiTheme.TIDE))
 	if bonds.get("source", "") == "town_rules":
-		column.add_child(LodgeWords.small("Until the Quibery sets its rate, the town counts with the rate it was opened with."))
+		column.add_child(LodgeWords.small("This town sets its own reference rate. Other towns cannot change it."))
 	column.add_child(LodgeWords.fact("The town owes", "%s of at most %s" % [LodgeWords.coins(bonds.get("owes", "0")), LodgeWords.coins(bonds.get("most", "0"))]))
 	if bonds.get("is_late", false):
 		column.add_child(LodgeWords.small("The town is behind with what it owes. Its taxes pay that first, oldest first, and it sells no new bonds until then.", UiTheme.WARN))
