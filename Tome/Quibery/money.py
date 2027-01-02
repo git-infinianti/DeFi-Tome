@@ -15,13 +15,13 @@ from decimal import Decimal
 from Tome.rpc_client import get_current_network_mode
 
 SATS = Decimal(100_000_000)
-GAMES = {'quibloom': 'Quibloom', 'frontier': 'Quib Frontier', 'lucky': 'Night district', 'exchange': 'Quib Exchange', 'quibery': 'Quibery'}
+GAMES = {'counting_house': 'Counting House','quibloom': 'Quibloom', 'frontier': 'Quib Frontier', 'lucky': 'Night district', 'exchange': 'Quib Exchange', 'quibery': 'Quibery'}
 
 
 def _where(place):
     """'quibloom:3' -> ('Quibloom', the game's title)."""
     kind, _sep, number = str(place or '').partition(':')
-    game = GAMES.get(kind.split('_')[0], kind.capitalize() or 'The site')
+    game = GAMES.get(kind, GAMES.get(kind.split('_')[0], kind.capitalize() or 'The site'))
     title = ''
     if number.isdigit():
         try:
@@ -59,7 +59,7 @@ def coins(network=None):
     """[{coin, games, made, destroyed, locked, circulating}] for every coin in the money record, by name."""
     try:
         from Chain import ledger
-        from Chain.models import LedgerEntry
+        from Chain.models import ChainAction, LedgerEntry, MainAsset
     except ImportError:
         return []
     network = network or get_current_network_mode()
@@ -67,16 +67,31 @@ def coins(network=None):
     places = {}
     for coin, place in entries.values_list('coin', 'place').distinct():
         places.setdefault(coin, set()).add(place)
+    # The site can adopt an existing root without making any coins. Its prior
+    # supply is not a site mint. Show it separately; the legacy record may not
+    # know a baseline, in which case do not pretend circulation is zero.
+    issuer = MainAsset.objects.filter(network_mode=network).select_related('action').first()
+    if issuer and (not issuer.action or issuer.action.status == ChainAction.STATUS_CONFIRMED):
+        places.setdefault(issuer.root_name, set()).add('counting_house')
+    else:
+        issuer = None
     locked = locked_in_towns(network)
     rows = []
     for coin in sorted(places):
         made, destroyed = ledger.totals(coin, network)
         held = locked.get(coin, Decimal(0))
         games = sorted({' '.join(part for part in _where(place) if part) for place in places[coin]})
+        shared = bool(issuer and issuer.root_name == coin)
+        prior = None
+        if shared and issuer.action and 'previous_supply' in issuer.action.details:
+            prior = Decimal(str(issuer.action.details['previous_supply']))
+        supply = made + (prior or Decimal(0))
+        known = not shared or prior is not None
         rows.append({
             'coin': coin, 'games': games, 'made': made, 'destroyed': destroyed, 'locked': held,
-            'circulating': max(Decimal(0), made - destroyed - held),
-            'destroyed_percent': (destroyed + held) * 100 / made if made else None,
+            'shared': shared, 'prior_supply': prior,
+            'circulating': max(Decimal(0), supply - destroyed - held) if known else None,
+            'destroyed_percent': (destroyed + held) * 100 / supply if known and supply else None,
         })
     return rows
 

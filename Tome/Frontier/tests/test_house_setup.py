@@ -8,7 +8,9 @@ from django.urls import reverse
 
 from Chain import issuer
 from Chain.chain import EVR, AtomicTransaction, ChainError, Output, Party, to_sats
-from Chain.models import ChainAction, MainAsset
+from Chain.models import ChainAction, LedgerEntry, MainAsset
+from Chain import ledger
+from Quibery import money as quib_money
 from Quibloom.test_coin import CoinTestCase, FEE
 from Wallet.rpc import TransactionRejected
 
@@ -49,7 +51,7 @@ class ExistingAssetSetupTests(CoinTestCase):
 
     def post(self, **changes):
         fields = {'setup_mode': 'existing', 'setup_network': 'testnet',
-                  'existing_root': ROOT, 'confirm_password': PASSWORD, **changes}
+                  'existing_root': ROOT, 'quantity': '1', 'metadata_only_cost': '100', 'confirm_password': PASSWORD, **changes}
         return self.client.post(self.url, fields, follow=True)
 
     def test_only_control_tokens_of_valid_main_assets_appear(self):
@@ -65,7 +67,7 @@ class ExistingAssetSetupTests(CoinTestCase):
         self.assertContains(page, '<option value="DEFITOME">DEFITOME</option>', html=True)
         self.assertEqual(page.context['fixed_roots'], ['FIXED'])
         self.assertNotContains(page, '<option value="FIXED">')
-        self.assertContains(page, 'Reissue and use for 100')
+        self.assertContains(page, 'Reissue and use this asset')
         self.assertContains(page, 'These main assets have a fixed supply')
         self.assertContains(page, 'Create a new main asset')
         self.vault.assert_not_called()
@@ -85,7 +87,7 @@ class ExistingAssetSetupTests(CoinTestCase):
     def test_adopt_reissues_with_metadata_and_transfers_control_after_password(self):
         page = self.post(confirm_password='')
         self.assertTemplateUsed(page, 'site/confirm_password.html')
-        self.assertContains(page, 'Reissue DEFITOME with Counting House metadata and one additional unit')
+        self.assertContains(page, 'Reissue DEFITOME with Counting House metadata and 1 additional unit(s)')
         self.assertFalse(ChainAction.objects.exists())
         done = self.post()
         self.assertContains(done, 'The Counting House is being set up')
@@ -187,6 +189,127 @@ class ExistingAssetSetupTests(CoinTestCase):
         self.assertFalse(MainAsset.objects.exists())
         self.assertEqual(self.held('staff', ROOT + '!'), 1)
         self.assertEqual(self.supply[ROOT], 1_000_000)
+
+
+    def test_new_root_can_start_with_currency_supply_and_decimals(self):
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Initial supply')
+        self.assertContains(page, 'value="1000000"')
+        self.post(setup_mode='new', root_name='NEWROOT', quantity='1000000', units='2')
+        root = MainAsset.objects.get()
+        build = self.signed[root.action.txid]
+        self.assertEqual((build.issue['quantity'], build.issue['units']), (1000000, 2))
+        self.assertEqual(self.supply['NEWROOT'], 1000000)
+        self.assertEqual(self.held(self.treasury.address, 'NEWROOT'), 1000000)
+        self.assertEqual(self.held('staff', EVR), 100 - FEE)
+
+    def test_reissue_existing_root_with_a_chosen_supply(self):
+        self.post(quantity='250000')
+        root = MainAsset.objects.get()
+        self.assertEqual(self.signed[root.action.txid].issue['quantity'], 250000)
+        self.assertEqual(root.action.details['quantity'], 250000)
+        self.assertEqual(self.supply[ROOT], 1250000)
+        self.assertEqual(self.held(self.treasury.address, ROOT), 250000)
+        self.assertEqual(self.held('staff', ROOT), 1000000)
+        self.assertEqual(self.held('staff', EVR), 500 - FEE)
+
+    def test_reject_invalid_quantities_and_supply_cap(self):
+        self.assertContains(self.post(quantity='-1'), 'must be a whole number')
+        self.assertContains(self.post(quantity='1.5'), 'must be a whole number')
+        self.assertContains(self.post(setup_mode='new', root_name='NEWROOT', quantity='10', units='9'), '0 to 8 decimal places')
+        self.supply[ROOT] = issuer.MAX_ROOT_SUPPLY
+        self.assertContains(self.post(), 'total supply cannot exceed')
+        self.assertFalse(ChainAction.objects.exists())
+        self.metadata.assert_not_called()
+        self.vault.assert_not_called()
+
+    def test_treasury_distribution_is_normal_root_not_control_token(self):
+        self.post(quantity='50')
+        self.confirm()
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Counting House currency treasury')
+        self.assertEqual(page.context['root_state']['available'], 50)
+        asked = self.post(setup_mode='distribute', setup_root=ROOT, quantity='20', confirm_password='')
+        self.assertTemplateUsed(asked, 'site/confirm_password.html')
+        self.assertContains(asked, 'Transfer 20 DEFITOME from the site treasury to your admin wallet')
+        self.assertFalse(ChainAction.objects.filter(kind='root_distribute').exists())
+        self.post(setup_mode='distribute', setup_root=ROOT, quantity='20')
+        action = ChainAction.objects.get(kind='root_distribute')
+        sent = self.signed[action.txid]
+        self.assertIsNone(sent.issue)
+        self.assertEqual([(sender.change, to, asset, sats) for sender, to, asset, sats, *_ in sent.moves],
+                         [(self.treasury.address, 'staff', ROOT, to_sats(20))])
+        self.assertEqual(self.held('staff', ROOT), 1000020)
+        self.assertEqual(self.held(self.treasury.address, ROOT), 30)
+        self.assertEqual(self.held(self.treasury.address, ROOT + '!'), 1)
+        self.assertEqual(self.held('staff', EVR), 500 - 2 * FEE)
+
+    def test_reissue_later_keeps_control_and_returns_no_ordinary_token_to_admin(self):
+        self.post()
+        self.confirm()
+        self.post(setup_mode='mint', setup_root=ROOT, quantity='300')
+        action = ChainAction.objects.get(kind='root_mint')
+        build = self.signed[action.txid]
+        self.assertEqual((build.issue['name'], build.issue['quantity'], build.issue['to'], build.issue['cid']),
+                         (ROOT, 300, self.treasury.address, ''))
+        self.assertTrue(build.issue['reissuable'])
+        self.assertEqual(self.supply[ROOT], 1000301)
+        self.assertEqual(ledger.totals(ROOT), (301, 0))
+        self.assertEqual(self.held(self.treasury.address, ROOT), 301)
+        self.assertEqual(self.held(self.treasury.address, ROOT + '!'), 1)
+        self.assertEqual(self.held('staff', EVR), 400 - 2 * FEE)
+
+    def test_treasury_actions_refuse_wrong_network_root_unconfirmed_or_insufficient_balance(self):
+        self.post()
+        self.assertContains(self.post(setup_mode='mint', setup_root=ROOT, quantity='3'), 'being set up')
+        self.confirm()
+        self.assertContains(self.post(setup_mode='distribute', setup_network='mainnet', setup_root=ROOT, quantity='1'), 'network changed')
+        self.assertContains(self.post(setup_mode='distribute', setup_root='OTHER', quantity='1'), 'main asset changed')
+        self.assertContains(self.post(setup_mode='distribute', setup_root=ROOT, quantity='10'), 'not enough DEFITOME')
+        self.reissuable.discard(ROOT)
+        self.assertContains(self.post(setup_mode='mint', setup_root=ROOT, quantity='1'), 'not reissuable')
+        self.assertEqual(ChainAction.objects.count(), 1)
+        self.assertEqual(self.held(self.treasury.address, ROOT + '!'), 1)
+
+
+    def test_zero_unit_adoption_updates_metadata_and_can_fund_existing_units(self):
+        with patch('Chain.issuer.tolls_work', return_value=False):
+            page = self.client.get(self.url)
+            self.assertContains(page, 'Leave at zero to keep the supply unchanged')
+            self.assertContains(self.post(quantity='0', metadata_only_cost='1'), 'cost changed')
+            self.assertFalse(ChainAction.objects.exists())
+            self.post(quantity='0')
+        root = MainAsset.objects.get()
+        self.assertEqual(self.signed[root.action.txid].issue['quantity'], 0)
+        self.assertEqual(self.supply[ROOT], 1000000)
+        self.assertEqual(self.cids[ROOT], 'new-metadata')
+        self.assertEqual(LedgerEntry.objects.filter(coin=ROOT, kind=ledger.MINT).count(), 0)
+        self.assertEqual(LedgerEntry.objects.get(coin=ROOT, kind=ledger.RULE).action, root.action)
+        self.assertEqual(self.held('staff', ROOT), 1000000)
+        self.assertEqual(self.held(self.treasury.address, ROOT), 0)
+        self.assertEqual(self.held(self.treasury.address, ROOT + '!'), 1)
+        self.confirm()
+        row = next(row for row in quib_money.coins() if row['coin'] == ROOT)
+        self.assertEqual((row['made'], row['prior_supply'], row['circulating']), (0, 1000000, 1000000))
+        self.assertContains(self.post(setup_mode='fund', setup_root=ROOT, quantity='200'), 'on their way to the site treasury')
+        action = ChainAction.objects.get(kind='root_fund')
+        build = self.signed[action.txid]
+        self.assertIsNone(build.issue)
+        self.assertEqual([(to, asset, sats) for _, to, asset, sats, *_ in build.moves],
+                         [(self.treasury.address, ROOT, to_sats(200))])
+        self.assertEqual(self.supply[ROOT], 1000000)
+        self.assertEqual(self.held('staff', ROOT), 999800)
+        self.assertEqual(self.held(self.treasury.address, ROOT), 200)
+        self.assertEqual(self.held('staff', EVR), 500 - 2 * FEE)
+        self.assertEqual(self.held(self.treasury.address, ROOT + '!'), 1)
+
+    def test_activated_2_0_metadata_only_cost_uses_protocol_discount(self):
+        with patch('Chain.issuer.tolls_work', return_value=True):
+            page = self.client.get(self.url)
+            self.assertEqual(page.context['metadata_only_cost'], 1)
+            self.assertEqual(page.context['reissue_cost'], 100)
+            self.assertContains(self.post(quantity='0', metadata_only_cost='100'), 'cost changed')
+            self.assertFalse(ChainAction.objects.exists())
 
 
 class ReissueTransactionTests(SimpleTestCase):

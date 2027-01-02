@@ -1,7 +1,8 @@
 {% extends "frontier/house/base.html" %}
+{% load site_tags %}
 {% block title %}Set up the Counting House{% endblock %}
 {% block heading %}Set up the Counting House{% endblock %}
-{% block lead %}Choose the name that pool shares, loan tickets and certificates are issued under.{% endblock %}
+{% block lead %}Choose and manage the Counting House currency and the name that pool shares, loan tickets and certificates are issued under.{% endblock %}
 {% block house %}
 {% if issuer %}
 <section class="panel">
@@ -9,6 +10,57 @@
     <p>Everything at the Counting House is issued under <a href="{% url 'explorer_asset_detail' issuer.root_name %}">{{ issuer.root_name }}</a>, and so are new coins of towns and games.</p>
     <p>{% if is_set_up %}The site's own wallet holds its owner token at{% else %}The owner token is being assigned to the site's own wallet at{% endif %} <span class="hash-value">{{ issuer.treasury.address }}</span>.</p>
 </section>
+{% if root_problem %}<p class="warning-box" role="alert">{{ root_problem }}</p>{% endif %}
+{% if root_state %}
+<section class="panel">
+    <h2>Counting House currency treasury</h2>
+    <dl>
+        <div><dt>Total supply</dt><dd>{{ root_state.supply|amount }} {{ issuer.root_name }}</dd></div>
+        <div><dt>Available in the site treasury</dt><dd>{{ root_state.available|amount }} {{ issuer.root_name }}</dd></div>
+        <div><dt>In your wallet</dt><dd>{{ root_state.wallet_available|amount }} {{ issuer.root_name }}</dd></div>
+        <div><dt>Decimal places</dt><dd>{{ root_state.units }}</dd></div>
+    </dl>
+    <p>The ordinary asset is the currency of this Counting House. Circulate treasury units by transferring them to your admin wallet, then funding pools or other wallets when you choose. The control token stays in the site treasury.</p>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="setup_mode" value="fund">
+        <input type="hidden" name="setup_network" value="{{ setup_network }}">
+        <input type="hidden" name="setup_root" value="{{ issuer.root_name }}">
+        <div class="form-group"><label for="fund_quantity">Amount from your wallet to fund the treasury</label>
+            <input id="fund_quantity" name="quantity" type="text" inputmode="decimal" required>
+        </div>
+        <p>Deposit units you already own. This does not mint new coins.</p>
+        <button type="submit" class="btn"{% if not root_state.wallet_available %} disabled{% endif %}>Fund the treasury</button>
+    </form>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="setup_mode" value="distribute">
+        <input type="hidden" name="setup_network" value="{{ setup_network }}">
+        <input type="hidden" name="setup_root" value="{{ issuer.root_name }}">
+        <div class="form-group"><label for="distribute_quantity">Amount to transfer to your own wallet</label>
+            <input id="distribute_quantity" name="quantity" type="text" inputmode="decimal" required>
+        </div>
+        <p>The admin pays the EVR network fee and any existing asset toll. No control token or other assets are moved.</p>
+        <button type="submit" class="btn"{% if not root_state.available %} disabled{% endif %}>Transfer ordinary units</button>
+    </form>
+</section>
+{% if root_state.reissuable and root_state.control_held %}
+<section class="panel">
+    <h2>Reissue more currency</h2>
+    <p>Make additional units in the site treasury for {{ reissue_cost }} EVR plus the network fee. Your supply increases by the number you enter, and the asset remains reissuable.</p>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="setup_mode" value="mint">
+        <input type="hidden" name="setup_network" value="{{ setup_network }}">
+        <input type="hidden" name="setup_root" value="{{ issuer.root_name }}">
+        <div class="form-group"><label for="mint_quantity">Additional whole units</label>
+            <input id="mint_quantity" name="quantity" type="number" min="1" max="{{ max_root_supply|stringformat:'s' }}" step="1" required>
+        </div>
+        <button type="submit" class="btn">Reissue more for {{ reissue_cost }} EVR</button>
+    </form>
+</section>
+{% endif %}
+{% endif %}
 {% else %}
 <section class="panel">
     <h2>Use an existing main asset</h2>
@@ -18,6 +70,7 @@
         {% csrf_token %}
         <input type="hidden" name="setup_mode" value="existing">
         <input type="hidden" name="setup_network" value="{{ setup_network }}">
+        <input type="hidden" name="metadata_only_cost" value="{{ metadata_only_cost }}">
         <div class="form-group">
             <label for="existing_root">Your main assets</label>
             <select id="existing_root" name="existing_root" required>
@@ -25,9 +78,13 @@
                 {% for root in owned_roots %}<option value="{{ root }}">{{ root }}</option>{% endfor %}
             </select>
         </div>
-        <p>The asset will be reissued with the same Counting House metadata as a new asset, replacing its current metadata and adding one new unit to the site’s issuer wallet. Your existing regular balance stays unchanged. It will remain reissuable. Its control token (NAME!) moves into the site's own wallet, which will control future issuance under this root. The root name cannot be changed later.</p>
-        <p>Evrmore charges {{ reissue_cost }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR to reissue it, plus the network fee.</p>
-        <button type="submit" class="btn">Reissue and use for {{ reissue_cost }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
+        <div class="form-group"><label for="existing_quantity">Additional whole units to create</label>
+            <input id="existing_quantity" name="quantity" type="number" min="0" max="{{ max_root_supply|stringformat:'s' }}" step="1" value="0" required>
+            <small>Leave at zero to keep the supply unchanged. You can fund the treasury with existing units afterward.</small>
+        </div>
+        <p>The asset will be reissued with the same Counting House metadata as a new asset, replacing its current metadata and adding the chosen units to the site's issuer wallet. Your existing regular balance stays unchanged. It will remain reissuable. Its control token (NAME!) moves into the site's own wallet, which will control future issuance under this root. The root name cannot be changed later.</p>
+        <p>Evrmore charges {{ metadata_only_cost }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR for metadata only (zero new units), or {{ reissue_cost }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR if you mint additional units, plus the network fee.</p>
+        <button type="submit" class="btn">Reissue and use this asset</button>
     </form>
     {% elif not node_problem %}
     <p>No eligible control tokens were found. If your asset is in another wallet, send its NAME! control token to your admin wallet on this network, wait for confirmation, then reload this page. Holding the ordinary NAME coins alone does not grant control.</p>
@@ -46,6 +103,15 @@
             <label for="root_name">Name</label>
             <input type="text" name="root_name" id="root_name" minlength="3" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]{2,15}" placeholder="DEFITOME" required>
             <small>3 to 16 letters or numbers. It must be unused on the network, and can't be changed later.</small>
+        </div>
+        <div class="form-row">
+            <div class="form-group"><label for="new_quantity">Initial supply</label>
+                <input id="new_quantity" name="quantity" type="number" min="1" max="{{ max_root_supply|stringformat:'s' }}" step="1" value="{{ default_root_supply|stringformat:'s' }}" required>
+                <small>All units start in the site treasury and can be transferred to your wallet for circulation.</small>
+            </div>
+            <div class="form-group"><label for="new_units">Decimal places (0–8)</label>
+                <input id="new_units" name="units" type="number" min="0" max="8" step="1" value="0" required>
+            </div>
         </div>
         <p>Evrmore charges 500 EVR to create a reissuable main asset. It comes from your own wallet, plus a small network fee.</p>
         <button type="submit" class="btn">Create it for 500 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>

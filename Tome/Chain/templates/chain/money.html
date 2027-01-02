@@ -23,14 +23,14 @@
 
     <section class="panel">
         <h2>Coins of the quib games</h2>
-        <p class="muted">Made counts the first issue and every time more was made. In circulation is what was made, less what was destroyed on the network and what towns destroyed from their fees.</p>
+        <p class="muted">Made counts the units this site issued. For an adopted main asset, its recorded prior supply is shown separately, not counted as newly minted. Recorded circulation is supply less recorded burns and what towns destroyed from their fees.</p>
         {% if coins %}
         <div class="table-wrap"><table>
             <thead><tr><th>Coin</th><th>Used in</th><th>Made</th><th>Destroyed</th><th>In circulation</th></tr></thead>
             <tbody>{% for row in coins %}<tr>
-                <td>{{ row.coin }}</td><td>{{ row.games|join:", " }}</td><td>{{ row.made|amount }}</td>
+                <td>{{ row.coin }}</td><td>{{ row.games|join:", " }}</td><td>{{ row.made|amount }}{% if row.prior_supply %}<br><span class="muted">plus {{ row.prior_supply|amount }} previously issued</span>{% endif %}</td>
                 <td>{{ row.destroyed|amount }}{% if row.locked %}<br><span class="muted">and {{ row.locked|amount }} in towns</span>{% endif %}</td>
-                <td>{{ row.circulating|amount }}</td>
+                <td>{% if row.circulating == None %}Prior supply not recorded{% else %}{{ row.circulating|amount }}{% endif %}</td>
             </tr>{% endfor %}</tbody>
         </table></div>
         {% else %}<p class="muted">Nothing was made or destroyed yet.</p>{% endif %}
