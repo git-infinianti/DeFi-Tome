@@ -24,7 +24,8 @@
             {% endfor %}
         </div>
         <p>These can't be changed later. They are stored with the receipt coin, so anyone can read them. Evrmore charges 100 EVR to create it, from your own wallet, plus a small network fee.</p>
-        <button type="submit" class="btn">Create it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
+        {% include "frontier/house/_service_fee.html" %}
+        <button type="submit" class="btn">Create it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR{% if service_fee.amount %} + {{ service_fee.amount }} {{ service_fee.coin }}{% endif %}</button>
     </form>
 </section>
 {% endif %}

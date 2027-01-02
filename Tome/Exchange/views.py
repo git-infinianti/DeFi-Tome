@@ -16,13 +16,14 @@ from Listings.models import TradingPair
 from Frontier.house import lending
 from Chain.chain import EVR, NodeUnavailable, ChainError, balance, coin_data, to_amount, user_addresses
 from Chain.issuer import get_issuer
+from Chain.models import ChainAction
 from Chain.page import announce, attempt, chain_view
 from Quibloom.coin import fee_for
 from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.addresses import public_address
 
-from . import companies, earnings, fees, founding, rules, trade, work
+from . import companies, earnings, fees, founding, payroll, rules, trade, work
 from .models import Bet, Company, Handover, Job, Notice, Payout, Term
 
 PAST_SHOWN = 6
@@ -103,13 +104,16 @@ def _report(term):
         'term': term, **parts, 'growth': _evr(result.get('growth')), 'total': total, 'fees': _evr(result.get('fees')), 'volume': _evr(result.get('volume')),
         'each': (parts['evr_holder'] / held) if held else None, 'raw': result,
         'bought': _evr(sum(term.purchases.values_list('evr_sats', flat=True))), 'made_total': total > 0,
+        'wage_coin': result.get('root_payroll', {}).get('coin', ''),
+        'wage_worker': _evr(result.get('root_payroll', {}).get('worker')),
+        'wage_refund': _evr(result.get('root_payroll', {}).get('refund')),
     }
 
 
 def _paid_to(user):
     """What somebody got from companies so far, in EVR."""
     addresses = user_addresses(user)
-    sats = Payout.objects.filter(address__in=addresses, coin=EVR, term__company__network_mode=get_current_network_mode()).exclude(action=None).values_list('sats', flat=True)
+    sats = Payout.objects.filter(address__in=addresses, coin=EVR, payroll=False, term__company__network_mode=get_current_network_mode()).exclude(action=None).values_list('sats', flat=True)
     return _evr(sum(sats))
 
 
@@ -142,6 +146,10 @@ def company(request, company_id):
         context['workers_part'] = rules.workers_percent(one, row['term'])
     context['setting_up'] = founding.setting_up(one)
     try:
+        context['payroll'] = payroll.shown(one)
+    except ChainError as exc:
+        context['payroll_problem'] = str(exc)
+    try:
         data = coin_data(one.coin)
         context.update(supply=Decimal(str(data['amount'])), can_grow=bool(int(data.get('reissuable') or 0)))
         if request.user.is_authenticated:
@@ -164,6 +172,11 @@ def _mine(user, company, term):
         'can_run': user.pk in (company.manager_id, company.founder_id, company.stepped_down_id) or companies.owns_coin(user, company.coin),
         'candidates': [{'quib': job.quib, 'name': work.name_of(job.quib)} for job in company.jobs.filter(ended_at=None, kind=Job.WORK).select_related('quib')[:50]],
     }
+    if company.payroll_coin:
+        rows = Payout.objects.filter(term__company=company, payroll=True, kind=Payout.WORKER,
+                                     coin=company.payroll_coin, address__in=user_addresses(user))
+        found['my_wages_paid'] = _evr(sum(rows.filter(action__status=ChainAction.STATUS_CONFIRMED).values_list('sats', flat=True)))
+        found['my_wages_owed'] = _evr(sum(rows.exclude(action__status=ChainAction.STATUS_CONFIRMED).values_list('sats', flat=True)))
     if term is None:
         return found
     jobs = {job.quib_id: job for job in work.open_jobs(user)}
@@ -243,6 +256,24 @@ def lunch(request, job_id):
     if action:
         announce(request, action, f'{work.name_of(job.quib)} had lunch and works harder until the earnings day.')
     return redirect(f'{one_url(job.company)}#quibs')
+
+
+def _funding_summary(request):
+    one = _company(request.resolver_match.kwargs['company_id'])
+    coin = one.payroll_coin or one.coin
+    return (f'Contribute {request.POST.get("amount", "0")} {coin} to the wages of '
+            f'{one.title}, and {request.POST.get("fee_reserve", "0")} EVR for its network fees, plus this transfer fee.')
+
+
+@login_required
+@require_POST
+@password_required('fund this company’s worker wages', summarize=_funding_summary)
+def fund_wages(request, company_id):
+    one = _company(company_id)
+    action = attempt(request, payroll.fund, request.user, one, request.POST.get('amount'), request.POST.get('fee_reserve'))
+    if action:
+        announce(request, action, 'Your contribution is on its way. Only confirmed contributions can be set aside for wages.')
+    return redirect(f'{one_url(one)}#payroll')
 
 
 @login_required

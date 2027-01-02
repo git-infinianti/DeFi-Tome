@@ -4,12 +4,12 @@
     <option value="">Choose a coin</option>
     {% if coins.mine %}
     <optgroup label="In your wallet">
-        {% for name, held in coins.mine %}<option value="{{ name }}" data-asset="{{ name }}" title="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name|market_symbol }}, you have {{ held|amount }}</option>{% endfor %}
+        {% for name, held in coins.mine %}<option value="{{ name }}" data-asset="{{ name }}" title="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name|market_symbol }}{% if name == shared_coin %} (Counting House trading currency){% endif %}, you have {{ held|amount }}</option>{% endfor %}
     </optgroup>
     {% endif %}
     {% if coins.others %}
     <optgroup label="Other coins on this site">
-        {% for name in coins.others %}<option value="{{ name }}" data-asset="{{ name }}" title="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name|market_symbol }}</option>{% endfor %}
+        {% for name in coins.others %}<option value="{{ name }}" data-asset="{{ name }}" title="{{ name }}"{% if name == coin %} selected{% endif %}>{{ name|market_symbol }}{% if name == shared_coin %} (Counting House trading currency){% endif %}</option>{% endfor %}
     </optgroup>
     {% endif %}
 </select>

@@ -20,6 +20,7 @@ from Tome.rpc_client import get_current_network_mode
 from Wallet.rpc import TRANSACTION_ABSENT, lookup_transaction
 
 from Frontier.house.models import LendingMarket, PriceReport, PriceSource, TokenPool
+from Chain import service_fees
 from Chain.actions import perform, undo_for
 from Chain.chain import EVR, AtomicTransaction, ChainError, call, normalize_coin, parse_amount, spendable_outputs, user_party
 from Chain.issuer import new_name, publish_metadata, require_issuer, treasury_party
@@ -197,7 +198,7 @@ def _refuse_second_source(user):
         raise ChainError('Each person can only have one price source that is turned on.')
 
 
-def register_source(user, name, description=''):
+def register_source(user, name, description='', *, fee_quote=None):
     """Issue a message channel to the reporter's own wallet. Returns the ChainAction."""
     name, description = str(name or '').strip(), str(description or '').strip()
     if not 1 <= len(name) <= 60:
@@ -208,6 +209,7 @@ def register_source(user, name, description=''):
         raise ChainError('Another price source already has that name. Choose a different one.')
     _refuse_second_source(user)
     issuer = require_issuer()
+    service_fee = service_fees.quote(issuer).check(fee_quote)
     party = user_party(user)
     channel = new_name(issuer, CHANNEL_PATTERN)
     cid = publish_metadata(
@@ -223,6 +225,7 @@ def register_source(user, name, description=''):
         },
     )
     build = AtomicTransaction(party)
+    service_fee.add_to(build)
     build.issue_asset('channel', channel, party.change, metadata_cid=cid, owner=treasury_party(issuer))
 
     def record(action):
@@ -231,7 +234,7 @@ def register_source(user, name, description=''):
         PriceSource.objects.create(
             name=name, reporter=user, channel_asset=channel, metadata_cid=cid, open_action=action,
         )
-    return perform(user, 'price_source', f'Registered the price source {name}', build, record=record)
+    return perform(user, 'price_source', f'Registered the price source {name}', build, details=service_fee.details(), record=record)
 
 
 @undo_for('price_source')

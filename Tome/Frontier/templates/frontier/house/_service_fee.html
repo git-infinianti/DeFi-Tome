@@ -1,0 +1,4 @@
+<input type="hidden" name="root_service_fee" value="{{ service_fee.token }}">
+{% if service_fee.amount %}
+<p>Additional Counting House service fee: <strong>{{ service_fee.amount }} {{ service_fee.coin }}</strong>, sent to the local Counting House treasury <code>{{ service_fee.address }}</code> in the same transaction. This is in addition to the EVR costs above. Any transfer toll imposed by the asset itself also applies.</p>
+{% endif %}

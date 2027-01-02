@@ -29,7 +29,7 @@ from . import open as open_town
 from .api import _land
 from .clock import DAY, HOUR
 from .forms import described
-from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment, TownBond
+from .models import CARGO, COIN, Account, Land, Resident, Rune, Settler, Shipment, TownBond, Ware
 from .residents import is_grown, name_of
 from .turn import plain
 
@@ -178,7 +178,12 @@ def wharf_page(request, land_id):
     shipments, passages = wharf.on_the_way(land, settler) if settler else ((), ())
     here = wharf.quibs_of(settler) if settler else ()
     done = [one for one in settler.shipments.select_related('action')[:LAST_SHOWN * 2] if one not in shipments][:LAST_SHOWN] if settler else ()
+    town_coin = land.wares[COIN].asset
+    other_currencies = list(Ware.objects.filter(unit=COIN, land__network_mode=land.network_mode,
+        land__status__in=(Land.STATUS_OPEN, Land.STATUS_PAUSED)).exclude(asset=town_coin)
+        .values('asset', 'land__title').order_by('land__title', 'asset'))
     return render(request, 'frontier/wharf.html', {
+        'town_coin': town_coin, 'other_currencies': other_currencies,
         'land': land, 'is_open': land.status == Land.STATUS_OPEN, 'fees': fees, 'problem': problem, 'wares': _wares(land, settler, fees),
         'arriving': [{'quib': quib, 'name': art.title(quib.traits), 'why_not': why} for quib, why in arriving],
         'here': [{'resident': one, 'name': name_of(one), 'quib': one.quib, 'why_not': why} for one, why in here],

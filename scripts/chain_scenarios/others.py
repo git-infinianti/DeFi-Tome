@@ -254,7 +254,8 @@ class Both:
             world.mine()
             self.settle()
             return said
-        own('house_setup', {'root_name': 'SECONDSITE'})
+        own('house_setup', {'root_name': 'SECONDSITE', 'setup_mode': 'new', 'quantity': '100', 'units': '0'})
+        own('house_setup', {'setup_mode': 'distribute', 'setup_root': 'SECONDSITE', 'quantity': '50'})
         own('open_pool', {'first': THERE, 'second': 'EVR', 'fee': '1'})
         item = SharedItem.objects.get(kind='pool')
         own('liquidity', {'action': 'add', 'pool': item.key, 'amount_a': '100', 'amount_b': '500', 'min_shares': '1'})

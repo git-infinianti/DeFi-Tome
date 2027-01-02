@@ -151,6 +151,21 @@ class FoundingTests(ExchangeCase):
         self.refuses('You need 350.01 EVR', companies.found_new, self.ben, 'CIDER', '10', '0', 'Cider House', '', Company.FARM, TERMS)
         self.assertEqual((Company.objects.count(), ChainAction.objects.filter(kind=founding.KIND).count()), (0, 0))
 
+    def test_confirmed_root_cannot_be_claimed_as_company_stock(self):
+        self.ledger['staff', 'PRACTICE'] = to_sats(100)
+        self.ledger['staff', 'PRACTICE!'] = to_sats(1)
+        self.reissuable.add('PRACTICE')
+        self.assertNotIn('PRACTICE', companies.coins_to_found(self.staff))
+        self.assertFalse(companies.may_found(self.staff, 'PRACTICE'))
+        self.refuses('currency of the Counting House', companies.found, self.staff, 'PRACTICE', 'Root Company', '', Company.FARM, TERMS)
+        self.assertEqual((Company.objects.count(), self.held('staff', 'PRACTICE'), self.held('treasury', 'PRACTICE')), (0, 100, 0))
+
+    def test_counting_house_fee_never_applies_to_independent_company(self):
+        self.ledger['staff', 'PRACTICE'] = 0
+        with self.settings(ROOT_SERVICE_FEE_TESTNET=50):
+            self.found()
+        self.assertEqual((self.held('treasury', 'PRACTICE'), self.held('treasury', EVR)), (0, 250))
+
     def test_the_fee_and_where_it_goes_are_settings(self):
         with self.settings(EXCHANGE_FOUNDING_FEE_EVR=Decimal('40'), EXCHANGE_FOUNDING_FEE_ADDRESS_TESTNET='fees'):
             self.found()

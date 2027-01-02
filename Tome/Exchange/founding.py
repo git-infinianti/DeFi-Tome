@@ -83,6 +83,13 @@ def costs():
 
 # ---------- Which coins ----------
 
+def confirmed_root():
+    issuer = get_issuer()
+    if issuer and (issuer.action is None or issuer.action.status == ChainAction.STATUS_CONFIRMED):
+        return issuer.root_name
+    return None
+
+
 def is_remintable(coin):
     """Whether Evrmore allows more of a coin to be made, and with that new metadata."""
     return coin != EVR and bool(int(coin_data(coin).get('reissuable') or 0))
@@ -92,6 +99,8 @@ def why_not_coin(coin):
     """Why a coin can't have a company, or ''."""
     if coin == EVR:
         return 'Nobody owns EVR, so it can have no company.'
+    if coin == confirmed_root():
+        return f'{coin} is the currency of the Counting House, not a company share coin.'
     if not is_remintable(coin):
         return (
             f'The supply of {coin} is fixed for good, so its metadata can never change and the details of a company can\'t be '
@@ -235,6 +244,8 @@ def found_existing(user, coin, title, about, trade, terms, may_found, town_of=la
     coin = normalize_coin(coin)
     if coin == EVR:
         raise ChainError('Nobody owns EVR, so it can have no company.')
+    if coin == confirmed_root():
+        raise ChainError(f'{coin} is the currency of the Counting House, not a company share coin.')
     if not may_found(user, coin):
         raise ChainError(f'Only the creator of {coin} can start its company. The administrator token {coin}! has to be in your wallet.')
     if why := why_not_coin(coin):

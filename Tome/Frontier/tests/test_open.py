@@ -72,7 +72,7 @@ class OpeningTests(NetworkCase):
                 coin_supply.set_fixed(True, self.staff)
             issued.clear()
             self.town(title='Fixed Town', wares={unit: {'name': f'F{unit}'[:8]} for unit in UNITS})
-            self.assertEqual((issued, [terms['practice']['more_can_be_made'] for terms in self.metadata[4:]]), ([False] * 4, [False] * 4))
+            self.assertEqual((issued, [terms['practice']['more_can_be_made'] for terms in self.metadata[4:]]), ([True, False, False, False], [True, False, False, False]))
 
     def test_coins_that_exist(self):
         land = self.open_town(wares=MIXED)
@@ -80,6 +80,65 @@ class OpeningTests(NetworkCase):
         self.assertEqual((self.held('staff', APPLES), self.held('staff', GEMS)), (0, 400_000))
         self.assertEqual(self.pot(land), 1000)
         self.check_books(land)
+
+    def test_import_commits_identity_deposit_and_preserves_control_and_previous_metadata(self):
+        self.cids[APPLES] = 'before'
+        self.published['before'] = {'name': 'Apples', 'symbol': APPLES, 'description': 'Original details', 'custom': {'keep': 1}, 'practice': {'old_term': 'yes'}}
+        self.supply[APPLES] = 7777
+        price = opening.cost(self.staff, opening.read_plan(self.staff, 'Import Town', MIXED, {}).wares)
+        self.assertEqual(price['metadata'], 100)
+        with patch('Frontier.open.tolls_work', return_value=True):
+            self.assertEqual(opening.cost(self.staff, opening.read_plan(self.staff, 'Import Town', MIXED, {}).wares)['metadata'], 1)
+        land = self.town(MIXED, title='Import Town')
+        ware = land.wares[COIN]
+        built = self.signed[ware.action.txid]
+        self.assertEqual((built.issue['name'], built.issue['quantity'], built.issue['cid']), (APPLES, 0, ware.metadata_cid))
+        self.assertEqual(self.held('staff', f'{APPLES}!'), 1)
+        self.assertEqual(self.held(land.pot.address, APPLES), 1000)
+        self.assertEqual(self.supply[APPLES], 7777)
+        self.assertEqual(self.held('staff', EVR), 1000 - 300 - 4 * FEE)
+        self.assertEqual(self.cids[APPLES], ware.metadata_cid)
+        self.assertEqual(ware.previous_metadata_cid, 'before')
+        found = self.metadata[0]
+        self.assertEqual((found['description'], found['custom'], found['practice']['old_term']), ('Original details', {'keep': 1}, 'yes'))
+        self.assertEqual((found['practice']['previous_metadata'], found['practice']['pot'], found['practice']['rules_hash']), ('before', land.pot.address, land.rules_hash))
+        self.assertEqual(found['practice']['supply'], '7777')
+        self.confirm()
+        self.assertEqual(opening.refresh_land(land).status, 'open')
+        self.check_books(land)
+
+    def test_import_refusal_never_transfers_its_money_or_control(self):
+        self.answers = [TransactionRejected('no')]
+        with self.assertRaises(ChainError):
+            self.town(MIXED)
+        self.assertEqual(self.held('staff', APPLES), 1000)
+        self.assertEqual(self.held('staff', f'{APPLES}!'), 1)
+        self.assertEqual(self.held('staff', EVR), 1000)
+        self.assertNotIn(APPLES, self.cids)
+
+    def test_site_retains_the_imported_currency_admin_token(self):
+        self.site.user.username = 'system'
+        self.site.user.save(update_fields=['username'])
+        self.ledger['staff', f'{APPLES}!'] = 0
+        self.ledger['treasury', f'{APPLES}!'] = to_sats(1)
+        with patch('Exchange.companies.call', return_value={'treasury': 1}), patch('Exchange.founding.call', return_value={'treasury': 1}):
+            land = self.open_town(wares=MIXED)
+        self.assertEqual(self.held('treasury', f'{APPLES}!'), 1)
+        self.assertEqual(self.held('staff', f'{APPLES}!'), 0)
+        self.assertEqual(self.held(land.pot.address, f'{APPLES}!'), 0)
+        self.assertEqual(self.pot(land), 1000)
+
+    def test_changed_metadata_blocks_retry_without_spending(self):
+        with patch('Frontier.open._send', side_effect=RuntimeError('server stopped')), self.assertRaises(RuntimeError):
+            self.town(MIXED)
+        land = Land.objects.get()
+        self.cids[APPLES] = 'changed'
+        with self.assertRaisesMessage(ChainError, 'metadata or control changed'):
+            opening.continue_opening(land)
+        self.assertEqual(self.held('staff', APPLES), 1000)
+        self.assertEqual(self.held('staff', EVR), 1000)
+        self.assertEqual(self.held('staff', f'{APPLES}!'), 1)
+        self.assertFalse(land.ware_set.exclude(action=None).exists())
 
     def test_a_refusal_halfway_goes_on_without_paying_twice(self):
         self.answers = [None, TransactionRejected('no')]
@@ -176,7 +235,7 @@ class OpeningTests(NetworkCase):
         self.refuses('takes about 400.05 EVR in all', self.town)
         self.assertEqual((Land.objects.count(), self.metadata), (0, []))
         price = opening.cost(self.staff, opening.read_plan(self.staff, 'Other', MIXED, {}).wares)
-        self.assertEqual((price['new'], price['issue'], price['enough']), (2, 200, True))
+        self.assertEqual((price['new'], price['issue'], price['metadata'], price['enough']), (2, 200, 100, True))
 
     def test_without_file_storage_nothing_is_sent(self):
         with patch('Frontier.open.store_asset_metadata', side_effect=StorageUnavailable('off')):

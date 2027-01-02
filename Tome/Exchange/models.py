@@ -30,6 +30,12 @@ class Company(models.Model):
     # Who sets the terms: the founder, or whoever has more than half of the coins in people's hands. See earnings.settle_control.
     manager = models.ForeignKey(USER, on_delete=models.PROTECT, related_name='exchange_managed')
     vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, related_name='+')
+    # A separately funded vault for wages in the company currency.
+    # It never holds stock dividends or the company's growth budget.
+    payroll_vault = models.ForeignKey('Wallet.WalletAddress', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    payroll_coin = models.CharField(max_length=32, blank=True)
+    payroll_units = models.PositiveSmallIntegerField(default=0)
+    payroll_closed = models.BooleanField(default=False)
     # The manager who gave the company back although they have most of the coins. They can take charge again.
     stepped_down = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     # Who had most of the coins in people's hands at the last look: {address, user (id or null), percent}.
@@ -165,13 +171,14 @@ class Ballot(models.Model):
 class Payout(models.Model):
     """A part of the earnings for one address. It is owed until it has an action that did not fail."""
 
-    HOLDER, WORKER = 'holder', 'worker'
-    KINDS = ((HOLDER, 'Dividend'), (WORKER, 'Wages'))
+    HOLDER, WORKER, REFUND = 'holder', 'worker', 'refund'
+    KINDS = ((HOLDER, 'Dividend'), (WORKER, 'Wages'), (REFUND, 'Unused payroll funds'))
 
     term = models.ForeignKey(Term, on_delete=models.PROTECT, related_name='payouts')
     kind = models.CharField(max_length=6, choices=KINDS)
     address = models.CharField(max_length=64, db_index=True)
-    # EVR, or the coin of the company.
+    # EVR or company stock from the earnings vault; the funded wages/refunds use the separate payroll vault.
+    payroll = models.BooleanField(default=False)
     coin = models.CharField(max_length=32)
     sats = models.PositiveBigIntegerField()
     action = models.ForeignKey('Practice.ChainAction', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
@@ -181,6 +188,20 @@ class Payout(models.Model):
 
     def __str__(self):
         return f'{self.sats} of {self.coin} for {self.address}'
+
+
+class WageFunding(models.Model):
+    """A real manager-funded transfer to the payroll vault. Only confirmed deposits count."""
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='wage_fundings')
+    action = models.OneToOneField('Practice.ChainAction', on_delete=models.PROTECT, related_name='+')
+    refund_address = models.CharField(max_length=64)
+    # In the company's pinned payroll currency.
+    root_sats = models.PositiveBigIntegerField(default=0)
+    evr_sats = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        ordering = ('id',)
 
 
 class TradeFee(models.Model):

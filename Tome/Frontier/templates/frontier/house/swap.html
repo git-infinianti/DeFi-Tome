@@ -40,8 +40,15 @@
 </section>
 {% endwith %}{% elif is_ready and not node_problem %}
 <section class="panel">
+    {% if direct_pair %}
+    <h2>No funded direct pool for {{ give|asset_label }} and {{ receive|asset_label }} yet</h2>
+    <p>There is no direct swap quote until a pool for these exact currencies is confirmed and supplied with both coins. No conversion through another currency is performed.</p>
+    {% for state in direct_matches %}<p><a class="btn" href="{% url 'liquidity' %}?pool={{ state.pool.ref }}">View or fill the matching pool</a></p>{% endfor %}
+    {% if is_set_up and not direct_matches %}<p><a class="btn" href="{% url 'open_pool' %}?first={{ give|urlencode:"" }}&amp;second={{ receive|urlencode:"" }}">Open a direct pool</a></p>{% endif %}
+    {% else %}
     <h2>Nothing to swap with yet</h2>
     <p>{% if pools %}That pool has no coins in it, or is still being opened. Choose another one below, or put coins in.{% else %}There are no pools yet. Open one, put two coins in, and swapping can start.{% endif %}</p>
+    {% endif %}
 </section>
 {% endif %}
 {% if is_ready and not node_problem %}

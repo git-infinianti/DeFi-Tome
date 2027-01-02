@@ -1,5 +1,5 @@
 {% extends "frontier/house/base.html" %}
-{% load site_tags %}
+{% load site_tags market_tags %}
 {% block title %}Open a pool{% endblock %}
 {% block heading %}Open a pool{% endblock %}
 {% block lead %}Start a shared pot for two coins, so that anyone can swap one for the other.{% endblock %}
@@ -12,11 +12,11 @@
         <div class="form-row">
             <div class="form-group">
                 <label for="first">First coin</label>
-                <input type="text" name="first" id="first" list="coins" data-picks maxlength="31" value="{{ form.first|default:'EVR' }}" autocomplete="off" required>
+                <input type="text" name="first" id="first" list="coins" data-picks maxlength="31" value="{% if request.method == 'POST' %}{{ form.first }}{% else %}{{ request.GET.first|default:shared_coin|default:'EVR' }}{% endif %}" autocomplete="off" required>
             </div>
             <div class="form-group">
                 <label for="second">Second coin</label>
-                <input type="text" name="second" id="second" list="coins" data-picks maxlength="31" value="{{ form.second }}" placeholder="Its name on Evrmore" autocomplete="off" required>
+                <input type="text" name="second" id="second" list="coins" data-picks maxlength="31" value="{% if request.method == 'POST' %}{{ form.second }}{% else %}{{ request.GET.second }}{% endif %}" placeholder="Its name on Evrmore" autocomplete="off" required>
             </div>
             <div class="form-group">
                 <label for="fee">Swap fee in percent</label>
@@ -24,9 +24,11 @@
                 <small>From {{ min_fee|amount }} to {{ max_fee|amount }}. It goes to the people who fill the pool.</small>
             </div>
         </div>
-        <datalist id="coins"><option value="EVR"></option>{% for coin in coins %}<option value="{{ coin }}"></option>{% endfor %}</datalist>
+        <datalist id="coins">{% if shared_coin %}<option value="{{ shared_coin }}">Counting House trading currency</option>{% endif %}<option value="EVR"></option>{% for coin in coins %}{% if coin != shared_coin %}<option value="{{ coin }}"></option>{% endif %}{% endfor %}</datalist>
+        {% if shared_coin %}<p class="onchain-note">{{ shared_coin|asset_label }} is the optional Counting House trading currency. Pair another coin with it, or choose any two supported coins instead. A pool still needs real liquidity in both coins before anyone can swap.</p>{% endif %}
         <p>Evrmore charges 100 EVR to create the pool's share coin. It comes from your own wallet, plus a small network fee. The coins and the fee can't be changed later.</p>
-        <button type="submit" class="btn">Open it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
+        {% include "frontier/house/_service_fee.html" %}
+        <button type="submit" class="btn">Open it for 100 {% if user_network_mode == 'testnet' %}test {% endif %}EVR{% if service_fee.amount %} + {{ service_fee.amount }} {{ service_fee.coin }}{% endif %}</button>
     </form>
 </section>
 <section class="panel">

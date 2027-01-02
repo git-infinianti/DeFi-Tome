@@ -35,7 +35,7 @@ from Wallet.addresses import public_address
 from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
 
-from . import fees, rules, work
+from . import fees, payroll, rules, work
 from .models import Company, Job, Payout, Purchase, Term
 from .notices import tell, tell_about_control
 
@@ -164,7 +164,7 @@ def look(company):
 
 def owed(company, coin):
     """Satoshis in the vault that belong to somebody already."""
-    return Payout.objects.filter(term__company=company, coin=coin, action=None).aggregate(sum=Sum('sats'))['sum'] or 0
+    return Payout.objects.filter(term__company=company, coin=coin, action=None, payroll=False).aggregate(sum=Sum('sats'))['sum'] or 0
 
 
 def piece_cost():
@@ -176,7 +176,7 @@ def _is_uncertain(company):
     """Whether nobody knows yet if a payment of the vault reached the network. Until then nothing in it can be counted."""
     sending = ChainAction.STATUS_SENDING
     return (
-        Payout.objects.filter(term__company=company, action__status=sending).exists()
+        Payout.objects.filter(term__company=company, action__status=sending, payroll=False).exists()
         or Purchase.objects.filter(term__company=company, action__status=sending).exists()
     )
 
@@ -254,6 +254,13 @@ def close(company):
         if address:
             wages[address] = wages.get(address, 0) + effort.points
 
+    payroll_plan = payroll.plan(company, term, wages, is_last)
+    if payroll_plan is None:
+        # Do not close over an unresolved wage deposit or an unfunded final
+        # payroll. A fee-only top-up remains possible while it is closing.
+        return None
+    wage_payouts, wage_report = payroll_plan
+
     # What is owed is read first: if something is sent in between, this counts too little and never too much.
     reserved = {coin: owed(company, coin) for coin in (EVR, company.coin)}
     outputs = {coin: _in_vault(company, coin) for coin in (EVR, company.coin)}
@@ -271,7 +278,7 @@ def close(company):
         total, returned, has_coins = 0, 0, False
     kept -= returned
     percent = rules.workers_percent(company, term)
-    payouts, parts = [], {}
+    payouts, parts = list(wage_payouts), {}
     growth = 0
     for coin, amount, step in ((EVR, total, 1), (company.coin, have[company.coin] if has_coins else 0, 10 ** (8 - company.units))):
         for_work = max(0, amount - (returned if coin == EVR else 0)) * percent // 100 if wages else 0
@@ -290,7 +297,7 @@ def close(company):
     usual = usual_price(company)
     result = {
         'usual': str(usual) if usual else '',
-        **parts, 'growth': str(growth), 'growth_percent': growth_percent, 'workers_percent': percent, 'fees': str(fees.earned(term)),
+        **parts, **({'root_payroll': wage_report} if wage_report else {}), 'growth': str(growth), 'growth_percent': growth_percent, 'workers_percent': percent, 'fees': str(fees.earned(term)),
         'lunches': term.efforts.filter(lunch__status__in=(ChainAction.STATUS_SENT, ChainAction.STATUS_CONFIRMED)).count(),
         'trades': trades.count(), 'volume': str(to_sats(volume)), 'holders': len(shares), 'workers': len({one.job.quib_id for one in efforts}),
         'price': str(trades.first().price) if trades.exists() else '', 'held': str(int(term.seen.get('hands', 0)) // max(1, term.looks)),
@@ -363,11 +370,11 @@ def pay(company):
     for coin, least in ((EVR, LEAST_SHARE), (company.coin, 1)):
         while not _is_uncertain(company) and _send(company, coin, least):
             sent += 1
-    return sent
+    return sent + payroll.pay(company)
 
 
 def _send(company, coin, least):
-    unpaid = Payout.objects.filter(term__company=company, coin=coin, action=None)
+    unpaid = Payout.objects.filter(term__company=company, coin=coin, action=None, payroll=False)
     ready = dict(
         unpaid.values('address').annotate(sum=Sum('sats')).filter(sum__gte=least).order_by('address').values_list('address', 'sum')[:SENT_AT_ONCE]
     )

@@ -14,6 +14,7 @@ urlpatterns = [
     path('<int:company_id>/', views.company, name='exchange_company'),
     path('<int:company_id>/trade/', views.trade_coin, name='exchange_trade'),
     path('<int:company_id>/job/', views.start_job, name='exchange_job'),
+    path('<int:company_id>/fund-wages/', views.fund_wages, name='exchange_fund_wages'),
     path('<int:company_id>/vote/', views.vote, name='exchange_vote'),
     path('<int:company_id>/fall/', views.fall, name='exchange_fall'),
     path('<int:company_id>/run/', views.run, name='exchange_run'),

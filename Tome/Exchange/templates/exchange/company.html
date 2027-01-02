@@ -57,12 +57,12 @@
         <h2 id="reports-title">Earnings days</h2>
         {% if past %}
         <div class="exchange-table"><table>
-            <thead><tr><th scope="col">Day</th><th scope="col" class="is-number">Earned</th><th scope="col" class="is-number">Shareholders</th><th scope="col" class="is-number">For 1 coin</th><th scope="col" class="is-number">Quibs</th><th scope="col" class="is-number">Growth</th><th scope="col" class="is-number">Trades</th></tr></thead>
+            <thead><tr><th scope="col">Day</th><th scope="col" class="is-number">Earned</th><th scope="col" class="is-number">Shareholders</th><th scope="col" class="is-number">For 1 coin</th><th scope="col" class="is-number">Quibs</th><th scope="col" class="is-number">Funded wages</th><th scope="col" class="is-number">Growth</th><th scope="col" class="is-number">Trades</th></tr></thead>
             <tbody>{% for one in past %}<tr>
                 <th scope="row">{{ one.term.ended_at|date:"j M Y" }}</th>
                 <td class="is-number">{{ one.total|amount }} {% evr %}</td><td class="is-number">{{ one.evr_holder|amount }}</td>
                 <td class="is-number">{% if one.each is not None %}{{ one.each|floatformat:"-8" }}{% else %}0{% endif %}</td>
-                <td class="is-number">{{ one.evr_worker|amount }}</td><td class="is-number">{{ one.growth|amount }}</td><td class="is-number">{{ one.raw.trades }}</td>
+                <td class="is-number">{{ one.evr_worker|amount }}</td><td class="is-number">{% if one.wage_coin %}{{ one.wage_worker|amount }} {{ one.wage_coin }}{% else %}—{% endif %}</td><td class="is-number">{{ one.growth|amount }}</td><td class="is-number">{{ one.raw.trades }}</td>
             </tr>{% endfor %}</tbody>
         </table></div>
         <p class="exchange-note">Lunches that quibs ate are shared out too, in {{ company.coin|market_symbol }}. When a company earned less than sending it would cost, it keeps it for the next earnings day.</p>
@@ -70,6 +70,46 @@
         {% if growth_waiting %}<p>{{ growth_waiting|amount }} {% evr %} are kept for growth. The company buys its coin with it, near the usual price, and shares it out next time.</p>{% endif %}
         <p class="exchange-note">What the company earned lies at <a class="hash-value" href="{% url 'explorer_address' company.vault.address %}?network={{ company.network_mode }}">{{ company.vault.address }}</a>. Anybody can look.</p>
     </section>
+
+    {% if payroll or payroll_problem %}
+    <section class="exchange-card" id="payroll" aria-labelledby="payroll-title">
+        <h2 id="payroll-title">Funded wages</h2>
+        {% if payroll_problem %}<p class="exchange-note is-warning">{{ payroll_problem }}</p>{% endif %}
+        {% if payroll %}
+        {% if payroll.legacy_currency %}<p class="exchange-note is-warning">Earlier funded wages remain in {{ payroll.coin }} until settled. New contributions in a different currency are not accepted; EVR fee top-ups remain available.</p>{% endif %}
+        <p>Workers can earn {{ payroll.coin }}{% if company.town_id and not payroll.legacy_currency %}, the currency of {{ company.town.title }},{% endif %} from a separate pool funded by the manager. Only real, confirmed contributions can be divided by work points on the next earnings day; there is no guaranteed wage. Trade earnings, stock dividends and growth stay separate.</p>
+        <dl class="quib-facts">
+            <div><dt>Confirmed contributions</dt><dd>{{ payroll.deposited|default:"0"|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Awaiting confirmation</dt><dd>{{ payroll.pending|default:"0"|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Available pool</dt><dd>{{ payroll.available|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Wages reserved, not yet sent</dt><dd>{{ payroll.owed|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Being confirmed</dt><dd>{{ payroll.in_flight|default:"0"|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Confirmed wages paid</dt><dd>{{ payroll.paid|default:"0"|amount }} {{ payroll.coin }}</dd></div>
+            <div><dt>Network fee reserve</dt><dd>{{ payroll.evr|amount }} {% evr %}</dd></div>
+        </dl>
+        {% if request.user.is_authenticated and payroll.vault %}
+        <p>Your confirmed wages: <strong>{{ my_wages_paid|default:"0"|amount }} {{ payroll.coin }}</strong>; reserved or in flight: {{ my_wages_owed|default:"0"|amount }} {{ payroll.coin }}.</p>
+        {% endif %}
+        {% if payroll.vault %}<p>Separate payroll vault: <a class="hash-value" href="{% url 'explorer_address' payroll.vault %}?network={{ company.network_mode }}">{{ payroll.vault }}</a></p>{% endif %}
+        {% if runs and not payroll.closed %}
+            {% if company.status == 'open' or payroll.vault %}
+            <form method="post" action="{% url 'exchange_fund_wages' company.pk %}">
+                {% csrf_token %}
+                {% if company.status == 'open' and not payroll.legacy_currency %}
+                <label for="payroll-amount">Contribution of {{ payroll.coin }}</label>
+                <input type="number" inputmode="decimal" id="payroll-amount" name="amount" min="0" step="any" value="0">
+                {% endif %}
+                <label for="payroll-fee-reserve">{% evr %} for the payroll's network fees</label>
+                <input type="number" inputmode="decimal" id="payroll-fee-reserve" name="fee_reserve" min="0" step="0.00000001" value="0">
+                <p class="exchange-note">Your wallet pays the selected amounts and the network fee for this funding transfer. The {{ payroll.coin }} contribution is committed to workers once allocated. When the company closes, any unallocated contributions go back to their funders; after all wages and refunds settle, unused EVR fees go back to fee contributors in proportion to deposits and unsolicited {{ payroll.coin }} goes to the founder. Tiny fee shares are combined with the other contributors, and unsolicited EVR with no recorded fee contributor goes to the founder. Residue costing more to send than it is worth cannot be recovered. Fee-only top-ups can finish a closing payroll.</p>
+                <button type="submit" class="btn-primary">Fund worker wages</button>
+            </form>
+            {% endif %}
+        {% endif %}
+        {% if company.status != 'open' and not payroll.closed and payroll.vault %}<p class="exchange-note">Closing payroll waits for confirmed funding and enough EVR fees. Workers and funders keep their claims until paid.</p>{% endif %}
+        {% endif %}
+    </section>
+    {% endif %}
 
     {% if user.is_authenticated and term and not node_problem %}
     <section class="exchange-card" id="quibs" aria-labelledby="quibs-title">

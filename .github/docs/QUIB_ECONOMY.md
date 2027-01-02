@@ -16,6 +16,20 @@ games, and the long runs of Quibloom and the casino call their formulas from a s
 
 Run `months.py` after any change to a default of a town. Prices should stay within about half and double of where they start.
 
+## Deployment and economy boundaries
+
+Quibloom, Quib Frontier, the Counting House/Quibery and Quib Exchange belong to one integrated Quib product family.
+Each site and network performs its own main asset setup first. Normally a site runs one instance of each Quib product;
+additional games are opened with their own explicit setup, funded treasury and gameplay rules. This does not impose a
+universal currency on unrelated products or towns.
+
+Towns are distinct on-chain economies. A new or imported reissuable local asset identifies each town, its treasury holds
+actual units, and its public asset metadata identifies the rules and treasury. Town coins can be the stock of their own
+companies. Wages, the town's prices, and each company's payroll are denominated in its own coin. The current gameplay
+record is replayable off-chain; asset creation, metadata, deposits, withdrawals and actual network payments are on-chain.
+Players can exchange two different town coins directly in a funded token pool; there is no required intermediate currency.
+The Counting House can use its own main asset for its own optional trading pairs and service charges.
+
 ## What it found, and what changed
 
 | Found | Changed |

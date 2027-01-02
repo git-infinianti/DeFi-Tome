@@ -7,7 +7,7 @@
     <a href="{% url 'frontier_manage' %}" class="back-link">← All towns</a>
     <div class="page-head"><div>
         <h1>Open a town</h1>
-        <p class="lead">A town needs one coin and three goods. Everything is filled in, so you only change what you want to.</p>
+        <p class="lead">Each town has its own currency (wages, prices and treasury) and three goods. Everything is filled in, so you only change what you want to.</p>
     </div></div>
     {% if problem %}<div class="town-note is-warning" role="alert"><strong>The network can't be reached.</strong> {{ problem }} What you type here is kept when you press the button again.</div>
     {% elif form.is_bound and form.errors %}<div class="town-note is-problem" role="alert">Something needs another look. It's marked below, and nothing was sent.{% for error in form.non_field_errors %} {{ error }}{% endfor %}</div>{% endif %}
@@ -17,6 +17,7 @@
         <h2>Before you start</h2>
         <ul>
             <li>Each new coin or good costs 100 {% evr %}, which the network destroys. Four new ones are 400 {% evr %}, plus small network fees. You see the exact sum before you pay.</li>
+            <li>The town's coin must be distinct from other towns and reissuable, with its administrator token held by you or the site. An existing coin receives the town identity in its blockchain metadata without minting units (the network charges a metadata update fee). It can have its own company founded separately; the Counting House currency is not its local currency.</li>
             <li><strong>Everything you put in stays in the town.</strong> It is there for the players. You can add more later, and you can't take anything out.</li>
             <li>The rules can't be changed once the town is open.</li>
         </ul>
@@ -33,7 +34,7 @@
                 {% if ware.error %}<p class="quib-error" role="alert">{{ ware.error }}</p>{% endif %}
                 <div class="picks">
                     <label class="pick"><input type="radio" name="{{ ware.unit }}-from" value="new"{% if ware.chosen != 'existing' %} checked{% endif %}><span class="pick-text"><strong>Make a new one</strong>Costs 100 {% evr %}. All of it starts in the town.</span></label>
-                    <label class="pick"><input type="radio" name="{{ ware.unit }}-from" value="existing"{% if ware.chosen == 'existing' %} checked{% endif %}><span class="pick-text"><strong>Use one you have</strong>{% if ware.unit == 'coin' and form.shared %}The coin of {{ form.shared.0.1 }}, or another. With one coin, players can use it in all your games.{% else %}Any coin in your wallet but EVR.{% endif %}</span></label>
+                    <label class="pick"><input type="radio" name="{{ ware.unit }}-from" value="existing"{% if ware.chosen == 'existing' %} checked{% endif %}><span class="pick-text"><strong>Use one you have</strong>{% if ware.unit == 'coin' %}A reissuable ordinary coin you hold, with its administrator token controlled by you or the site. It must not be the site-wide main asset or another town's coin.{% else %}Any coin in your wallet but EVR.{% endif %}</span></label>
                 </div>
                 <div class="town-if-new">
                     {% if not issuer %}<p class="quib-error">New coins and goods are made under the main asset of this site, which isn't there yet. <a href="{% url 'house_setup' %}">Set it up first</a>.</p>{% endif %}

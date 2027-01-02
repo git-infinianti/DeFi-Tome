@@ -77,6 +77,22 @@
     </section>
     {% endif %}
 
+    {% if other_currencies %}
+    <section class="town-card" id="town-swaps" aria-labelledby="town-swaps-title">
+        <h2 id="town-swaps-title">Swap town currencies</h2>
+        <p>Once {{ town_coin }} is in your wallet, swap directly for another town's currency in a funded Counting House pool. Both currencies change hands in one transaction, at the quoted rate. No third currency or automatic conversion is required.</p>
+        <form method="get" action="{% url 'swap' %}">
+            <input type="hidden" name="give" value="{{ town_coin }}">
+            <div class="form-group"><label for="target-town-coin">Receive another town's currency</label>
+                <select id="target-town-coin" name="receive" required>
+                    {% for other in other_currencies %}<option value="{{ other.asset }}">{{ other.land__title }} ({{ other.asset }})</option>{% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn">Find direct swaps</button>
+        </form>
+        <p class="town-note">If a direct pool is not funded yet, someone needs to provide liquidity in both currencies before a swap is possible.</p>
+    </section>
+    {% endif %}
     {% if house %}
     <section class="town-card" id="counting-house" aria-labelledby="house-title">
         <h2 id="house-title">At the Counting House</h2>

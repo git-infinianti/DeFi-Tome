@@ -170,7 +170,13 @@ def manage_land(request, land_id):
         is_down = True
     shipments, passages = wharf.on_the_way(land)
     from .guarding import guards_of
+    from Exchange.models import Company
+    town_asset = land.wares[COIN].asset
+    town_company = Company.objects.filter(network_mode=land.network_mode, coin=town_asset).exclude(status=Company.CLOSED).first() if is_ready else None
+    issuer = get_issuer()
     return render(request, 'frontier/manage_land.html', {
+        'town_company': town_company, 'town_asset': town_asset,
+        'can_found_town_company': is_ready and (not issuer or town_asset != issuer.root_name),
         **_numbers(land), 'is_ready': is_ready, 'guards': guards_of(land) if is_ready else None, 'money': money, 'is_down': is_down, 'left': left, 'price': price,
         'wares': [(ware, to_amount(ware.amount_sats), ware.action) for ware in land.ware_set.select_related('action')],
         'can_give_up': not is_ready and not land.ware_set.exclude(action=None).exists(),

@@ -52,12 +52,14 @@ removed again, or closed if something already happened in it. Companies that wer
 
 ## Where the money comes from
 
-Only from use. Nothing is ever made for a company.
+Only from use or voluntary manager funding. Nothing is ever made for a company. Every town has its own currency and company; that currency is its company stock. There is no required shared payroll currency; each company funds wages in its own coin.
 
 - **Trading fee**: 1% by default, 0 to 2%, set by whoever runs the company (`rules.TERMS`). Whoever takes an order pays it in EVR, as an output of the trade's own transaction:
   buyers on top of the price, sellers out of what they get. Whoever placed the order gets exactly their price.
   Fees below 0.005 EVR are left out. Coin/coin markets, swaps, bitcoin and orders taken from other sites have no fee.
 - **Lunch**, paid in the coin by owners of quibs at work.
+
+- **Funded wages**: whoever runs a company can contribute their own company currency via its password-confirmed payroll form, plus an EVR reserve for transaction fees. This opens a separate network-specific vault; only confirmed, spendable wage-currency contributions count. No wage amount is promised and no assets are created or converted. Ordinary stock and EVR earnings remain unchanged.
 
 What the arcade games themselves earn does not go to companies: it already belongs to somebody by the rules of those games.
 
@@ -76,6 +78,10 @@ What the arcade games themselves earn does not go to companies: it already belon
    the coins (on average over the term that ended) of what growth had when this term started. Someone who made up the price with accounts of their own,
    in a company's first week or later, can then only take out their own part of the growth money, which they would have got as a dividend anyway.
    Whoever had none of the coins sells nothing to it. What could not be spent stays for growth until no vote is for growth; then it goes to the shareholders.
+
+The funded wage pool is calculated separately (`payroll.py`) on new earnings days. The confirmed amount available after prior reservations is shared solely among working quibs using those same work points and the native asset's exact divisibility; shareholders and growth receive none of it. An empty pool or insufficient fee reserve means no new funded wage for that period. The company page distinguishes confirmed funding, available balance, reserved or in-flight payments, and confirmed wages. Each company keeps its stock and payroll vaults separate and does not count its ordinary stock distributions as payroll. If a historical payroll is pinned to another currency, its existing funds and obligations settle unchanged; only EVR fee top-ups are accepted.
+
+At closure, the last earnings day shares available funded wage currency with its workers, or returns unused contributions to their sending wallets (earliest contributions spent first) if no workers qualify. Closing waits for confirmation or enough network fees; fee-only top-ups remain available while settlement finishes. After reserved wages and refunds confirm, unsolicited wage currency goes to the founder and unused EVR fee reserve is shared back among fee contributors (proportional to their confirmed fee deposits), except an EVR remainder too small to justify a transaction. Shares below network dust are combined with the remaining contributors; if there were no fee contributions, unsolicited EVR returns to the founder. The refresh job continues processing that payroll after company trading has closed.
 
 Parts are written down before they are sent, and a payment that fails is owed again. Less than 0.02 EVR in all waits for the next day.
 

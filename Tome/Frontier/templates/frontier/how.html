@@ -78,6 +78,7 @@
         </div>
         <details class="town-more"><summary>See it on the network</summary>
             <dl class="town-risks">
+                {% if wares.coin.metadata_cid %}<div><dt>Town identity metadata</dt><dd class="town-hash">{{ wares.coin.metadata_cid }}{% if wares.coin.action.txid %}<br><a href="{% url 'transaction_detail' wares.coin.action.txid %}?network={{ land.network_mode }}">Town currency setup transaction</a>{% endif %}</dd></div>{% endif %}
                 <div><dt>Address of the town</dt><dd class="town-hash"><a href="{% url 'explorer_address' land.pot.address %}?network={{ land.network_mode }}">{{ land.pot.address }}</a></dd></div>
                 {% for unit, ware in wares.items %}<div><dt>{{ ware.name }}</dt><dd class="town-hash"><a href="{% url 'explorer_asset_detail' ware.asset %}?network={{ land.network_mode }}">{{ ware.asset }}</a></dd></div>{% endfor %}
                 <div><dt>Fingerprint of the rules</dt><dd class="town-hash"><code>{{ land.rules_hash }}</code></dd></div>

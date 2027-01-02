@@ -57,6 +57,10 @@ TESTNET_PEERS=
 # Scheduled RPC checks continue even if notifications are missed.
 CHAIN_ZMQ_ENABLED=False
 
+# Additional whole units of the local confirmed root paid on service creation. 0 disables.
+ROOT_SERVICE_FEE_MAINNET=1
+ROOT_SERVICE_FEE_TESTNET=1
+
 # Emergency stop: True keeps every transaction from being sent
 CHAIN_BROADCAST_PAUSED=False
 # The same for real coins only: False keeps them from being sent, also when the site is on Mainnet

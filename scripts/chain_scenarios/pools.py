@@ -76,11 +76,13 @@ def run(world):
     from Wallet.rpc import TransactionRejected
 
     node, seller, buyer = world.node, world.seller, world.buyer
-    world.set_up_house()
+    issuer = world.set_up_house()
 
     def open_pool(account, first, second, fee):
         form = {'first': first, 'second': second, 'fee': fee, 'step': 'confirm'}
         before = node.evr(account.address)
+        root_before = node.asset(account.address, issuer.root_name)
+        treasury_before = node.asset(issuer.treasury.address, issuer.root_name)
         world.post(account, 'open_pool', form, expect='is being opened')
         pool = TokenPool.objects.select_related('vault').latest('id')
         early = PoolCheck(world, pool, None)
@@ -91,6 +93,11 @@ def run(world):
         }, expect='still being opened')
         action = world.confirm('pool_open')
         check(before - node.evr(account.address) == 100 + action.fee_evr, 'opening did not cost 100 EVR and the fee')
+        from Chain.service_fees import quote
+        fee = quote().amount
+        check(root_before - node.asset(account.address, issuer.root_name) == fee and
+              node.asset(issuer.treasury.address, issuer.root_name) - treasury_before == fee,
+              'ordinary main-asset service fee did not arrive in the treasury')
         check(early.held(early.vault, pool.share_asset) == 10_000_000, 'the shares are not in the vault')
         data = node.rpc('getassetdata', pool.share_asset)
         check(data['units'] == 8 and not data['reissuable'], f'the share coin is wrong: {data}')
