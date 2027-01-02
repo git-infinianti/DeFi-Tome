@@ -266,8 +266,8 @@ def _rounds_for_rent(district):
     return rounds.filter(Q(machine__isnull=True) | Q(machine__coin=district.house.coin), is_done=True), upto
 
 
-def rent_due(district):
-    """(the rent in satoshis that is due now, the last round id that it covers)."""
+def _new_rent(district):
+    """(the rent in satoshis for bets since the last payment, the last round id that it covers). Without what is still owed."""
     rounds, upto = _rounds_for_rent(district)
     bets = rounds.aggregate(sum=Sum('bet_sats'))['sum'] or 0
     house = district.house
@@ -276,7 +276,14 @@ def rent_due(district):
     return sats, upto
 
 
-RENT_STATEMENT = 1
+def rent_due(district):
+    """(the rent in satoshis that is due now, the last round id that it covers). Rent still owed from before comes with it."""
+    sats, upto = _new_rent(district)
+    return sats + district.rent_owed_sats, upto
+
+
+# 2: rent the bank could not spare is owed, and carried in owed_before and owed_after.
+RENT_STATEMENT = 2
 
 
 def rent_statement(district, due, sats, was, upto):
@@ -294,8 +301,11 @@ def rent_statement(district, due, sats, was, upto):
         # Rounds after the one number up to and with the other.
         'after_round': was, 'up_to_round': upto, 'rounds': listed,
         'bets': plain(sum((Decimal(bet) for _number, bet in listed), Decimal(0))),
-        # Less than what was due only when the bank could not spare more. What is left is not asked again.
+        # due is the part of the bets plus owed_before. Less than due is paid only when the bank could not spare more; the rest
+        # stays owed (owed_after) and comes first in the next payment. Nothing is ever forgiven.
+        'owed_before': plain(Decimal(district.rent_owed_sats) / 10 ** 8),
         'due': plain(Decimal(due) / 10 ** 8), 'paid': plain(Decimal(sats) / 10 ** 8),
+        'owed_after': plain(Decimal(due - sats) / 10 ** 8),
     }
 
 
@@ -317,7 +327,7 @@ def pay_rent(house):
     sats = min(due, max(free, 0)) // 10 ** (8 - house.units) * 10 ** (8 - house.units)
     if sats <= 0:
         return None
-    land, amount, was = district.land, to_amount(sats), district.rent_round
+    land, amount, was, owed = district.land, to_amount(sats), district.rent_round, district.rent_owed_sats
     # Proof of game: the payment itself names the rounds that it is for. Without file storage nothing is paid, and the next run tries again.
     try:
         cid = store_asset_metadata(rent_statement(district, due, sats, was, upto))
@@ -331,17 +341,17 @@ def pay_rent(house):
     def record(action):
         locked = play.lock(house)
         now = District.objects.select_for_update().get(pk=district.pk)
-        if not now.is_open or now.rent_round != was:
+        if not now.is_open or now.rent_round != was or now.rent_owed_sats != owed:
             raise DistrictError('The district changed in the meantime.')
         if locked.bank_sats - play.at_risk(locked) < sats:
             raise DistrictError('The bank changed in the meantime.')
         locked.bank_sats -= sats
         play.save(locked, 'bank_sats')
-        now.rent_round = upto
-        now.save(update_fields=['rent_round', 'updated_at'])
+        now.rent_round, now.rent_owed_sats = upto, due - sats
+        now.save(update_fields=['rent_round', 'rent_owed_sats', 'updated_at'])
         wharf.same_pot(land)
         Transfer.objects.create(house=house, kind=Transfer.KIND_RENT, coin=house.coin, amount=amount, action=action,
-                                proof={'rounds': [was, upto], 'land': land.pk, 'statement': cid})
+                                proof={'rounds': [was, upto], 'land': land.pk, 'statement': cid, 'owed': [owed, due - sats]})
         Shipment.objects.create(land=land, kind=Shipment.RENT, unit=COIN, sats=sats, action=action, statement_cid=cid)
     return perform(
         district.created_by, 'lucky_rent', f'{house.title} paid {plain(amount)} {house.coin_name} rent to {land.title}', build, record=record,
@@ -356,7 +366,9 @@ def _undo_rent(action):
     house.bank_sats += to_sats(transfer.amount)
     play.save(house, 'bank_sats')
     was, upto = transfer.proof['rounds']
-    District.objects.filter(house=house, rent_round=upto).update(rent_round=was)
+    # Payments from before arrears were kept owed nothing.
+    before, after = transfer.proof.get('owed', [0, 0])
+    District.objects.filter(house=house, rent_round=upto, rent_owed_sats=after).update(rent_round=was, rent_owed_sats=before)
 
 
 def rent_text(district):

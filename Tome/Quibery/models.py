@@ -86,3 +86,30 @@ class Seal(models.Model):
 
     def __str__(self):
         return self.asset
+
+
+class ReferenceRate(models.Model):
+    """The Quibery rate as the site's admins set it, one row for each change. The newest row of a network is the rate now.
+
+    Like a central bank's rate, it is what the games' own rates follow: town savings and loans, fixed savings in towns and
+    Quibloom interest, each with a margin chosen when the game opened (bank.py). Every change is written down with who made it,
+    why, and the digest of the one before, so that the history can't be changed quietly.
+    """
+
+    network_mode = network_field()
+    percent = models.DecimalField(max_digits=6, decimal_places=2)
+    set_at = models.DateTimeField()
+    set_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    reason = models.CharField(max_length=200, blank=True)
+    # The document that was written for this change (bank.document), its SHA-256, and where it was published when it was.
+    document = models.JSONField(default=dict)
+    digest = models.CharField(max_length=64)
+    cid = models.CharField(max_length=100, blank=True)
+
+    objects = NetworkQuerySet.as_manager()
+
+    class Meta:
+        ordering = ('network_mode', 'set_at', 'id')
+
+    def __str__(self):
+        return f'{self.percent}% from {self.set_at:%Y-%m-%d %H:%M}'

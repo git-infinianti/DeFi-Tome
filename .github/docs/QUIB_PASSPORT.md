@@ -14,6 +14,7 @@ It only reads what the games already keep. It adds no rule and changes nothing. 
 | Quibloom games | Brought into a game, taken out to a wallet | The transaction |
 | Towns | Arrived, left, bought after a bad loan, rented out, and the work it did (counted) | The transfer into or out of town, and the deed of the town record |
 | Daycare | Came to be raised, got a caretaker, grew up, sent home ungrown; quiblings it raised as a caretaker | The deed of the town record, and a link to the passport of the other quib |
+| Family | Hatched from an egg of two quibs, had an egg, retired as a keepsake (families.py, retirement.py) | The make transaction and the family record on IPFS, links to the passports of parents and eggs, the retirement record |
 | Quibery desks | Sat down at a desk, left it, and seals earned while it sat there | The entry of the owner's Quibery record (each holds the hash of the one before), the seal and its IPFS details |
 | Keeper's marks | Marks whose proof counts its care: those of an owner who looked after it before the mark | The transaction that put the badge on the address, the badge, the proof on IPFS that the badge carries |
 | Runes | Runes it made as an artisan, repaired or wore | The deed of the town record, the rune's asset and metadata when it went to a wallet |

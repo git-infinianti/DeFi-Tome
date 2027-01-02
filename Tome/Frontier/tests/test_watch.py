@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from Frontier import watch
 from Frontier.models import BERRY, COIN, GOODS, Event, Report, Resident, ScoutRound, Settler
-from Frontier.testing import SATS, TownCase
+from Frontier.testing import SATS, TownCase, made_up
 from Frontier.turn import TownError, take_turn
 
 HOUR, DAY, ROUND = 3600, 86_400, 4 * 3600
@@ -20,12 +20,11 @@ class WatchCase(TownCase):
     """The market says what self.average says, and nothing else touches the chest."""
 
     CHOSEN = {'helper_power': 0}
-    is_real = False
 
     def setUp(self):
         self.average = {good: Fraction(price) for good, price in FAIR.items()}
         for name in ('average', 'spot'):
-            patcher = patch(f'Frontier.market.{name}', lambda land, good, *_: self.average[good])
+            patcher = patch(f'Frontier.market.{name}', made_up(lambda land, good, *_: self.average[good]))
             patcher.start()
             self.addCleanup(patcher.stop)
         super().setUp()

@@ -1,0 +1,179 @@
+{
+ "regions": {
+  "berry": {
+   "name": "meadow",
+   "plots": [
+    {
+     "id": 1,
+     "number": 1,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "100",
+     "tax": "0.28571428",
+     "locked": 0,
+     "sale": null
+    },
+    {
+     "id": 2,
+     "number": 2,
+     "owner": 7,
+     "mine": false,
+     "value": "180",
+     "price": "180",
+     "tax": "0.51428571",
+     "locked": 0,
+     "sale": null
+    },
+    {
+     "id": 3,
+     "number": 3,
+     "owner": 4,
+     "mine": false,
+     "value": "95.5",
+     "price": "95.5",
+     "tax": "0.27285714",
+     "locked": 5400,
+     "sale": null
+    },
+    {
+     "id": 4,
+     "number": 4,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "100",
+     "tax": "0.28571428",
+     "locked": 0,
+     "sale": null
+    }
+   ]
+  },
+  "timber": {
+   "name": "wood",
+   "plots": [
+    {
+     "id": 5,
+     "number": 1,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "412.5",
+     "tax": "1.17857142",
+     "locked": 0,
+     "sale": {
+      "left": 300000,
+      "floor": "100",
+      "from": "700"
+     }
+    },
+    {
+     "id": 6,
+     "number": 2,
+     "owner": 1,
+     "mine": true,
+     "value": "350",
+     "price": "350",
+     "tax": "1",
+     "locked": 0,
+     "sale": null,
+     "arrears": "2.5",
+     "value_in": 0,
+     "lost_in": 150000,
+     "next_tax": 40000
+    },
+    {
+     "id": 7,
+     "number": 3,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "100",
+     "tax": "0.28571428",
+     "locked": 0,
+     "sale": null
+    },
+    {
+     "id": 8,
+     "number": 4,
+     "owner": 9,
+     "mine": false,
+     "value": "1200",
+     "price": "1200",
+     "tax": "3.42857142",
+     "locked": 0,
+     "sale": null
+    }
+   ]
+  },
+  "crystal": {
+   "name": "caves",
+   "plots": [
+    {
+     "id": 9,
+     "number": 1,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "100",
+     "tax": "0.28571428",
+     "locked": 0,
+     "sale": null
+    },
+    {
+     "id": 10,
+     "number": 2,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "100",
+     "tax": "0.28571428",
+     "locked": 0,
+     "sale": null
+    },
+    {
+     "id": 11,
+     "number": 3,
+     "owner": 7,
+     "mine": false,
+     "value": "260",
+     "price": "260",
+     "tax": "0.74285714",
+     "locked": 0,
+     "sale": null
+    },
+    {
+     "id": 12,
+     "number": 4,
+     "owner": null,
+     "mine": false,
+     "value": null,
+     "price": "100",
+     "tax": "0.28571428",
+     "locked": 0,
+     "sale": null
+    }
+   ]
+  }
+ },
+ "first_price": "100",
+ "least": "10",
+ "most": "10000",
+ "percent": 10,
+ "most_plots": 2,
+ "land_tax": "2",
+ "transfer_tax": 5,
+ "arrears_days": 3,
+ "sale_days": 7,
+ "to": "treasury",
+ "mine": {
+  "plots": [
+   6
+  ],
+  "tax": "1",
+  "arrears": "2.5",
+  "goods": [
+   "timber"
+  ]
+ }
+}

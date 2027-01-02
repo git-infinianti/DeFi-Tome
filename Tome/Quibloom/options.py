@@ -43,8 +43,8 @@ class Option:
         return self.kind in (COIN, EVR) or self.places > 0
 
 
-REWARDS, POWER, DAMPING, SHOP, PET, QUIBS, UPKEEP, INTEREST = (
-    'Rewards', 'Earning power', 'Damping', 'Shop', 'Pet', 'Quibs', 'Upkeep', 'Interest',
+REWARDS, POWER, DAMPING, SHOP, PET, QUIBS, UPKEEP, INTEREST, FAMILIES = (
+    'Rewards', 'Earning power', 'Damping', 'Shop', 'Pet', 'Quibs', 'Upkeep', 'Interest', 'Families and retirement',
 )
 # Level -> the least and the most that its quibs earn, in percent of the rewards.
 POWERS = {
@@ -109,6 +109,32 @@ OPTIONS = (
           (0, 'from the start', '4.5'), (90, 'after 90 days of good care', '5.2'),
           (180, 'after 180 days', '6'), (365, 'after 365 days', '7.5'),
       )),
+    # Games from before there were families have none, and no retirement: their rules stay as they were opened.
+    Option('families', FAMILIES, 'Two grown quibs can have an egg', YES_NO, True, missing=False,
+           help='Both parents are named in the metadata of the egg. See families.py.'),
+    Option('family_evr', FAMILIES, 'An egg costs, in EVR', EVR, Decimal(15), Decimal('0.001'), missing=Decimal(0),
+           help='Goes to the interest fund, like upkeep. On top of it Evrmore destroys 5 EVR for making the asset.'),
+    Option('family_coin', FAMILIES, 'And in the coin of the game', COIN, Decimal(1000), missing=Decimal(0),
+           help='Part of it is destroyed, the rest goes to the reward fund.'),
+    Option('family_burn_percent', FAMILIES, 'Part of the coin that is destroyed', PERCENT, Decimal(50), 0, 100, places=2,
+           missing=Decimal(0)),
+    Option('family_rest_days', FAMILIES, 'Days a parent rests before its next egg', WHOLE, 30, 1, 365, missing=30),
+    Option('family_eggs_most', FAMILIES, 'Eggs a quib can have in its life', WHOLE, 3, 1, 20, missing=3,
+           help='Each egg that the two parents already had doubles the price of the next.'),
+    Option('retire_days', FAMILIES, 'Days after it was made that a grown quib can retire', WHOLE, 365, 0, 3650, missing=0,
+           help='It then becomes a keepsake that earns nothing, or is destroyed for a small reward. 0 means that quibs of this game never retire.'),
+    Option('retire_reward', FAMILIES, 'Reward for destroying a retired quib', COIN, Decimal(200), missing=Decimal(0),
+           help='Paid from the reward fund, and less while rewards are slowed to make the fund last.'),
+    # Like a bank's rates with a central bank's. Games from before it keep the rates above (missing = no).
+    Option('interest_follows_reference', INTEREST, 'Interest follows the Quibery rate', YES_NO, True, missing=False, fixed=True,
+           help='The Quibery rate is set by the site\'s admins, like a central bank\'s rate. Interest is then the Quibery rate plus the '
+                'margins below, never below 0, for each kind of interest that the rates above offer (a rate of 0 there still means none).'),
+    *(Option(f'interest_margin_{days}', INTEREST, f'Over the Quibery rate, {when}', PERCENT, Decimal(margin), Decimal(-50), 100, places=2,
+             help='With the Quibery rate at 4%, the defaults give the same rates as above.' if days == 0 else '')
+      for days, when, margin in (
+          (0, 'from the start', '0.5'), (90, 'after 90 days of good care', '1.2'),
+          (180, 'after 180 days', '2'), (365, 'after 365 days', '3.5'),
+      )),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 
@@ -132,6 +158,8 @@ def read(values, units):
             raise OptionError(f'{BY_KEY[f"power_high_{level}"].label}: this cannot be less than the least.')
     if not any(chosen[option.key] > 0 for option in OPTIONS if option.group == UPKEEP and option.kind == EVR):
         raise OptionError('Upkeep: set a price for at least one of day, week, month or year.')
+    if chosen['families'] and not chosen['family_coin'] > 0:
+        raise OptionError(f'{BY_KEY["family_coin"].label}: an egg has to cost something in the coin too, or new quibs flood the game.')
     return chosen
 
 

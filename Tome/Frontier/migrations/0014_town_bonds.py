@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("Frontier", "0011_taxes_and_budget"),
+        ("Frontier", "0013_merge_land_and_quibery_rate"),
         ("Practice", "0008_money_record"),
     ]
 

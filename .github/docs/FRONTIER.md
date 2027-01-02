@@ -311,6 +311,35 @@ Every tax, vote, share and payment is a deed with its lines, so the statements o
 replays the town gets the same treasury. The game has it under **Guilds → Hall**. In 60 days of `months.py` with 50 players, taxes brought in
 about 20 coins a day, prices stayed within 1% of a town without taxes, and roads took about 5 weeks to reach their first level at the first split.
 
+## Land
+
+In a town that opens with the option `land` (on by default for new towns; towns from before have no land), each of the meadow, the wood
+and the caves has 12 plots. The quibs of a player who owns a plot there bring 10% more of its good: berries, timber or crystal. One plot
+in a region is enough, more don't add up, and nobody can own more than 2. Only their own quibs count, not the town helper and not a quib
+that they rent. What a trip brings is fixed when it leaves, so a plot that changes hands later changes nothing about it.
+
+Plots are taxed on what their owners say they are worth (a self-assessed or Harberger tax), which keeps anybody from sitting on land:
+
+- The town sells its plots for 100 coins each to anybody who has started.
+- The owner says what the plot is worth when they buy it, and then at most once a day: at least a tenth of the first price, at most a
+  hundred times it. **Anybody can buy it for that, at once**, without asking the owner. The owner gets the price less a transfer tax of 5%.
+  A plot that changed hands can't be bought again for a day.
+- Land tax is 2% of that value a week, charged a day at a time from the owner's purse when the day begins (the first day when they buy).
+  A day is charged on the highest value of the day before, so saying a plot is worth a lot only while somebody looks costs the same.
+- Tax that the purse can't pay is owed. It is paid first out of what the owner earns next, before their loans. After 3 days of owing, the
+  town takes the plot back and sells it: the price starts at the value (but not above the last one that they paid a full day of tax on) and
+  falls evenly over 7 days to the first price. The buyer's coins pay what was owed first, and the former owner gets the rest, less the
+  transfer tax. What is owed beyond the price is written off.
+- An owner can give a plot back to the town once they owe nothing on it. They get nothing for it.
+
+Saying a plot is worth little means little tax, but anybody can take it cheaply. Keeping it by saying it is worth much costs tax every day.
+Land tax, transfer tax and what the town gets for its own plots go to the **treasury**, and the budget shares them out like other taxes.
+Land and transfer tax count as tax paid for the votes on the budget; buying from the town does not. The chest, the town's central bank,
+never pays for land. **In a town without taxes** all of it goes to the chest instead, like any fee, so the share that the town destroys (`fee_burn_percent`) is destroyed. Every payment is a line of an event (`land_buy`,
+`land_tax`, `land_arrears`, `land_taken`, `land_value`, `land_give_up`), so it is in the public record and in the statements of the players.
+
+In the game, the work sheet of a region tells whether the player owns a plot there and opens the land of that region. See `land.py`.
+
 ## The night district
 
 An admin can make a casino of this site the **night district** of a town (in the casino's admin page, under Night district). Both have to use
@@ -487,5 +516,7 @@ case what it did in the town is undone.
     python scripts/build_frontier.py --godot /path/to/godot
 
 The first line runs the tests, the second one tries a town on a private network, and the third one builds the game after a change in
-`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
+`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). After every test, the record of the
+town is done again and compared, also where a test makes up prices or the weather (`make_up()` in `Frontier/testing.py` keeps what it
+made up with each deed), and no quib may be in two places (`Quibloom/places.py`). A change to how something is paid for also has to be
 tried on a real node on a private network.

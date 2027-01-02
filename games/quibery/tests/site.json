@@ -31,14 +31,14 @@
   "can_seal": false,
   "clerks": [
    {
-    "asset": "PRACTICE#QUIB-F29987EB",
+    "asset": "PRACTICE#QUIB-C4D428CC",
     "desk": "teller",
     "finds": 1,
-    "form": "coralquib",
+    "form": "solquib",
     "id": 1,
-    "name": "Natural Rillquib",
+    "name": "Clay Minquib",
     "next_skill": 5,
-    "power": 58,
+    "power": 57,
     "rarity": "Common",
     "skill": 0,
     "skill_name": "New",
@@ -46,15 +46,15 @@
     "works": 2
    },
    {
-    "asset": "PRACTICE#QUIB-27C55857",
+    "asset": "PRACTICE#QUIB-70591D35",
     "desk": "keeper",
     "finds": 1,
-    "form": "coralquib",
+    "form": "bloomquib",
     "id": 2,
-    "name": "Natural Rillquib in a Sweatband",
+    "name": "Pearl Fernquib in a Jester hat",
     "next_skill": 5,
-    "power": 69,
-    "rarity": "Common",
+    "power": 268,
+    "rarity": "Epic",
     "skill": 0,
     "skill_name": "New",
     "talent": "Farming and food",
@@ -131,6 +131,7 @@
    "seal": "/arcade/quibery/seal/",
    "swap": "/arcade/frontier/counting-house/swap/"
   },
+  "market_rate": "6.25",
   "network": "testnet",
   "new_work": 0,
   "news": [
@@ -232,7 +233,7 @@
    "orders": 0,
    "works": 4
   },
-  "quibery_rate": "6.25",
+  "quibery_rate": "4.00",
   "rank": {
    "desks": [
     "teller",
@@ -355,9 +356,10 @@
     "sealed": ""
    }
   ],
+  "rate_note": "",
   "record": {
    "entries": 8,
-   "head": "5902bc029a7c0cccf4d30a83ca591d006a8af8059ce018711e0051ce5d850b73",
+   "head": "03ecbb1cbbe188206e085cbd4e295cea8c50174e5d304ae70ecbd8455233c0a0",
    "rules": 1
   },
   "seal_cost": "5",
@@ -366,35 +368,35 @@
   "title": "The Quibery",
   "wallet": [
    {
-    "asset": "PRACTICE#QUIB-F29987EB",
+    "asset": "PRACTICE#QUIB-C4D428CC",
     "desk": "teller",
-    "form": "coralquib",
+    "form": "solquib",
     "id": 1,
-    "name": "Natural Rillquib",
-    "power": 58,
+    "name": "Clay Minquib",
+    "power": 57,
     "rarity": "Common",
     "talent": "Farming and food",
     "why_not": ""
    },
    {
-    "asset": "PRACTICE#QUIB-27C55857",
+    "asset": "PRACTICE#QUIB-70591D35",
     "desk": "keeper",
-    "form": "coralquib",
+    "form": "bloomquib",
     "id": 2,
-    "name": "Natural Rillquib in a Sweatband",
-    "power": 69,
-    "rarity": "Common",
+    "name": "Pearl Fernquib in a Jester hat",
+    "power": 268,
+    "rarity": "Epic",
     "talent": "Farming and food",
     "why_not": ""
    },
    {
-    "asset": "PRACTICE#QUIB-83BAE6FF",
+    "asset": "PRACTICE#QUIB-D0719333",
     "desk": "",
     "form": "bloomquib",
     "id": 3,
-    "name": "Clay Fernquib with Star glasses",
-    "power": 198,
-    "rarity": "Rare",
+    "name": "Peach Fernquib with a Little bell",
+    "power": 68,
+    "rarity": "Common",
     "talent": "Farming and food",
     "why_not": ""
    }

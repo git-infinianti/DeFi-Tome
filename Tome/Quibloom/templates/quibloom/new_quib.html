@@ -112,6 +112,14 @@
         <button type="submit"{% if old %} class="btn-danger"{% endif %}{% if not cost.enough %} disabled{% endif %}>{% if old %}Burn it and pay{% if cost %} up to {{ cost.total|amount }} {% evr %}{% endif %}{% elif cost %}Pay up to {{ cost.total|amount }} {% evr %}{% else %}Pay for your quib{% endif %}</button>
     </form>
 
+    {% if not old and rules.families %}
+    <section class="panel">
+        <h2>Or have an egg of two quibs</h2>
+        <p>Two grown quibs from your wallet can have an egg that leans toward their levels. It costs more, and its record names both parents.</p>
+        <a class="btn" href="{% url 'quibloom_family' garden.pk %}">Choose two parents</a>
+    </section>
+    {% endif %}
+
     {% if movable %}
     <section class="panel">
         <h2>Or bring one in from your wallet</h2>

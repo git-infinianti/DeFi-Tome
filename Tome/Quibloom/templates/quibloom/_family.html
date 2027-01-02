@@ -1,0 +1,27 @@
+{% comment %}Its family and its retirement, on the page of a quib. family: from views_families.family_tree.{% endcomment %}
+{% if family.parents or family.children or quib.retired_at or family.can_retire_from %}
+<section class="panel quib-family">
+    <h2>Its family</h2>
+    {% if family.parents %}
+    <p>It hatched from an egg of two grown quibs. Their levels made the rarer levels more likely for it, and its record names both, so anyone can check its chances.</p>
+    <ul class="quib-family-row">{% for parent in family.parents %}
+        <li><a href="{% url 'quibloom_quib' parent.quib.pk %}"><img src="{% url 'quibloom_picture' parent.quib.pk %}?form={{ parent.form }}" alt="{{ parent.name }}" width="72" height="72"><span>{{ parent.name }}</span></a>{% if parent.rarity %} <small class="quib-level level-{{ parent.level }}">{{ parent.rarity }}</small>{% endif %}</li>
+    {% endfor %}</ul>
+    {% endif %}
+    {% if family.children %}
+    <p>{% if family.parents %}It had{% else %}This quib had{% endif %} {{ family.children|length }} egg{{ family.children|pluralize }}.</p>
+    <ul class="quib-family-row">{% for child in family.children %}
+        <li><a href="{% url 'quibloom_quib' child.quib.pk %}"><img src="{% url 'quibloom_picture' child.quib.pk %}?form={{ child.form }}" alt="{{ child.name }}" width="72" height="72"><span>{{ child.name }}</span></a></li>
+    {% endfor %}</ul>
+    {% elif not family.parents and not quib.retired_at %}<p>It has had no eggs yet.</p>{% endif %}
+    {% if quib.retired_at %}
+    <h3>Retired</h3>
+    <p>{{ family.retired_how }} on {{ quib.retired_at|date:"F j, Y" }}.{% if quib.retired.reward and quib.retired.reward.amount != '0' %} Its holder got {{ quib.retired.reward.amount }} {{ quib.garden.coin_name }} from the reward fund of {{ quib.garden.title }}.{% endif %} Its last transfer carries the record of its life.</p>
+    <dl class="quib-facts"><div><dt>Fingerprint of the record (IPFS)</dt><dd class="hash-value">{{ quib.retired_cid }}</dd></div></dl>
+    {% if retired_document %}<details class="explain quib-raw"><summary>The whole record</summary><pre tabindex="0">{{ retired_document }}</pre></details>{% endif %}
+    {% elif family.can_retire_from %}
+    <p class="muted">After a long life it can retire, from {{ family.can_retire_from|date:"F j, Y" }} on: as a keepsake, or burned for a small reward.</p>
+    {% if user.is_authenticated and garden.network_mode == user_network_mode %}<a class="btn" href="{% url 'quibloom_retire' quib.pk %}">Retire it</a>{% endif %}
+    {% endif %}
+</section>
+{% endif %}

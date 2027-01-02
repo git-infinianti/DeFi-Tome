@@ -127,6 +127,7 @@ func do_it(what: String, data := {}) -> void:
 		"feed":
 			if not FeedSheet.food().is_empty():
 				_open("feed_sheet", [data.get("resident", 0)])
+		"land": _open("land_sheet", [data.get("good", "")])
 		"outside":
 			var sheet := OutsideSheet.new()
 			sheet.wanted.connect(do_it)
@@ -172,6 +173,8 @@ func _open(name: String, args: Array) -> void:
 		var sheet: UiSheet = (load(path) as GDScript).new.callv(args)
 		if sheet.has_signal("wanted"):
 			sheet.connect("wanted", do_it)
+		if sheet.has_signal("sheet_wanted"):
+			sheet.connect("sheet_wanted", sheet_wanted.emit)
 		sheet_wanted.emit(sheet)
 	else:
 		Town.told.emit("This place opens soon.", false)

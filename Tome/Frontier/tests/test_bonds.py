@@ -2,7 +2,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from Chain.chain import EVR, ChainError, to_amount, to_sats
-from Frontier import bond_wharf, bonds, deeds, wharf
+from Frontier import bond_wharf, bonds, deeds, granary, wharf
 from Frontier.bonds import QUIBERY, TREASURY
 from Frontier.clock import DAY, WEEK
 from Frontier.models import COIN, EVR as EVR_UNIT, BoardOffer, Deed, TownBond
@@ -124,15 +124,17 @@ class SellingTests(BondCase):
 
     def test_the_reference_rate_follows_the_quibery_where_the_town_does(self):
         self.weeks_of_taxes(1000)
-        # The Quibery central bank writes its rate into the record of a town that follows it (granary.followed_rate). Here it is made up,
-        # so the record can't come out.
-        self.is_real = False
-        with patch('Frontier.granary.followed_rate', lambda land: Decimal('6.5'), create=True):
-            bond = TownBond.objects.get(pk=self.lend(self.ann, 100)['bond'])
-            shown = self.see(self.ann)['bonds']
+        # The central bank's rate is recorded in a deed; bonds must read that rate on replay, too.
+        data = {'percent': '6.5'}
+        with take_turn(self.land, deed=('quibery_rate', data)) as turn:
+            granary.follow(turn, data)
+        bond = TownBond.objects.get(pk=self.lend(self.ann, 100)['bond'])
+        shown = self.see(self.ann)['bonds']
         self.assertEqual(bond.reference, 650)
         self.assertEqual((shown['reference'], shown['source']), ('6.5', 'quibery'))
-        self.assertEqual(self.see(self.ann)['bonds']['source'], 'town_rules')
+        old = self.open_land(follows_reference=False)
+        self.assertEqual(play_state(self, old)['source'], 'town_rules')
+        self.assertEqual(play_state(self, old)['reference'], '4')
 
     def test_old_towns_have_no_bonds(self):
         land = self.open_land(taxes=False)
@@ -212,16 +214,17 @@ class QuiberyTests(BondCase):
 
     def test_it_buys_at_the_reference_rate_and_the_band(self):
         bond = TownBond.objects.get(pk=self.number)
-        self.is_real = False  # a made-up Quibery rate, as above
-        with patch('Frontier.granary.followed_rate', lambda land: Decimal(8), create=True):
-            shown = self.see(self.ann)['bonds']
-            self.assertEqual((shown['quibery']['buys_at'], shown['quibery']['sells_at']), ('8.5', '7.5'))
-            with take_turn(self.land) as turn:
-                buys = bonds.price_at(turn, bond, 850)
-            # The rate went up after it was sold, so it is worth less than its face now.
-            self.assertLess(buys, 1000 * SATS)
-            self.assertEqual(shown['mine'][0]['quibery_pays'], bonds.plain(buys))
-            self.assertEqual(self.do(self.ann, 'sell_bond', bond=self.number)['result']['price'], bonds.plain(buys))
+        data = {'percent': '8'}
+        with take_turn(self.land, deed=('quibery_rate', data)) as turn:
+            granary.follow(turn, data)
+        shown = self.see(self.ann)['bonds']
+        self.assertEqual((shown['quibery']['buys_at'], shown['quibery']['sells_at']), ('8.5', '7.5'))
+        with take_turn(self.land) as turn:
+            buys = bonds.price_at(turn, bond, 850)
+        # The rate went up after it was sold, so it is worth less than its face now.
+        self.assertLess(buys, 1000 * SATS)
+        self.assertEqual(shown['mine'][0]['quibery_pays'], bonds.plain(buys))
+        self.assertEqual(self.do(self.ann, 'sell_bond', bond=self.number)['result']['price'], bonds.plain(buys))
 
     def test_its_reserve_and_the_coupons(self):
         bond = TownBond.objects.get(pk=self.number)

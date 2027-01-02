@@ -11,15 +11,15 @@ from .test_runes import RuneCase
 
 
 class RuneOwnerTests(RuneCase):
-    """With runes that nobody made."""
-    is_real = False
+    """With runes that nobody made. Each is put in place in a turn of the test, which the record keeps as the town that it left."""
 
     def rune(self, kind, level=0, settler=None, left=None, on=None, second='', maker=None, full=None):
         lasts = runes.LEVELS[level].lasts
         full = lasts if full is None else full
-        return Rune.objects.create(
-            land=self.land, settler=settler or self.ann, kind=kind, second=second, level=level, left=full if left is None else left, full=full,
-            maker=(maker or self.artisan).quib, made_at=self.time, on=on)
+        with take_turn(self.land):
+            return Rune.objects.create(
+                land=self.land, settler=settler or self.ann, kind=kind, second=second, level=level, left=full if left is None else left, full=full,
+                maker=(maker or self.artisan).quib, made_at=self.time, on=on)
 
     def worn(self):
         """A rune of ann that an artisan can repair."""

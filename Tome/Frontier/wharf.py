@@ -15,7 +15,7 @@ from Media.asset_metadata import store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain.actions import perform, undo_for
 from Chain.chain import (
-    EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, ChainError, balance, call, parse_amount, spendable_outputs, to_amount, to_sats, user_addresses,
+    DUST, EVR, MAX_INPUTS_PER_COIN, AtomicTransaction, ChainError, balance, call, parse_amount, spendable_outputs, to_amount, to_sats, user_addresses,
     user_party,
 )
 from Chain.issuer import holds
@@ -340,12 +340,15 @@ def _amount_out(turn, ware, typed, fits):
         raise ChainError(f'You have no {ware.name} here that can be moved to a wallet.')
     if typed is None:
         # The rest stays for the next time.
-        return min(most, fits) or most
-    sats = to_sats(typed)
-    if sats > most:
-        raise ChainError(f'You can move at most {plain(most)} {ware.name}.')
-    if 0 < fits < sats:
-        raise ChainError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
+        sats = min(most, fits) or most
+    else:
+        sats = to_sats(typed)
+        if sats > most:
+            raise ChainError(f'You can move at most {plain(most)} {ware.name}.')
+        if 0 < fits < sats:
+            raise ChainError(f'At most {plain(fits)} fits in one payment. Move that first, and the rest after it.')
+    if ware.unit == EVR_UNIT and 0 < sats < DUST:
+        raise ChainError(f'The network does not pass on less than {plain(DUST)} EVR in one payment. Move more at once.')
     return sats
 
 

@@ -286,6 +286,7 @@ def _economy(title, pot_address, upkeep_address, supply, values, rules_hash, rei
             'the EVR to an address of the game that is only for interest.'
         ),
         'interest': INTEREST_TERMS,
+        **_family_terms(values),
         'upkeep_address': upkeep_address,
         'options': values,
         'rules_hash': rules_hash,
@@ -303,6 +304,24 @@ INTEREST_TERMS = (
     'at the yearly rates in the options. In EVR it comes from what players paid as upkeep, and in this coin from the '
     'fund, once that covers the rewards. None is earned while there is nothing to pay it from.'
 )
+
+
+def _family_terms(values):
+    """What families and retirement cost and pay, for the metadata of a new coin. See families.py and retirement.py."""
+    terms = {}
+    if values.get('families'):
+        terms['families'] = (
+            f'Two grown quibs can have an egg, for {proof.plain(values["family_evr"])} EVR to the interest fund and '
+            f'{proof.plain(values["family_coin"])} of this coin, of which {values["family_burn_percent"]} percent is destroyed '
+            'and the rest goes to the fund. Each egg that the parents already had doubles the price. A parent rests '
+            f'{values["family_rest_days"]} days between eggs and has at most {values["family_eggs_most"]}.'
+        )
+    if values.get('retire_days'):
+        terms['retirement'] = (
+            f'A grown quib can retire {values["retire_days"]} days after it was made: as a keepsake that earns nothing, or '
+            f'destroyed for {proof.plain(values["retire_reward"])} of this coin from the fund, less while rewards are slowed.'
+        )
+    return terms
 
 
 def _supply_terms(supply, reissuable):

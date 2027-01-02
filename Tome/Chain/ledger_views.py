@@ -21,16 +21,16 @@ def money(request):
     kind = request.GET.get('kind')
     shown = entries.filter(kind=kind) if kind in dict(LedgerEntry.KIND_CHOICES) else entries
     page = Paginator(shown.order_by('-number'), PER_PAGE).get_page(request.GET.get('page'))
-    coins = []
-    for coin in entries.exclude(coin='').values_list('coin', flat=True).distinct().order_by('coin'):
-        made, burned = ledger.totals(coin)
-        coins.append({'coin': coin, 'made': made, 'burned': burned})
+    # All quib games on one page: per coin what was made, destroyed and is in circulation, and the Quibery rate beside it.
+    from Quibery import money as quib_money
+    summary = quib_money.summary()
+    coins = summary['coins']
     lines, last = ledger.head()
     return render(request, 'chain/money.html', {
         'page_obj': page, 'rows': [ledger.as_data(entry) for entry in page], 'coins': coins, 'lines': lines, 'head': last,
         'kind': kind if kind in dict(LedgerEntry.KIND_CHOICES) else '', 'kinds': LedgerEntry.KIND_CHOICES,
         'broken_at': ledger.check(entries.order_by('number')), 'town_burns': _town_burns(),
-        'rule_changes': entries.filter(kind=ledger.RULE).count(),
+        'rule_changes': entries.filter(kind=ledger.RULE).count(), 'quibery': summary,
     })
 
 
