@@ -15,7 +15,7 @@ from math import ceil, isqrt
 
 from . import burning, clock, runes, taxes
 from .models import COIN, GOODS, Account, Stall, StallShare
-from .options import COIN as COIN_AMOUNT, PERCENT, Option
+from .options import COIN as COIN_AMOUNT, PERCENT, YES_NO, Option
 from .turn import SATS, TownError, plain, read_sats
 
 SCALE = 10**18
@@ -39,9 +39,14 @@ OPTIONS = (
       for good, price in (('berry', '0.02'), ('timber', '0.05'), ('crystal', '0.25'))),
     Option('stall_fee', 'Market', 'Fee of a trade', PERCENT, Decimal(1), 0, 10, places=2,
            help='Four fifths stay in the stall for those who stock it. A tenth goes to the chest, and a tenth to the guild that holds the region.'),
+    Option('reserve_policy', 'Monetary policy', 'Protect 30 days of essential expenses', YES_NO, False, missing=False,
+           help='Limit new discretionary chest spending and new fixed-savings promises to the coins beyond the 30-day guard, scout and civic meal forecast. Already promised payments are protected.'),
     Option('town_buys', 'Market', 'What the town spends on goods, in percent of the chest a day', PERCENT, Decimal('0.2'), 0, 5, places=2, missing=Decimal(0),
            help='A third for each good, a little every half hour. The goods go back to the wild. Without it there are more sellers than buyers, and prices fall.'),
 )
+
+
+FIXED = {'reserve_policy': True}
 
 
 # ---------- Counting. MarketMath in the game counts the same, see tests/samples/market_cases.json ----------
@@ -196,7 +201,8 @@ def reward(turn, good, sats):
     """Give coins from the chest to everyone who stocks a stall, by their share, over the next week. The part for the town's own
     shares comes back to the chest. Writes its own note. Returns how much was set aside: never more than the chest has."""
     stall = Stall.objects.filter(land=turn.land, good=good).first()
-    sats = min(sats, turn.balance('chest'))
+    from .treasury_reserve import discretionary
+    sats = min(sats, discretionary(turn))
     if stall is None or sats <= 0:
         return 0
     _catch_up(turn, stall)
@@ -409,6 +415,9 @@ def _buy(turn, stall, times):
     each time that it moves the price by less than the fee of everybody else, and nobody can gain by trading around it."""
     percent = Fraction(turn.rules['town_buys'])
     sats = int(turn.balance('chest') * percent * min(times, MOST_TOGETHER) * POINT_EVERY / (100 * clock.DAY * len(GOODS)))
+    if sats and turn.rules.get('reserve_policy'):
+        from .treasury_reserve import discretionary
+        sats = min(sats, discretionary(turn))
     coins, goods = _holds(turn.land, stall.good)
     get = work_out(coins, goods, 'buy', sats, 0)['get'] if sats else 0
     if not get:

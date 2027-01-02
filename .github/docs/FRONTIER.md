@@ -425,7 +425,7 @@ A town can borrow from its players against the taxes that it will get (`bonds.py
   higher, so lending and selling to it at once gains nothing. It sells the bonds that it holds at the price that earns the band less.
   Prices on the notice board stay between the two, so the reference rate steers what money costs in the town. It trades at most
   `quibery_daily` (5%) of its reserve and bonds a day.
-- **The reference rate** is the Quibery rate as the record of the town has it, where the town follows it (each change is a deed of the
+- **The reference rate** is the town’s independent policy rate in new towns. For historical towns that follow the Quibery, it is the recorded shared rate (each change is a deed of the
   town, see the Quibery central bank), so the guards need no setting from outside the record. A town that doesn't follow it counts
   with `bond_base_rate` (4%).
 - **In a wallet.** A bond can go to a wallet as a unique asset, `ROOT#BOND-XXXXXXXX`, for the 5 EVR of a new asset and the network
@@ -551,3 +551,86 @@ The first line runs the tests, the second one tries a town on a private network,
 town is done again and compared, also where a test makes up prices or the weather (`make_up()` in `Frontier/testing.py` keeps what it
 made up with each deed), and no quib may be in two places (`Quibloom/places.py`). A change to how something is paid for also has to be
 tried on a real node on a private network.
+
+## Independent monetary policy
+
+Every new town sets its own annual benchmark (`bond_base_rate`, default 4%).
+Savings and variable loans follow the town rate plus its local utilization
+spreads (-2, +8, +56 points by default), fixed savings use local term spreads
+and bonds use their local risk and term premiums. A historical town that
+followed Quibery can adopt its recorded current benchmark in one password-
+confirmed rule change. Its old rate is settled to that instant and its past
+proofs and fixed certificates/bonds keep their original terms. New towns
+never follow changes to the Quibery rate.
+
+Each town independently sets its guard wage budget, tax rules and budget voting
+period. A town's public How page and admin dashboard show its local rates,
+chest reserve, tax treasury, recorded mint history, actual issued supply and
+chain burn balance if the node is available. Circulating here means issued
+less the observed global burn address balance and internal retired units,
+including unretired reserves; it is an estimate, not a promised market value.
+An imported currency's prior supply is not a new mint, and an unavailable chain
+reading is not treated as zero.
+
+The town rules set whether new issuance through this site is allowed and a
+local total-issued-supply ceiling (default the protocol limit). The town
+manager may explicitly reissue only with control-token authority, password,
+asset name and public reason; the payer pays the existing reissue burn and
+network fee. All new units enter the town chest after confirmation and the
+mint is anchored by the currency metadata and money record. Funding an
+existing currency treasury with wallet units still does not mint. The town's
+company or garden cannot circumvent the policy by reissuing its coin directly;
+fund them from existing units. The app's ceiling is not an on-chain hard cap:
+an external control token holder can reissue outside this site, and actual
+chain supply is read before any new issuance. Nothing is minted automatically.
+
+
+
+### Local spending and resource trade
+
+New towns also charge small local-coin service fees for feeding (5% of the
+local conservative berry value of food actually purchased), repairing (5% of the
+local conservative timber and crystal value of materials), and paying daycare upkeep
+ahead (0.1 local coin per payment at opening, indexed to median local goods prices). These are town-specific rules, adjustable
+or disableable, and older public records without these options retain a zero
+fee. The goods consumed and EVR upkeep, including EVR caretaker wages and
+unused daycare upkeep refunds, are unchanged. The daycare service charge is
+per payment and not refundable; it is not prepaid care. Every local fee
+recirculates into the chest except the existing configured retirement share.
+Fees follow the town’s own slow stall prices, limiting sudden increases from thin-market manipulation. The daycare fee uses the median of the three goods-price ratios to its own opening prices. The game shows the coin fee and checks the quoted maximum.
+
+Land, building, repair, rental, market and guild costs, local wages and
+town taxes produce local demand. Specialization creates different resource
+availability; the Wharf offers direct matching-commodity swap links as well
+as town-currency swaps. Export the actual source asset, swap against funded
+liquidity, then bring the actual destination-town asset in. Names or roles
+alone do not make two assets interchangeable. There is no automatic
+subsidized exchange or compulsory shared currency.
+
+### Recorded retirement versus verified chain burns
+
+The `burned` owner is an internal, nonspendable retirement account. Its
+coins remain in the pot, so an internal retirement is not an on-chain burn.
+The separate admin-only retired-coin settlement page shows remaining
+internal retirement, burns awaiting confirmation, and confirmed settlement
+burns. The admin explicitly chooses an amount, types the exact asset name
+and confirms their password; the transaction pays the protocol burn address
+with that asset and an IPFS statement CID. It cannot debit a player's balance
+or the chest, requires a fully funded town pot, and the admin pays the EVR
+network fee. Departure, txid, and any definite-refusal return to internal
+retirement are recorded in replayable town deeds. Nothing burns
+automatically. Guarded multisig towns deliberately do not support this
+settlement route, because their existing protocol permits only player
+withdrawals; their internal retirement remains locked.
+
+### Thirty-day essential reserve protection
+
+New towns protect a forecast of the next 30 days of their configured guard
+and scout wage budget and active civic caretakers' meals (net of earmarked
+meal funds). Only the surplus may support new discretionary market purchases,
+stall bonuses and new fixed-savings interest. Existing wages, certificates,
+public tax budgets and bond obligations are distinct reservations and stay
+payable. Historical towns can activate the guard through a public rule change;
+activation cannot be reversed. The forecast is local and scales with the actual
+chest and configured wage rates. Bond trading liquidity contributions still
+come from an explicit outside wallet, not automatic town-chest spending.

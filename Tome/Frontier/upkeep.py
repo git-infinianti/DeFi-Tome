@@ -10,14 +10,15 @@ at sea and while scouting it is fed there, and the food that it has lasts that m
 The cart, the tools and the cabin wear with every second of a trip, and the shutters with every trip that a storm hits. The further the use
 gets to wear_hours, the less a building helps. A worn cabin makes quibs eat more, up to half. Nothing breaks: a repair makes it as new.
 """
+from decimal import Decimal
 from fractions import Fraction
 
 from django.db.models import F, Max, Q
 
 from .clock import DAY, HOUR
-from .models import BERRY, CRYSTAL, TIMBER, Lease, Pantry, Resident, Wear
+from .models import BERRY, COIN, CRYSTAL, TIMBER, Lease, Pantry, Resident, Wear
 from .options import PERCENT, WHOLE, Option
-from .turn import TownError, plain, read_number
+from .turn import TownError, plain, read_number, read_sats
 
 FOOD = 'Food and repairs'
 OPTIONS = (
@@ -29,6 +30,12 @@ OPTIONS = (
            help='Tools are a building like the cart. With 0 there are none.'),
     Option('wear_hours', FOOD, 'Hours of trips until a building is worn out', WHOLE, 1000, 0, 1_000_000, missing=0,
            help='The more it is worn, the less it helps. With 0 nothing wears out.'),
+    Option('food_service_percent', FOOD, 'Local coin food service fee (% of the local conservative value of berries)', PERCENT,
+           Decimal('5'), 0, 100, places=2, missing=Decimal(0),
+           help='In addition to berries, a small fee in this town’s own coin. The fee follows the local stall’s slow price, which limits sudden increases.'),
+    Option('repair_service_percent', FOOD, 'Local coin repair service fee (% of the local conservative value of materials)', PERCENT,
+           Decimal('5'), 0, 100, places=2, missing=Decimal(0),
+           help='In addition to timber and crystal. The fee funds town services, less the part retired by the town money rules.'),
     Option('repair_percent', FOOD, 'What a repair costs, compared with what the building brought', PERCENT, 25, 0, 100,
            help='Half in timber, half in crystal. They go back to the wild.'),
 )
@@ -197,6 +204,36 @@ def _chosen(turn, wanted):
     return [one for one in eaters if one.pk in ids]
 
 
+def service_price(turn, good):
+    """Conservative local stall price, based entirely on the replayable town.
+    One sudden trade cannot rapidly increase a service charge. The town's own
+    opening price is only a fallback if a stall has not yet been established.
+    """
+    from . import market
+    prices = turn.__dict__.setdefault('service_prices', {})
+    if good not in prices:
+        reported = market.slow_price(turn.land, good, turn.now)
+        prices[good] = reported if reported else Fraction(turn.rules[f'price_{good}'])
+    return prices[good]
+
+
+def _service_fee(turn, goods, key):
+    """Integer local-coin satoshis, proportional to use and local prices."""
+    if not turn.rules[key]:
+        return 0
+    value = sum(service_price(turn, good) * sats for good, sats in goods.items())
+    cost = value * Fraction(turn.rules[key]) / 100
+    return -(-cost.numerator // cost.denominator)
+
+
+def _charge_service(turn, data, fee):
+    from . import burning
+    if fee:
+        if 'max_coin_fee' in data and fee > read_sats(data['max_coin_fee'], 'Your maximum coin fee'):
+            raise TownError('The local coin fee changed. Look at the new price.')
+        burning.pay_fee(turn, turn.me, fee)
+
+
 def feed(turn, data):
     """data: residents, a list of ids or 'all', and days. Each of them gets what it lacks until so many days from now."""
     if not turn.rules['food_percent']:
@@ -210,11 +247,13 @@ def feed(turn, data):
         raise TownError('Nobody needs food for that long. They have enough already.')
     meals = _meals(turn, chosen)
     cost = sum(_cost(turn, one, meals[one.pk], days) for one in chosen)
+    fee = _service_fee(turn, {BERRY: cost}, 'food_service_percent')
+    _charge_service(turn, data, fee)
     turn.move(turn.me, 'wild', BERRY, cost)
     for one in chosen:
         _feed(turn, one, _ahead(turn, one, days))
-    turn.note('feed', residents=[one.pk for one in chosen], days=days)
-    return {'fed': len(chosen), 'cost': plain(cost)}
+    turn.note('feed', residents=[one.pk for one in chosen], days=days, **({'coin_fee': plain(fee)} if fee else {}))
+    return {'fed': len(chosen), 'cost': plain(cost), **({'coin_fee': plain(fee)} if fee else {})}
 
 
 # ---------- Wear ----------
@@ -288,14 +327,16 @@ def repair(turn, data):
     if not worn:
         raise TownError('There is nothing to repair.')
     price = _sum(_repairs(turn, worn).values())
+    fee = _service_fee(turn, price, 'repair_service_percent')
+    _charge_service(turn, data, fee)
     for good, sats in price.items():
         turn.move(turn.me, 'wild', good, sats)
     for one in worn:
         renew(turn.settler, one)
     from . import taxes
     grant = taxes.repair_grant(turn, price)
-    turn.note('repair', what=list(worn), **({'grant': plain(grant)} if grant else {}))
-    return {'price': {good: plain(sats) for good, sats in price.items()}, **({'grant': plain(grant)} if grant else {})}
+    turn.note('repair', what=list(worn), **({'grant': plain(grant)} if grant else {}), **({'coin_fee': plain(fee)} if fee else {}))
+    return {'price': {good: plain(sats) for good, sats in price.items()}, **({'coin_fee': plain(fee)} if fee else {}), **({'grant': plain(grant)} if grant else {})}
 
 
 ACTIONS = {'feed': feed, 'repair': repair}
@@ -320,7 +361,9 @@ def state(turn):
     at_home = [quibs[one.pk] for one in eaters if one.job not in FED_THERE]
     return {
         'food': _food(turn, at_home) if turn.rules['food_percent'] else None,
-        'quibs': {pk: {**one, 'ahead': {days: plain(sats) for days, sats in one['ahead'].items()}} for pk, one in quibs.items()},
+        'quibs': {pk: {**one, 'ahead': {days: plain(sats) for days, sats in one['ahead'].items()},
+                       **({'coin_ahead': {days: plain(_service_fee(turn, {BERRY: sats}, 'food_service_percent')) for days, sats in one['ahead'].items()}}
+                          if turn.rules['food_service_percent'] else {})} for pk, one in quibs.items()},
         'wear': _wear(turn) if turn.rules['wear_hours'] else None,
     }
 
@@ -338,15 +381,20 @@ def _food(turn, at_home):
         'percent': turn.rules['food_percent'], 'hungry_percent': turn.rules['hungry_percent'],
         'hungry': sum(one['is_hungry'] for one in at_home),
         'ahead': {days: plain(sum(one['ahead'][days] for one in at_home)) for days in FEED_DAYS},
+        **({'coin_ahead': {days: plain(_service_fee(turn, {BERRY: sum(one['ahead'][days] for one in at_home)}, 'food_service_percent')) for days in FEED_DAYS}}
+           if turn.rules['food_service_percent'] else {}),
     }
 
 
 def _wear(turn):
     worn = {} if turn.settler is None else _worn(turn)
     prices = _repairs(turn, worn)
-    purse = {good: turn.balance(turn.me, good) if worn else 0 for good in REPAIRED_WITH}
+    purse = {good: turn.balance(turn.me, good) if worn else 0 for good in (*REPAIRED_WITH, COIN)}
 
     def show(price):
+        fee = _service_fee(turn, price, 'repair_service_percent')
+        if fee:
+            price = {**price, COIN: fee}
         return {
             'price': {good: plain(sats) for good, sats in price.items()},
             'missing': {good: plain(sats - purse[good]) for good, sats in price.items() if sats > purse[good]},

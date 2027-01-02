@@ -68,7 +68,7 @@ func _repair_all() -> void:
 
 ## The button for a repair, and what is missing for it.
 func _repair(column: Control, what: String, costs: Dictionary, text: String) -> void:
-	var button := UiTheme.wide_button("%s for %s" % [text, _goods(costs.price)], "Button", _do_repair.bind(what))
+	var button := UiTheme.wide_button("%s for %s" % [text, _goods(costs.price)], "Button", _do_repair.bind(what, costs.price.get("coin", "0")))
 	button.disabled = not costs.missing.is_empty()
 	column.add_child(button)
 	if button.disabled:
@@ -102,8 +102,8 @@ func _gives(one: Dictionary, form: String) -> String:
 	return "Now: %s, not %d%%" % [form % String.num(floorf(int(one.gives) * now / 10.0) / 10.0, 1).trim_suffix(".0"), int(one.gives)]
 
 
-func _do_repair(what: String) -> void:
-	var done: Dictionary = await Town.do("repair", {"what": what})
+func _do_repair(what: String, coin_fee: String) -> void:
+	var done: Dictionary = await Town.do("repair", {"what": what, "max_coin_fee": coin_fee})
 	if done.has("done"):
 		Sfx.play("build")
 		Town.told.emit("%s as good as new again." % ("Everything is" if what == "all" else "Your %s %s" % [what, "are" if what.ends_with("s") else "is"]), true)

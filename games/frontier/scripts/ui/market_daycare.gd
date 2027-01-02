@@ -97,8 +97,11 @@ func ask_stop(one: Dictionary) -> void:
 
 func ask_pay(quib: Dictionary, one: Dictionary) -> void:
 	var a_day := Money.to_sats(str(one.price))
+	var service := Money.to_sats(_state().get("coin_service", "0"))
 	var sheet := UiSheet.new("Pay ahead?", "%s needs %s more of care. Its upkeep is %s a day now." % [quib.name, Town.duration(float(one.left)), RuneWords.evr(one.price)])
 	sheet.body.add_child(UiTheme.line("evr", "From your %s in town. What is not used comes back when it is grown or you take it home." % Town.name_of("evr")))
+	if service > 0:
+		sheet.body.add_child(UiTheme.line("coin", "Each payment also costs %s in a local, non-refundable service fee." % LodgeWords.coins(Money.plain(service))))
 	var all_days := mini(int(_state().get("days", 60)), ceili(float(one.left) / 86400.0))
 	var choices: Array[int] = []
 	for days: int in [1, 3, all_days]:
@@ -107,8 +110,8 @@ func ask_pay(quib: Dictionary, one: Dictionary) -> void:
 	for days: int in choices:
 		var words := "All %d days" % days if days == all_days and days > 3 else LodgeWords.span(days)
 		var button := sheet.add_button("%s, %s" % [words, RuneWords.evr(Money.plain(a_day * days))], "Primary" if days == all_days else "Button",
-			_do.bind("daycare_pay", {"resident": int(quib.id), "days": days}, "The upkeep of %s is paid ahead." % quib.name))
-		button.disabled = Town.has("evr") < a_day * days
+			_do.bind("daycare_pay", {"resident": int(quib.id), "days": days, "max_coin_fee": Money.plain(service)}, "The upkeep of %s is paid ahead." % quib.name))
+		button.disabled = Town.has("evr") < a_day * days or Town.has("coin") < service
 	sheet.add_button("Not now", "Quiet")
 	sheet_wanted.emit(sheet)
 

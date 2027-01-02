@@ -193,7 +193,18 @@ def read_plan(user, title, wares, options):
         values = town_options.to_json(town_options.read(options or {}))
     except town_options.OptionError as exc:
         raise PlanError(str(exc), 'options') from exc
+    check_issuance_cap(found, values)
     return Plan(title, found, settled(values, title, found))
+
+
+def check_issuance_cap(wares, values):
+    local = next(ware for ware in wares if ware.unit == COIN)
+    try:
+        issued = local.amount if local.is_new else Decimal(str(coin_data(local.asset)['amount']))
+    except (ChainError, KeyError, ArithmeticError) as exc:
+        raise PlanError('Could not check the existing currency supply.', 'options') from exc
+    if Decimal(values['mint_cap']) < issued:
+        raise PlanError('The town issuance cap cannot be below the initial or already issued supply.', 'options')
 
 
 def settled(values, title, wares):
@@ -391,6 +402,7 @@ def _send(land, ware, user):
     payer = user_party(user)
     build = AtomicTransaction(payer)
     amount = to_amount(ware.amount_sats)
+    previous_supply = None
     if ware.is_new:
         build.issue_asset(
             'sub', ware.asset, land.pot.address, quantity=int(amount), units=ware.units, metadata_cid=ware.metadata_cid,
@@ -403,6 +415,9 @@ def _send(land, ware, user):
         if ware.unit == COIN and ware.metadata_cid:
             from Exchange import companies, founding
             data = coin_data(ware.asset)
+            previous_supply = Decimal(str(data['amount']))
+            if previous_supply > Decimal(land.rules['mint_cap']):
+                raise ChainError('The imported supply now exceeds the town issuance cap. Nothing was sent.')
             if (data.get('ipfs_hash') or '') != ware.previous_metadata_cid or not int(data.get('reissuable') or 0):
                 raise ChainError('The currency metadata or control changed after planning. Nothing was sent.')
             if not companies.may_found(user, ware.asset):
@@ -414,6 +429,10 @@ def _send(land, ware, user):
         ledger.MINT, coin=ware.asset, amount=amount, place=f'frontier:{land.pk}', what=summary, by=ledger.ADMIN,
         facts={'rules_hash': land.rules_hash, 'metadata': ware.metadata_cid, 'to': 'the town'},
     ) if ware.is_new else None
+    adopted = ledger.prepare(ledger.RULE, coin=ware.asset, place=f'frontier:{land.pk}', by=ledger.ADMIN,
+        what=f'Adopted existing {ware.asset} as the currency of {land.title}', rule='town_currency_adoption',
+        before='', after=land.title, facts={'previous_supply': plain(previous_supply), 'new_units': '0',
+        'metadata': ware.metadata_cid, 'rules_hash': land.rules_hash}) if previous_supply is not None else None
 
     def record(action):
         # Writing first takes the lock, so of two at once only one gets further.
@@ -421,9 +440,12 @@ def _send(land, ware, user):
             raise ChainError(f'{ware.name} was already sent.')
         if minted:
             minted.write(action)
+        if adopted:
+            adopted.write(action)
     return perform(user, 'frontier_open', summary, build, record=record, details={
         'town': land.pk, 'asset': ware.asset, 'metadata': ware.metadata_cid,
         'previous_metadata': ware.previous_metadata_cid,
+        **({'previous_supply': plain(previous_supply)} if previous_supply is not None else {}),
     })
 
 
@@ -549,6 +571,10 @@ def change_rules(land, typed, reason=''):
     if not changed:
         raise ChainError('Nothing changed: each rule already has that value.')
     values = {**current, **changed}
+    if (not current['follows_reference'] and values['follows_reference']) or (current['local_policy'] and not values['local_policy']):
+        raise ChainError('An independent town cannot return to the shared rate.')
+    if current['reserve_policy'] and not values['reserve_policy']:
+        raise ChainError('Essential reserve protection cannot be disabled after adoption.')
     try:
         town_options.check(values)
     except town_options.OptionError as exc:
@@ -566,12 +592,29 @@ def change_rules(land, typed, reason=''):
     data = {'options': stored, 'before': land.rules_hash, 'rules_hash': new_hash, 'changed': sorted(changed)}
     with transaction.atomic():
         with take_turn(land, deed=('rules', data)) as turn:
+            if current['follows_reference'] and values['local_policy']:
+                from . import granary
+                if granary.followed_rate(turn.land) != values['bond_base_rate']:
+                    raise ChainError('The shared rate changed just now. Review the independent rate and retry.')
             deeds.change_rules(turn, data)
         for statement in statements:
             statement.write()
     land.refresh_from_db()
     land.__dict__.pop('rules', None)
     return {key: (before[key], stored[key]) for key in changed}
+
+
+def detach_rate(land, reason=''):
+    """Keep today's recorded benchmark, then make future choices local."""
+    from . import granary
+    require_ready(land)
+    if not land.rules.get('follows_reference'):
+        raise ChainError('This town already sets its own rates.')
+    recorded = granary.followed_rate(land)
+    if recorded is None:
+        raise ChainError('The recorded shared rate is unavailable. Reopen the town or let its record catch up first.')
+    return change_rules(land, {'follows_reference': False, 'local_policy': True, 'bond_base_rate': recorded, 'reserve_policy': True},
+                        reason or 'Adopt the current rate as this town’s independent policy rate.')
 
 
 def rules_hashes(land):

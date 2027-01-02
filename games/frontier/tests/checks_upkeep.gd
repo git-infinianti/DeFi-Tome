@@ -157,3 +157,16 @@ func check_a_guest() -> void:
 	var said := texts(await _open(BuildSheet.new()))
 	need("Feed" not in said and "Repair" not in said, "no food and no repairs")
 	need("Sign in" in texts(await _open(FeedSheet.new())), "the sheet for food")
+
+
+func check_local_food_fee() -> void:
+	site.state.upkeep.food.coin_ahead = {"1": "1", "3": "2", "7": "4"}
+	site.state.me.purse.coin = "2.1"
+	site.answers["feed"] = _feeds
+	await Town.fetch()
+	var sheet: FeedSheet = await _open(FeedSheet.new())
+	need("+ max 2.02 " in texts(sheet), "shows local coin maximum separately")
+	need(not _meal(sheet, 3).disabled and _meal(sheet, 7).disabled, "coin service fee affects affordability")
+	_meal(sheet, 3).pressed.emit()
+	await frames(4)
+	need(_asked().max_coin_fee == "2.02", "sends the displayed local coin maximum")

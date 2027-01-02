@@ -22,7 +22,7 @@ from User.templatetags.site_tags import amount as shown_amount
 from Chain import ledger
 from Chain.models import LedgerEntry
 
-from . import burning, open as opening, options as town_options, wharf
+from . import burning, open as opening, options as town_options, policy, wharf
 from .forms import TownForm, described
 from .models import COIN, Account, Land, Resident, Shipment
 
@@ -51,6 +51,7 @@ def refresh(land):
     payers = {ware.action.user for ware in land.ware_set.filter(action__status__in=ChainAction.OPEN_STATUSES).select_related('action__user')}
     for waiting in wharf.on_the_way(land):
         payers |= {one.action.user for one in waiting.select_related('action__user')[:10]}
+    payers |= {action.user for action in burning.waiting(land).select_related('user')}
     for user in payers:
         refresh_actions(user)
     opening.refresh_land(land)
@@ -145,7 +146,7 @@ def _money(land):
     """The rows of check_money, and what to say about them: 'right', 'waiting', 'missing' or 'more'."""
     rows = [{**one, 'gap': one['pot'] - one['should']} for one in opening.check_money(land)]
     state = (
-        'right' if not any(one['gap'] for one in rows) else 'waiting' if any(found.exists() for found in wharf.on_the_way(land))
+        'right' if not any(one['gap'] for one in rows) else 'waiting' if (burning.waiting(land).exists() or any(found.exists() for found in wharf.on_the_way(land)))
         else 'missing' if any(one['gap'] < 0 for one in rows) else 'more'
     )
     return {'rows': rows, 'state': state}
@@ -176,6 +177,7 @@ def manage_land(request, land_id):
     issuer = get_issuer()
     return render(request, 'frontier/manage_land.html', {
         'town_company': town_company, 'town_asset': town_asset,
+        'monetary': policy.summary(land) if is_ready else None,
         'can_found_town_company': is_ready and (not issuer or town_asset != issuer.root_name),
         **_numbers(land), 'is_ready': is_ready, 'guards': guards_of(land) if is_ready else None, 'money': money, 'is_down': is_down, 'left': left, 'price': price,
         'wares': [(ware, to_amount(ware.amount_sats), ware.action) for ware in land.ware_set.select_related('action')],
@@ -201,11 +203,25 @@ def rules(request, land_id):
         messages.error(request, 'The rules of a town can change once it is open.')
         return redirect('frontier_manage_land', land.pk)
     typed = request.POST if request.method == 'POST' else None
+    if typed is not None and typed.get('action') == 'detach_rate':
+        changed = attempt(request, opening.detach_rate, land, typed.get('reason', '').strip())
+        if changed:
+            messages.success(request, 'This town now sets its own rates. Existing contracts keep their terms.')
+        return redirect('frontier_rules', land.pk)
+    if typed is not None and typed.get('action') == 'activate_reserve':
+        changed = attempt(request, opening.change_rules, land, {'reserve_policy': True},
+                          'Protect 30 days of essentials before new discretionary spending')
+        if changed:
+            messages.success(request, 'Essential reserve protection is now active for this town.')
+        return redirect('frontier_rules', land.pk)
+    hidden = {'follows_reference', 'local_policy', 'reserve_policy'}
+    if land.rules.get('local_policy') or land.rules.get('follows_reference'):
+        hidden.update(('rate_low', 'rate_middle', 'rate_high'))
     if typed is not None:
         wanted = {}
         for option in town_options.all_options():
             name = f'rule-{option.key}'
-            if option.fixed:
+            if option.fixed or option.key in hidden:
                 continue
             if option.kind == town_options.YES_NO:
                 wanted[option.key] = 'on' if typed.get(name) else ''
@@ -217,12 +233,12 @@ def rules(request, land_id):
             return redirect('frontier_rules', land.pk)
     values, groups = town_options.to_json(land.rules), {}
     for option in town_options.all_options():
-        if not option.fixed:
+        if not option.fixed and option.key not in hidden:
             name = f'rule-{option.key}'
             groups.setdefault(option.group, []).append((option, name, typed.get(name, '') if typed is not None else values[option.key]))
     history = LedgerEntry.objects.filter(network_mode=land.network_mode, kind=ledger.RULE, place=f'frontier:{land.pk}').order_by('-number')[:50]
     return render(request, 'frontier/rules.html', {
-        'land': land, 'coin': land.wares[COIN].name, 'groups': list(groups.items()), 'history': [ledger.as_data(entry) for entry in history],
+        'land': land, 'coin': land.wares[COIN].name, 'monetary': policy.summary(land), 'groups': list(groups.items()), 'history': [ledger.as_data(entry) for entry in history],
         'reason': typed.get('reason', '') if typed is not None else '', 'destroyed': to_amount(burning.destroyed(land)),
     })
 
@@ -289,3 +305,37 @@ def set_paused(request, land_id):
         messages.success(request, 'The town is paused. Time stands still there, and players can still move things out.' if paused else 'The town is open again.')
     attempt(request, change)
     return redirect('frontier_manage_land', land.pk)
+
+
+def _mint_summary(request):
+    land = _get(request.resolver_match.kwargs['land_id'])
+    return f"Issue {request.POST.get('amount', '')} {land.wares[COIN].asset} into {land.title}'s chest. Positive reissue costs 100 EVR plus the network fee and cannot be undone."
+
+
+@admins_only
+@require_POST
+@password_required('issue more of this town currency', recent_ok=False, summarize=_mint_summary)
+@chain_view
+def mint_currency(request, land_id):
+    land = _get(land_id)
+    made = attempt(request, policy.mint, land, request.user, request.POST.get('amount'),
+                   request.POST.get('typed_coin'), request.POST.get('reason'))
+    if made:
+        announce(request, made, 'New currency will enter the chest only after confirmation.')
+    return redirect('frontier_manage_land', land.pk)
+
+
+@admins_only
+@password_required('permanently burn previously retired town coins', recent_ok=False, when=_changing)
+@chain_view
+def retire_burn(request, land_id):
+    land = _get(land_id)
+    if request.method == 'POST':
+        action = attempt(request, burning.settle_retired, land, request.user, request.POST.get('amount'), request.POST.get('typed_coin'))
+        if action:
+            announce(request, action, 'The retired coin burn is on its way to the network.')
+            return redirect('frontier_retire_burn', land.pk)
+    return render(request, 'frontier/retire_burn.html', {
+        'land': land, 'burns': burning.summary(land), 'asset': land.wares[COIN].asset,
+        'ready': land.status in (Land.STATUS_OPEN, Land.STATUS_PAUSED) and not land.pot_script,
+    })

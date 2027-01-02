@@ -23,20 +23,20 @@
 
     <section class="panel">
         <h2>Coins of the quib games</h2>
-        <p class="muted">Made counts the units this site issued. For an adopted main asset, its recorded prior supply is shown separately, not counted as newly minted. Recorded circulation is supply less recorded burns and what towns destroyed from their fees.</p>
+        <p class="muted">Made counts the units this site issued. For an adopted main asset, its recorded prior supply is shown separately, not counted as newly minted. Recorded circulation is supply less recorded burn transactions and the funds towns have retired internally. Pending transactions are not proof of an on-chain burn.</p>
         {% if coins %}
         <div class="table-wrap"><table>
-            <thead><tr><th>Coin</th><th>Used in</th><th>Made</th><th>Destroyed</th><th>In circulation</th></tr></thead>
+            <thead><tr><th>Coin</th><th>Used in</th><th>Made</th><th>Recorded burns / retired</th><th>In circulation</th></tr></thead>
             <tbody>{% for row in coins %}<tr>
-                <td>{{ row.coin }}</td><td>{{ row.games|join:", " }}</td><td>{{ row.made|amount }}{% if row.prior_supply %}<br><span class="muted">plus {{ row.prior_supply|amount }} previously issued</span>{% endif %}</td>
-                <td>{{ row.destroyed|amount }}{% if row.locked %}<br><span class="muted">and {{ row.locked|amount }} in towns</span>{% endif %}</td>
-                <td>{% if row.circulating == None %}Prior supply not recorded{% else %}{{ row.circulating|amount }}{% endif %}</td>
+                <td>{% if row.town_id %}<a href="{% url 'frontier_how' row.town_id %}">{{ row.coin }}</a>{% else %}{{ row.coin }}{% endif %}</td><td>{{ row.games|join:", " }}</td><td>{{ row.made|amount }}{% if row.prior_supply %}<br><span class="muted">plus {{ row.prior_supply|amount }} previously issued</span>{% endif %}</td>
+                <td>{{ row.destroyed|amount }}{% if row.locked %}<br><span class="muted">and {{ row.locked|amount }} retired internally</span>{% endif %}</td>
+                <td>{% if row.circulating == None %}{% if row.town_id %}<a href="{% url 'frontier_how' row.town_id %}">Check actual town supply</a>{% else %}Prior supply not recorded{% endif %}{% else %}{{ row.circulating|amount }}{% endif %}</td>
             </tr>{% endfor %}</tbody>
         </table></div>
         {% else %}<p class="muted">Nothing was made or destroyed yet.</p>{% endif %}
         {% if town_burns %}
-        <h3>Destroyed inside Quib Frontier towns</h3>
-        <p class="muted">A share of the fees in these towns is destroyed. Those coins stay in the town's address under "burned", where no rule of the game can move them, and every town's record, which other sites replay, shows each one.</p>
+        <h3>Retired internally in Quib Frontier towns</h3>
+        <p class="muted">These coins are locked from play in town pots, not yet burned on-chain. Only a confirmed transaction to the protocol burn address is an actual chain burn. Each internal retirement and settlement is in the town record.</p>
         <ul>{% for row in town_burns %}<li>{{ row.town }}: {{ row.amount|amount }}</li>{% endfor %}</ul>
         {% endif %}
     </section>
@@ -53,7 +53,7 @@
             <thead><tr><th>#</th><th>What</th><th>When</th><th>Check it</th></tr></thead>
             <tbody>{% for row in rows %}<tr>
                 <td>{{ row.n }}</td>
-                <td>{{ row.statement.what }}{% if row.statement.rule %}<br><span class="muted">{{ row.statement.rule }}: {{ row.statement.before }} → {{ row.statement.after }}</span>{% endif %}{% if row.statement.reason %}<br><span class="muted">Why: {{ row.statement.reason }}</span>{% endif %}{% if row.status == 'failed' %}<br><span class="badge">Did not go through</span>{% endif %}</td>
+                <td>{{ row.statement.what }}{% if row.statement.rule %}<br><span class="muted">{{ row.statement.rule }}: {{ row.statement.before }} → {{ row.statement.after }}</span>{% endif %}{% if row.statement.reason %}<br><span class="muted">Why: {{ row.statement.reason }}</span>{% endif %}{% if row.status == 'failed' %}<br><span class="badge">Did not go through</span>{% elif row.status == 'sent' or row.status == 'sending' %}<br><span class="badge">Awaiting confirmation</span>{% endif %}</td>
                 <td>{{ row.statement.time }}</td>
                 <td>{% if row.txid %}<a class="hash-value" href="{% url 'transaction_detail' row.txid %}">Transaction</a><br>{% endif %}{% if row.cid %}<span class="hash-value" title="Statement on IPFS">{{ row.cid }}</span>{% else %}<span class="muted">Statement waits for file storage</span>{% endif %}</td>
             </tr>{% endfor %}</tbody>

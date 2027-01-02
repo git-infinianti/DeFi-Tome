@@ -253,6 +253,8 @@ def found_existing(user, coin, title, about, trade, terms, may_found, town_of=la
     data = coin_data(coin)
     company, first = _company(user, coin, int(data.get('units') or 0), title, about, trade, terms)
     company.town = town_of(coin)
+    if company.town_id:
+        first.season = earnings.company_season(company, first.started_at)
     payer = _payer(user)
     owner = _owner(payer, coin)
     before = data.get('ipfs_hash') or ''

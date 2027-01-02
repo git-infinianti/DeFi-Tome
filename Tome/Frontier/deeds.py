@@ -265,6 +265,10 @@ def change_rules(turn, data):
     was, will = options.from_json(before), options.from_json(after)
     if any(option.fixed and was[key] != will[key] for key, option in known.items()):
         raise ValueError('An option that can\'t change has changed.')
+    if (not was['follows_reference'] and will['follows_reference']) or (was['local_policy'] and not will['local_policy']):
+        raise ValueError('An independent town cannot return to the shared rate.')
+    if was['reserve_policy'] and not will['reserve_policy']:
+        raise ValueError('Essential reserve protection cannot be disabled after adoption.')
     options.check(will)
     coins = {ware.unit: ware.asset for ware in turn.land.ware_set.all()}
     if data['rules_hash'] != rules_hash(after, coins):

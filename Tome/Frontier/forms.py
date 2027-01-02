@@ -95,10 +95,11 @@ class TownForm(forms.Form):
         try:
             title = opening.read_title(data['title'])
             opening.check_apart(wares)
-            if not wrong:
+            if not wrong and len(wares) == len(UNITS):
                 values = opening.settled(town_options.to_json(town_options.read(values)), title, wares)
+                opening.check_issuance_cap(wares, values)
         except opening.PlanError as exc:
-            self.add_error('title' if exc.field == 'title' else f'{exc.field}-from', str(exc))
+            self.add_error('title' if exc.field == 'title' else None if exc.field == 'options' else f'{exc.field}-from', str(exc))
         except town_options.OptionError as exc:
             self.add_error(None, str(exc))
         if not self.errors:
@@ -151,6 +152,8 @@ def described(values, names=None):
     found, left_out = {}, town_options.fixed()
     for option in town_options.all_options():
         value = values.get(option.key, option.default)
+        if values.get('local_policy') and option.key in ('rate_low', 'rate_middle', 'rate_high'):
+            continue
         if option.key in left_out and _same(value, left_out[option.key]):
             continue  # no longer a choice, and this town has it as every new one
         if option.kind == option_kinds.YES_NO:

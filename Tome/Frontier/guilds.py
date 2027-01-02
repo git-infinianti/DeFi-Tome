@@ -383,7 +383,9 @@ def _weights(turn, council):
 
 
 def _budget(turn):
-    return int(turn.balance('chest') * Fraction(turn.rules['council_percent']) / 100)
+    from .treasury_reserve import discretionary
+    budget = int(turn.balance('chest') * Fraction(turn.rules['council_percent']) / 100)
+    return min(budget, discretionary(turn)) if budget and turn.rules.get('reserve_policy') else budget
 
 
 def _end_council(turn, council):

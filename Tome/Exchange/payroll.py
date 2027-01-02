@@ -1,8 +1,9 @@
 """A company's optional, real wage pool, separate from its stock and EVR earnings.
 
-Managers contribute their own company currency and EVR for network fees. A
-confirmed contribution is an earmarked pool for the upcoming earnings days,
-never a guaranteed wage or a mint. Exact work points divide what is available.
+Managers contribute their own company currency and EVR for network fees. The
+weekly budget is a ceiling, not a guaranteed wage. A short 30-day runway
+reduces future allocations; reserved wages are never reduced. Exact work
+points divide the available budget, never a synthetic mint.
 """
 import logging
 from collections import defaultdict
@@ -22,10 +23,12 @@ from Tome.rpc_client import get_current_network_mode
 from Wallet.addresses import public_address
 from Wallet.models import UserWallet
 
-from .models import Company, Payout, WageFunding
+from .models import Company, Job, Payout, WageFunding
 
 logger = logging.getLogger(__name__)
 SENT_AT_ONCE = 400
+RESERVE_DAYS = 30
+WEEK_DAYS = 7
 WAITING = (ChainAction.STATUS_SENDING, ChainAction.STATUS_SENT)
 
 
@@ -211,6 +214,96 @@ def _fee_need(outputs, evr_outputs, receivers):
     return to_sats(fee_for(200 * transactions + 150 * (len(outputs) + len(evr_outputs) + 2 * transactions) + 90 * receivers))
 
 
+def _term_budget(company, *, next_budget=False):
+    """Return the agreed weekly budget (satoshis) and earnings-period length.
+
+    The active terms were set before the period began. Next terms cannot reduce
+    this period's allocation. A legacy company without a configured budget has
+    no recurring payroll until it sets one; any previous reservations remain.
+    """
+    terms = (company.next_terms or company.terms) if next_budget else company.terms
+    weekly = to_sats(Decimal(str(terms.get('weekly_payroll', '0'))))
+    days = int(terms.get('days', WEEK_DAYS))
+    return max(0, weekly), max(1, days)
+
+
+def _reserve_target(weekly, step):
+    return -(-weekly * RESERVE_DAYS // (WEEK_DAYS * step)) * step
+
+
+def _allocation(weekly, days, available, step, *, final=False):
+    """A period's budget, paced over 30 days when the reserve is short.
+
+    Essential wages may draw down the runway; discretionary growth may not.
+    An orderly closure has no future runway, but retains the agreed cap.
+    """
+    nominal = weekly * days // WEEK_DAYS
+    if not final and available < _reserve_target(weekly, step):
+        nominal = min(nominal, available * days // RESERVE_DAYS)
+    return min(available, nominal) // step * step
+
+
+def _available(company, outputs=None):
+    coin = company.payroll_coin
+    rows = _rows(company).filter(coin=coin)
+    # All reserved, sent or confirmed amounts remain allocated. Actual UTXO
+    # balance can lag reservations, so choose the lower of these two views.
+    allocated = _sum(rows)
+    funded = _sum(_funds(company), 'root_sats')
+    if outputs is None:
+        outputs = _outputs(company, coin)
+    actual = sum(one.sats for one in outputs)
+    return max(0, min(funded - allocated, actual - _sum(rows.filter(action=None))))
+
+
+def _reserve_status(company, available, outputs, fees):
+    weekly, days = _term_budget(company)
+    next_weekly, next_days = _term_budget(company, next_budget=True)
+    step = 10 ** (8 - (company.payroll_units if company.payroll_vault_id else company.units))
+    # Protect the current AND any already announced future policy. Both are
+    # independent of the company's EVR growth/dividend budget.
+    target = _reserve_target(weekly, step)
+    growth_target = max(target, _reserve_target(next_weekly, step))
+    pending = _rows(company).filter(action=None, coin=company.payroll_coin) if company.payroll_vault_id else _rows(company).none()
+    # A conservative fee forecast: at least one recipient, every present active
+    # worker address, and all unpaid recipients. Existing claims get priority.
+    active = company.jobs.filter(kind=Job.WORK, ended_at=None).values('user_id').distinct().count()
+    receivers = max(1, active + pending.values('address').distinct().count())
+    one_fee = _fee_need(outputs, fees, receivers) if growth_target else 0
+    fee_target = max(-(-RESERVE_DAYS // days), -(-RESERVE_DAYS // next_days)) * one_fee if growth_target else 0
+    if growth_target and pending.exists():
+        fee_target = max(fee_target, one_fee)
+    fee_held = sum(one.sats for one in fees)
+    return {
+        'weekly_budget': to_amount(weekly),
+        'next_weekly_budget': to_amount(next_weekly),
+        'term_budget': to_amount(weekly * days // WEEK_DAYS // step * step),
+        'reserve_target': to_amount(target),
+        'projected_wages': to_amount(_allocation(weekly, days, available, step)),
+        'runway_days': str(Decimal(available * WEEK_DAYS // weekly)) if weekly else None,
+        'fee_target': to_amount(fee_target),
+        'reserve_shortfall': to_amount(max(0, growth_target - available)),
+        'fee_shortfall': to_amount(max(0, fee_target - fee_held)),
+        'growth_blocked': available < growth_target or fee_held < fee_target,
+    }
+
+
+def can_grow(company):
+    """Do not fund discretionary buybacks while essential payroll is short."""
+    try:
+        weekly, _ = _term_budget(company)
+        next_weekly, _ = _term_budget(company, next_budget=True)
+        if not (weekly or next_weekly):
+            return True
+        if not company.payroll_vault_id:
+            return False
+        outputs = _outputs(company, company.payroll_coin)
+        fees = _outputs(company, EVR)
+        return not _reserve_status(company, _available(company, outputs), outputs, fees)['growth_blocked']
+    except ChainError:
+        return False
+
+
 def plan(company, term, wages, is_last=False):
     """Return backed wage payout reservations and report, or None if final settlement must wait.
 
@@ -219,8 +312,8 @@ def plan(company, term, wages, is_last=False):
     """
     if not company.payroll_vault_id:
         return [], {}
-    if _waiting(company):
-        return None if is_last else ([], {})
+    if is_last and _waiting(company):
+        return None
     coin = company.payroll_coin
     old = _rows(company).filter(coin=coin)
     spent = _sum(old)
@@ -234,23 +327,25 @@ def plan(company, term, wages, is_last=False):
         return None
     available = min(actual, still_unallocated)
     step = 10 ** (8 - company.payroll_units)
-    if wages:
-        kind, parts = Payout.WORKER, _split(available, wages, step)
-    elif is_last:
-        kind, parts = Payout.REFUND, _refunds(company, available, spent)
-    else:
-        kind, parts = Payout.WORKER, {}
-    if parts:
-        fee_outputs = _outputs(company, EVR)
-        receivers = len(set(parts) | set(pending.values_list('address', flat=True)))
-        if sum(one.sats for one in fee_outputs) < _fee_need(outputs, fee_outputs, receivers):
-            return None if is_last else ([], {})
-    elif is_last and available:
+    weekly, days = _term_budget(company)
+    worker = _split(_allocation(weekly, days, available, step, final=is_last), wages, step)
+    wage_total = sum(worker.values())
+    refunds = _refunds(company, available - wage_total, spent + wage_total) if is_last and available > wage_total else {}
+    paid = wage_total + sum(refunds.values())
+    if is_last and paid != available:
         return None
+    if worker or refunds:
+        fee_outputs = _outputs(company, EVR)
+        receivers = len(set(worker) | set(refunds) | set(pending.values_list('address', flat=True)))
+        if is_last and sum(one.sats for one in fee_outputs) < _fee_need(outputs, fee_outputs, receivers):
+            return None
+    # Once backed by confirmed wage currency, reserve the earned payroll even
+    # if EVR fees are currently short. Fee-only top-ups can settle it later.
     payouts = [Payout(term=term, kind=kind, address=address, coin=coin, sats=sats, payroll=True)
-               for address, sats in parts.items()]
-    report = {'coin': coin, 'worker': str(sum(parts.values()) if kind == Payout.WORKER else 0),
-              'refund': str(sum(parts.values()) if kind == Payout.REFUND else 0)}
+               for kind, parts in ((Payout.WORKER, worker), (Payout.REFUND, refunds)) for address, sats in parts.items()]
+    report = {'coin': coin, 'worker': str(wage_total), 'refund': str(sum(refunds.values())),
+              'budget': str(weekly * days // WEEK_DAYS // step * step), 'reserve_target': str(_reserve_target(weekly, step)),
+              'available_before': str(available), 'available_after': str(max(0, available - paid))}
     return payouts, report
 
 
@@ -281,6 +376,10 @@ def _send(company, coin):
             capacity -= part
     if not ready_amounts:
         return False
+    if coin != EVR:
+        fees = _outputs(company, EVR)[:MAX_INPUTS_PER_COIN]
+        if sum(one.sats for one in fees) < _fee_need(outputs, fees, len(ready_amounts)):
+            return False
     payer = _party(company)
     build = AtomicTransaction(payer)
     for address, sats in ready_amounts.items():
@@ -400,16 +499,20 @@ def shown(company):
     """The manager and workers see real deposits and what has been promised, not simulated wages."""
     if not company.payroll_vault_id:
         coin = _coin(company)
-        return {'coin': coin, 'available': 0, 'owed': 0, 'evr': 0}
+        return {'coin': coin, 'available': 0, 'owed': 0, 'evr': 0,
+                **_reserve_status(company, 0, [], [])}
     coin = company.payroll_coin
     rows = _rows(company).filter(coin=coin)
     deposited = _sum(_funds(company), 'root_sats')
     owed = _sum(rows.filter(action=None))
-    actual = sum(one.sats for one in _outputs(company, coin))
+    outputs = _outputs(company, coin)
+    fee_outputs = _outputs(company, EVR)
+    available = _available(company, outputs)
     return {
         'coin': coin, 'deposited': to_amount(deposited),
-        'available': to_amount(max(0, min(deposited - _sum(rows), actual - owed))),
-        'owed': to_amount(owed), 'evr': to_amount(sum(one.sats for one in _outputs(company, EVR))),
+        'available': to_amount(available),
+        'owed': to_amount(owed), 'evr': to_amount(sum(one.sats for one in fee_outputs)),
+        **_reserve_status(company, available, outputs, fee_outputs),
         'paid': to_amount(_sum(rows.filter(action__status=ChainAction.STATUS_CONFIRMED, kind=Payout.WORKER))),
         'in_flight': to_amount(_sum(rows.filter(action__status__in=WAITING))),
         'pending': to_amount(_sum(company.wage_fundings.filter(action__status__in=WAITING), 'root_sats')),

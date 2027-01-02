@@ -433,6 +433,9 @@ def _coins_added(garden):
 
 
 def _why_not_more(garden, user, supply, reissuable):
+    from Frontier.policy import town_for
+    if town_for(garden.coin, garden.network_mode):
+        return 'This is a town currency. Only its town issuance form can make new units here. Fund this garden with existing units.'
     if garden.coin == EVR:
         return 'EVR belongs to the network. Nobody can make more of it here.'
     if not reissuable:

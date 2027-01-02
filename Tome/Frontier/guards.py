@@ -233,7 +233,8 @@ def share(land, user, guard_ids):
 
 
 def _is_moving(land):
-    return land.shipments.filter(action__status__in=ChainAction.OPEN_STATUSES).exists() or land.shipments.filter(
+    from . import burning
+    return burning.waiting(land).exists() or land.shipments.filter(action__status__in=ChainAction.OPEN_STATUSES).exists() or land.shipments.filter(
         settled_at=None, action__status=ChainAction.STATUS_CONFIRMED).exclude(kind=Shipment.OUT).exists()
 
 

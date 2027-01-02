@@ -39,20 +39,27 @@ OPTIONS = (
     Option('lodge_cut', 'Savings', 'Part of the interest that the town keeps', PERCENT, 10, 0, 50,
            help='Half goes to the chest, half to the guild that holds Lodge Row. Savers get the rest.'),
     # Like banks with a central bank's rate. Towns from before it keep the three rates above (missing = no).
-    Option('follows_reference', 'Savings', 'Interest follows the Quibery rate', YES_NO, True, missing=False, fixed=True,
+    Option('follows_reference', 'Savings', 'Legacy shared Quibery rate', YES_NO, True, missing=False,
            help='The Quibery rate is set by the site\'s admins, like a central bank\'s rate, and every change is written into the '
                 'town\'s record. Interest is then the Quibery rate plus the three margins below, never below 0, and the three rates '
                 'above are not used. Fixed savings follow it too.'),
-    Option('margin_low', 'Savings', 'Added to the Quibery rate while nothing is lent out', PERCENT, Decimal(-2), Decimal(-50), 500,
-           places=2, help='Below 0 to pay less than the Quibery rate. With the rate at 4%, the defaults give 2%, 12% and 60%.'),
-    Option('margin_middle', 'Savings', 'Added to the Quibery rate when 80% is lent out', PERCENT, Decimal(8), Decimal(-50), 500,
+    Option('local_policy', 'Savings', 'Independent town policy rate', YES_NO, False, missing=False),
+    Option('margin_low', 'Savings', 'Spread over the policy rate while nothing is lent out', PERCENT, Decimal(-2), Decimal(-50), 500,
+           places=2, help='Below 0 to pay less than this town’s policy rate. With the rate at 4%, the defaults give 2%, 12% and 60%.'),
+    Option('margin_middle', 'Savings', 'Spread over the policy rate when 80% is lent out', PERCENT, Decimal(8), Decimal(-50), 500,
            places=2),
-    Option('margin_high', 'Savings', 'Added to the Quibery rate when everything is lent out', PERCENT, Decimal(56), Decimal(-50), 500,
+    Option('margin_high', 'Savings', 'Spread over the policy rate when everything is lent out', PERCENT, Decimal(56), Decimal(-50), 500,
            places=2),
 )
 
 
+# Every new town has its own policy; only historical records follow the shared rate.
+FIXED = {'follows_reference': False, 'local_policy': True}
+
+
 def check_options(chosen):
+    if chosen['follows_reference'] and chosen['local_policy']:
+        raise OptionError('A town cannot have both its own policy and a shared reference rate.')
     if not chosen['rate_low'] <= chosen['rate_middle'] <= chosen['rate_high']:
         raise OptionError('Interest has to rise with how much is lent out.')
     if not chosen['margin_low'] <= chosen['margin_middle'] <= chosen['margin_high']:
@@ -67,9 +74,16 @@ def followed_rate(land):
     return Decimal(text) if text else None
 
 
+def policy_rate(land):
+    """The local policy rate, or the recorded legacy shared rate, for new contracts."""
+    return land.rules['bond_base_rate'] if land.rules.get('local_policy') else followed_rate(land)
+
+
 def rates_of(rules, reference):
     """The three yearly rates in percent, low, middle and high."""
-    if rules.get('follows_reference') and reference is not None:
+    if rules.get('local_policy'):
+        reference = rules['bond_base_rate']
+    if (rules.get('local_policy') or rules.get('follows_reference')) and reference is not None:
         return [max(Decimal(0), reference + rules[f'margin_{name}']) for name in ('low', 'middle', 'high')]
     return [rules[f'rate_{name}'] for name in ('low', 'middle', 'high')]
 
@@ -309,7 +323,10 @@ RATE_OPTIONS = ('rate_low', 'rate_middle', 'rate_high', 'margin_low', 'margin_mi
 
 
 def changes_interest(was, will):
-    return any(was[key] != will[key] for key in RATE_OPTIONS)
+    return (any(was[key] != will[key] for key in RATE_OPTIONS)
+            or was['follows_reference'] != will['follows_reference']
+            or was['local_policy'] != will['local_policy']
+            or (was['local_policy'] and was['bond_base_rate'] != will['bond_base_rate']))
 
 
 def settle_interest(turn):
@@ -345,6 +362,7 @@ def state(turn):
         'rate': percent_text(a_year), 'saver_rate': percent_text(for_savers), 'cut_percent': books.percent,
         'rates': [percent_text(one / 100) for one in books.rates], 'full_percent': percent_text(FULL),
         'quibery_rate': books.row.reference if turn.rules.get('follows_reference') else '',
+        **({'policy_rate': f"{turn.rules['bond_base_rate']:f}"} if turn.rules.get('local_policy') else {}),
         'by_town': plain(coins_for(turn.balance(CHEST, SHARE), books.shares, books.worth)),
         'lost': plain(books.row.lost),
         'mine': None if turn.settler is None else _mine(turn, books, for_savers),

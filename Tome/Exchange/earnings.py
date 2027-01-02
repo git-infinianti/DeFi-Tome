@@ -195,9 +195,19 @@ def new_term(company, now, number, days=None):
     block = str(call('getbestblockhash'))
     ends_at = now + timedelta(days=days or int(rules.term_value(company, 'days')))
     return Term(
-        company=company, number=number, started_at=now, ends_at=ends_at, season=season_now(company.network_mode, now),
+        company=company, number=number, started_at=now, ends_at=ends_at, season=company_season(company, now),
         wanted=rules.wanted(block), block=block, next_look_at=rules.next_look(now, ends_at),
     )
+
+
+def company_season(company, now):
+    """Town wages depend on the town's own market, not the site-wide season."""
+    if not company.town_id:
+        return season_now(company.network_mode, now)
+    week = timedelta(days=rules.SEASON_DAYS)
+    after = middle(traded(company, now - week, now))
+    before = middle(traded(company, now - 2 * week, now - week))
+    return rules.season([after / before] if after and before else [])
 
 
 def season_now(network, now):
@@ -445,7 +455,7 @@ def usual_price(company):
 
 def grow(company):
     """Buy the coin from the cheapest order with what was kept for growth. One order at a time. Returns whether something was bought."""
-    if company.growth_sats < LEAST_PURCHASE + GROWTH_FEE or _is_uncertain(company):
+    if company.growth_sats < LEAST_PURCHASE + GROWTH_FEE or _is_uncertain(company) or not payroll.can_grow(company):
         return False
     pair, usual = market_of(company), usual_price(company)
     if pair is None or usual is None:
@@ -508,6 +518,9 @@ def _buy(company, pair, order, quantity, cost, build):
     spent = cost + GROWTH_FEE
 
     def record(action):
+        payroll._lock(company)
+        if not payroll.can_grow(company):
+            raise ChainError('This company needs a 30-day payroll reserve before buying for growth.')
         settlement = begin_fill(
             trading_pair=pair, buyer=None, seller=order.user, price=order.price, quantity=quantity, seller_order=order,
             txid=action.txid, signed_tx=action.signed_tx,

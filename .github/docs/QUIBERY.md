@@ -101,3 +101,13 @@ The Quibery is the central bank of the quib games (`Quibery/bank.py`, page `/arc
   `bank.rate_history()`, and inside a town turn `bank.town_rate(turn)`, the rate from the town's own record.
 - The money page (`/money/`) shows the rate beside every coin of the quib games: made, destroyed, and in circulation (made, less
   what was destroyed on the network and what towns destroyed from their fees).
+
+### Independent town policy
+
+New Quib Frontier towns set their own policy rate and never subscribe to the
+network-wide Quibery rate. Existing historical followers may detach using a
+public town rule change that adopts the recorded benchmark and preserves fixed
+contracts. The Quibery rate remains for Quibery and games which explicitly
+follow it; it is not a universal town interest rate. Bond market reserves are
+funded within each town and no currency is transferred automatically between
+towns.

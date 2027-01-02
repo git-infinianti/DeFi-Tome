@@ -1,0 +1,30 @@
+{% load site_tags %}
+<section class="town-card">
+    <h2>Monetary policy and reserves</h2>
+    <p>{% if monetary.local %}This town sets its own monetary policy. Other towns and the Quibery cannot change these terms.{% else %}This historical town follows the Quibery reference until its admin adopts an independent benchmark.{% endif %} Currency: {{ coin }}.</p>
+    <dl class="quib-facts">
+        {% if monetary.rate is not None %}<div><dt>{% if monetary.local %}Town policy rate{% else %}Recorded shared rate{% endif %}</dt><dd>{{ monetary.rate|amount }}%</dd></div>{% endif %}
+        <div><dt>Borrowing rates (idle / 80% / full)</dt><dd>{{ monetary.rates.0|amount }}% / {{ monetary.rates.1|amount }}% / {{ monetary.rates.2|amount }}%</dd></div>
+        <div><dt>Guard wage budget (daily)</dt><dd>{{ monetary.wage_percent|amount }}% of the chest</dd></div>
+        <div><dt>Budget vote period</dt><dd>{{ monetary.budget_days }} days</dd></div>
+        <div><dt>Town chest reserve</dt><dd>{{ monetary.chest|amount }} {{ coin }}</dd></div>
+        <div><dt>Current tax rates (sales / income)</dt><dd>{{ monetary.sales_tax|amount }}% / {{ monetary.income_tax|amount }}%</dd></div>
+        {% if monetary.reserve.enabled %}
+        <div><dt>30-day essential reserve target</dt><dd>{{ monetary.reserve.required|amount }} {{ coin }}</dd></div>
+        <div><dt>Guard / scout / civic meal forecast</dt><dd>{{ monetary.reserve.guard|amount }} / {{ monetary.reserve.scout|amount }} / {{ monetary.reserve.civic|amount }} {{ coin }}</dd></div>
+        <div><dt>Available for discretionary spending</dt><dd>{{ monetary.reserve.discretionary|amount }} {{ coin }}</dd></div>
+        <div><dt>Reserve shortfall</dt><dd>{{ monetary.reserve.shortfall|amount }} {{ coin }}{% if monetary.reserve.meal_unknown %} (meal price unavailable; new discretionary spending held){% endif %}</dd></div>
+        {% else %}<div><dt>30-day reserve protection</dt><dd>Not yet adopted</dd></div>{% endif %}
+        <div><dt>Tax treasury</dt><dd>{{ monetary.treasury|amount }} {{ coin }}</dd></div>
+        <div><dt>Total issued on-chain</dt><dd>{% if monetary.supply is not None %}{{ monetary.supply|amount }} {{ coin }}{% else %}Unavailable{% endif %}</dd></div>
+        <div><dt>Site-recorded confirmed issuance</dt><dd>{{ monetary.recorded_mints|amount }} {{ coin }}</dd></div>
+        <div><dt>At the chain burn address</dt><dd>{% if monetary.chain_burned is not None %}{{ monetary.chain_burned|amount }} {{ coin }}{% else %}Unavailable{% endif %}</dd></div>
+        <div><dt>Internally retired (not a chain burn)</dt><dd>{{ monetary.retired|amount }} {{ coin }}</dd></div>
+        {% if monetary.pending_burn %}<div><dt>Retired burn awaiting confirmation</dt><dd>{{ monetary.pending_burn|amount }} {{ coin }}</dd></div>{% endif %}
+        <div><dt>Estimated non-retired supply (includes reserves)</dt><dd>{% if monetary.circulating is not None %}{{ monetary.circulating|amount }} {{ coin }}{% else %}Unavailable{% endif %}</dd></div>
+        <div><dt>Site issuance policy</dt><dd>{% if monetary.mint_enabled %}Explicit issuance allowed{% else %}Disabled{% endif %}; total supply ceiling {{ monetary.mint_cap|amount }} {{ coin }}</dd></div>
+    </dl>
+    <p class="town-note">On-chain amounts checked {{ monetary.checked_at|date:"M j, H:i" }} UTC. A pending burn temporarily makes the circulation estimate unavailable.</p>
+    {% if monetary.recent_mints %}<h3>Recent recorded issuance</h3><ul class="town-list">{% for row in monetary.recent_mints %}<li><div><strong>{{ row.statement.amount }} {{ coin }}</strong><small>{{ row.statement.reason|default:row.statement.what }}</small></div>{% if row.txid %}<a href="{% url 'transaction_detail' row.txid %}?network={{ land.network_mode }}">Transaction</a>{% else %}<span>Recorded</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    <p class="town-note">The chest and tax treasury are separately accounted for. No automatic minting, conversions or subsidies. The site ceiling governs issuance here; a holder of the blockchain administrator token can still mint outside the site. <a href="{% url 'money_record' %}">Public money record</a>.</p>
+</section>

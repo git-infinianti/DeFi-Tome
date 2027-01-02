@@ -19,12 +19,16 @@ class BurningTests(TownCase):
         self.assertEqual((self.has(ann), self.has('chest'), self.has(burning.BURNED)), (50 * SATS, chest + 70 * SATS, 30 * SATS))
         self.assertEqual(burning.destroyed(self.land), 30 * SATS)
 
-    def test_nothing_ever_moves_destroyed_coins(self):
+    def test_only_the_on_chain_settlement_can_depart_retired_coins(self):
         import pathlib
         import re
         moves_out = re.compile(r"(move|depart)\(\s*(burning\.)?(BURNED|'burned')")
         for source in pathlib.Path('Frontier').rglob('*.py'):
-            self.assertIsNone(moves_out.search(source.read_text()), source)
+            if source.name == 'burning.py':
+                self.assertEqual(len(moves_out.findall(source.read_text())), 1, source)
+                self.assertIn('turn.depart(' + 'BURNED, COIN, sats)', source.read_text())
+            else:
+                self.assertIsNone(moves_out.search(source.read_text()), source)
 
 
 class OldTownTests(TownCase):
