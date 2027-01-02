@@ -48,14 +48,38 @@ player has one at a time in a game, and can't play without.
   keeps the picture and the description. If it is off, nothing is paid.
 - **Look:** drawn at one of five levels, from common to ultra rare. The game's options set the
   chances. The level also decides the range of what a quib earns, see [Rewards](#rewards).
-- **A fair draw:** the site shows the fingerprint of a secret, then the player adds a word, and both
-  decide the look. The asset holds all of it, so `Quibloom.draw.check_draw` can repeat the draw. The
-  page of each quib (`/arcade/quibloom/quib/<number>/`) does that.
+- **A fair draw:** for catalogue 2 the site fixes the secret and most recent Evrmore block with six
+  confirmations on the game's network before the player adds a word. It shows the block height, hash
+  and commitment. Secret, word, asset name and pinned chain block seed the generation. A retry uses
+  the exact same offer and block, and no offer is created from a missing or invalid block. The asset
+  holds all of it, so `Quibloom.draw.check_draw` repeats the result. Anyone can separately check the
+  recorded block height/hash against the chain. Older catalogue-1 proofs still use their original
+  secret and word. The page of each quib (`/arcade/quibloom/quib/<number>/`) shows its draw.
 - **The egg is only a surprise on this site.** What is inside is in the public description of the
   asset from the start, so somebody who looks there can read it before hatching.
 
-The things to wear and their levels are in `Tome/Quibloom/art/`. **Don't change, reorder or remove
-any of them after quibs were made:** older draws can't be repeated any more.
+The original catalogue (`Tome/Quibloom/art/*.json`) is frozen, including item order and rarity.
+The second catalogue adds another complete set of entries in `Tome/Quibloom/art/v2/`, without changing
+those originals. A draw is pinned to the catalogue it started with and is checked against that
+catalogue's hash. **Never edit, reorder, or remove an entry from a catalogue that has been used to
+make quibs.** Add a new version instead, so that existing draws and their published IPFS art remain
+verifiable.
+
+### Art and trait effects
+
+A quib's minted traits are its original identity and remain in the on-chain metadata. New quibs draw
+from the expanded pool; existing quibs keep their identity. Wearables are fitted to the creature's
+particular form; face, head, neck, held items and back accessories should leave the defining shape and
+expression readable at the game's small scale.
+
+Every generated trait in catalogue 2 has a permanent, bounded care benefit, including coats,
+patterns, eyes, backgrounds and accessories. The effects of its drawn traits are shown to the player
+once the quib hatches. A trait contributes 2–3 percentage points and a background contributes 4–5.
+The combined bonus is bounded by 24% per stat and 32% overall. They influence feeding, play,
+cleaning, sleep recovery and mess from play, not the minted rarity or direct coin payout multiplier. A quib cannot equip or exchange traits. The mint record includes
+the stat rule and total profile; both can be checked against its drawn traits. Legacy catalogue-1
+quibs keep their previous care rules and can leave or be burned using the normal recorded burn flow.
+Keep authored appearance and effects compatible with historical proof replay.
 
 ### Leaving for good
 

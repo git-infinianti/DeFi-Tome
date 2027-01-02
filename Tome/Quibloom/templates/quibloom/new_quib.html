@@ -7,7 +7,7 @@
     <div class="page-head">
         <div>
             <h1>{% if old %}Burn your quib for a new one{% else %}Get a quib{% endif %}</h1>
-            <p class="lead">{% if old %}Your quib is destroyed, and you get a new random one in the same moment. {% endif %}Every quib is one of a kind. You get an egg, and hatching it shows who is inside. It keeps its look for life.</p>
+            <p class="lead">{% if old %}Your quib is destroyed, and you get a new random one in the same moment. {% endif %}Every quib is one of a kind. You get an egg, and hatching it shows who is inside. Its originally drawn look is part of its identity for life.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'quibloom_quibs' garden.pk %}">All quibs</a><a class="btn" href="{% url 'quibloom' garden.pk %}">Back to {{ garden.title }}</a></div>
     </div>
@@ -38,7 +38,7 @@
         {% if offer.won_level is not None %}<p><strong>You won the level of this one on the daily wheel.</strong> Only its look and its earning power are still drawn.</p>{% endif %}
         <ul class="quib-odds">{% for one in levels %}{% with level=one.level name=one.name %}
             <li{% if not one.chance %} class="is-never"{% endif %}>
-                <img src="{% url 'quibloom_example' level %}" alt="An example of {{ name|lower }}" width="160" height="160">
+                <img src="{% url 'quibloom_example' level %}?catalogue={{ offer.catalogue_version }}" alt="An example of {{ name|lower }}" width="160" height="160">
                 {% include "quibloom/_level.html" %}
                 <strong>{{ one.chance }}%</strong>
                 {% if has_power %}<span>Earns {{ one.low }}% to {{ one.high }}%</span>
@@ -102,8 +102,14 @@
             <small id="word-help">{% if offer.asset %}You chose this word before. The draw is fixed now, so trying again gives the same quib.{% else %}Everyone can read it later on the page of your quib, so don't use a password. Leave it empty and we take a random one.{% endif %}</small>
         </div>
         <details class="explain"><summary>Check it yourself later</summary><div>
-            <p>This is the fingerprint of our half. After hatching, the page of your quib shows our half too, so anyone can see that it fits and repeat the draw.</p>
+            <p>This is the fingerprint of our half{% if offer.draw_block %} and the confirmed Evrmore block{% endif %}. After hatching, the page of your quib shows our half too, so anyone can see that it fits and repeat the draw.</p>
             <p class="hash-value">{{ offer.commitment }}</p>
+            <p>Catalogue version {{ offer.catalogue_version }} is fixed with this offer. Its fingerprint:</p>
+            <p class="hash-value">{{ offer.catalogue_hash }}</p>
+            {% if offer.draw_block %}
+            <p>Confirmed {{ offer.draw_block.network }} block {{ offer.draw_block.height }} (six confirmations when offered). This is fixed before your word or payment.</p>
+            <p class="hash-value">{{ offer.draw_block.hash }}</p>
+            {% endif %}
         </div></details>
         <div class="quib-field quib-check quib-agree{% if has_forgotten %} has-error{% endif %}">
             <label><input type="checkbox" name="agree" value="yes" required{% if has_forgotten %} aria-invalid="true" aria-describedby="agree-error"{% endif %}> {% if old %}Burn {{ old.name }} for good. I understand that my new{% else %}I understand that my{% endif %} quib leaves for good if I neglect it{% if offers %} or don't pay its upkeep{% endif %}, and is then destroyed.</label>

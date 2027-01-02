@@ -11,7 +11,17 @@ import zlib
 from functools import lru_cache
 from pathlib import Path
 
-CATALOGUE_VERSION = 1
+from . import art_fit
+
+CATALOGUE_VERSION = 2
+# The fingerprint printed on a mint is a binding to one exact, immutable
+# ordered catalogue, not simply whatever files currently have that version.
+CATALOGUE_HASHES = {
+    1: '8fcbcabba3fc671da27d0d23f9e5edc14173287d34f4a211bd1389aef66e6cd2',
+    2: 'fdd41f4b16c3d338b94d8e07f448c10b531bbf4b3c962c2b5f490699c0059ede',
+}
+CATALOGUE_VERSIONS = tuple(CATALOGUE_HASHES)
+RENDER_VERSION = 2  # new live fitting; version 1 remains reproducible for existing assets
 CANVAS = 32
 BODY = 24  # the game draws bodies on a grid of 24
 BODY_X, BODY_Y = 4, 7  # where that grid sits on the canvas; the room above is for hats
@@ -32,22 +42,51 @@ WHITE, CREAM, NIGHT = (255, 255, 255), (255, 250, 228), (44, 22, 84)
 
 # --- The lists ---------------------------------------------------------------
 
-@lru_cache(maxsize=1)
-def catalogue():
-    """{slot: [item, ...]} in the order that the draw goes by."""
+def _fingerprint(found):
+    text = json.dumps(found, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    return hashlib.sha256(text.encode('ascii')).hexdigest()
+
+
+@lru_cache(maxsize=len(CATALOGUE_VERSIONS))
+def catalogue(version=CATALOGUE_VERSION):
+    """{slot: [item, ...]} in the order that the draw goes by.
+
+    Published draws must always be repeatable. Version 1 is the frozen original
+    catalogue. Version 2 keeps every original item, in order, then appends the
+    additions in art/v2. Never edit the files of a published version.
+    """
+    if type(version) is not int or version not in CATALOGUE_VERSIONS:
+        raise ValueError(f'Unknown Quib catalogue version: {version!r}')
+    if version == 1:
+        found = {slot: json.loads((ART / f'{name}.json').read_text(encoding='utf-8'))
+                 for slot, name in FILES.items()}
+        if _fingerprint(found) != CATALOGUE_HASHES[1]:
+            raise ValueError('The original Quib catalogue was changed.')
+        return found
+    original = catalogue(1)
     found = {}
     for slot, name in FILES.items():
-        path = ART / f'{name}.json'
-        text = path.read_text(encoding='utf-8') if path.exists() else ''
-        found[slot] = json.loads(text) if text.strip() else []
+        added = json.loads((ART / 'v2' / f'{name}.json').read_text(encoding='utf-8'))
+        items = original[slot] + added
+        if len({item['id'] for item in items}) != len(items):
+            raise ValueError(f'Duplicate Quib trait id in {slot}.')
+        found[slot] = items
+    if _fingerprint(found) != CATALOGUE_HASHES[version]:
+        raise ValueError(f'The Quib catalogue version {version} was changed.')
     return found
 
 
-@lru_cache(maxsize=1)
-def catalogue_hash():
-    """Fingerprint of everything a quib can wear or be."""
-    text = json.dumps(catalogue(), sort_keys=True, separators=(',', ':'), ensure_ascii=True)
-    return hashlib.sha256(text.encode('ascii')).hexdigest()
+@lru_cache(maxsize=len(CATALOGUE_VERSIONS))
+def catalogue_hash(version=CATALOGUE_VERSION):
+    """Fingerprint of a particular published catalogue."""
+    return _fingerprint(catalogue(version))
+
+
+def version_for_hash(fingerprint):
+    """Identify the exact lists used by a proof; never guess for unknown hashes."""
+    if not isinstance(fingerprint, str):
+        return None
+    return next((version for version, known in CATALOGUE_HASHES.items() if known == fingerprint), None)
 
 
 @lru_cache(maxsize=1)
@@ -60,20 +99,20 @@ def kinds():
     return _shapes()['kinds']
 
 
-@lru_cache(maxsize=1)
-def _by_id():
-    return {slot: {item['id']: item for item in items} for slot, items in catalogue().items()}
+@lru_cache(maxsize=len(CATALOGUE_VERSIONS))
+def _by_id(version=CATALOGUE_VERSION):
+    return {slot: {item['id']: item for item in items} for slot, items in catalogue(version).items()}
 
 
-def item(traits, slot):
+def item(traits, slot, version=CATALOGUE_VERSION):
     """The item in this slot, or None when there is none (or none that we know)."""
     chosen = traits.get(slot) if isinstance(traits, dict) else None
-    return _by_id()[slot].get(chosen) if isinstance(chosen, str) else None
+    return _by_id(version)[slot].get(chosen) if isinstance(chosen, str) else None
 
 
-def takes_colour(traits):
+def takes_colour(traits, version=CATALOGUE_VERSION):
     """Whether anything worn changes with the colour of clothes."""
-    return any((item(traits, slot) or {}).get('tintable') for slot in WORN)
+    return any((item(traits, slot, version) or {}).get('tintable') for slot in WORN)
 
 
 # --- Colours -----------------------------------------------------------------
@@ -133,13 +172,22 @@ def _along(stops, place, whole):
     return _mix(stops[step], stops[step + 1], at - step * 100)
 
 
-def _apart(colour, other, least):
+def _apart(colour, other, least, *, ensure=False):
     """`colour`, made lighter or darker until it stands out from `other`."""
     goal = CREAM if _bright(other) < 118 else NIGHT
     for percent in range(0, 101, 10):
         moved = _mix(colour, goal, percent)
         if abs(_bright(moved) - _bright(other)) >= least:
             return moved
+    if ensure:
+        # Some of the new mid-tone coats are too close to the violet-night
+        # endpoint. Continue toward the appropriate extreme for readable eyes.
+        extreme = WHITE if _bright(other) < 118 else (0, 0, 0)
+        for percent in range(10, 101, 10):
+            adjusted = _mix(moved, extreme, percent)
+            if abs(_bright(adjusted) - _bright(other)) >= least:
+                return adjusted
+        return extreme
     return moved
 
 
@@ -213,7 +261,8 @@ BODY_LETTERS = 'onwlbdfg'
 class _Body:
     """One form with a coat on: works out the colour of every cell of the 24x24 grid."""
 
-    def __init__(self, traits, form):
+    def __init__(self, traits, form, *, render_version=RENDER_VERSION):
+        self.render_version = render_version
         self.form, self.shape = form, _shapes()['forms'][form]
         self.rows = self.shape['rows']
         self.coat = item(traits, 'coat') or {}
@@ -372,9 +421,9 @@ class _Body:
             eye = _rgb(self.eyes['eye']) if self.eyes.get('eye') else eye
             glow = _rgb(self.eyes['glow']) if self.eyes.get('glow') else glow
             if _bright(spot) >= 105:
-                eye = _apart(eye, spot, 95)
+                eye = _apart(eye, spot, 95, ensure=self.render_version >= 2)
             else:  # on a dark coat the eyes shine in their own colour
-                eye, glow = _apart(_light(_vivid(glow), 20), spot, 105), _dark(glow, 45)
+                eye, glow = _apart(_light(_vivid(glow), 20), spot, 105, ensure=self.render_version >= 2), _dark(glow, 45)
             if self.coat.get('base'):
                 cheek = _mix(_rgb(self.eyes.get('cheek', 'ff7f96')), spot, 22)
         if self.coat.get('base'):
@@ -477,7 +526,10 @@ def _pattern(shape, i, x, j, u, v, k):
     if shape == 'flames':
         lick = (0, 14, 30, 18, 6, 22, 38, 20)[x % 8]
         return 1 if v > 92 - lick else 0 if v > 76 - lick else None
-    return None
+    # New shapes are disjoint from the original catalogue's names.
+    from .art_patterns_v2 import pattern as new_pattern
+
+    return new_pattern(shape, i, x, j, u, v, k)
 
 
 # --- Clothes -----------------------------------------------------------------
@@ -554,9 +606,9 @@ def _marks(layer, body, part):
                 _put(layer, BODY_X + x, BODY_Y + y, colour)
 
 
-def _layers(traits, form):
+def _legacy_layers(traits, form, *, render_version=1):
     """(under, over): what is drawn before the face and after it."""
-    body = _Body(traits, form)
+    body = _Body(traits, form, render_version=render_version)
     under, over, skin = _clear(), _clear(), _clear()
     things = {slot: item(traits, slot) for slot in WORN} if form != 'egg' else {}
     colour = item(traits, 'hat_colour')
@@ -586,21 +638,85 @@ def _layers(traits, form):
     return under, over, body.tint()
 
 
+def _fitted_dress(layer, thing, placement, colour, part='grid', body=None):
+    """Draw a fitted part, with the same positioning for its front and rear."""
+    palette = _worn_colours(thing, colour)
+    for x, y, letter in placement.pixels(part):
+        if letter in palette and (body is None or body[y][x] is not None):
+            _put(layer, x, y, palette[letter])
+
+
+def _fitted_layers(traits, form):
+    body = _Body(traits, form)
+    under, over, skin = _clear(), _clear(), _clear()
+    things = {slot: found for slot in WORN if (found := item(traits, slot))} if form != 'egg' else {}
+    colour = item(traits, 'hat_colour')
+    if not things:
+        # Preserve bare bodies and eggs, including all original shading.
+        return _legacy_layers(traits, form, render_version=RENDER_VERSION)
+    mouths = _shapes()['mouths']
+    placements = {slot: art_fit.place(
+        thing, slot, form, body.shape, CANVAS, BODY_X, BODY_Y,
+        len(mouths[body.shape['happy_mouth']]), _fit, outfit=things,
+    ) for slot, thing in things.items()}
+    for y in range(BODY):
+        for x in range(BODY):
+            found = body.cell(x, y)
+            if found:
+                _put(skin, BODY_X + x, BODY_Y + y, found)
+    # Never erase the form's sprout, petals, horns or curl in a large
+    # rectangle. The hat will naturally hide only the pixels it covers.
+    for slot in WORN:
+        if slot in things:
+            _fitted_dress(under, things[slot], placements[slot], colour, 'behind')
+    if 'back' in things:
+        _fitted_dress(under, things['back'], placements['back'], colour)
+    _lay(under, skin)
+    if 'neck' in things:
+        _fitted_dress(under, things['neck'], placements['neck'], colour,
+                      body=skin if things['neck'].get('clip') else None)
+    _marks(under, body, 'under')
+    _marks(over, body, 'over')
+    # A headpiece stays behind face accessories. Held things are constrained
+    # to the side, so a staff or balloon cannot wipe out the eyes.
+    order = ('hat', 'face', 'held')
+    hat = things.get('hat', {})
+    # A wraparound transparent helmet is physically in front of glasses.
+    # Conventional hats are above the eyes and can sit behind their frames.
+    if hat and hat['anchor'][1] < len(hat['grid']) - 2 and any(
+        len(value.lstrip('#')) == 8 and _rgb(value)[3] < 255 for value in hat['palette'].values()
+    ):
+        order = ('face', 'hat', 'held')
+    for slot in order:
+        if slot in things:
+            _fitted_dress(over, things[slot], placements[slot], colour)
+    return under, over, body.tint()
+
+
+def _layers(traits, form, *, render_version=RENDER_VERSION):
+    """Two game layers, with an explicit historical renderer for old art."""
+    if render_version == 1:
+        return _legacy_layers(traits, form)
+    if render_version == RENDER_VERSION:
+        return _fitted_layers(traits, form)
+    raise ValueError(f'Unknown art renderer: {render_version}')
+
+
 # --- What others use ---------------------------------------------------------
 
-def look(traits, form):
-    under, over, tint = _layers(traits, form)
+def look(traits, form, *, render_version=RENDER_VERSION):
+    under, over, tint = _layers(traits, form, render_version=render_version)
     return {'under': _as_layer(under), 'over': _as_layer(over), 'tint': tint}
 
 
-def looks(traits):
+def looks(traits, *, render_version=RENDER_VERSION):
     """Everything the game needs to draw this quib: the egg and the four forms of its kind."""
-    return {form: look(traits, form) for form in ['egg', *kinds()[traits['kind']]]}
+    return {form: look(traits, form, render_version=render_version) for form in ['egg', *kinds()[traits['kind']]]}
 
 
-def egg_looks(traits):
+def egg_looks(traits, *, render_version=RENDER_VERSION):
     """Only the egg, for a quib that has not hatched. Its coat shows, nothing else."""
-    return {'egg': look(traits, 'egg')}
+    return {'egg': look(traits, 'egg', render_version=render_version)}
 
 
 def describe(traits):
@@ -644,10 +760,10 @@ def _face(layer, body):
                     _put(layer, BODY_X + x + dx, BODY_Y + y + dy, ink[letter])
 
 
-def _whole(traits, form, scene):
-    under, over, tint = _layers(traits, form)
+def _whole(traits, form, scene, *, render_version=RENDER_VERSION):
+    under, over, tint = _layers(traits, form, render_version=render_version)
     if form != 'egg':
-        _face(under, _Body(traits, form))
+        _face(under, _Body(traits, form, render_version=render_version))
     quib = _lay(under, over)
     place = item(traits, 'scene') if scene and form != 'egg' else None
     if not place:
@@ -658,14 +774,14 @@ def _whole(traits, form, scene):
     return _lay(ground, quib)
 
 
-def picture(traits, form, scale=16, scene=True):
+def picture(traits, form, scale=16, scene=True, *, render_version=RENDER_VERSION):
     """PNG of the quib, awake and happy; clear behind it when there is no scene."""
-    return _png(_whole(traits, form, scene), scale)
+    return _png(_whole(traits, form, scene, render_version=render_version), scale)
 
 
-def icon(traits, form):
+def icon(traits, form, *, render_version=RENDER_VERSION):
     """The same at 32x32, for the asset."""
-    return picture(traits, form, scale=1)
+    return picture(traits, form, scale=1, render_version=render_version)
 
 
 def _png(layer, scale):

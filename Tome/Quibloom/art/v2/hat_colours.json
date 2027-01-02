@@ -1,0 +1,19 @@
+[
+{"id":"coral_cloth","name":"Coral cloth","level":0,"light":"ffbdab","base":"f06a65","shade":"b34656"},
+{"id":"cornflower_cloth","name":"Cornflower cloth","level":0,"light":"c3d8ff","base":"7999e2","shade":"4461ab"},
+{"id":"sage_cloth","name":"Sage cloth","level":0,"light":"d8e6b5","base":"8dad7b","shade":"557b69"},
+{"id":"biscuit_cloth","name":"Biscuit cloth","level":0,"light":"f5d8a9","base":"d5b27e","shade":"996c54"},
+{"id":"slate_cloth","name":"Slate cloth","level":0,"light":"abbacb","base":"6d849c","shade":"384a68"},
+{"id":"cinnamon_cloth","name":"Cinnamon cloth","level":1,"light":"ffd8ae","base":"d79269","shade":"854b43"},
+{"id":"orchid_cloth","name":"Orchid cloth","level":1,"light":"f3c9ed","base":"c783cf","shade":"824a91"},
+{"id":"cream_cloth","name":"Cream cloth","level":1,"light":"fff5ce","base":"f2d5a2","shade":"c09c75"},
+{"id":"peony_cloth","name":"Peony cloth","level":1,"light":"ffcfe0","base":"ef789b","shade":"b14472"},
+{"id":"deep_teal_cloth","name":"Deep teal cloth","level":2,"light":"83ddd7","base":"2b948f","shade":"24506b"},
+{"id":"blackberry_cloth","name":"Blackberry cloth","level":2,"light":"c197d3","base":"72519b","shade":"44315f"},
+{"id":"marigold_cloth","name":"Marigold cloth","level":2,"light":"ffe6a1","base":"f3ae47","shade":"b76b2a"},
+{"id":"laser_cyan","name":"Laser cyan","level":3,"light":"bdffff","base":"25e6f5","shade":"167ca8"},
+{"id":"acid_coral","name":"Acid coral","level":3,"light":"ffdc9d","base":"ff825c","shade":"bf3068"},
+{"id":"copper_silk","name":"Copper silk","level":3,"light":"ffe5b3","base":"e7a17b","shade":"8b525a"},
+{"id":"emerald_satin","name":"Emerald satin","level":4,"light":"deffbc","base":"6fe7ab","shade":"187963"},
+{"id":"aurora_satin","name":"Aurora satin","level":4,"light":"ffe9ec","base":"d8a1f2","shade":"526dca"}
+]

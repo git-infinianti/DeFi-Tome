@@ -26,6 +26,10 @@ const LOW := 30.0
 const GOOD_CARE := 40.0  # mean of all needs over the baby days; two good visits a day reach it
 const REFUSE_ABOVE := 90.0
 const TIMER_NIGHTS := 3
+# Same capped integer percentages as Tome/Quibloom/trait_stats.py.
+const TRAIT_STAT_CAP := 24
+const TRAIT_STAT_TOTAL_CAP := 32
+const TRAIT_STATS: Array[String] = ["food_gain", "joy_gain", "clean_gain", "rest_gain", "play_mess_reduction"]
 const NEEDS: Array[String] = ["food", "joy", "clean", "rest"]
 const BABY_FORMS: Array[String] = ["minquib", "fernquib", "rosquib", "rillquib"]
 ## What each baby grows into: sun food, moon food, thin care.
@@ -69,6 +73,8 @@ var collection: Array[String] = []
 var baby: String = "minquib"
 var babies: Array[String] = []
 var left_form: String = ""
+## The server sends the active bonuses, never the hidden traits of an egg.
+var trait_stats: Dictionary = {}
 
 ## Integral of average() over the baby's life, for the evolution mean.
 var _care_sum: float = 0.0
@@ -128,7 +134,7 @@ func add_hatch(amount: float, now: float, kind := "minquib") -> bool:
 func feed(kind: String, drops := 1) -> bool:
 	if not can_feed() or (kind != "sun" and kind != "moon"):
 		return false
-	food = minf(food + DROP * drops, 100.0)
+	food = minf(food + DROP * drops * _trait_gain("food_gain"), 100.0)
 	if kind == "sun":
 		sun_fed += drops
 	else:
@@ -141,8 +147,8 @@ func feed(kind: String, drops := 1) -> bool:
 func play() -> bool:
 	if not can_play():
 		return false
-	joy = minf(joy + ROUND_JOY, 100.0)
-	clean = maxf(clean - ROUND_MESS, 0.0)
+	joy = minf(joy + ROUND_JOY * _trait_gain("joy_gain"), 100.0)
+	clean = maxf(clean - ROUND_MESS * (1.0 - float(trait_stats.get("play_mess_reduction", 0)) / 100.0), 0.0)
 	_check_neglect()
 	return true
 
@@ -150,7 +156,7 @@ func play() -> bool:
 func wipe(amount := WIPE) -> bool:
 	if not can_wipe():
 		return false
-	clean = minf(clean + amount, 100.0)
+	clean = minf(clean + amount * _trait_gain("clean_gain"), 100.0)
 	_check_neglect()
 	return true
 
@@ -257,7 +263,7 @@ func new_egg(now: float) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {
+	var data := {
 		"stage": stage, "form": form,
 		"food": food, "joy": joy, "clean": clean, "rest": rest,
 		"light_on": light_on, "night_timer": night_timer,
@@ -268,6 +274,9 @@ func to_dict() -> Dictionary:
 		"collection": collection.duplicate(), "baby": baby, "babies": babies.duplicate(), "left_form": left_form,
 		"care_sum": _care_sum, "was_asleep": _was_asleep, "clock_hold": _clock_hold,
 	}
+	if not trait_stats.is_empty():
+		data["trait_stats"] = trait_stats.duplicate()
+	return data
 
 
 ## Builds a pet from saved data. Missing or bad fields get safe values.
@@ -319,10 +328,15 @@ static func from_dict(d: Dictionary, speed := 100.0, grow_hours := 72.0, leave_h
 		p.babies.append("minquib")  # every baby was one before 0.6
 	p._clock_hold = _num(d, "clock_hold", 0.0, 0.0, 1e12)
 	p._was_asleep = _flag(d, "was_asleep", p.is_asleep())
+	p.trait_stats = _read_trait_stats(d.get("trait_stats"))
 	return p
 
 
 # --- Simulation ---
+
+func _trait_gain(stat: String) -> float:
+	return 1.0 + float(trait_stats.get(stat, 0)) / 100.0
+
 
 func _local_seconds() -> float:
 	return fposmod(last_time + utc_offset, DAY)
@@ -336,6 +350,8 @@ func _rates() -> Array[float]:
 		rates.append(per_hour / HOUR * (speed_percent / 100.0 if per_hour < 0.0 else 1.0))
 	if asleep and light_on:
 		rates[3] = 0.0
+	elif asleep:
+		rates[3] *= _trait_gain("rest_gain")
 	return rates
 
 
@@ -453,6 +469,7 @@ func _sync_sleep(events: Array[String]) -> void:
 
 
 func _reset_life() -> void:
+	trait_stats = {}
 	food = 100.0
 	joy = 100.0
 	clean = 100.0
@@ -470,6 +487,24 @@ func _reset_life() -> void:
 
 
 # --- Reading saved values ---
+
+## JSON numbers can arrive as floats, but the care proof format only allows
+## whole, positive percentages in the agreed range.
+static func _read_trait_stats(value: Variant) -> Dictionary:
+	if not value is Dictionary:
+		return {}
+	var result: Dictionary = {}
+	var total := 0
+	for stat: Variant in value:
+		var amount: Variant = value[stat]
+		if not (stat is String and stat in TRAIT_STATS and (amount is int or amount is float)):
+			return {}
+		var number := float(amount)
+		if not is_finite(number) or number < 1.0 or number > TRAIT_STAT_CAP or floorf(number) != number:
+			return {}
+		result[stat] = int(number)
+		total += int(number)
+	return result if total <= TRAIT_STAT_TOTAL_CAP else {}
 
 static func _num(d: Dictionary, key: String, fallback: float, low: float, high: float) -> float:
 	var v: Variant = d.get(key)

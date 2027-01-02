@@ -165,6 +165,7 @@ func _run() -> void:
 	await test_loading()
 	await test_adopt()
 	await test_hatch()
+	await test_trait_stats()
 	await test_feed_and_care()
 	await test_mini_game()
 	await test_items()
@@ -262,6 +263,23 @@ func test_hatch() -> void:
 	game.pet.form = "minquib"
 	game.pet.baby = "minquib"
 	game.pet.babies.assign(["minquib"])
+
+
+func test_trait_stats() -> void:
+	var home: Control = main.screen
+	check(not home.traits_label.visible, "legacy quib has no trait effect label")
+	var saved: Dictionary = game.pet.trait_stats.duplicate()
+	var site_saved: Dictionary = site.pet.trait_stats.duplicate()
+	var bonuses := {"food_gain": 8, "joy_gain": 4, "clean_gain": 6, "rest_gain": 8, "play_mess_reduction": 6}
+	game.pet.trait_stats = bonuses.duplicate()
+	site.pet.trait_stats = bonuses.duplicate()
+	home.refresh()
+	check(home.traits_label.visible and "Feed +8%" in home.traits_label.text and "Mess -6%" in home.traits_label.text, "active care bonuses are visible")
+	await audit("home with five care bonuses")
+	game.pet.trait_stats = saved
+	site.pet.trait_stats = site_saved
+	home.refresh()
+	check(not home.traits_label.visible, "the label does not occupy space for legacy quibs")
 
 
 ## From the bag's special page and back to it, with an empty wallet at first.

@@ -451,7 +451,7 @@ class QuibTests(DailyCase):
             'Quibloom.quibs.holds': lambda addresses, asset: any(self.held(address, asset) for address in addresses),
             'Quibloom.quibs.user_party': lambda user: Party({user.username: 'key'}, user.username),
             'Quibloom.quibs.user_addresses': lambda user: [user.username],
-            'Quibloom.quibs.call': self.call, 'Quibloom.quibs.store_asset_metadata': self.keep,
+            'Quibloom.quibs.call': self.quib_node, 'Quibloom.quibs.store_asset_metadata': self.keep,
             'Quibloom.quibs.KuboAPIUploader.upload_bytes': lambda _self, content, **options: SimpleNamespace(cid='picture'),
             'Quibloom.quibs.new_vault': lambda: self.address(f'vault{next(vaults)}'),
         }.items():
@@ -465,6 +465,13 @@ class QuibTests(DailyCase):
         self.places((0, 50), (10, 50), quibs_a_day=3)
         for level in range(5):
             daily.add_without_coin(self.house, '10', level)
+
+    def quib_node(self, method, *args):
+        if method == 'getblockcount':
+            return 100
+        if method == 'getblockhash':
+            return 'a' * 64
+        return self.call(method, *args)
 
     def keep(self, document):
         self.record = document

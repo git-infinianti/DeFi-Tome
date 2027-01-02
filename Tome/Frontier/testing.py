@@ -314,7 +314,7 @@ class TownCase(TestCase):
         keeper = Keeper.objects.get_or_create(garden=garden, user=settler.user)[0]
         chances = [100 if level == rarity else 0 for level in range(5)]
         for salt in count():
-            _level, traits = draw.draw(f'{number}-{salt}'.rjust(64, '0'), 'word', f'ROOT#QUIB-{number:08X}', chances, 0)
+            _level, traits = draw.draw(f'{number}-{salt}'.rjust(64, '0'), 'word', f'ROOT#QUIB-{number:08X}', chances, 0, illustration=True)
             if traits['kind'] == baby_of(form):
                 break
         quib = Quib.objects.create(

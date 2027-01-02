@@ -17,14 +17,16 @@ from Chain.actions import fail_action
 from Chain.chain import EVR, AtomicTransaction, NodeUnavailable, to_amount, to_sats
 from Chain.models import ChainAction
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
+from Tome.rpc_client import get_current_network_mode
 
-from . import coin, draw, game, options, proof, quibs, upkeep
+from . import art, coin, draw, game, options, proof, quibs, trait_stats, upkeep
 from .care import DAY, EGG, GONE
 from .models import Keeper, Quib, QuibMove, Upkeep
 from .test_coin import AHEAD, CID, FEE, SPARK, CoinTestCase
 from Chain.models import LedgerEntry
 
 from .test_game import NOON, UPKEEP_IN_COIN
+from .test_draw import TEST_BLOCK
 
 COST = 5 + FEE + quibs.BURN_RESERVE
 PICTURE = 'QmPictureJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPb'
@@ -34,6 +36,7 @@ class QuibTestCase(CoinTestCase):
     def setUp(self):
         super().setUp()
         self.moment = NOON
+        self.block_tip, self.block_hash = TEST_BLOCK['tip_height'], TEST_BLOCK['hash']
         self.pictures = []
         self.vaults = count(1)
         for target, stand_in in {
@@ -68,7 +71,12 @@ class QuibTestCase(CoinTestCase):
         self.pictures.append(content)
         return SimpleNamespace(cid=PICTURE)
 
-    def call(self, method, name):
+    def call(self, method, name=None):
+        if method == 'getblockcount':
+            return self.block_tip
+        if method == 'getblockhash':
+            self.assertEqual(name, self.block_tip - draw.BLOCK_CONFIRMATIONS + 1)
+            return self.block_hash
         if method == 'listassetbalancesbyaddress':
             return {asset: to_amount(sats) for (address, asset), sats in self.ledger.items() if address == name and sats}
         return super().call(method, name)
@@ -105,12 +113,80 @@ class QuibTestCase(CoinTestCase):
 class AdoptTests(QuibTestCase):
     def test_the_same_offer_stays_until_it_is_paid(self):
         quib = quibs.offer(self.garden, self.anna)
-        self.assertEqual((quib.status, quib.commitment), ('offered', draw.commitment(quib.secret)))
+        self.assertEqual((quib.status, quib.commitment), ('offered', draw.commitment(quib.secret, block=quib.draw_block)))
+        self.assertEqual((quib.catalogue_version, quib.catalogue_hash), (2, art.catalogue_hash(2)))
         self.assertEqual((quib.asset, quib.traits, quibs.offer(self.garden, self.anna)), (None, {}, quib))
         self.adopt()
         self.assertEqual(self.status(quib), 'playing')
         self.refuses('already look after', quibs.offer, self.garden, self.anna)
         self.refuses('already look after', quibs.adopt, self.garden, self.anna, 'again')
+
+    def test_confirmed_block_is_pinned_before_word_and_across_payment_retry(self):
+        quib = quibs.offer(self.garden, self.anna)
+        self.assertEqual(quib.draw_block, TEST_BLOCK)
+        self.block_tip += 5
+        self.block_hash = 'b' * 64
+        again = quibs.offer(self.garden, self.anna)
+        self.assertEqual((again.pk, again.draw_block, again.commitment), (quib.pk, TEST_BLOCK, quib.commitment))
+        self.answers = [TransactionRejected('no')]
+        self.refuses('did not accept', quibs.adopt, self.garden, self.anna, 'first')
+        done = self.adopt(word='second')
+        record = self.stored[-1]['quibloom']
+        self.assertEqual((done.draw_block, record['block'], done.word), (TEST_BLOCK, TEST_BLOCK, 'first'))
+        self.assertTrue(draw.check_draw(record, done.asset)[0])
+
+    def test_block_capture_is_on_the_garden_network(self):
+        self.garden.network_mode = 'mainnet'
+        def node(method, *args):
+            self.assertEqual(get_current_network_mode(), 'mainnet')
+            return TEST_BLOCK['tip_height'] if method == 'getblockcount' else TEST_BLOCK['hash']
+        with patch('Quibloom.quibs.call', side_effect=node) as asked:
+            fields = quibs.new_draw_fields(self.garden)
+        self.assertEqual(fields['draw_block'], {**TEST_BLOCK, 'network': 'mainnet'})
+        self.assertEqual(fields['commitment'], draw.commitment(fields['secret'], block=fields['draw_block']))
+        self.assertEqual(asked.call_count, 2)
+
+    def test_invalid_node_block_never_creates_an_offer(self):
+        self.block_hash = 'bad'
+        self.refuses('valid confirmed block', quibs.offer, self.garden, self.anna)
+        self.assertFalse(Quib.objects.exists())
+        self.assertEqual(self.payers, [])
+        self.block_hash = TEST_BLOCK['hash']
+        self.block_tip = 3
+        self.refuses('confirmed block', quibs.offer, self.garden, self.anna)
+        self.assertFalse(Quib.objects.exists())
+
+    def test_offer_created_before_catalogue_expansion_stays_on_legacy_draw(self):
+        offered = quibs.offer(self.garden, self.anna)
+        # This is the value assigned to all pre-existing rows by migration 0011.
+        Quib.objects.filter(pk=offered.pk).update(catalogue_version=1, draw_block={}, commitment=draw.commitment(offered.secret))
+        again = quibs.offer(self.garden, self.anna)
+        self.assertEqual((again.pk, again.secret, again.catalogue_version), (offered.pk, offered.secret, 1))
+        done = self.adopt(word='legacy')
+        record = self.stored[-1]['quibloom']
+        self.assertEqual((done.pk, done.catalogue_version, record['catalogue_hash']),
+                         (offered.pk, 1, art.catalogue_hash(1)))
+        self.assertEqual((done.rarity, done.traits), draw.draw(done.secret, done.word, done.asset,
+                         record['chances'], record['draw']['turn'], version=1))
+        self.assertTrue(draw.check_draw(record, done.asset)[0])
+        self.assertNotIn('trait_stats', record)
+        self.assertEqual(self.pictures[0], art.picture(done.traits, done.traits['kind'], render_version=1))
+
+    def test_a_legacy_draw_fixed_but_not_published_is_retried_without_redrawing(self):
+        offered = quibs.offer(self.garden, self.anna)
+        Quib.objects.filter(pk=offered.pk).update(catalogue_version=1, draw_block={}, commitment=draw.commitment(offered.secret))
+        with patch('Quibloom.quibs.store_asset_metadata', side_effect=StorageUnavailable('off')):
+            self.refuses('IPFS', quibs.adopt, self.garden, self.anna, 'fixed')
+        before = quibs.offer(self.garden, self.anna)
+        self.assertEqual((before.pk, before.catalogue_version, before.word), (offered.pk, 1, 'fixed'))
+        self.assertTrue(before.asset and before.traits)
+        self.assertFalse(before.metadata_cid)
+        done = self.adopt(word='new word')
+        record = self.stored[-1]['quibloom']
+        self.assertEqual((done.asset, done.traits, done.word, done.catalogue_version),
+                         (before.asset, before.traits, before.word, 1))
+        self.assertEqual(record['catalogue_hash'], art.catalogue_hash(1))
+        self.assertTrue(draw.check_draw(record, done.asset)[0])
 
     def test_the_cost_is_shown_first(self):
         self.assertEqual(quibs.cost(self.garden, self.anna), {
@@ -142,14 +218,17 @@ class AdoptTests(QuibTestCase):
         self.assertEqual(read.image_cid, PICTURE)
         self.assertTrue(read.icon_data_uri)
         self.assertTrue(self.pictures[0].startswith(b'\x89PNG'))
-        ok, findings = draw.check_draw(metadata['quibloom'], quib.asset)
+        record = metadata['quibloom']
+        self.assertEqual(record['trait_stat_rule'], trait_stats.RULE)
+        self.assertEqual(record['trait_stats'], trait_stats.profile(quib.traits, version=2))
+        ok, findings = draw.check_draw(record, quib.asset)
         self.assertTrue(ok, findings)
 
     def test_no_two_quibs_look_the_same(self):
         first, real = self.adopt(), draw.draw
 
-        def same_at_first(secret, word, asset, chances, turn=0):
-            return (first.rarity, first.traits) if turn == 0 else real(secret, word, asset, chances, turn)
+        def same_at_first(secret, word, asset, chances, turn=0, *, version=art.CATALOGUE_VERSION, block=None):
+            return (first.rarity, first.traits) if turn == 0 else real(secret, word, asset, chances, turn, version=version, block=block)
         self.add('ben', EVR, to_sats(6))
         with patch('Quibloom.draw.draw', same_at_first):
             second = self.adopt(self.ben)

@@ -25,9 +25,15 @@
             {% else %}
             <p>{% include "quibloom/_level.html" with name=rarity %}</p>
             {% if power %}<p>Earns <strong>{{ power }}</strong> of the rewards in {{ garden.title }}. This follows from its draw, and it keeps its luck for life.</p>{% endif %}
-            <dl class="quib-facts">{% for label, thing, its_level, its_rarity in traits %}
-                <div><dt>{{ label }}</dt><dd>{{ thing }} <small class="quib-level level-{{ its_level }}">{{ its_rarity }}</small></dd></div>
+            <h2>{% if has_trait_stats %}Traits and care abilities{% else %}Traits{% endif %}</h2>
+            <dl class="quib-facts">{% for label, thing, its_level, its_rarity, effects in traits %}
+                <div><dt>{{ label }}</dt><dd>{{ thing }} <small class="quib-level level-{{ its_level }}">{{ its_rarity }}</small>{% if effects %}<br><small>{{ effects|join:" · " }}</small>{% endif %}</dd></div>
             {% endfor %}</dl>
+            {% if has_trait_stats %}
+            <h3>Total care bonuses</h3>
+            <ul>{% for bonus in care_bonuses %}<li>{{ bonus }}</li>{% empty %}<li>No active bonuses.</li>{% endfor %}</ul>
+            <p class="muted">These bonuses affect care in Quibloom, including the place where the quib lives. They do not change its minted rarity or earning power.</p>
+            {% endif %}
             {% endif %}
             {% if stay %}<p class="muted">Its owner can move it from the town to a wallet, and from there into any Quibloom game on this site.</p>
             {% if stay.land.network_mode == user_network_mode %}<a class="btn" href="{% url 'frontier' stay.land.pk %}">Go to {{ stay.land.title }}</a>{% endif %}
@@ -95,6 +101,11 @@
         <dl class="quib-facts">
             <div><dt>Fingerprint shown before paying</dt><dd class="hash-value">{{ quib.commitment }}</dd></div>
             <div><dt>Our half of the draw</dt><dd class="hash-value">{{ quib.secret }}</dd></div>
+            {% if quib.draw_block %}
+            <div><dt>Confirmed Evrmore block</dt><dd>{{ quib.draw_block.network }} #{{ quib.draw_block.height }}</dd></div>
+            <div><dt>Block hash fixed before payment</dt><dd class="hash-value">{{ quib.draw_block.hash }}</dd></div>
+            <div><dt>Network height when offered</dt><dd>{{ quib.draw_block.tip_height }}</dd></div>
+            {% endif %}
             <div><dt>The player's word</dt><dd class="hash-value">{{ quib.word }}</dd></div>
         </dl>
         {% else %}
