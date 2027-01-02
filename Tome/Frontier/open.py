@@ -507,11 +507,15 @@ def rules_hashes(land):
 
 
 @on_its_network
-def supply(land, user, unit, amount):
-    """Give coins to the chest, or goods to the wild, from an admin's wallet. Returns the Shipment. It can't be taken out again."""
+def supply(land, user, unit, amount, to_quibery=False):
+    """Give coins to the chest, or goods to the wild, from an admin's wallet. Returns the Shipment. It can't be taken out again.
+
+    to_quibery: coins for the reserve of the Quibery in this town instead, from which it trades town bonds (bonds.py)."""
     ware = require_ready(land).wares.get(unit)
     if ware is None:
         raise ChainError('Choose the coin or one of the goods of this town.')
+    if to_quibery and (unit != COIN or not land.rules['quibery_band'] or not land.rules['bond_limit_weeks']):
+        raise ChainError('Only coins go to the reserve of the Quibery, and only in a town where it trades bonds.')
     amount = parse_amount(amount, ware.asset)
     held = quibloom._spendable(user_addresses(user), ware.asset)
     if held < amount:
@@ -524,9 +528,10 @@ def supply(land, user, unit, amount):
     def record(action):
         from .wharf import same_pot
         same_pot(land)
-        Shipment.objects.create(land=land, kind=Shipment.SUPPLY, unit=unit, sats=to_sats(amount), action=action)
+        Shipment.objects.create(land=land, kind=Shipment.FUND if to_quibery else Shipment.SUPPLY, unit=unit, sats=to_sats(amount), action=action)
     # When it never happens nothing was counted, so there is nothing to undo.
-    action = perform(user, 'frontier_supply', f'Gave {plain(amount)} {ware.asset} to the town {land.title}', build, record=record)
+    where = 'the reserve of the Quibery in' if to_quibery else 'the town'
+    action = perform(user, 'frontier_supply', f'Gave {plain(amount)} {ware.asset} to {where} {land.title}', build, record=record)
     return Shipment.objects.select_related('action').get(action=action)
 
 

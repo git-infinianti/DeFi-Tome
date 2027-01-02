@@ -1,6 +1,6 @@
 class_name LodgeScreen
 extends UiScreen
-## The lodge: borrowing, savings, and what others could not pay back.
+## The lodge: borrowing, savings, town bonds, and what others could not pay back.
 
 const TABS := [["borrow", "Borrow", "lodge"], ["savings", "Savings", "granary"], ["offers", "For sale", "key"]]
 ## Falling prices are fetched again this often while they are on the screen.
@@ -16,6 +16,7 @@ var _parts: Array[Control] = []
 var _old: Array[Control] = []
 var _sheet: UiSheet
 var _fixed := LodgeFixed.new()
+var _bonds := LodgeBonds.new()
 
 
 func _init() -> void:
@@ -24,6 +25,7 @@ func _init() -> void:
 	add_child(_list)
 	form.sheet_wanted.connect(_open_sheet)
 	_fixed.sheet_wanted.connect(_open_sheet)
+	_bonds.sheet_wanted.connect(_open_sheet)
 	form.borrowed.connect(func() -> void:
 		_is_form_open = false
 		_list.scroll_vertical = 0
@@ -76,6 +78,7 @@ func draw_state() -> void:
 		"savings":
 			_show(LodgeSavings.new())
 			_fixed.draw(_list.body)
+			_bonds.draw(_list.body)
 		"offers":
 			_show(LodgeOffers.new())
 		_:

@@ -211,14 +211,18 @@ def settle(land=None, user=None):
         _settle(shipment)
     for passage in passages:
         _settle_passage(passage)
-    from . import rune_wharf
+    from . import bond_wharf, rune_wharf
     rune_wharf.settle(land, user)
+    bond_wharf.settle(land, user)
 
 
 def _settle(shipment):
     data = {'shipment': shipment.pk, 'unit': shipment.unit, 'sats': shipment.sats, 'txid': shipment.action.txid}
     # Rent of the night district is shared out there (night.py), and that of the town helper makes it work (hire.py).
-    what, do = {Shipment.RENT: ('night_rent', night.take_rent), Shipment.HIRE: ('helper_hired', _helper_hired)}.get(shipment.kind, ('come_in', _come_in))
+    from .bonds import reserve_in
+    what, do = {
+        Shipment.RENT: ('night_rent', night.take_rent), Shipment.HIRE: ('helper_hired', _helper_hired), Shipment.FUND: ('reserve_in', reserve_in),
+    }.get(shipment.kind, ('come_in', _come_in))
     with take_turn(shipment.land, shipment.settler, deed=(what, data)) as turn:
         # Someone else may have settled it before the lock.
         if Shipment.objects.filter(pk=shipment.pk, settled_at=None).update(settled_at=timezone.now()):

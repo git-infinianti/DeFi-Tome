@@ -373,6 +373,38 @@ its own, so a copy that does the deeds again gets the same result without a casi
   or sell them for coins at their own price. They know each other by their number in the town. What is offered stays with its owner. An
   offer that the owner can't keep any more is not shown. What a seller gets pays their loans first.
 
+## Town bonds
+
+A town can borrow from its players against the taxes that it will get (`bonds.py`), the way governments fund public works.
+**Only towns opened since this came have it** (`bond_limit_weeks` above 0), and it needs a treasury with taxes.
+
+- **Lending.** A player lends the town coins for 4, 13, 26 or 52 weeks. The coins go to the treasury, where the voted budget spends
+  them. The bond pays a coupon every week and the face at the end. What it pays a year is fixed on the day it is lent: the
+  reference rate, the spread (`bond_spread`, 1%), a little more for a longer term (`bond_term_premium`, 0.5% a year of term) and
+  more the closer the town is to the most that it may owe (`bond_risk`, up to 4%).
+- **The most that a town may owe** on all of its bonds, coupons included, is `bond_limit_weeks` (26) times its average weekly taxes
+  of the last 4 weeks. A young town, or one whose taxes fall, can't borrow much.
+- **Bonds are paid first.** What falls due comes out of the treasury before anything that players voted for. When the treasury has
+  too little, the rest is owed. It is paid as soon as taxes come in, what fell due first before the rest, and the town sells no new
+  bonds until it is paid. No coins are made for it, so a lender carries the risk that taxes fall.
+- **Changing hands.** A bond can be given away or sold on the notice board. Whoever holds it when a payment falls due gets it.
+- **The Quibery** keeps a reserve in each town that admins fund (Give something to the town, To: the reserve of the Quibery). It
+  never buys a bond from the town itself, only from players, as a central bank may not finance its government. It buys any bond
+  that is not late at the price that earns the reference rate and `quibery_band` (0.5%) more, or the bond's own rate where that is
+  higher, so lending and selling to it at once gains nothing. It sells the bonds that it holds at the price that earns the band less.
+  Prices on the notice board stay between the two, so the reference rate steers what money costs in the town. It trades at most
+  `quibery_daily` (5%) of its reserve and bonds a day.
+- **The reference rate** is the Quibery rate as the record of the town has it, where the town follows it (each change is a deed of the
+  town, see the Quibery central bank), so the guards need no setting from outside the record. A town that doesn't follow it counts
+  with `bond_base_rate` (4%).
+- **In a wallet.** A bond can go to a wallet as a unique asset, `ROOT#BOND-XXXXXXXX`, for the 5 EVR of a new asset and the network
+  fee (`bond_wharf.py`). Its metadata holds the terms and the number and digest of the deed that the record had reached, so anybody
+  can replay the record to there and find the bond. What falls due while it is in a wallet waits in town (`townbond:ID`). Whoever
+  brings the asset in gets that and the bond, and the asset is destroyed. A late bond can't leave.
+- **Proof.** Lending, each payment, each trade of the Quibery and each move between town and wallet is a deed that the guards do again.
+
+`python scripts/quib_economy/bonds.py` runs a year of bonds with made-up taxes, a tax shock halfway, lenders and a trader.
+
 ## Artisans and runes
 
 A player funds one of their own quibs with EVR, like an angel investor (`runes.py`). The artisan offers that EVR to everybody who brings

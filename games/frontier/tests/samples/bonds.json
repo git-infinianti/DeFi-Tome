@@ -1,0 +1,28 @@
+{
+ "is_on": true,
+ "reference": "4",
+ "source": "quibery",
+ "owes": "2630.5",
+ "most": "26000",
+ "taxes": "1000",
+ "is_late": false,
+ "terms": [
+  {"weeks": 4, "rate": "5.04", "most": "23317.4"},
+  {"weeks": 13, "rate": "5.13", "most": "21900.25"},
+  {"weeks": 26, "rate": "5.25", "most": "0"},
+  {"weeks": 52, "rate": "5.5", "most": "0"}
+ ],
+ "mine": [
+  {"id": 7, "face": "1000", "rate": "5.2", "coupon": "0.99726027", "weeks": 13, "paid_weeks": 2, "next": 302400, "left": 6955200,
+   "owed": "0", "is_late": false, "still_pays": "1010.96986297", "quibery_pays": "1003.12"},
+  {"id": 9, "face": "250", "rate": "6.1", "coupon": "0.29246575", "weeks": 4, "paid_weeks": 4, "next": null, "left": 0,
+   "owed": "12.5", "is_late": true, "still_pays": "12.5"}
+ ],
+ "quibery": {
+  "trades": true, "reserve": "9000", "buys_at": "4.5", "sells_at": "3.5", "left_today": "1800",
+  "for_sale": [
+   {"id": 5, "face": "500", "rate": "5.3", "coupon": "0.5082191", "weeks": 26, "paid_weeks": 10, "next": 86400, "left": 9763200,
+    "owed": "0", "is_late": false, "still_pays": "508.13150556", "price": "506.4"}
+  ]
+ }
+}
