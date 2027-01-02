@@ -107,7 +107,7 @@
                                 <option value="{{ asset.symbol }}" data-asset="{{ asset.symbol }}" title="{{ asset.symbol|asset_tooltip }}" data-balance="{{ asset.balance_value }}" data-units="{{ asset.units }}" data-step="{{ asset.step }}" data-min="{{ asset.min_value }}" data-terms="{{ asset.symbol|terms }}" {% if default_send_currency == asset.symbol %}selected{% endif %}>{{ asset.symbol|market_symbol }}</option>
                             {% endfor %}
                         </select>
-                        {% if wallet_preferences.auto_sync_balance %}<small role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"></small>{% endif %}
+                        {% if wallet_preferences.auto_sync_balance %}<small role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"{% if balance_events_enabled %} data-balance-events="{% url 'balance_events' %}"{% endif %}></small>{% endif %}
                     </div>
 
                     <div class="form-group">

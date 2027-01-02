@@ -9,11 +9,11 @@ from django.utils import timezone
 
 from API.models import MessageChannelPolicy
 from Settings.mail import sends_email
-from Settings.networks import site_network
+from Settings.networks import CHAIN_NAMES, site_network
 from Tome.rpc_client import RPC, using_network_mode
 
 
-def node_report():
+def node_report(expected_network=None):
     """Return whether the node has caught up with its peers, and a sentence saying where it is."""
     try:
         chain = RPC.getblockchaininfo()
@@ -21,9 +21,11 @@ def node_report():
         blocks, headers = int(chain['blocks']), int(chain['headers'])
     except Exception as exc:
         return False, f'no usable answer ({type(exc).__name__}); it may still be starting'
+    if expected_network is not None and chain.get('chain') != CHAIN_NAMES[expected_network]:
+        return False, f'the RPC node is on the wrong chain for {expected_network}; check RPC settings'
     if not peers:
         return False, f'at block {blocks:,}, but connected to no other node'
-    if blocks == 0 or headers - blocks > 1:
+    if chain.get('initialblockdownload') is True or blocks == 0 or headers - blocks > 1:
         return False, f'catching up, at block {blocks:,} of {headers:,} ({peers} peers)'
     return True, f'up to date at block {blocks:,} ({peers} peers)'
 
@@ -103,11 +105,12 @@ class Command(BaseCommand):
         )
 
         parser.add_argument('--network', choices=['mainnet', 'testnet'], help='Whose node to check: the network of the site.')
+        parser.add_argument('--check-network', action='store_true', help='Also require the RPC node to identify its expected chain.')
 
     def handle(self, *args, **options):
         network = options['network'] or site_network()
         with using_network_mode(network):
-            synced, node = node_report()
+            synced, node = node_report(network if options['check_network'] else None)
         if options['synced']:
             if not synced:
                 raise CommandError(node)

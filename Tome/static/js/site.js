@@ -249,30 +249,93 @@
 
     // ---------- Balances ----------
 
-    // <p data-refresh-balances="url"> asks the network what the wallet holds now, and shows the
-    // page again if that is something else than what it says.
+    // <p data-refresh-balances="url"> asks the node what the wallet holds.
+    // With private chain notifications enabled, poll only a tiny local tip
+    // revision while visible, then use the same authoritative balance sync.
     const refresh = document.querySelector('[data-refresh-balances]');
     if (refresh) {
         const token = document.querySelector('[name="csrfmiddlewaretoken"]')?.value || '';
-        let touched = false;
+        const network = document.documentElement.dataset.network;
+        let touched = false, stopped = false, lastSync = 0, revision = null;
         document.addEventListener('input', () => { touched = true; }, {once: true});
-        refresh.textContent = 'Checking for changes...';
-        fetch(refresh.dataset.refreshBalances, {
-            method: 'POST', headers: {'X-CSRFToken': token, Accept: 'application/json'},
-        }).then(response => {
-            if (!response.ok) throw new Error();
-            return response.json();
-        }).then(({stamp}) => {
-            if (stamp === refresh.dataset.stamp) refresh.textContent = 'Up to date.';
-            else if (touched) refresh.textContent = 'Your balance has changed. Reload the page to see it.';
-            // Once for each new balance, so a page can never keep reloading.
-            else if (sessionStorage.getItem('balance-stamp') === stamp) refresh.textContent = '';
-            else {
-                sessionStorage.setItem('balance-stamp', stamp);
-                window.location.reload();
+
+        function changedNetwork() {
+            stopped = true;
+            refresh.textContent = 'The site changed network. Reload this page before continuing.';
+        }
+
+        async function updateBalances() {
+            if (stopped || document.hidden) return;
+            lastSync = Date.now();
+            refresh.textContent = 'Checking for changes...';
+            try {
+                const response = await fetch(refresh.dataset.refreshBalances, {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': token, Accept: 'application/json'},
+                    body: new URLSearchParams({page_network: network || ''}),
+                });
+                if (response.status === 409) {
+                    changedNetwork();
+                    return;
+                }
+                if (!response.ok) throw new Error();
+                const {stamp} = await response.json();
+                if (stamp === refresh.dataset.stamp) refresh.textContent = 'Up to date.';
+                else if (touched) refresh.textContent = 'Your balance has changed. Reload the page to see it.';
+                // Once for each new balance on this network, so a page can never keep reloading.
+                else if (sessionStorage.getItem('balance-stamp-' + network) === stamp) refresh.textContent = '';
+                else {
+                    sessionStorage.setItem('balance-stamp-' + network, stamp);
+                    stopped = true;
+                    window.location.reload();
+                }
+            } catch {
+                refresh.textContent = 'The network is not answering, so these are your last known balances.';
             }
-        }).catch(() => {
-            refresh.textContent = 'The network is not answering, so these are your last known balances.';
-        });
+        }
+
+        if (!refresh.dataset.balanceEvents) {
+            // Unchanged default: one RPC-backed check when the page opens.
+            if (document.hidden) {
+                const deferred = () => {
+                    if (!document.hidden) {
+                        document.removeEventListener('visibilitychange', deferred);
+                        updateBalances();
+                    }
+                };
+                document.addEventListener('visibilitychange', deferred);
+            } else updateBalances();
+        } else {
+            const POLL_MS = 15000, FALLBACK_MS = 120000;
+            async function lookForEvent() {
+                if (stopped) return;
+                if (!document.hidden) {
+                    let changed = false;
+                    try {
+                        const response = await fetch(refresh.dataset.balanceEvents, {
+                            headers: {Accept: 'application/json'}, cache: 'no-store',
+                        });
+                        if (!response.ok) throw new Error();
+                        const event = await response.json();
+                        if (event.network !== network) {
+                            changedNetwork();
+                            return;
+                        }
+                        if (!event.enabled) {
+                            if (!lastSync) await updateBalances();
+                            return;
+                        }
+                        changed = event.revision != null && event.revision !== revision;
+                        revision = event.revision;
+                    } catch {
+                        // The subscriber/status file is optional; ordinary RPC still works.
+                    }
+                    if (changed || Date.now() - lastSync >= FALLBACK_MS) await updateBalances();
+                }
+                // A single timer after the request finishes, never overlapping RPC calls.
+                if (!stopped) window.setTimeout(lookForEvent, POLL_MS);
+            }
+            lookForEvent();
+        }
     }
 })();

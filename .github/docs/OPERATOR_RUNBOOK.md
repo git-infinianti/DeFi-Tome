@@ -140,6 +140,64 @@ start the site in another way, run `python deploy/jobs.py` yourself. Without it,
 wait until somebody opens their page, and slot machines don't refill. By hand, each job but `refresh_quibloom`,
 `refresh_lucky` and `refresh_frontier` takes `--network`.
 
+### Optional private ZeroMQ notifications
+
+The normal RPC scheduler is unchanged by default. To opt in, use a compatible Evrmore
+Core node (the pinned mainnet v1.1 and testnet v2.0.0test builds support these options).
+For Docker, set `CHAIN_ZMQ_ENABLED=True` in `deploy/.env` and restart/recreate the
+services with the usual test-site launcher. The two node services publish on their
+own private Compose addresses, `tcp://node:28332` and `tcp://node-mainnet:28332`;
+the port is **not** published to the host.
+
+For a hand-run deployment, add the following to the testnet node configuration and
+restart it normally. Use a different loopback port for a separate mainnet node.
+
+```ini
+zmqpubhashblock=tcp://127.0.0.1:28332
+zmqpubhashtx=tcp://127.0.0.1:28332
+```
+
+Set these in the site's local `.env` (and export them for a separately launched
+`deploy/jobs.py` process); omit the URL for a node you do not use:
+
+```ini
+CHAIN_ZMQ_ENABLED=True
+CHAIN_ZMQ_TESTNET_URL=tcp://127.0.0.1:28332
+CHAIN_ZMQ_MAINNET_URL=tcp://127.0.0.1:28333
+```
+
+Do not expose these unauthenticated PUB sockets to the internet, or point both
+network URLs to the same endpoint. Use separate trusted private connections;
+ZeroMQ is a lossy hint, neither an RPC replacement nor proof of a payment.
+
+The same serial scheduler starts after its normal two-minute warm-up. A transaction
+hint can accelerate `refresh_chain`; a block, reconnect or sequence gap can also
+accelerate swap, market-fill and unique-mint reconciliation. Hints are coalesced
+and limited to a wake per network every 30 seconds, and each wake checks RPC
+chain identity, peer/header readiness and initial sync before running commands.
+Normal periodic RPC checks continue (scheduler wakes every two minutes) even
+when the publisher or subscriber is missing. No hash from ZeroMQ is used for
+settlement. Time-based poker, maintenance, welcome gifts and shared game commands
+(including `refresh_quibloom`) stay on their usual schedule. A block hint requests
+the existing chain reconciliation, including after a tip change; this does not
+introduce a new deep-reorg rollback or change confirmation requirements.
+
+Visible wallet/send pages with automatic balance sync enabled poll an inexpensive
+authenticated revision from the scheduler every 15 seconds, not the node. Only
+synced block/catch-up revisions trigger an early RPC-backed wallet sync; mempool
+storms do not refresh all wallets. Those pages still perform an RPC refresh after
+two minutes if notifications/status are missing. Hidden pages don't poll the
+endpoint. The existing transaction-history polling behavior is unchanged.
+
+To verify after rollout, check both nodes' `evrmored -help` for the two flags,
+then run `site_status --synced --network testnet --check-network` and its mainnet
+equivalent. After the next normal block, inspect the scheduler log and
+`jobs-status.json` beside the database for a changing network-specific
+`chain_events` revision and the expected early chain jobs. No transaction is
+needed for this check. If the feed is absent, the normal scheduled jobs should
+still run. Set `CHAIN_ZMQ_ENABLED=False` and recreate/restart the same services
+to return to the original polling-only configuration.
+
 ## Alerts
 
 Staff get an email when something needs a person, through the email settings the site already uses:

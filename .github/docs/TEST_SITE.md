@@ -296,3 +296,7 @@ Site, jobs, node, IPFS and backups were run together on Linux with the released 
 The Windows and Mac start files were run on Linux with stand-ins. The Discord bot was
 downloaded, built, updated and stopped with real Docker on Linux, without a real token. Not yet tried:
 the live testnet, a real Windows or Mac computer, Cloudflare, Tailscale, and real Discord.
+
+### Optional faster chain reconciliation
+
+ZeroMQ notifications are disabled by default. See the [operator runbook](OPERATOR_RUNBOOK.md#optional-private-zeromq-notifications) for the private Docker wiring, opt-in, fallback and verification. No host ZMQ port is required.
