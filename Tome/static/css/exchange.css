@@ -25,7 +25,7 @@
 .exchange-actions form { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0; }
 .exchange :is(.btn, button) { min-height: 48px; }
 .exchange-card form :is(label) { display: block; margin: 0.9rem 0 0.3rem; font-weight: 500; }
-.exchange-card :is(input:not([type="hidden"]), select, textarea) { width: 100%; min-height: 48px; }
+.exchange-card :is(input:not([type="hidden"], [type="radio"], [type="checkbox"]), select, textarea) { width: 100%; min-height: 48px; }
 .exchange-card small { display: block; margin-top: 0.3rem; color: var(--app-muted); }
 .exchange-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; }
 .exchange-inline label { grid-column: 1 / -1; }
@@ -53,7 +53,10 @@
 
 /* Starting a company: a new coin, or one that was made before. */
 .exchange-found .picks { margin-bottom: 0.5rem; }
-.exchange-found .pick input { width: auto; min-height: 0; }
+/* Keep the radio in its own narrow track, rather than letting the browser size it
+   like a full-width text field and squeeze the card description into one letter per line. */
+.exchange-found .pick { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); }
+.exchange-found .pick > input[type="radio"] { width: 1.125rem; height: 1.125rem; min-height: 0; }
 .exchange-found:has(#kind_new:checked) .exchange-if-existing,
 .exchange-found:has(#kind_existing:checked) .exchange-if-new { display: none; }
 .exchange-found :is(.exchange-if-new, .exchange-if-existing) > label,

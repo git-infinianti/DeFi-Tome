@@ -173,6 +173,19 @@ class FoundingTests(ExchangeCase):
         company.refresh_from_db()
         self.assertEqual((company.status, company.term), (Company.CLOSED, None))
 
+    def test_founding_costs_are_shown_with_the_wallet_balance(self):
+        self.client.force_login(self.staff)
+        with self.settings(EXCHANGE_FOUNDING_FEE_EVR=Decimal('0')):
+            page = self.client.get(reverse('exchange_found'))
+        self.assertContains(page, '<strong>0 test EVR</strong> founding fee')
+        self.assertContains(page, '<strong>100 test EVR</strong> that Evrmore burns for a new coin')
+        self.assertContains(page, '<strong>100 test EVR</strong> to write the details')
+        self.assertContains(page, 'You have 1,000 test EVR.')
+        with patch('Exchange.founding.tolls_work', return_value=True), self.settings(EXCHANGE_FOUNDING_FEE_EVR=Decimal('250.5')):
+            page = self.client.get(reverse('exchange_found'))
+        self.assertContains(page, '<strong>250.5 test EVR</strong> founding fee')
+        self.assertContains(page, '<strong>1 test EVR</strong> to write the details')
+
     def test_the_page(self):
         self.reissuable.discard(APPLES)
         self.client.force_login(self.staff)
