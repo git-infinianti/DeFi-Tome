@@ -17,7 +17,7 @@ from Chain.chain import ChainError, RPC
 from Chain.models import ChainAction
 from Tome.rpc_client import get_current_network_mode
 
-from . import clerks, ledger, orders, record, rules, seals
+from . import bank, clerks, ledger, orders, record, rules, seals
 from .models import Clerk, Entry, Seal
 
 KEY_LENGTH = 40
@@ -127,7 +127,7 @@ def look(user):
     taken_today = state.taken_on(day)
     seated = Clerk.objects.filter(vault=vault).select_related('quib')
     lender = state.clerks.get(rules.LENDER)
-    rows, rate, node_problem = ledger.read(user, rules.loan_warning(lender))
+    rows, market, node_problem = ledger.read(user, rules.loan_warning(lender))
     news = [
         {'number': entry.number, 'kind': entry.kind, 'data': entry.data}
         for entry in vault.entries.filter(number__gt=vault.seen_entry, kind__in=('work', 'done', 'unseat', 'seal')).order_by('number')
@@ -158,7 +158,8 @@ def look(user):
         'taken_today': len(taken_today), 'orders_a_day': rank.orders_a_day,
         'open_orders': [{'id': one.order, 'kind': one.kind, 'desk': one.desk, 'day': one.day}
                         for one in state.taken.values() if not one.done_by and one.day >= day],
-        'ledger': rows, 'quibery_rate': str(rate) if rate is not None else '', 'news': news, 'new_work': len(fresh),
+        'ledger': rows, 'quibery_rate': f'{bank.reference_rate(network=network):f}',
+        'market_rate': str(market) if market is not None else '', 'rate_note': bank.latest_reason(network), 'news': news, 'new_work': len(fresh),
         'problems': problems, 'node_problem': node_problem,
         'seals': [{'rank': seal.rank, 'name': rules.RANKS[seal.rank].name, 'asset': seal.asset, 'status': seal.action.status}
                   for seal in Seal.objects.filter(vault=vault).select_related('action')],

@@ -44,6 +44,7 @@ CHAPTERS = (
     ('games', 'Quibloom games', 'Every time it went into a game, or out of one to a wallet.'),
     ('towns', 'Towns', 'The towns of Quib Frontier it lived in, and the work it did there.'),
     ('daycare', 'Daycare', 'Quiblings it was raised with, or raised itself.'),
+    ('family', 'Family', 'The two quibs it hatched from, its own eggs, and how it retired.'),
     ('desks', 'Quibery desks', 'The desks it sat at as a clerk, and the seals that work helped earn.'),
     ('marks', 'Keeper\'s marks', 'Marks on Evrmore whose proof counts the care it got.'),
     ('runes', 'Runes', 'Runes it made as an artisan, repaired or wore.'),
@@ -53,6 +54,7 @@ EMPTY = {
     'raised': 'It has not grown up yet.',
     'towns': 'It has not lived in a town yet.',
     'daycare': 'It has not been to a daycare.',
+    'family': 'It has no parents on record and has had no eggs.',
     'desks': 'It has not sat at a desk in the Quibery.',
     'marks': 'No keeper\'s mark counts its care yet.',
     'runes': 'It has not made, repaired or worn a rune.',
@@ -127,7 +129,7 @@ def pet_of(quib):
     """The pet of a quib as it was seen last, as the quib page has it."""
     if quib.status == Quib.STATUS_PLAYING:
         return quib.keeper.pet or {}
-    if quib.status == Quib.STATUS_OUT or quib.left_reason == Quib.LEFT_REROLL:
+    if quib.status == Quib.STATUS_OUT or quib.left_reason in (Quib.LEFT_REROLL, Quib.LEFT_RETIRED):
         return quib.pet or {}
     if quib.status not in (Quib.STATUS_LEFT, Quib.STATUS_BURNED):
         return quib.pet or {}
@@ -200,6 +202,17 @@ class _Life:
                     proofs.append(Proof('page', 'Was the draw fair?', url=reverse('quibloom_quib', args=[quib.pk])))
                 self.add(move.created_at, 'born', 'Made', detail, proofs)
                 self.saw(move.created_at, move.keeper.user_id, 'paid for it', [proof])
+                for parent in quib.parents:
+                    # Its parents (families.py): their levels made its rarer levels more likely.
+                    family = [proof] + ([_ipfs(quib.family_cid, 'The record of the family', 'Both parents\' transfers carry it.')] if quib.family_cid else [])
+                    self.add(move.created_at, 'family', 'Hatched from an egg of two quibs', 'One of its parents.', family, other=_other(parent))
+            elif move.kind == QuibMove.KIND_PARENT:
+                egg = QuibMove.objects.filter(action=move.action, kind=QuibMove.KIND_MAKE).select_related('quib').first()
+                self.add(move.created_at, 'family', 'Had an egg', 'It stayed with its owner, who paid for the egg.', [proof],
+                         other=_other(egg.quib) if egg else {})
+            elif move.kind == QuibMove.KIND_RETIRE:
+                proofs = [proof] + ([_ipfs(quib.retired_cid, 'The record of its retirement', 'The transaction carries it.')] if quib.retired_cid else [])
+                self.add(move.created_at, 'family', 'Retired as a keepsake', 'It stays with its holder and earns nothing any more.', proofs)
             elif move.kind == QuibMove.KIND_BRING_IN:
                 self.add(move.created_at, 'games', f'Brought into {title}', 'Its stats went on from where they stood.', [proof])
                 self.saw(move.created_at, move.keeper.user_id, f'brought it into {title}', [proof])
@@ -208,7 +221,8 @@ class _Life:
                 self.saw(move.created_at, move.keeper.user_id, f'took it out of {title}', [proof])
             elif move.kind == QuibMove.KIND_BURN:
                 why = {Quib.LEFT_REROLL: 'Its player burned it for a new quib.', Quib.LEFT_UNPAID: 'Its upkeep was not paid.',
-                       Quib.LEFT_NEGLECT: 'It was neglected.'}.get(quib.left_reason, '')
+                       Quib.LEFT_NEGLECT: 'It was neglected.',
+                       Quib.LEFT_RETIRED: 'It retired after a long life, and its holder burned it for a small reward.'}.get(quib.left_reason, '')
                 proofs = [proof] + ([_ipfs(quib.burn_proof_cid, 'Why, played again', 'The transaction carries it.')] if quib.burn_proof_cid else [])
                 self.add(move.created_at, 'born', 'Destroyed for good', why, proofs)
 

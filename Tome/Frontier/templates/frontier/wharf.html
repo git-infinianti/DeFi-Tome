@@ -163,6 +163,35 @@
         <p class="town-note">In town you sell runes to other players on the notice board, without a fee. To sell one on the market of the site, where other copies see it too, move it to your wallet first. {% if rune_cost %}That makes it an asset of its own and costs about {{ rune_cost.total|amount }} {% evr %}: {{ rune_cost.issue|amount }} for the new asset, and the network fee. {% endif %}Only a rune that was never used can leave. When it comes into town again, its asset is destroyed.</p>
     </section>
 
+    {% if bonds or bond_wallet or bond_ways %}
+    <section class="town-card is-leaf" id="bonds" aria-labelledby="bonds-title">
+        <h2 id="bonds-title">Town bonds</h2>
+        {% for way in bond_ways %}<p>Bond {{ way.bond.pk }} is {% if way.kind == 'in' %}moving into town{% else %}moving to your wallet{% endif %}. <a href="{% url 'transaction_detail' way.action.txid %}?network={{ way.action.network_mode }}">On the network</a></p>{% endfor %}
+        {% if bonds %}
+        <ul class="town-quibs">{% for one in bonds %}
+            <li>
+                <strong>Bond {{ one.bond.pk }}: {{ one.face|amount }} {{ land.wares.coin.name }}</strong>
+                <small>{{ one.rate }}% a year. {{ one.coupon|amount }} a week for {{ one.weeks_left }} more week{{ one.weeks_left|pluralize }}, and the face at the end.</small>
+                {% if one.why_not %}<p>{{ one.why_not }}</p>
+                {% else %}<form method="post" action="{% url 'frontier_bond_out' land.pk %}">{% csrf_token %}<input type="hidden" name="bond" value="{{ one.bond.pk }}"><button type="submit" class="btn-secondary" aria-label="Move bond {{ one.bond.pk }} to my wallet">To my wallet</button></form>{% endif %}
+            </li>
+        {% endfor %}</ul>
+        {% endif %}
+        {% if bond_wallet %}
+        <h3>In your wallet</h3>
+        <ul class="town-quibs">{% for one in bond_wallet %}
+            <li>
+                <strong>Bond {{ one.bond.pk }}: {{ one.face|amount }} {{ land.wares.coin.name }}</strong>
+                <small><a href="{% url 'explorer_asset_detail' one.bond.asset %}?network={{ land.network_mode }}">{{ one.bond.asset|asset_label }}</a>. {{ one.rate }}% a year.{% if one.waiting %} {{ one.waiting|amount }} fell due and waits in town.{% endif %}</small>
+                <form method="post" action="{% url 'frontier_bond_in' land.pk %}">{% csrf_token %}<input type="hidden" name="asset" value="{{ one.bond.asset }}"><button type="submit" class="btn-primary" aria-label="Move bond {{ one.bond.pk }} into town"{% if not is_open %} disabled{% endif %}>Into town</button></form>
+                <p><a class="btn" href="{% url 'create_listing' %}?asset={{ one.bond.asset|urlencode }}">Sell it on the market</a></p>
+            </li>
+        {% endfor %}</ul>
+        {% endif %}
+        <p class="town-note">In town you sell bonds on the notice board, or to the Quibery. To sell one on the market of the site, where other copies see it too, move it to your wallet first. {% if bond_cost %}That makes it an asset of its own, with its terms in its details, and costs about {{ bond_cost.total|amount }} {% evr %}: {{ bond_cost.issue|amount }} for the new asset, and the network fee. {% endif %}What falls due while it is in a wallet waits in town for whoever brings it back. Then its asset is destroyed.</p>
+    </section>
+    {% endif %}
+
     <section class="town-card" aria-labelledby="last-title">
         <h2 id="last-title">Last shipments</h2>
         {% if last %}<ul class="town-list">{% for one in last %}{% include "frontier/_payment.html" %}{% endfor %}</ul>

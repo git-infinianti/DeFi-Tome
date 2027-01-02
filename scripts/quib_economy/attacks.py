@@ -160,38 +160,9 @@ def debts(world, whose=None):
 
 
 # ---------- 1. Many accounts with only the free helper ----------
-def _helpers(accounts, days=2, seed=0):
-    with town(seed) as world:
-        others, newcomers = folk(world, 15, 40_000), [world.player(helper=True) for _ in range(5)]
-        sybils = [world.player(helper=True) for _ in range(accounts)]
-        for step in range(days * 3):
-            wave(world, others)
-            wave(world, newcomers)
-            for one in sybils:
-                world.tries(one, 'collect_all')
-            for one in sybils:
-                helper = quibs_of(one)[0]
-                if one is sybils[0]:
-                    good = best_good(world, one, helper)
-                world.tries(one, 'gather', resident=helper.pk, good=good, hours=8)
-            counted = sum(one.job_data.get('_power', 0) for one in Resident.objects.filter(settler__in=sybils)) / 100_000
-            world.wait(8 * HOUR)
-        for one in (*newcomers, *sybils, *others):
-            world.tries(one, 'collect_all')
-        return worth(world, sybils) / days, worth(world, newcomers) / 5 / days, worth(world, others) / 15 / days, counted
-
-
-@attack
-def helpers():
-    """10, 100 and 400 accounts with nothing but the free helper, next to 60 average quibs and 5 honest newcomers."""
-    alone = _helpers(0)
-    rows = {count: _helpers(count) for count in (10, 100, 400)}
-    top = rows[400]
-    return told(
-        'helpers', top[0], alone[1], lost=f'honest newcomers with only a helper: {alone[1]:.2f} -> {top[1]:.2f} coins a day', days=1,
-        verdict='WORKS' if top[0] > 100 else 'fails', a_day={count: round(row[0], 1) for count, row in rows.items()},
-        newcomer_a_day={0: round(alone[1], 2), **{count: round(row[1], 2) for count, row in rows.items()}},
-        counts_as_part_of_the_limit={count: round(row[3], 2) for count, row in rows.items()})
+# Gone: since PR 138 a player can do nothing in a new town until a grown quib of their own has arrived, and the town helper is going
+# away altogether (no quibs in towns but players' own, and town quibs for the daycare). An account without a grown quib gets nothing.
+# A town from before still gives a free helper, and its options are fixed when it opens, so this attack can't start there anew either.
 
 
 # ---------- 2. Borrow and never pay back ----------
@@ -996,6 +967,116 @@ def ship_tricks():
             shown = [ship['id'] for ship in voyages.state(turn)['gathering' if limited else 'sailing']]
         return told('ship_tricks', 0, verdict='grief' if crowded_out else 'fails', crowded_out=crowded_out, after_leaving_all_is_well=back and not limited,
                     share_of_honest=most['share'], own_ship_still_shown=ship in shown, ships_shown=len(shown), days=0, lost='the crew of a ship, until its owner opens another')
+
+
+# ---------- Land: many accounts that keep all plots, and owners who never pay ----------
+def _worth_of_land(world, player, horizon=45):
+    """(good, coins that a plot brings this player in `horizon` days), with their quibs gathering all day."""
+    from Frontier import land
+    quibs = quibs_of(player, idle=False)
+    more = world.land.rules['land_percent'] / 100
+    with world.reading(player) as turn:
+        look = work.Outlook(turn)
+        owns = set(land.Plot.objects.filter(land=world.land, owner=player).values_list('good', flat=True))
+        brings = {good: sum(look.hauls(one, good, 8)[0] / (1 + more if good in owns else 1) for one in quibs) * 3 / SATS
+                  * market.spot(world.land, good) * more for good in GOODS}
+    good = max(GOODS, key=lambda one: brings[one])
+    return good, float(brings[good]) * horizon
+
+
+def _buy_land(world, player):
+    """An honest player buys the cheapest plot in the region that brings them most, when it pays back within 45 days."""
+    from Frontier import land
+    good, worth = _worth_of_land(world, player)
+    rules = world.land.rules
+    with world.reading(player) as turn:
+        mine = land.Plot.objects.filter(land=world.land, owner=player)
+        if mine.filter(good=good).exists() or mine.count() >= rules['most_plots']:
+            return
+        free = [plot for plot in land.Plot.objects.filter(land=world.land, good=good).exclude(owner=player)
+                if plot.changed_at is None or plot.changed_at + DAY <= turn.now]
+        if not free:
+            return
+        plot = min(free, key=lambda one: land.price_of(turn, one))
+        price = land.price_of(turn, plot) / SATS
+    if price <= worth:
+        world.tries(player, 'land_buy', plot=plot.pk, value=f'{max(price, min(worth * 0.8, float(land.most(rules)) / SATS)):.8f}')
+
+
+def _hoard(value, accounts=18, days=10, seed=0):
+    from Frontier import land
+    with town(seed) as world:
+        honest = folk(world, 15, 40_000, coin=2000)
+        sybils = []
+        for _ in range(accounts):
+            one = world.player(coin=1000)
+            world.quib(one, rarity=0, power=5000)  # everybody starts with a grown quib
+            sybils.append(one)
+        start = sum(world.has(one) for one in sybils) / SATS
+        plots = list(land.Plot.objects.filter(land=world.land).order_by('id'))
+        for i, plot in enumerate(plots):
+            world.tries(sybils[i // 2 % accounts], 'land_buy', plot=plot.pk, value=value)
+        held_at_start = land.Plot.objects.filter(land=world.land, owner__in=sybils).count()
+        for step in range(days * 3):
+            wave(world, honest)
+            for one in honest:
+                _buy_land(world, one)
+            world.wait(8 * HOUR)
+        end = sum(world.has(one) for one in sybils) / SATS
+        kept = land.Plot.objects.filter(land=world.land, owner__in=sybils).count()
+        by_honest = land.Plot.objects.filter(land=world.land, owner__in=honest).count()
+        return held_at_start, start - end, kept, by_honest
+
+
+@attack
+def land_hoard():
+    """18 accounts buy all 36 plots at the start, say they are worth little, the first price or much, and keep them for 10 days next to
+    15 strong honest players who buy a plot where it pays back within 45 days."""
+    rows = {value: _hoard(value) for value in ('10', '100', '2000')}
+    cheap, dear = rows['10'], rows['2000']
+    return told(
+        'land_hoard', -min(row[1] for row in rows.values()), cost=min(row[1] for row in rows.values()), days=10,
+        verdict='WORKS' if min(row[1] for row in rows.values()) <= 0 else 'grief' if dear[3] == 0 else 'fails',
+        lost=f'honest players, while the hoarder pays {dear[1] / 10:.0f} coins a day to keep all plots',
+        held_at_start={key: row[0] for key, row in rows.items()}, coins_lost_by_hoarder={key: round(row[1], 1) for key, row in rows.items()},
+        plots_still_held_after_10_days={key: row[2] for key, row in rows.items()},
+        plots_of_honest_players_after_10_days={key: row[3] for key, row in rows.items()},
+        cheap_plots_bought_from_them=cheap[0] - cheap[2], dear_plots_kept=dear[2])
+
+
+@attack
+def land_squat():
+    """Buy a plot, say it is worth the most there is so that nobody can buy it, and never pay the land tax."""
+    from Frontier import land
+    with town() as world:
+        rules = world.land.rules
+        me, rival = world.player(coin=101), world.player(coin=5000)
+        mine = world.quib(me, power=40_000)
+        world.quib(rival, power=40_000)
+        plot = land.Plot.objects.filter(land=world.land, good='timber').first()
+        most = land.most(rules) / SATS
+        refused = world.tries(me, 'land_buy', plot=plot.pk, value=f'{most:.8f}') is None
+        world.act(me, 'land_buy', plot=plot.pk, value='100')
+        world.wait(DAY)
+        world.act(me, 'land_value', plot=plot.pk, value=f'{most:.8f}')
+        brought, owned_days = 0.0, 0
+        for day in range(12):
+            world.tries(me, 'collect_all')
+            sell_all(world, me)
+            plot.refresh_from_db()
+            if plot.owner_id == me.pk:
+                owned_days += 1
+                sent = world.tries(me, 'gather', resident=mine.pk, good='timber', hours=8)
+                if sent:
+                    brought += float(sent['sats']) / 11 * market.spot(world.land, 'timber')
+            world.wait(DAY)
+            _buy_land(world, rival)
+        plot.refresh_from_db()
+        with world.reading() as turn:
+            price = land.price_of(turn, plot) / SATS
+        return told('land_squat', brought - 100, cost=100, days=12, verdict='fails' if owned_days <= rules['arrears_days'] + 2 else 'WORKS',
+                    could_not_buy_at_the_most_without_a_day_of_tax=refused, days_it_was_theirs=owned_days, bonus_while_theirs=round(brought, 2),
+                    rival_owns_it=plot.owner_id == rival.pk, price_now=round(price, 2), lost='the rival waits up to 4 days and a sale')
 
 
 def main():

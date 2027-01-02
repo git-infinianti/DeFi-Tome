@@ -26,6 +26,14 @@ coin is reissued, so a coin whose supply is fixed can't have a company. The page
 asset metadata specification (`ASSET_METADATA_SPEC.md`): the fields that a coin had stay, and the company goes under `practice.company` (name,
 what it is for, what its quibs do, its vault, its terms). A coin of a Quibloom game keeps the rest of its `practice` part, and its game follows the new CID.
 
+**The coin of a town.** An admin can list the coin of an open town of Quib Frontier in the same way (the site keeps its administrator token).
+It becomes the company of that town (`Company.town`): the company page links the town, and the coin's metadata names it under
+`practice.company.town`, with its pot and the hash of its rules, so anybody can check that the two agree. What lies in the town's pot is the site's,
+so it counts for no dividend and no vote. A town's goods are not its coin and stay ordinary coins of the site's games.
+
+**Whoever has most of the coin already runs it.** When a company starts around a coin that exists, the site looks who has it, as on an earnings day.
+If somebody else has more than half of the coins in people's hands, and at least 20% of all there are, they run the company from its first day and are told.
+
 The company is saved when the transaction is sent and shows as starting until it is in a block. If the network refuses the transaction, the company is
 removed again, or closed if something already happened in it. Companies that were started before this, free and with coins of a fixed supply, keep running.
 
@@ -37,6 +45,8 @@ removed again, or closed if something already happened in it. Companies that wer
   That has to be at least 20% of all coins there are, so that a few coins don't decide when most lie in games.
   They set the terms, which start after the next earnings day, unless somebody else is in charge by then. They can step down, and take charge again later.
 - From 40% on, and again past half, the founder and whoever runs the company get a notice on every page and an email (if their address is confirmed).
+- **Closing.** Only the founder, and only while they run the company and nobody else has more than half of the coins (`companies.why_not_close`).
+  A company that was taken over is not the founder's alone to wind up, and starting a new one for the same coin puts the majority in charge again from its first day.
 - A founder can hand `COIN!` to the holder of the majority. That can't be undone, needs the password and the name typed out.
 - Whoever gets `COIN!` in another way, such as a swap, can claim to be the founder.
 
@@ -61,7 +71,11 @@ What the arcade games themselves earn does not go to companies: it already belon
    itself (games, offers, vaults, towns) and burned coins.
 3. Shareholders vote how much of their part goes into growth. Who does not vote counts for the dividend. That buys the coin from the cheapest orders up to 5% above the usual price, only when at least three
    people made at least three trades, and never from the founder or manager. The usual price is the one below which a quarter of the EVR of the last 14 days was
-   traded, at most that of the last 30 days, without trades under 1 EVR. It rises by at most half from one earnings day to the next. What was bought is shared out next time. What could not be spent stays for growth until no vote is for growth; then it goes to the shareholders.
+   traded, at most that of the last 30 days, without trades under 1 EVR. It rises by at most half from one earnings day to the next. What was bought is shared out next time.
+   **Everybody may sell alike** (`earnings.fair_shares`): like a buyback offered to all holders, each person may sell the company at most their part of
+   the coins (on average over the term that ended) of what growth had when this term started. Someone who made up the price with accounts of their own,
+   in a company's first week or later, can then only take out their own part of the growth money, which they would have got as a dividend anyway.
+   Whoever had none of the coins sells nothing to it. What could not be spent stays for growth until no vote is for growth; then it goes to the shareholders.
 
 Parts are written down before they are sent, and a payment that fails is owed again. Less than 0.02 EVR in all waits for the next day.
 

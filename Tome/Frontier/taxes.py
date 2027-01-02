@@ -2,8 +2,9 @@
 
 The town works like a country with a central bank and a treasury that are kept apart. The chest is the central bank: it holds the money
 of the town, pays guards their wages and keeps the market going by the rules that were fixed when the town opened. Nobody votes on it, and
-the budget can never take anything out of it. The treasury is the government: it only has what taxes brought in, it can't borrow, and the
-players who pay those taxes decide how it is spent.
+the budget can never take anything out of it. The treasury is the government: it only has what taxes brought in and what it borrowed with
+town bonds (bonds.py), it pays what falls due on those bonds before anything else, and the players who pay those taxes decide how the rest
+is spent.
 
 Taxes, only in towns that open with the option `taxes`:
 - Sales tax on every trade at a stall, in coins, on top of the fee. Whoever buys pays it out of the coins that they give, whoever sells out of
@@ -340,7 +341,9 @@ def tally(turn, budget):
 def _end_round(turn, budget):
     _spend(turn, budget, budget.ends)
     sales, income, split, voters = tally(turn, budget)
-    has = turn.balance(TREASURY)
+    # What falls due on town bonds before the next round ends stays in the treasury: bonds are paid first.
+    from .bonds import keep_back
+    has = max(0, turn.balance(TREASURY) - keep_back(turn, budget.ends + turn.rules['budget_days'] * DAY))
     spent = {}
     for line in LINES:
         sats = has * split[line] // ALL if line != 'reserve' else 0

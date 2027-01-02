@@ -31,7 +31,7 @@ def run(world):
 
         # Three transfers, a new one-of-a-kind ticket and a message, all or nothing.
         ticket = new_name(issuer, '#LOAN-{}')
-        terms = publish_metadata(ticket, name='Ticket', description='Test', type='Loan', terms={'principal': '5'})
+        terms = publish_metadata(ticket, name='Ticket', description='Test', type='Loan', kind='unique', use='A test loan ticket.', terms={'principal': '5'})
         before = node.evr(world.seller.address)
         build = AtomicTransaction(seller)
         build.move(seller, vault.address, 'APPLES', Decimal('12.34'), message=terms)

@@ -279,3 +279,14 @@
 .quib-steps .is-done { border-color: var(--app-accent); color: var(--app-text-secondary); }
 .quib-steps .is-now { border-color: var(--app-warning); color: var(--app-text); font-weight: 500; }
 @media (max-width: 560px) { .quib-steps li { font-size: 0.8rem; } }
+/* Families and retirement (families.py, retirement.py): parents to choose, a family row. */
+.quibloom .panel .quib-parents { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 1rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.quib-parents li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 0.75rem; align-items: start; margin: 0; }
+.quib-parents h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.quib-parents label { display: block; }
+.quib-parents .is-never { opacity: 0.55; }
+.quibloom .panel .quib-family-row { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.quib-family-row li { display: grid; justify-items: center; gap: 0.25rem; margin: 0; text-align: center; }
+.quib-family-row a { display: grid; justify-items: center; gap: 0.25rem; }
+/* The egg wizard has three steps. */
+.quib-steps.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }

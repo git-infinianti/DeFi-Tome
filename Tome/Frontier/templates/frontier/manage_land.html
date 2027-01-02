@@ -69,11 +69,12 @@
     {% if is_ready %}
     <section class="town-card">
         <h2>Give something to the town</h2>
-        <p>Coins go to the chest, and goods to the wild, where quibs can find them. They come from your wallet, and you pay a small network fee. <strong>You can't take them out again.</strong></p>
+        <p>Coins go to the chest, and goods to the wild, where quibs can find them.{% if quibery_trades %} Coins can also go to the reserve of the Quibery, from which it buys and sells town bonds to steer the rate.{% endif %} They come from your wallet, and you pay a small network fee. <strong>You can't take them out again.</strong></p>
         <form method="post" action="{% url 'frontier_supply' land.pk %}" class="town-supply">
             {% csrf_token %}
             <div><label for="supply-unit">What</label><select id="supply-unit" name="unit">{% for unit, ware in land.wares.items %}<option value="{{ unit }}">{{ ware.name }}</option>{% endfor %}</select></div>
             <div><label for="supply-amount">How many</label><input id="supply-amount" name="amount" inputmode="decimal" autocomplete="off" required></div>
+            {% if quibery_trades %}<div><label for="supply-to">To</label><select id="supply-to" name="to"><option value="town">The chest or the wild</option><option value="quibery">The reserve of the Quibery (coins only)</option></select></div>{% endif %}
             <button type="submit">Give it</button>
         </form>
         {% if given %}<h3>Given before</h3><ul class="town-list">{% for one, amount, name in given %}<li><div><strong>{{ amount|amount }} {{ name }}</strong><small>{{ one.created_at|date:"M j, H:i" }} UTC</small></div><span>{% if one.action.status == 'failed' %}<span class="is-failed">Did not go through</span>{% else %}<a href="{% url 'transaction_detail' one.action.txid %}?network={{ land.network_mode }}">On the network</a>{% endif %}</span></li>{% endfor %}</ul>{% endif %}

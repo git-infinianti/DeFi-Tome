@@ -26,7 +26,7 @@ from django.db import connection
 VERSION = 1
 START = 'start'
 # Of this site alone. They change nothing in the town, or are written while it is recorded.
-NOT_THE_TOWN = {'deed', 'guard', 'keeping', 'keptpayment', 'shipment', 'passage', 'runepassage', 'event', 'line', 'guildbadge'}
+NOT_THE_TOWN = {'deed', 'guard', 'keeping', 'keptpayment', 'shipment', 'passage', 'runepassage', 'bondpassage', 'event', 'line', 'guildbadge'}
 NOT_RECORDED = {
     'created_at', 'updated_at', 'seen_at', 'last_key', 'last_result', 'carried', 'carried_line', 'user', 'created_by', 'pot', 'action',
     'paused_at', 'paused_seconds', 'pot_script',
@@ -185,11 +185,19 @@ def _tick(turn, _data):
 
 
 @deed('begin')
-def begin(turn, _data):
+def begin(turn, data):
     from . import play
+    # What the parts need from outside the town when it opens, such as the Quibery rate it starts with.
+    turn.begin_data = data or {}
     for _name, part in play.parts():
         if hasattr(part, 'begin'):
             part.begin(turn)
+
+
+@deed('quibery_rate')
+def _quibery_rate(turn, data):
+    from . import granary
+    granary.follow(turn, data)
 
 
 @deed('act')
@@ -261,6 +269,10 @@ def change_rules(turn, data):
     coins = {ware.unit: ware.asset for ware in turn.land.ware_set.all()}
     if data['rules_hash'] != rules_hash(after, coins):
         raise ValueError('The fingerprint is not that of these rules.')
+    from . import granary
+    if granary.changes_interest(was, will):
+        # Interest up to now is counted at the old rates, as when the Quibery rate changes.
+        granary.settle_interest(turn)
     Land.objects.filter(pk=turn.land.pk).update(options=after, rules_hash=data['rules_hash'])
     turn.land.options, turn.land.rules_hash = after, data['rules_hash']
     turn.land.__dict__.pop('rules', None)
@@ -274,6 +286,7 @@ class Replay:
     def __init__(self, first=None):
         """first: the body of the first deed, for an empty database."""
         import_module('Frontier.rune_wharf')  # with wharf.py, it registers what comes and goes
+        import_module('Frontier.bond_wharf')
         import_module('Frontier.rentals')
         import_module('Frontier.night')
         import_module('Frontier.hire')

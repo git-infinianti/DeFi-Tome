@@ -15,7 +15,7 @@ from fractions import Fraction
 from hashlib import sha256
 from decimal import Decimal
 
-from . import build, rentals, residents, runes, specialty, taxes, upkeep
+from . import build, land, rentals, residents, runes, specialty, taxes, upkeep
 from .clock import DAY, HOUR, MINUTE
 from .models import BERRY, CRYSTAL, GOODS, TIMBER, Crowd, Resident, Sky, Weather
 from .options import PERCENT, WHOLE, Option
@@ -253,6 +253,7 @@ class Outlook:
         self.storm = storm_now(turn)
         self.cart = {good: Fraction(100 + build.haul_percent(turn.settler, good)) / 100 for good in GOODS}
         self.roads = taxes.roads_factor(turn.land)
+        self.plot = land.haul_factor(turn)
         self.lost_by_storm = damage(turn.land, turn.settler) if self.storm else 0
 
     def _crowd(self, what, power, least):
@@ -279,7 +280,7 @@ class Outlook:
         talent = 100 + self.rules['talent_bonus'] * (good == resident.talent)
         rune = Fraction(100 + runes.boost(self.turn, resident, runes.HARVEST), 100)
         return self.plain_haul(resident, good, seconds) * Fraction(talent * self.weather_percent(good), 100 * 100) * self.cart[good] * rune \
-            * upkeep.strength(self.turn, resident) * self.roads
+            * upkeep.strength(self.turn, resident) * self.roads * self.plot(resident, good)
 
     def hauls(self, resident, good, hours):
         """(without lunch, with lunch), in satoshis."""

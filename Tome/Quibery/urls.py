@@ -9,4 +9,6 @@ urlpatterns = [
     path('api/act/', views.act, name='quibery_act'),
     path('record/', views.record_json, name='quibery_record'),
     path('seal/', views.seal, name='quibery_seal'),
+    path('bank/', views.bank_page, name='quibery_bank'),
+    path('bank/record.json', views.bank_record, name='quibery_bank_record'),
 ]

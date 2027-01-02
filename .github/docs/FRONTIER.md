@@ -331,6 +331,35 @@ Every tax, vote, share and payment is a deed with its lines, so the statements o
 replays the town gets the same treasury. The game has it under **Guilds → Hall**. In 60 days of `months.py` with 50 players, taxes brought in
 about 20 coins a day, prices stayed within 1% of a town without taxes, and roads took about 5 weeks to reach their first level at the first split.
 
+## Land
+
+In a town that opens with the option `land` (on by default for new towns; towns from before have no land), each of the meadow, the wood
+and the caves has 12 plots. The quibs of a player who owns a plot there bring 10% more of its good: berries, timber or crystal. One plot
+in a region is enough, more don't add up, and nobody can own more than 2. Only their own quibs count, not the town helper and not a quib
+that they rent. What a trip brings is fixed when it leaves, so a plot that changes hands later changes nothing about it.
+
+Plots are taxed on what their owners say they are worth (a self-assessed or Harberger tax), which keeps anybody from sitting on land:
+
+- The town sells its plots for 100 coins each to anybody who has started.
+- The owner says what the plot is worth when they buy it, and then at most once a day: at least a tenth of the first price, at most a
+  hundred times it. **Anybody can buy it for that, at once**, without asking the owner. The owner gets the price less a transfer tax of 5%.
+  A plot that changed hands can't be bought again for a day.
+- Land tax is 2% of that value a week, charged a day at a time from the owner's purse when the day begins (the first day when they buy).
+  A day is charged on the highest value of the day before, so saying a plot is worth a lot only while somebody looks costs the same.
+- Tax that the purse can't pay is owed. It is paid first out of what the owner earns next, before their loans. After 3 days of owing, the
+  town takes the plot back and sells it: the price starts at the value (but not above the last one that they paid a full day of tax on) and
+  falls evenly over 7 days to the first price. The buyer's coins pay what was owed first, and the former owner gets the rest, less the
+  transfer tax. What is owed beyond the price is written off.
+- An owner can give a plot back to the town once they owe nothing on it. They get nothing for it.
+
+Saying a plot is worth little means little tax, but anybody can take it cheaply. Keeping it by saying it is worth much costs tax every day.
+Land tax, transfer tax and what the town gets for its own plots go to the **treasury**, and the budget shares them out like other taxes.
+Land and transfer tax count as tax paid for the votes on the budget; buying from the town does not. The chest, the town's central bank,
+never pays for land. **In a town without taxes** all of it goes to the chest instead, like any fee, so the share that the town destroys (`fee_burn_percent`) is destroyed. Every payment is a line of an event (`land_buy`,
+`land_tax`, `land_arrears`, `land_taken`, `land_value`, `land_give_up`), so it is in the public record and in the statements of the players.
+
+In the game, the work sheet of a region tells whether the player owns a plot there and opens the land of that region. See `land.py`.
+
 ## The night district
 
 An admin can make a casino of this site the **night district** of a town (in the casino's admin page, under Night district). Both have to use
@@ -363,6 +392,38 @@ its own, so a copy that does the deeds again gets the same result without a casi
 - **The notice board** (`board.py`, in the market): players give each other coins, goods, savings, stall shares, certificates and runes,
   or sell them for coins at their own price. They know each other by their number in the town. What is offered stays with its owner. An
   offer that the owner can't keep any more is not shown. What a seller gets pays their loans first.
+
+## Town bonds
+
+A town can borrow from its players against the taxes that it will get (`bonds.py`), the way governments fund public works.
+**Only towns opened since this came have it** (`bond_limit_weeks` above 0), and it needs a treasury with taxes.
+
+- **Lending.** A player lends the town coins for 4, 13, 26 or 52 weeks. The coins go to the treasury, where the voted budget spends
+  them. The bond pays a coupon every week and the face at the end. What it pays a year is fixed on the day it is lent: the
+  reference rate, the spread (`bond_spread`, 1%), a little more for a longer term (`bond_term_premium`, 0.5% a year of term) and
+  more the closer the town is to the most that it may owe (`bond_risk`, up to 4%).
+- **The most that a town may owe** on all of its bonds, coupons included, is `bond_limit_weeks` (26) times its average weekly taxes
+  of the last 4 weeks. A young town, or one whose taxes fall, can't borrow much.
+- **Bonds are paid first.** What falls due comes out of the treasury before anything that players voted for. When the treasury has
+  too little, the rest is owed. It is paid as soon as taxes come in, what fell due first before the rest, and the town sells no new
+  bonds until it is paid. No coins are made for it, so a lender carries the risk that taxes fall.
+- **Changing hands.** A bond can be given away or sold on the notice board. Whoever holds it when a payment falls due gets it.
+- **The Quibery** keeps a reserve in each town that admins fund (Give something to the town, To: the reserve of the Quibery). It
+  never buys a bond from the town itself, only from players, as a central bank may not finance its government. It buys any bond
+  that is not late at the price that earns the reference rate and `quibery_band` (0.5%) more, or the bond's own rate where that is
+  higher, so lending and selling to it at once gains nothing. It sells the bonds that it holds at the price that earns the band less.
+  Prices on the notice board stay between the two, so the reference rate steers what money costs in the town. It trades at most
+  `quibery_daily` (5%) of its reserve and bonds a day.
+- **The reference rate** is the Quibery rate as the record of the town has it, where the town follows it (each change is a deed of the
+  town, see the Quibery central bank), so the guards need no setting from outside the record. A town that doesn't follow it counts
+  with `bond_base_rate` (4%).
+- **In a wallet.** A bond can go to a wallet as a unique asset, `ROOT#BOND-XXXXXXXX`, for the 5 EVR of a new asset and the network
+  fee (`bond_wharf.py`). Its metadata holds the terms and the number and digest of the deed that the record had reached, so anybody
+  can replay the record to there and find the bond. What falls due while it is in a wallet waits in town (`townbond:ID`). Whoever
+  brings the asset in gets that and the bond, and the asset is destroyed. A late bond can't leave.
+- **Proof.** Lending, each payment, each trade of the Quibery and each move between town and wallet is a deed that the guards do again.
+
+`python scripts/quib_economy/bonds.py` runs a year of bonds with made-up taxes, a tax shock halfway, lenders and a trader.
 
 ## Artisans and runes
 
@@ -475,5 +536,7 @@ case what it did in the town is undone.
     python scripts/build_frontier.py --godot /path/to/godot
 
 The first line runs the tests, the second one tries a town on a private network, and the third one builds the game after a change in
-`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). A change to how something is paid for also has to be
+`games/frontier`. The tests use a small ledger in place of a node (`Frontier/tests/network.py`). After every test, the record of the
+town is done again and compared, also where a test makes up prices or the weather (`make_up()` in `Frontier/testing.py` keeps what it
+made up with each deed), and no quib may be in two places (`Quibloom/places.py`). A change to how something is paid for also has to be
 tried on a real node on a private network.

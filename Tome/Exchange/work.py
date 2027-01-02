@@ -22,6 +22,14 @@ from .models import Company, Effort, Job
 KEPT_BY_OTHERS = []
 
 
+def why_busy(quib):
+    """Why a quib can't go into a town or a game of Quibloom now, or ''. Frontier and Quibloom ask this (Quibloom/places.py)."""
+    job = Job.objects.filter(quib=quib, ended_at=None).select_related('company').first()
+    if job is None:
+        return ''
+    return f'This quib works for {job.company.title} on the Quib Exchange. Let it rest there first.'
+
+
 def asset_names(user):
     """The names of the quibs in somebody's wallet, as the network has them now."""
     return {

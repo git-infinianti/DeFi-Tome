@@ -21,8 +21,8 @@ from . import clock, daycare, deeds, draws, hire, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'taxes',
-         'civic')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'bonds', 'taxes',
+         'civic', 'land')
 
 
 def parts():
@@ -43,8 +43,12 @@ def settler_of(land, user, helper=False):
 
 def begin(land):
     """Set up a town whose coin and goods have arrived. Inside a turn of its own."""
-    with take_turn(land, draws=draws.look(land), deed=('begin', {})) as turn:
-        deeds.begin(turn, {})
+    data = {}
+    if land.rules.get('follows_reference'):
+        from Quibery import bank
+        data['quibery_rate'] = f'{bank.reference_rate(network=land.network_mode):f}'
+    with take_turn(land, draws=draws.look(land), deed=('begin', data)) as turn:
+        deeds.begin(turn, data)
 
 
 def tick(turn):
@@ -58,6 +62,9 @@ def tick(turn):
 def pass_time(land):
     """Let time catch up, whoever looks. Returns the turn."""
     uptime.ensure()
+    if land.status == Land.STATUS_OPEN and land.rules.get('follows_reference'):
+        from Quibery import bank
+        bank.town_catch_up(land)
     with take_turn(land, draws=draws.look(land), deed=('tick', {})) as turn:
         tick(turn)
     return turn

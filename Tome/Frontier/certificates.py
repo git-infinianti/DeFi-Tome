@@ -14,6 +14,8 @@ from .turn import TownError, plain, read_number, read_sats
 
 CHEST = 'chest'
 TERMS = {30: Decimal('4.5'), 90: Decimal('5.2'), 180: Decimal(6), 365: Decimal('7.5')}
+# Over the Quibery rate, for a town that follows it (granary.follows_reference). With the rate at 4% they give the TERMS.
+MARGINS = {30: Decimal('0.5'), 90: Decimal('1.2'), 180: Decimal(2), 365: Decimal('3.5')}
 MOST_CERTIFICATES = 20
 
 OPTIONS = (
@@ -21,7 +23,21 @@ OPTIONS = (
              help='0 = not offered. The chest pays it.' if days == 30 else '') for days, percent in TERMS.items()),
     Option('term_part', 'Fixed savings', 'Most of the chest that can be promised as this interest', PERCENT, 10, 1, 50,
            help='When so much is promised, new certificates have to wait until others are paid out.'),
+    *(Option(f'term_margin_{days}', 'Fixed savings', f'Over the Quibery rate for {days} days', PERCENT, margin, Decimal(-50), 50,
+             places=2, help='When interest follows the Quibery rate: the rate plus this, for the lengths offered above. A certificate keeps '
+                            'the rate it was bought at.' if days == 30 else '')
+      for days, margin in MARGINS.items()),
 )
+
+
+def rate_for(turn, days):
+    """The yearly rate of a new certificate for so many days, or 0 where the town doesn't offer that length."""
+    from .granary import followed_rate
+    own = turn.rules[f'term_rate_{days}']
+    reference = followed_rate(turn.land) if own else None
+    if reference is None:
+        return own
+    return max(Decimal(0), reference + turn.rules[f'term_margin_{days}'])
 
 
 def interest_for(sats, days, rate):
@@ -41,7 +57,7 @@ def _left(turn):
 
 def fix_savings(turn, data):
     days, sats = data.get('days'), read_sats(data.get('amount'))
-    rate = turn.rules[f'term_rate_{int(days)}'] if type(days) in (int, float) and days in TERMS else 0
+    rate = rate_for(turn, int(days)) if type(days) in (int, float) and days in TERMS else 0
     if not rate:
         raise TownError('This town has no fixed savings for that time.')
     days = int(days)
@@ -102,7 +118,7 @@ def state(turn):
     left = _left(turn)
     terms = []
     for days in TERMS:
-        rate = turn.rules[f'term_rate_{days}']
+        rate = rate_for(turn, days)
         if rate:
             terms.append({'days': days, 'rate': f'{rate.normalize():f}', 'most': plain(left * 365 * 100 * 100 // (int(rate * 100) * days))})
     return {

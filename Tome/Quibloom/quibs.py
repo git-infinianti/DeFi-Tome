@@ -48,7 +48,7 @@ from Settings.networks import site_network
 from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
 from Wallet.rpc import _resolve_burn_address
 
-from . import art, coin, draw, game, interest, proof, upkeep, uptime
+from . import art, coin, draw, game, interest, places, proof, upkeep, uptime
 from .care import DAY, EGG
 from .models import Garden, Keeper, Quib, QuibMove, Upkeep
 from .network import on_its_network
@@ -156,7 +156,7 @@ def cost(garden, user, old=None):
 def adopt(garden, user, word=''):
     """Pay for the offered quib, whose draw the player completes with a word. Returns the Quib."""
     issuer = require_issuer()
-    quib = _fix_draw(offer(garden, user), issuer, word)
+    quib = _fix_draw(_without_parents(offer(garden, user)), issuer, word)
     _publish(quib)
     _give_vault(quib, issuer)
     player = user_party(user)
@@ -229,7 +229,7 @@ def reroll(garden, user, asset, word=''):
     if not price['enough']:
         # Before the draw, which can be read on IPFS from then on.
         raise ChainError(f'You need up to {proof.plain(price["total"])} EVR for this, and have {proof.plain(price["wallet"])}.')
-    quib = _fix_draw(quib, issuer, word)
+    quib = _fix_draw(_without_parents(quib), issuer, word)
     _publish(quib)
     _give_vault(quib, issuer)
     player = user_party(user)
@@ -296,6 +296,21 @@ def _undo_reroll(action):
         _set(old, left_reason='', left_at=None, burn_proof={}, burn_proof_cid='')
 
 
+def _without_parents(quib):
+    """A quib that is simply paid for has no parents. One that was drawn as the egg of two quibs is only had that way
+    (families.py), because its chances were theirs."""
+    if not quib.parent_a_id:
+        return quib
+    if quib.asset:
+        raise ChainError(
+            'Your next egg was already drawn as the egg of {} and {}. Have it with them under Families first.'.format(
+                *(parent.asset for parent in quib.parents)
+            )
+        )
+    _set(quib, parent_a=None, parent_b=None)
+    return quib
+
+
 def _fix_draw(quib, issuer, word):
     """Set the word, the asset and the draw. Later attempts to pay find them as they are."""
     if quib.asset:
@@ -358,7 +373,7 @@ def _publish(quib):
             'name': title,
             'description': (
                 f'{title}. {rarity} quib from {quib.garden.title}, a game about looking after a pet. There is only '
-                f'one like it. If it is neglected{unpaid}, it leaves for good, and this asset is destroyed.'
+                f'one like it.{_parents_line(quib)} If it is neglected{unpaid}, it leaves for good, and this asset is destroyed.'
             ),
             'type': 'Game pet',
             'keywords': f'quibloom, quib, pet, {rarity.lower()}',
@@ -378,6 +393,12 @@ def _publish(quib):
     _set(quib, image_cid=image, metadata_cid=cid)
 
 
+def _parents_line(quib):
+    if not quib.parent_a_id:
+        return ''
+    return ' It hatched from an egg of {} and {}.'.format(*(parent.asset for parent in quib.parents))
+
+
 def _record_of(quib):
     """All that is needed to repeat the draw. See draw.check_draw."""
     chances = draw.chances_of(quib)
@@ -389,12 +410,19 @@ def _record_of(quib):
         # The lists of things to wear were changed after the draw. The player keeps what was drawn, so no new draw.
         logger.error('The draw of quib %s cannot be repeated any more.', quib.pk)
         raise ChainError('Your quib was drawn by an older version of this site and cannot be made. Please tell the site admin.')
-    return {
+    record = {
         'version': METADATA_VERSION, 'game': quib.home.title,
         'rarity': quib.rarity, 'rarity_name': RARITIES[quib.rarity], 'traits': quib.traits,
         'catalogue_hash': art.catalogue_hash(), 'chances': chances,
         'draw': {'commitment': quib.commitment, 'secret': quib.secret, 'word': quib.word, 'turn': turn},
     }
+    if quib.parent_a_id:
+        # An egg of two quibs (families.py): how its parents changed its chances, which draw.check_draw repeats.
+        record['family'] = {
+            'rule': draw.FAMILY_RULE, 'parents': [parent.asset for parent in quib.parents],
+            'parent_levels': [parent.rarity for parent in quib.parents], 'base_chances': draw.chances(quib.home.rules),
+        }
+    return record
 
 
 # ---------- Putting moves into effect ----------
@@ -612,7 +640,8 @@ def burn_departed(garden=None, limit=20):
     while the network asks for a higher fee than was set aside: nobody else pays for it.
     """
     # One that its player burned for another is burned already, or comes back.
-    waiting = Quib.objects.filter(status=Quib.STATUS_LEFT).exclude(left_reason=Quib.LEFT_REROLL).exclude(
+    # One that retired is burned from its holder's wallet (retirement.py).
+    waiting = Quib.objects.filter(status=Quib.STATUS_LEFT).exclude(left_reason__in=(Quib.LEFT_REROLL, Quib.LEFT_RETIRED)).exclude(
         pk__in=_live_moves().filter(kind=QuibMove.KIND_BURN).values('quib'),
     ).select_related('garden', 'vault', 'keeper__user', 'left_entry')
     if garden is not None:
@@ -818,6 +847,10 @@ def _incoming(garden, user, asset):
     ).select_related('garden', 'origin', 'vault').first()
     if quib is None:
         raise ChainError('That is not a quib that can come into this game.')
+    # At a desk of the Quibery or at work for a company it stays in the wallet, but it is busy there (places.py).
+    busy = places.why_kept(quib)
+    if busy:
+        raise ChainError(busy)
     if not holds(user_addresses(user), quib.asset):
         raise ChainError('This quib is not in your wallet. Only the person who holds it can bring it in.')
     return quib, user_party(user)

@@ -7,10 +7,10 @@ __all__ = ('Shipment', 'Passage')
 class Shipment(models.Model):
     """Coins or goods between a wallet and a town. Saved before it is sent. Whether it went through is in its action."""
 
-    IN, OUT, SUPPLY, RENT, HIRE = 'in', 'out', 'supply', 'rent', 'hire'
+    IN, OUT, SUPPLY, RENT, HIRE, FUND = 'in', 'out', 'supply', 'rent', 'hire', 'fund'
     KINDS = (
         (IN, 'Into town'), (OUT, 'To a wallet'), (SUPPLY, 'Given to the town by an admin'), (RENT, 'Rent of the night district'),
-        (HIRE, 'Rent of the town helper'),
+        (HIRE, 'Rent of the town helper'), (FUND, 'Given to the reserve of the Quibery by an admin'),
     )
 
     land = models.ForeignKey('Frontier.Land', on_delete=models.PROTECT, related_name='shipments')

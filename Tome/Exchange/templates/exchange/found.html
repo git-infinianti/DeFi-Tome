@@ -38,7 +38,7 @@
         <div class="exchange-if-existing">
             {% if coins %}
             <label for="coin">Coin</label>
-            <select id="coin" name="coin"><option value="">Choose a coin</option>{% for name in coins %}<option value="{{ name }}" title="{{ name }}"{% if name == chosen %} selected{% endif %}>{{ name|market_symbol }}</option>{% endfor %}</select>
+            <select id="coin" name="coin"><option value="">Choose a coin</option>{% for name in coins %}<option value="{{ name }}" title="{{ name }}"{% if name == chosen %} selected{% endif %}>{{ name|market_symbol }}{% for coin, town in towns.items %}{% if coin == name %}, the coin of {{ town }}{% endif %}{% endfor %}</option>{% endfor %}</select>
             <small>Its supply stays as it is. Only its details change, with the company in them.</small>
             {% else %}
             <p class="exchange-note">You have no coin for this yet. It takes the administrator token of a coin, its name with an exclamation mark, in your wallet{% if fixed %}, and a coin that more can be made of{% endif %}.</p>

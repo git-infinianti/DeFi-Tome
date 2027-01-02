@@ -175,7 +175,9 @@ def manage_land(request, land_id):
         'wares': [(ware, to_amount(ware.amount_sats), ware.action) for ware in land.ware_set.select_related('action')],
         'can_give_up': not is_ready and not land.ware_set.exclude(action=None).exists(),
         'waiting': shipments.count() + passages.count(), 'groups': described(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
-        'given': [(one, to_amount(one.sats), land.wares[one.unit].name) for one in land.shipments.filter(kind=Shipment.SUPPLY).select_related('action')[:10]],
+        'given': [(one, to_amount(one.sats), land.wares[one.unit].name) for one in land.shipments.filter(
+            kind__in=(Shipment.SUPPLY, Shipment.FUND)).select_related('action')[:10]],
+        'quibery_trades': bool(land.rules.get('bond_limit_weeks') and land.rules.get('quibery_band')),
     })
 
 
@@ -254,7 +256,8 @@ def _supplying(request):
     land = _get(request.resolver_match.kwargs['land_id'])
     ware = land.wares.get(request.POST.get('unit'))
     typed = request.POST.get('amount', '').strip()[:30] or '0'
-    return f'{typed} {ware.asset if ware else ""} from your wallet to {land.title}, plus a small network fee. You can\'t take it out again.'
+    where = f'the reserve of the Quibery in {land.title}' if request.POST.get('to') == 'quibery' else land.title
+    return f'{typed} {ware.asset if ware else ""} from your wallet to {where}, plus a small network fee. You can\'t take it out again.'
 
 
 @admins_only
@@ -263,7 +266,8 @@ def _supplying(request):
 @chain_view
 def supply(request, land_id):
     land = _get(land_id)
-    shipment = attempt(request, opening.supply, land, request.user, request.POST.get('unit'), request.POST.get('amount'))
+    shipment = attempt(request, opening.supply, land, request.user, request.POST.get('unit'), request.POST.get('amount'),
+                       request.POST.get('to') == 'quibery')
     if shipment:
         announce(request, shipment.action, f'{shipment.action.summary}.')
     return redirect('frontier_manage_land', land.pk)

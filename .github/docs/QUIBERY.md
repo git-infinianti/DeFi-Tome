@@ -9,8 +9,8 @@ game around it: `Tome/Quibery` on the site, `games/quibery` in the browser, at `
 
 1. **Ledger.** The clerks report what happened since the last visit and what the player holds now, read from the network: pool
    shares and their fees, coins lent out, loans and their health, savings certificates and when they are due. Beside it the
-   **Quibery rate**: the average borrowing rate of all lending markets, weighted by what each has lent out. Like the rate a central
-   bank watches, it says what money costs on the site right now. Nobody sets it and it pays nothing.
+   **Quibery rate**, which the admins set (see "The central bank" below), and the market rate: the average borrowing rate of all
+   lending markets, weighted by what each has lent out, which says what money costs in the markets right now.
 2. **Order board.** Each desk with a clerk finds 1 + its skill orders a day, in what is really going on (`orders.py`):
    - Teller: an EVR pool whose price is 3% or more away from the reported price. Swapping pulls it back, the way a central bank's
      market operations steer a price.
@@ -25,6 +25,13 @@ game around it: `Tome/Quibery` on the site, `games/quibery` in the browser, at `
    only from confirmed work at its desk (skill 0 to 4 at 0, 5, 15, 40 and 100 pieces of work), which lets it find more orders. A
    quib is a clerk, a town resident or a company worker, never two at once (`clerks.why_busy`, registered in
    `Frontier.wharf.KEPT_BY_OTHERS` and `Exchange.work.KEPT_BY_OTHERS`). A clerk whose quib leaves the wallet leaves its desk.
+
+## Town bonds
+
+In every Quib Frontier town that sells bonds, the Quibery keeps a reserve and trades town bonds with players at its rate: it buys at the
+reference rate and a band above it, and sells the bonds that it holds at the band below it, a part of its reserve a day. See
+[Town bonds](FRONTIER.md#town-bonds). Bonds read the Quibery rate as the town's record has it (`Frontier.granary.followed_rate`),
+where the town follows it; other towns count with their option `bond_base_rate`.
 
 ## Ranks and the seal
 
@@ -64,3 +71,33 @@ Counting House's page and checks the record against the node.
 - Shared pools and markets of other copies are read in the ledger, but only this site's pools make orders; work done on another copy
   (an outside request) does not count yet.
 - Not tried on the live testnet, Evrmore 2.0, Safari or real phones.
+
+
+## The central bank
+
+The Quibery is the central bank of the quib games (`Quibery/bank.py`, page `/arcade/quibery/bank/`). Its admins set the
+**Quibery rate**, and the games' own rates follow it, each with a margin chosen when the game opened:
+
+| What follows | Its rate | Margins by default |
+|---|---|---|
+| Town savings and loans (`Frontier/granary.py`) | Quibery rate + `margin_low` / `margin_middle` / `margin_high` | -2, +8, +56 |
+| Fixed savings in a town (`Frontier/certificates.py`) | Quibery rate + `term_margin_<days>`, for the lengths the town offers | +0.5, +1.2, +2, +3.5 |
+| Quibloom interest (`Quibloom/interest.py`) | Quibery rate + `interest_margin_<days of good care>`, for each kind of interest the game pays | +0.5, +1.2, +2, +3.5 |
+
+- The rate starts at 4%, which gives exactly the old default rates, so nothing changes until an admin moves it. A rate never goes
+  below 0. A certificate or loan keeps the rate it started with.
+- Following is an option of new towns (`follows_reference`, fixed) and games (`interest_follows_reference`, fixed). Towns and
+  games from before it keep their own rates (missing = no). The margins are ordinary options, so admins can change them later
+  like any other rule (MONEY.md).
+- An admin sets the rate on `/arcade/quibery/bank/` with the password and a reason, by at most 5 points at a time, from 0 to 50%.
+  Each change is a rule line of the money record (MONEY.md) before it takes effect, with its statement on IPFS, so file storage
+  has to be on. `ReferenceRate` keeps each change with the digest of the one before; `/arcade/quibery/bank/record.json` lists
+  them.
+- **Proof of game.** A town gets each change as a `quibery_rate` deed of its own record, and the rate it opened with in its
+  `begin` deed. Guards replay both, so interest up to a change grows at the old rate. A town that missed a change (it was
+  paused, or busy) catches up the next time time passes in it. An admin's change of a town's rate options settles interest up
+  to then the same way.
+- For code: `bank.reference_rate(coin=None, at=None, network=None)` (percent a year, Decimal, one rate for all coins for now),
+  `bank.rate_history()`, and inside a town turn `bank.town_rate(turn)`, the rate from the town's own record.
+- The money page (`/money/`) shows the rate beside every coin of the quib games: made, destroyed, and in circulation (made, less
+  what was destroyed on the network and what towns destroyed from their fees).

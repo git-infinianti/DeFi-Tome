@@ -1,11 +1,11 @@
 {% extends "site/base.html" %}
 {% load site_tags %}
-{% block title %}Money record{% endblock %}
+{% block title %}Money of the quib games{% endblock %}
 {% block content %}
 <div class="container">
     <div class="page-head">
         <div>
-            <h1>Money record</h1>
+            <h1>Money of the quib games</h1>
             <p class="lead">Every coin this site made, every coin it destroyed and every rule its admins changed, in order. Like a central bank, the admins may make more coins and change the rules that can be changed. They can't do it quietly: each change is written here first.</p>
         </div>
         <div class="page-actions"><a class="btn" href="{% url 'money_record_json' %}">Download the record</a></div>
@@ -16,11 +16,22 @@
     {% endif %}
 
     <section class="panel">
-        <h2>Coins made and destroyed</h2>
+        <h2>The Quibery rate: {{ quibery.rate }}% a year</h2>
+        <p>The Quibery is the central bank of the quib games. Its admins set this rate, and town savings, town loans, fixed savings and Quibloom interest in games that follow it are the rate plus a margin of their own. {% if quibery.latest %}It was last set on {{ quibery.latest.set_at|date:"M j, Y" }}: {{ quibery.latest.reason }}{% else %}Nobody has changed it yet: it starts at {{ quibery.default_rate }}%, which gives the games' own default rates.{% endif %}</p>
+        <p>Open towns and games that follow it: {{ quibery.following }}. <a href="{% url 'quibery_bank' %}">See its changes and who follows it</a>.</p>
+    </section>
+
+    <section class="panel">
+        <h2>Coins of the quib games</h2>
+        <p class="muted">Made counts the first issue and every time more was made. In circulation is what was made, less what was destroyed on the network and what towns destroyed from their fees.</p>
         {% if coins %}
         <div class="table-wrap"><table>
-            <thead><tr><th>Coin</th><th>Made</th><th>Destroyed</th></tr></thead>
-            <tbody>{% for row in coins %}<tr><td>{{ row.coin }}</td><td>{{ row.made|amount }}</td><td>{{ row.burned|amount }}</td></tr>{% endfor %}</tbody>
+            <thead><tr><th>Coin</th><th>Used in</th><th>Made</th><th>Destroyed</th><th>In circulation</th></tr></thead>
+            <tbody>{% for row in coins %}<tr>
+                <td>{{ row.coin }}</td><td>{{ row.games|join:", " }}</td><td>{{ row.made|amount }}</td>
+                <td>{{ row.destroyed|amount }}{% if row.locked %}<br><span class="muted">and {{ row.locked|amount }} in towns</span>{% endif %}</td>
+                <td>{{ row.circulating|amount }}</td>
+            </tr>{% endfor %}</tbody>
         </table></div>
         {% else %}<p class="muted">Nothing was made or destroyed yet.</p>{% endif %}
         {% if town_burns %}
