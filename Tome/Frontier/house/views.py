@@ -10,6 +10,7 @@ from Chain import elsewhere
 from Chain import issuer as issuers
 from Chain.models import ChainAction, OutsideRequest
 from Chain.page import attempt, chain_page, chain_view
+from Tome.rpc_client import get_current_network_mode
 
 
 @chain_view
@@ -27,14 +28,40 @@ def home(request):
 
 @login_required
 @user_passes_test(lambda user: user.is_staff)
-@password_required('set up the Counting House', recent_ok=True)
+@password_required('set up the Counting House', summarize=lambda request: (
+    f"Reissue {request.POST.get('existing_root', '')} with Counting House metadata and one additional unit, "
+    f"and transfer its control token to the site's own wallet on {get_current_network_mode()}. "
+    f"Network burn: {issuers.existing_setup_cost()} EVR, plus the network fee."
+    if request.POST.get('setup_mode') == 'existing' else
+    f"Create a new main asset on {get_current_network_mode()} for 500 EVR plus the network fee."
+))
 @chain_view
 def setup(request):
     if request.method == 'POST':
-        if attempt(request, issuers.set_up, request.user, request.POST.get('root_name')):
+        mode = request.POST.get('setup_mode', 'new')
+        network = request.POST.get('setup_network')
+        if (network is not None or mode == 'existing') and network != get_current_network_mode():
+            messages.error(request, 'The network changed. Choose your asset again on this network. Nothing was sent.')
+            return redirect('house_setup')
+        if mode == 'existing':
+            result = attempt(request, issuers.adopt_existing, request.user, request.POST.get('existing_root'))
+        elif mode == 'new':
+            result = attempt(request, issuers.set_up, request.user, request.POST.get('root_name'))
+        else:
+            messages.error(request, 'Choose whether to use an existing asset or create a new one.')
+            result = None
+        if result:
             messages.success(request, 'The Counting House is being set up. It is ready after the next block.')
         return redirect('house_setup')
-    return chain_page(request, 'frontier/house/setup.html', dict)
+    def load():
+        eligible, fixed = ([], []) if issuers.get_issuer() else issuers.owned_roots(request.user)
+        return {
+            'setup_network': get_current_network_mode(),
+            'owned_roots': eligible,
+            'fixed_roots': fixed,
+            'reissue_cost': issuers.existing_setup_cost() if eligible else None,
+        }
+    return chain_page(request, 'frontier/house/setup.html', load)
 
 
 @login_required

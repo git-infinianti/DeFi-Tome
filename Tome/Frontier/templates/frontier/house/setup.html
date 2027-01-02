@@ -7,18 +7,47 @@
 <section class="panel">
     <h2>{{ issuer.root_name|asset_label }}</h2>
     <p>Everything at the Counting House is issued under <a href="{% url 'explorer_asset_detail' issuer.root_name %}">{{ issuer.root_name }}</a>, and so are new coins of towns and games.</p>
-    <p>The site's own wallet holds its owner token at <span class="hash-value">{{ issuer.treasury.address }}</span>.</p>
+    <p>{% if is_set_up %}The site's own wallet holds its owner token at{% else %}The owner token is being assigned to the site's own wallet at{% endif %} <span class="hash-value">{{ issuer.treasury.address }}</span>.</p>
 </section>
 {% else %}
 <section class="panel">
+    <h2>Use an existing main asset</h2>
+    <p>Already made your main asset? You do not need to create it again. Choose a reissuable main asset whose control token is in your admin wallet on this network.</p>
+    {% if owned_roots %}
     <form method="post">
         {% csrf_token %}
+        <input type="hidden" name="setup_mode" value="existing">
+        <input type="hidden" name="setup_network" value="{{ setup_network }}">
+        <div class="form-group">
+            <label for="existing_root">Your main assets</label>
+            <select id="existing_root" name="existing_root" required>
+                <option value="" selected disabled>Choose a main asset</option>
+                {% for root in owned_roots %}<option value="{{ root }}">{{ root }}</option>{% endfor %}
+            </select>
+        </div>
+        <p>The asset will be reissued with the same Counting House metadata as a new asset, replacing its current metadata and adding one new unit to the site’s issuer wallet. Your existing regular balance stays unchanged. It will remain reissuable. Its control token (NAME!) moves into the site's own wallet, which will control future issuance under this root. The root name cannot be changed later.</p>
+        <p>Evrmore charges {{ reissue_cost }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR to reissue it, plus the network fee.</p>
+        <button type="submit" class="btn">Reissue and use for {{ reissue_cost }} {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
+    </form>
+    {% elif not node_problem %}
+    <p>No eligible control tokens were found. If your asset is in another wallet, send its NAME! control token to your admin wallet on this network, wait for confirmation, then reload this page. Holding the ordinary NAME coins alone does not grant control.</p>
+    {% endif %}
+    {% if fixed_roots %}
+    <p>These main assets have a fixed supply and cannot be used for setup because their metadata cannot change: {{ fixed_roots|join:", " }}.</p>
+    {% endif %}
+</section>
+<section class="panel">
+    <h2>Create a new main asset</h2>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="setup_mode" value="new">
+        <input type="hidden" name="setup_network" value="{{ setup_network }}">
         <div class="form-group">
             <label for="root_name">Name</label>
             <input type="text" name="root_name" id="root_name" minlength="3" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]{2,15}" placeholder="DEFITOME" required>
             <small>3 to 16 letters or numbers. It must be unused on the network, and can't be changed later.</small>
         </div>
-        <p>Evrmore charges 500 EVR to create a main asset. It comes from your own wallet, plus a small network fee.</p>
+        <p>Evrmore charges 500 EVR to create a reissuable main asset. It comes from your own wallet, plus a small network fee.</p>
         <button type="submit" class="btn">Create it for 500 {% if user_network_mode == 'testnet' %}test {% endif %}EVR</button>
     </form>
 </section>
