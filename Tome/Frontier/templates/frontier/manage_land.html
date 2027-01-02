@@ -64,7 +64,16 @@
         </section>
     </div>
 
-    {% if is_ready %}{% include "frontier/_guards.html" %}{% endif %}
+    {% if is_ready %}{% include "frontier/_guards.html" %}
+    <section class="town-card" id="town-company">
+        <h2>Company of this town</h2>
+        <p>This town's independent currency is <a href="{% url 'explorer_asset_detail' town_asset %}?network={{ land.network_mode }}">{{ town_asset }}</a>. Its company trades and pays wages in its own currency.</p>
+        {% if town_company %}<a class="btn" href="{% url 'exchange_company' town_company.pk %}">Open {{ town_company.title }}</a>
+        {% elif can_found_town_company %}<p>Found the company around this existing currency when you are ready. The Exchange shows the existing founding fees before you confirm.</p>
+        <a class="btn" href="{% url 'exchange_found' %}?coin={{ town_asset|urlencode:"" }}">Found the town company</a>
+        {% else %}<p>This older town does not have its own separately issued company currency.</p>{% endif %}
+    </section>
+    {% endif %}
 
     {% if is_ready %}
     <section class="town-card">

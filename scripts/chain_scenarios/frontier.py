@@ -201,7 +201,7 @@ def open_mixed(towns):
     check(land.status == 'open', f'the town is {land.status}')
     fees = sum(towns.fee(ware.action) for ware in land.ware_set.all())
     after = [towns.held(admin.address, coin) for coin in ('EVR', APPLES, TICKETS)]
-    check([old - new for old, new in zip(before, after)] == [2 * NEW_COST + fees, Decimal('5000.25'), 400], f'opening cost {before} to {after}')
+    check([old - new for old, new in zip(before, after)] == [2 * NEW_COST + (1 if world.has_tolls else 100) + fees, Decimal('5000.25'), 400], f'opening cost {before} to {after}')
     check_assets(towns, land)
     return land, fees
 
@@ -229,10 +229,14 @@ def check_assets(towns, land):
     from Frontier.open import rules_hash
     from Media.asset_metadata import read_asset_metadata
     for ware in land.wares.values():
-        if not ware.is_new:
+        if not ware.is_new and not ware.metadata_cid:
             continue
         data = towns.node.rpc('getassetdata', ware.asset)
-        check((data['units'], data['reissuable'], data['amount'] * SATS) == (ware.units, int(ware.reissuable), ware.amount_sats), f'{ware.asset} is wrong: {data}')
+        if ware.is_new:
+            check((data['units'], data['reissuable'], data['amount'] * SATS) == (ware.units, int(ware.reissuable), ware.amount_sats), f'{ware.asset} is wrong: {data}')
+        else:
+            check(data['units'] == ware.units and data['reissuable'], 'imported town currency changed precision or control')
+            check(towns.held(land.pot.address, ware.asset) == Decimal(ware.amount_sats) / SATS, 'imported currency did not arrive')
         metadata = towns.world.ipfs.json(data['ipfs_hash'])
         read = read_asset_metadata(metadata, ware.asset)
         check(not read.problems and data['ipfs_hash'] == ware.metadata_cid, f'the metadata of {ware.asset} breaks the specification: {read.problems}')

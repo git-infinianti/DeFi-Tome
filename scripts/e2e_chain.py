@@ -64,7 +64,16 @@ class ChainWorld(World):
         """Submit a form as someone. Returns the messages; expect must be part of one of them."""
         from django.contrib.messages import get_messages
         from django.urls import reverse
-        response = self.client(account).post(reverse(url_name, args=args), data or {})
+        data = dict(data or {})
+        if url_name in ('open_pool', 'open_lending_market') or (
+            url_name == 'manage_oracle' and data.get('action') == 'register'
+        ):
+            from Chain.service_fees import quote
+            from Settings.networks import site_network
+            from Tome.rpc_client import using_network_mode
+            with using_network_mode(site_network()):
+                data.setdefault('root_service_fee', quote().token)
+        response = self.client(account).post(reverse(url_name, args=args), data)
         shown = [str(message) for message in get_messages(response.wsgi_request)]
         check(response.status_code in (200, 302), f'{url_name} returned HTTP {response.status_code}')
         if expect is not None:
@@ -96,9 +105,26 @@ class ChainWorld(World):
     def set_up_house(self):
         """Issue the main asset through the site, once."""
         from Chain.issuer import get_issuer
+        from Settings.networks import site_network
+        network = site_network()
         if get_issuer() is None:
-            self.post(self.operator, 'house_setup', {'root_name': ROOT}, expect='being set up')
+            self.post(self.operator, 'house_setup', {
+                'root_name': ROOT, 'setup_mode': 'new', 'setup_network': network,
+                'quantity': '5000000', 'units': '2', 'confirm_password': 'e2e-only',
+            }, expect='being set up')
             self.confirm('setup')
+            # Fund the throwaway regtest towns and actors with the same ordinary
+            # currency through the actual treasury page. Keep the owner token in
+            # the issuer treasury, and leave some ordinary units there too.
+            issuer = get_issuer()
+            self.post(self.operator, 'house_setup', {
+                'setup_mode': 'distribute', 'setup_network': network, 'setup_root': ROOT,
+                'quantity': '4500000', 'confirm_password': 'e2e-only',
+            }, expect='on their way to your wallet')
+            self.confirm('root_distribute')
+            for account in (self.seller, self.buyer):
+                self.send_asset(self.operator, account, issuer.root_name, Decimal(100))
+                self.mine()
         return get_issuer()
 
 

@@ -13,6 +13,7 @@
         <h2>{{ quote.title }}</h2>
         <dl class="quib-facts">
             {% if quote.price.new %}<div><dt>For {{ quote.price.new }} new asset{{ quote.price.new|pluralize }}</dt><dd>{{ quote.price.issue|amount }} {{ quote.evr }}</dd></div>{% endif %}
+            {% if quote.price.metadata %}<div><dt>Publish the existing town currency (no new units)</dt><dd>{{ quote.price.metadata|amount }} {{ quote.evr }}</dd></div>{% endif %}
             <div><dt>Network fees, about</dt><dd>{{ quote.price.fee|amount }} {{ quote.evr }}</dd></div>
             <div><dt>You pay in all, about</dt><dd><strong>{{ quote.price.total|amount }} {{ quote.evr }}</strong></dd></div>
             <div><dt>In your wallet</dt><dd>{{ quote.price.wallet|amount }} {{ quote.evr }}</dd></div>

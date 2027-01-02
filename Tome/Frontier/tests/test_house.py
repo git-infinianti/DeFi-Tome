@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from DeFi.moved import new_path
 from Frontier.house.models import LendingMarket, TokenPool
-from Frontier.models import COIN
+from Frontier.models import BERRY, COIN, CRYSTAL, TIMBER
 from Chain.models import ChainAction
 from Quibloom.test_coin import APPLES
 
@@ -96,6 +96,30 @@ class TownAndHouse(NetworkCase):
     def test_the_lobby_leads_to_the_counting_house(self):
         self.client.force_login(self.anna)
         self.assertContains(self.client.get(reverse('dec_poker_lobby')), reverse('counting_house'))
+
+    def test_wharf_links_directly_to_other_town_currencies(self):
+        other = self.open_town(title='Second Town', wares={
+            COIN: {'name': 'OTHER'}, BERRY: {'name': 'OTHERB'},
+            TIMBER: {'name': 'OTHERT'}, CRYSTAL: {'name': 'OTHERC'},
+        })
+        self.client.force_login(self.anna)
+        page = self.client.get(reverse('frontier_wharf', args=[self.land.pk]))
+        self.assertContains(page, 'Swap town currencies')
+        self.assertContains(page, f'name="give" value="{self.land.wares[COIN].asset}"')
+        self.assertContains(page, f'<option value="{other.wares[COIN].asset}">Second Town ({other.wares[COIN].asset})</option>', html=True)
+        self.assertContains(page, f'action="{reverse("swap")}"')
+
+    def test_town_management_links_its_own_company_or_explicit_founding(self):
+        from Exchange.models import Company
+        self.client.force_login(self.staff)
+        coin = self.land.wares[COIN].asset
+        page = self.client.get(reverse('frontier_manage_land', args=[self.land.pk]))
+        self.assertContains(page, f'{reverse("exchange_found")}?coin={coin}')
+        company = Company.objects.create(coin=coin, title='Town Works', founder=self.staff, manager=self.staff,
+                                         vault=self.land.pot, town=self.land)
+        page = self.client.get(reverse('frontier_manage_land', args=[self.land.pk]))
+        self.assertContains(page, reverse('exchange_company', args=[company.pk]))
+        self.assertNotContains(page, 'Found the town company')
 
     def test_the_wharf_shows_what_the_counting_house_has_for_the_coin_of_the_town(self):
         self.give_wallet(self.anna, self.land, COIN, 1)

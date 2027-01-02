@@ -450,6 +450,7 @@ class OpenMarketTests(LendingTestCase):
         with patch.object(lending.AtomicTransaction, 'issue_asset'):
             action = lending.open_market(self.staff, 'tickets', self.values)
         self.assertEqual(LendingMarket.objects.get(coin='TICKETS').borrow_limit, 60)
+        self.assertEqual(self.moves, [(self.issuer.treasury.address, 'PRACTICE', Decimal(1))])
         fail_action(action, 'lost')
         self.assertFalse(LendingMarket.objects.filter(coin='TICKETS').exists())
 
@@ -477,7 +478,7 @@ class PageTests(LendingTestCase):
         self.patch('Chain.page.suggested_coins', return_value=['APPLES', 'PLUM', 'PRACTICE/POOL_2'])
         page = self.client.get(reverse('open_lending_market'))
         # APPLES has a pot already, and receipts and pool shares are not coins to lend.
-        self.assertEqual(page.context['coins'], {'mine': [('EVR', 5), ('FRUIT/PEAR', 2)], 'others': ['PLUM']})
+        self.assertEqual(page.context['coins'], {'mine': [('EVR', 5), ('FRUIT/PEAR', 2)], 'others': ['PRACTICE', 'PLUM']})
         self.assertContains(page, '<select name="coin"')
         self.assertContains(page, 'PEAR, you have 2')
 
@@ -487,8 +488,8 @@ class PageTests(LendingTestCase):
     def test_a_menu_offers_evr_and_no_coin_twice(self):
         self.patch('Chain.page.held_coins', return_value=[('PLUM', Decimal(1))])
         self.patch('Chain.page.suggested_coins', return_value=['PLUM'])
-        self.assertEqual(coin_choices(self.staff), {'mine': [('PLUM', 1)], 'others': ['EVR']})
-        self.assertEqual(coin_choices(self.staff, skip={'EVR'}, chosen='FIG')['others'], ['FIG'])
+        self.assertEqual(coin_choices(self.staff), {'mine': [('PLUM', 1)], 'others': ['PRACTICE', 'EVR']})
+        self.assertEqual(coin_choices(self.staff, skip={'EVR'}, chosen='FIG')['others'], ['PRACTICE', 'FIG'])
 
     def test_pages_show_a_missing_price(self):
         self.log_in(self.user)

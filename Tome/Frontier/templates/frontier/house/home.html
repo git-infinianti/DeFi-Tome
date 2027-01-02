@@ -20,6 +20,14 @@
     <div><p>A pool is a shared pot of two coins. Anyone can put one coin in and take the other out, at a price set by how much of each is in the pot. Each swap pays a small fee, and the people who filled the pot share it.</p></div>
 </details>
 
+{% if shared_coin %}
+<section class="panel" aria-labelledby="shared-currency-heading">
+    <h2 id="shared-currency-heading">Counting House trading currency: {{ shared_coin|asset_label }}</h2>
+    <p>Pair coins directly with any supported currency. The Counting House's own main asset is an optional trading coin, not a required intermediary; existing pools and EVR markets keep working, and prices for loans are still measured in EVR. New pools need liquidity in both coins.</p>
+    <p><a class="btn" href="{% url 'open_pool' %}">Open a pool with {{ shared_coin|market_symbol }}</a> <a href="{% url 'explorer_asset_detail' shared_coin %}">View the asset</a>{% if not node_problem and is_ready %} · <a href="#house-pools">Find existing pools</a>{% endif %}</p>
+</section>
+{% endif %}
+
 <nav class="onchain-grid" aria-label="Things to try">
     <a href="{% url 'swap' %}" class="nav-card"><h2>Swap</h2><p>Change one coin into another, right away.</p></a>
     <a href="{% url 'liquidity' %}" class="nav-card"><h2>Fill a pool</h2><p>Put two coins into a shared pot and earn part of every swap fee.</p></a>
@@ -32,7 +40,7 @@
 </nav>
 
 {% if not node_problem and is_ready %}
-<section class="panel">
+<section class="panel" id="house-pools">
     <h2>Pools</h2>
     {% if pools %}
     {% include "frontier/house/_pools.html" with link="swap" %}

@@ -12,6 +12,7 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from Wallet.asset_names import normalize_asset_name
 
+from Chain import service_fees
 from Chain import elsewhere
 from . import prices
 from Frontier.house.models import PriceReport, PriceSource
@@ -155,7 +156,7 @@ def price_chart(changes, now):
 
 @login_required
 @price_reporter_required
-@password_required('register a price source', recent_ok=True, when=lambda request: request.POST.get('action') == 'register')
+@password_required('register a price source', recent_ok=True, when=lambda request: request.POST.get('action') == 'register', summarize=service_fees.confirmation)
 @chain_view
 def manage_oracle(request):
     if request.method == 'POST':
@@ -163,6 +164,7 @@ def manage_oracle(request):
             action = attempt(
                 request, prices.register_source, request.user,
                 request.POST.get('name'), request.POST.get('description'),
+                fee_quote=request.POST.get('root_service_fee', ''),
             )
             if action:
                 announce(request, action, f'{action.summary}.')
@@ -172,6 +174,7 @@ def manage_oracle(request):
     return chain_page(request, 'frontier/house/price_sources.html', lambda: {
         'sources': PriceSource.objects.here().select_related('reporter', 'open_action'),
         'own_source': prices.active_source(request.user),
+        'service_fee': service_fees.quote(),
     })
 
 

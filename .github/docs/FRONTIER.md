@@ -2,7 +2,7 @@
 
 Quib Frontier is the trading town of the arcade. Grown quibs work there: they gather goods, keep watch and sail on expeditions.
 Players trade what they bring home, save, lend, and compete for the regions of the town in guilds. Admins can open as many towns
-as they like, each with its own coin, three goods and rules. Its [Counting House](COUNTING_HOUSE.md) has pools, lending, savings and prices on the network itself. Towns are built on the same transactions, like
+as they like, each with its own local currency, independent treasury, three goods and rules. Its [Counting House](COUNTING_HOUSE.md) has pools, lending, savings and prices on the network itself. Towns are built on the same transactions, like
 [Quibloom](QUIBLOOM.md), and run on the network that the site is on. On the test network nothing in it has money value.
 **On the main network the coins, goods and quibs are real**, and everything works the same.
 
@@ -14,17 +14,28 @@ still in it. The public pages of statements stay.
 Go to Arcade admin, Towns, Open a town (`/arcade/frontier/manage/new/`). You need a node for that network that this site can
 reach, IPFS running, and EVR in an admin's wallet.
 
-A town needs a coin and three goods. Each of the four is one of these:
+Every new town is an independent economy around its own reissuable currency, not the Counting House currency.
+A local currency must be distinct from the currencies of other active or opening towns on the same network.
+The treasury really holds the currency and goods that are used for wages, prices, loans, trade and fees.
+A town can use its local currency as its separate company stock through the existing Quib Exchange founding flow;
+company funding and wages are independent of other towns.
 
 | What | What it costs |
 |---|---|
-| A new asset, `ROOT/NAME` under the main asset of the site (set up at the Counting House) | 100 EVR. The whole supply starts in the town. Reissuable unless an admin fixed new coins in Settings |
-| A coin in your wallet, not EVR | What you put in |
+| Create a new local town coin, `ROOT/NAME` | 100 EVR. The supply starts in the town and remains reissuable so it can become company stock |
+| Use an existing controlled, reissuable local coin | Deposit the chosen amount into the town treasury; metadata-only reissue records the town identity, costing 100 EVR on 1.1 or 1 EVR on activated 2.0, plus the network fee |
+| Create a separate good, `ROOT/NAME` | 100 EVR. All of it starts in the town. Goods follow the site's reissuability setting |
+| Use an existing good from your wallet | What you put in, plus the network fee |
 
-Unless you change it, a town starts with 1,000,000 coins and 10,000,000 of each good, with 2 decimal places. If you hold the coin
-of an open Quibloom game or casino, the form suggests it, so that players use one coin in all games. New assets follow the
-[metadata specification](ASSET_METADATA_SPEC.md) and carry the terms of the town. All of it is on IPFS, so without IPFS no new
-asset can be made.
+Imported currencies are not reminted merely to establish a town. The same transaction deposits the wallet's existing
+units and publishes town metadata, keeping the control token with its authorized owner. Previous metadata is preserved
+and the previous CID is recorded. New assets and town identity metadata follow the
+[metadata specification](ASSET_METADATA_SPEC.md), with the treasury address and rules fingerprint. The live gameplay
+record remains replayable; actual asset balances and treasury transfers are on the blockchain.
+
+Choose the treasury and goods amounts and adjust gameplay rules to fit. Once currencies are in their wallets,
+players can swap one town's currency directly for another through a funded Counting House token pool, using the
+Wharf's currency-pair links. No common bridge currency or automatic conversion is required.
 
 The form checks everything, tries out the first day of the town in the database, and shows the sum and what lies where before it
 sends anything. The options are in the `OPTIONS` of each part, see `Tome/Frontier/options.py`. An admin can change them later under

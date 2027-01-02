@@ -25,6 +25,13 @@ def chain_view(view):
     return wrapped
 
 
+def confirmed_house_currency(issuer):
+    """Suggested currency for this Counting House once its issuer is ready."""
+    if issuer and (issuer.action is None or issuer.action.status == ChainAction.STATUS_CONFIRMED):
+        return issuer.root_name
+    return ''
+
+
 def chain_page(request, template, load):
     """Render a page whose numbers come from the network.
 
@@ -32,10 +39,12 @@ def chain_page(request, template, load):
     without it and says so, with node_problem set.
     """
     issuer = get_issuer()
-    is_set_up = bool(issuer and (issuer.action is None or issuer.action.status == ChainAction.STATUS_CONFIRMED))
+    shared_coin = confirmed_house_currency(issuer)
+    is_set_up = bool(shared_coin)
     has_others = elsewhere.exists()
     context = {
         'issuer': issuer,
+        'shared_coin': shared_coin,
         'is_set_up': is_set_up,
         'has_others': has_others,
         # What other copies have can be used without anything here.
@@ -63,8 +72,10 @@ def coin_choices(user, *, skip=(), chosen=''):
         network_mode=get_current_network_mode(), holdings__quantity__gt=0,
         asset_type__in=(TrackedAsset.ASSET_TYPE_MAIN, TrackedAsset.ASSET_TYPE_SUB),
     ).values_list('symbol', flat=True)
-    others = {EVR, *known, *suggested_coins()} - held.keys()
     issuer = get_issuer()
+    shared_coin = confirmed_house_currency(issuer)
+    # Suggest the Counting House's own coin even before it has a tracked holding or market.
+    others = ({EVR, *known, *suggested_coins()} | ({shared_coin} if shared_coin else set())) - held.keys()
 
     def is_offered(coin):
         # Pool shares and lending receipts are made here, and stand for coins that are in the menu.
@@ -72,8 +83,10 @@ def coin_choices(user, *, skip=(), chosen=''):
         return coin not in skip and not is_receipt
 
     mine = [(coin, amount) for coin, amount in held.items() if is_offered(coin)]
-    others = sorted(filter(is_offered, others), key=lambda coin: (coin != EVR, coin))
-    if chosen and chosen not in held and chosen not in others:
+    # Keep the wallet order, but put the suggested currency first when held.
+    mine.sort(key=lambda item: item[0] != shared_coin)
+    others = sorted(filter(is_offered, others), key=lambda coin: (coin != shared_coin, coin != EVR, coin))
+    if chosen and is_offered(chosen) and chosen not in held and chosen not in others:
         others.append(chosen)
     return {'mine': mine, 'others': others}
 

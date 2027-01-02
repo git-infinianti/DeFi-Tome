@@ -259,12 +259,12 @@ class AdminPages(PageCase):
         opening.refresh_land(land)
         self.assertEqual((land.wares[COIN].asset, land.wares[COIN].is_new, self.pot(land)), (APPLES, False, 500))
 
-    def test_the_coin_of_another_game_is_suggested(self):
+    def test_a_new_local_currency_is_suggested_even_when_another_game_uses_a_coin(self):
         self.garden.__class__.objects.filter(pk=self.garden.pk).update(coin=APPLES, status='open', title='Pet Garden')
         self.client.force_login(self.staff)
         page = self.get('frontier_create')
-        self.assertContains(page, 'The coin of Pet Garden')
-        self.assertContains(page, 'name="coin-from" value="existing" checked')
+        self.assertContains(page, 'Each town has its own currency')
+        self.assertContains(page, 'name="coin-from" value="new" checked')
 
     def test_too_little_evr(self):
         self.ledger['staff', EVR] = to_sats(50)

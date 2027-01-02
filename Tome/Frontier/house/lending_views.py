@@ -12,6 +12,7 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as plain
 
+from Chain import service_fees
 from Chain import elsewhere
 from . import lending
 from Chain.chain import EVR, ChainError, balance, user_addresses
@@ -67,11 +68,11 @@ def lending_home(request):
 
 @login_required
 @user_passes_test(lambda user: user.is_staff)
-@password_required('start lending a coin', recent_ok=True, when=_is_confirm)
+@password_required('start lending a coin', recent_ok=True, summarize=service_fees.confirmation)
 @chain_view
 def open_market(request):
     if request.method == 'POST':
-        action = attempt(request, lending.open_market, request.user, request.POST.get('coin'), request.POST)
+        action = attempt(request, lending.open_market, request.user, request.POST.get('coin'), request.POST, fee_quote=request.POST.get('root_service_fee', ''))
         if action:
             announce(request, action, 'The lending pot is being made.')
             return redirect('lending_home')
@@ -79,6 +80,7 @@ def open_market(request):
     values = request.POST or defaults
     return chain_page(request, 'frontier/house/lending_open.html', lambda: {
         'coin': request.POST.get('coin', ''),
+        'service_fee': service_fees.quote(),
         # Each coin has one pot.
         'coins': coin_choices(request.user, skip=set(LendingMarket.objects.here().values_list('coin', flat=True))),
         'settings': [(setting, values.get(setting.name, '')) for setting in lending.SETTINGS],

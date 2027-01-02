@@ -17,20 +17,21 @@ from django.db import transaction
 from django.utils import timezone
 
 from Chain import asset_guide
-from Media.asset_metadata import build_asset_metadata, store_asset_metadata
+from Media.asset_metadata import build_asset_metadata, fetch_metadata_json, store_asset_metadata
 from Media.kubo_api import StorageUnavailable
 from Chain import ledger
 from Chain.actions import perform, undo_for
 from Chain.chain import (
-    EVR, ISSUE_COSTS, AtomicTransaction, ChainError, balance, coin_units, new_vault, normalize_coin, parse_amount, to_amount, to_sats,
+    CHANGE_COST, EVR, ISSUE_COSTS, AtomicTransaction, ChainError, balance, coin_data, coin_units, new_vault, normalize_coin, parse_amount, to_amount, to_sats,
     user_addresses, user_party,
 )
 from Chain.issuer import METADATA_VERSION, get_issuer, require_issuer, treasury_party
-from Chain.models import ChainAction
+from Chain.models import ChainAction, MainAsset
 from Quibloom import coin as quibloom, quibs, uptime
 from Quibloom.proof import plain
 from Settings import coin_supply
 from Tome.rpc_client import get_current_network_mode
+from Wallet.rpc import tolls_work
 
 from . import clock, deeds, options as town_options, play, specialty
 from .models import BERRY, COIN, CRYSTAL, TIMBER, UNITS, Account, Land, Shipment, Ware
@@ -72,6 +73,7 @@ class PlannedWare:
     amount: Decimal
     is_new: bool
     details: dict = field(default_factory=dict)
+    previous_metadata_cid: str = ''
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,10 @@ def _read_existing(user, unit, values):
     issuer = get_issuer()
     if issuer and asset.startswith((f'{issuer.root_name}/POOL_', f'{issuer.root_name}/LEND_')):
         raise PlanError('This stands for a share or a loan somewhere else on this site. Choose an ordinary coin.', 'coin')
+    before = ''
+    if unit == COIN:
+        require_local_coin(user, asset)
+        before = coin_data(asset).get('ipfs_hash') or ''
     try:
         amount = parse_amount(values.get('deposit') or 0, asset, 'This')
         held = quibloom._spendable(user_addresses(user), asset)
@@ -150,7 +156,32 @@ def _read_existing(user, unit, values):
             raise ChainError(f'You can put in at most {plain(held)} at once.')
     except ChainError as exc:
         raise PlanError(str(exc), 'deposit') from exc
-    return PlannedWare(unit, asset, quibloom.coin_title(asset).rpartition('/')[2], coin_units(asset), amount, False)
+    return PlannedWare(unit, asset, quibloom.coin_title(asset).rpartition('/')[2], coin_units(asset), amount, False, previous_metadata_cid=before)
+
+
+def local_coins_in_use():
+    """A company currency cannot belong to two live or opening towns on the same network."""
+    return set(Ware.objects.filter(unit=COIN, land__network_mode=get_current_network_mode())
+               .exclude(land__status=Land.STATUS_FAILED).values_list('asset', flat=True))
+
+
+def require_local_coin(user, asset):
+    """A town's existing currency must be eligible for a separately founded company."""
+    from Exchange import companies
+    issuer = get_issuer()
+    if issuer and asset == issuer.root_name:
+        raise PlanError('The Counting House main asset is not a local town currency. Choose a coin of this town.', 'coin')
+    if asset in local_coins_in_use():
+        raise PlanError('That coin already belongs to another town. Choose a separate currency.', 'coin')
+    if any(mark in asset for mark in '#~$') or asset.endswith('!'):
+        raise PlanError('Choose an ordinary asset that can become a company.', 'coin')
+    try:
+        if not quibloom.is_reissuable(asset):
+            raise PlanError('The coin must be reissuable so this town can have its own company.', 'coin')
+        if not companies.may_found(user, asset):
+            raise PlanError('You or the site must control the administrator token of this coin so a company can be founded.', 'coin')
+    except ChainError as exc:
+        raise PlanError(str(exc), 'coin') from exc
 
 
 def read_plan(user, title, wares, options):
@@ -185,8 +216,14 @@ def cost(user, wares):
     new = sum(ware.is_new for ware in wares)
     issue = to_amount(ISSUE_COSTS['sub'][1]) * new
     fee = quibloom.fee_for(ISSUE_BYTES + 3 * quibloom.INPUT_BYTES) * new + quibloom.fee_for(MOVE_BYTES + 4 * quibloom.INPUT_BYTES) * (len(wares) - new)
+    # A planned import, or an unfinished new-style import with its published CID.
+    # Old pending imports have no CID and keep their original transfer-only path.
+    imports = sum(ware.unit == COIN and not ware.is_new and
+                  (isinstance(ware, PlannedWare) or bool(ware.metadata_cid)) for ware in wares)
+    metadata = to_amount(CHANGE_COST if tolls_work() else ISSUE_COSTS['reissue'][1]) * imports if imports else Decimal(0)
+    fee += quibloom.fee_for(ISSUE_BYTES + 3 * quibloom.INPUT_BYTES) * imports
     wallet = quibloom._spendable(user_addresses(user), EVR)
-    return {'new': new, 'issue': issue, 'fee': fee, 'total': issue + fee, 'wallet': wallet, 'enough': wallet >= issue + fee, 'payments': len(wares)}
+    return {'new': new, 'issue': issue, 'metadata': metadata, 'fee': fee, 'total': issue + metadata + fee, 'wallet': wallet, 'enough': wallet >= issue + metadata + fee, 'payments': len(wares)}
 
 
 def _check_can_pay(price):
@@ -232,8 +269,14 @@ def create_land(user, title, wares, options=None):
     # Decided once, so that the metadata and what is issued agree even if an admin changes the setting meanwhile.
     reissuable = coin_supply.new_coins_reissuable()
     # Slow, and it can fail, so it comes before anything is saved.
-    cids = {ware.unit: _publish(plan, ware, pot, reissuable) for ware in plan.wares if ware.is_new}
+    cids = {ware.unit: _publish(plan, ware, pot, True if ware.unit == COIN else reissuable) for ware in plan.wares if ware.is_new or ware.unit == COIN}
     with transaction.atomic():
+        # Serialize new currency reservations for this network on the issuer row.
+        # Recheck after the possibly slow IPFS work, before saving or paying.
+        MainAsset.objects.select_for_update().filter(network_mode=get_current_network_mode()).first()
+        local = next(ware for ware in plan.wares if ware.unit == COIN)
+        if local.asset in local_coins_in_use():
+            raise PlanError('That coin already belongs to another town. Choose another currency.', 'coin')
         land = _save(user, plan, pot, cids, reissuable)
     land.problem = ''
     try:
@@ -252,14 +295,14 @@ def _save(user, plan, pot, cids=None, reissuable=True):
     )
     Ware.objects.bulk_create(
         Ware(land=land, unit=ware.unit, asset=ware.asset, name=ware.name, units=ware.units, is_new=ware.is_new, amount_sats=to_sats(ware.amount),
-             metadata_cid=(cids or {}).get(ware.unit, ''), reissuable=reissuable)
+             metadata_cid=(cids or {}).get(ware.unit, ''), previous_metadata_cid=ware.previous_metadata_cid, reissuable=True if ware.unit == COIN else reissuable)
         for ware in plan.wares
     )
     return land
 
 
 def _publish(plan, ware, pot, reissuable):
-    """Store the metadata of a new asset on IPFS, with the terms of its town. Returns the CID."""
+    """Store the new or merged metadata of a town asset on IPFS. Returns the CID."""
     is_coin = ware.unit == COIN
     terms = {
         'agreement': 'town coin' if is_coin else 'town good', 'town': plan.title, 'supply': plain(ware.amount), 'more_can_be_made': reissuable,
@@ -285,13 +328,34 @@ def _publish(plan, ware, pot, reissuable):
             f'{plain(burned)} percent of the fees for the town chest are destroyed. They stay in the town address under '
             '"burned", where no rule of the game moves them, and the town record shows each one.'
         )
+    if ware.is_new:
+        original = build_asset_metadata(ware.asset, ware.details)
+    else:
+        before = ware.previous_metadata_cid
+        try:
+            original = fetch_metadata_json(before) if before else build_asset_metadata(
+                ware.asset, {'name': ware.name, 'type': 'Tokens', 'description': about(COIN, plan.title)})
+            if not isinstance(original, dict):
+                raise ValueError('Not a JSON object')
+        except ValueError as exc:
+            raise ChainError(f'The existing metadata of {ware.asset} could not be read. Nothing was sent.') from exc
+        # The original exact metadata remains recoverable from its CID. Preserve
+        # all non-conflicting fields and the old practice terms in the merged object.
+        terms['start'] = 'Existing coins were deposited from the creator wallet. No new units were issued.'
+        terms['deposit'] = plain(ware.amount)
+        terms['supply'] = plain(Decimal(str(coin_data(ware.asset)['amount'])))
+        terms['money'] = ledger.policy_terms(ware.asset)
+        terms['previous_metadata'] = before
+    prior_terms = original.get('practice') if isinstance(original.get('practice'), dict) else {}
     metadata = asset_guide.finish(
-        {**build_asset_metadata(ware.asset, ware.details), 'practice': {'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}},
-        'sub', (
+        {**original, 'practice': {**prior_terms, 'version': METADATA_VERSION, 'network': get_current_network_mode(), **terms}},
+        'sub' if '/' in ware.asset else 'main', (
+            'The independent currency of a town in Quib Frontier. Quibs earn wages in it and players pay local prices in it.' if is_coin else
             f'One of the goods of a town in Quib Frontier. Quibs gather and make it, players trade and spend it in town, and only '
             'shipments into and out of the town are on the network.'
         ), game=asset_guide.FRONTIER,
         proof='"practice" holds the options of the town and their hash (rules_hash). The guards of the town repeat its record by them.',
+        strict=ware.is_new,
     )
     try:
         return store_asset_metadata(metadata)
@@ -336,6 +400,16 @@ def _send(land, ware, user):
     else:
         build.move(payer, land.pot.address, ware.asset, amount)
         summary = f'Put {plain(amount)} {ware.asset} in the town {land.title}'
+        if ware.unit == COIN and ware.metadata_cid:
+            from Exchange import companies, founding
+            data = coin_data(ware.asset)
+            if (data.get('ipfs_hash') or '') != ware.previous_metadata_cid or not int(data.get('reissuable') or 0):
+                raise ChainError('The currency metadata or control changed after planning. Nothing was sent.')
+            if not companies.may_found(user, ware.asset):
+                raise ChainError('The currency administrator token is no longer controlled by this wallet or the site. Nothing was sent.')
+            owner = founding._owner(payer, ware.asset)
+            build.reissue_asset(ware.asset, owner.change, 0, owner=owner, metadata_cid=ware.metadata_cid, reissuable=True)
+            summary += ' and published the town identity without minting new coins'
     minted = ledger.prepare(
         ledger.MINT, coin=ware.asset, amount=amount, place=f'frontier:{land.pk}', what=summary, by=ledger.ADMIN,
         facts={'rules_hash': land.rules_hash, 'metadata': ware.metadata_cid, 'to': 'the town'},
@@ -347,7 +421,10 @@ def _send(land, ware, user):
             raise ChainError(f'{ware.name} was already sent.')
         if minted:
             minted.write(action)
-    return perform(user, 'frontier_open', summary, build, record=record)
+    return perform(user, 'frontier_open', summary, build, record=record, details={
+        'town': land.pk, 'asset': ware.asset, 'metadata': ware.metadata_cid,
+        'previous_metadata': ware.previous_metadata_cid,
+    })
 
 
 @undo_for('frontier_open')

@@ -48,7 +48,8 @@
             <div class="form-group">
                 <label for="coin">Coin</label>
                 <input type="text" id="coin" name="coin" list="coins" data-picks maxlength="31" placeholder="Its name on Evrmore" autocomplete="off" autocapitalize="characters" required>
-                <datalist id="coins"><option value="EVR"></option>{% for coin in coins %}<option value="{{ coin }}"></option>{% endfor %}</datalist>
+                <datalist id="coins">{% if shared_coin %}<option value="{{ shared_coin }}">Counting House trading currency</option>{% endif %}<option value="EVR"></option>{% for coin in coins %}{% if coin != shared_coin %}<option value="{{ coin }}"></option>{% endif %}{% endfor %}</datalist>
+                {% if shared_coin %}<small>{{ shared_coin|asset_label }} is the Counting House trading currency and may be used here even if it is not yet in your wallet.</small>{% endif %}
             </div>
             <div class="form-row">
                 {% for term in default_terms %}

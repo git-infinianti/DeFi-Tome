@@ -18,7 +18,7 @@ Balances are always read from the network, never from the site's database.
 
 | Feature | On the network |
 |---|---|
-| Main asset | One root asset, chosen at setup. The site's wallet holds its owner token |
+| Main asset | One local Counting House currency and issuer asset, chosen at setup. The site's wallet holds its owner token |
 | Token pool | An address with both coins, and shares `ROOT/POOL_X`. Whoever holds shares owns that part |
 | Lending | An address with the coins, and receipts `ROOT/LEND_X` that grow in value with interest |
 | Loan | A one-of-a-kind ticket `ROOT#LOAN-X`. Its holder can pay back and take the locked coins |
@@ -48,7 +48,7 @@ running, and EVR in a staff account: real EVR on the main network. The network b
 | 4. A lending market | `/arcade/frontier/counting-house/lending/open/` | 100 each |
 | 5. A savings desk and its interest | `/arcade/frontier/counting-house/savings/open/` | What you put in |
 
-Choose an existing reissuable main asset if you already have its control token in the staff wallet. Zero new units is allowed; you can fund the treasury from your own ordinary asset balance. New roots can have a chosen initial supply and decimal places. Treasury minting and transfers are separately password-confirmed. Actual mints go into the money record; a previously issued supply is recorded separately.
+Choose an existing reissuable main asset if you already have its control token in the staff wallet. Zero new units is allowed; you can fund the treasury from your own ordinary asset balance. New roots can have a chosen initial supply and decimal places. Treasury minting and transfers are separately password-confirmed.
 
 A loan ticket or savings certificate costs the person who gets it 5 EVR. Wait for a
 block (about a minute) after each step. Borrowing needs a price from the last 24 hours for
@@ -119,3 +119,23 @@ The second one starts a private chain, uses every page the way a visitor would, 
 the results with the node. Run it with both versions of Evrmore. Its `tampering` part follows
 Evrmore's own [raw transaction test](https://github.com/EvrmoreOrg/Evrmore/blob/maintenance/test/functional/feature_rawassettransactions.py)
 and shows that the network refuses a transaction of the Counting House that someone changed.
+
+
+## Main-asset service fees
+
+Opening a new token pool or lending pot, or registering a price source pays an additional whole unit of the confirmed local main asset by
+default, to the Counting House treasury. This is the ordinary root asset, not its
+owner token or a new fee coin. The fee transfers in the same on-chain transaction
+as the service creation. The existing EVR issuance burns, network fees and pool swap fees are unchanged. Company founding is a separate service and its original EVR fee is unchanged. An existing position,
+withdrawal, repayment, price report, settlement, or game action is not a new
+service opening and owes no additional service fee.
+
+Operators can configure `ROOT_SERVICE_FEE_TESTNET` and
+`ROOT_SERVICE_FEE_MAINNET` independently in the site environment (or
+`deploy/.env` with Compose); each defaults to 1, and 0 disables this fee for that
+network. Set the amounts in whole units. The form names the asset and treasury,
+and a changed quote must be reviewed before the site will send a transaction.
+The fee applies only to services of this Counting House and not to company or town operations.
+
+The main asset must be circulating for users to pay these charges. New asset setup allows an initial supply and decimal places. Existing-asset setup can update metadata and assign the control token without minting any units, or reissue a chosen amount. The admin can fund the issuer treasury from their own existing units, distribute ordinary treasury units to their wallet, or explicitly reissue more. No control token is moved by ordinary funding or distribution. Fee collection does not mint or distribute more root automatically. Existing asset-imposed EVR transfer tolls, if any, still apply.
+The confirmed Counting House main asset is its own currency, not ordinary local company stock, so it cannot be used to found a company and overwrite its metadata. Other eligible coins remain available.

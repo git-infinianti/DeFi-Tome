@@ -212,6 +212,16 @@ def main():
     def house_post(name, data, *args):
         """Send a form the way a person does. A form with a preview is sent twice, the second time with what the page filled in."""
         url = reverse(name, args=args)
+        data = dict(data)
+        if name == 'house_setup':
+            data.setdefault('setup_network', MODE)
+            data.setdefault('confirm_password', 'e2e-only')
+        if name in ('open_pool', 'open_lending_market') or (
+            name == 'manage_oracle' and data.get('action') == 'register'
+        ):
+            from Chain.service_fees import quote
+            with using_network_mode(MODE):
+                data.setdefault('root_service_fee', quote().token)
         if data.get('step') == 'preview':
             response = client.post(url, data)
             found = re.search(r'id="quote".*?</section>', response.content.decode(), re.S)

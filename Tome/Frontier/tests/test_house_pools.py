@@ -158,7 +158,7 @@ class PoolTestCase(TestCase):
             wallet=wallet, network_mode='testnet', address='nVault', wif='k', account=0, index=9, is_change=False,
         )
         done = self.action('pool_open', status=ChainAction.STATUS_CONFIRMED)
-        MainAsset.objects.create(root_name='ROOT', treasury=self.vault, action=done)
+        self.issuer = MainAsset.objects.create(root_name='ROOT', treasury=self.vault, action=done)
         self.pool = TokenPool.objects.create(
             coin_a='EVR', coin_b='APPLES', share_asset='ROOT/POOL_1', vault=self.vault, opened_by=self.anna,
             open_action=done,
@@ -166,6 +166,7 @@ class PoolTestCase(TestCase):
         self.balances = {('nVault', 'ROOT/POOL_1'): D(pools.SHARE_SUPPLY)}
         for name in ('anna', 'ben'):
             self.balances[name, 'EVR'] = self.balances[name, 'APPLES'] = D(10_000)
+            self.balances[name, 'ROOT'] = D(10)
         self.refuse = False
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -362,7 +363,7 @@ class UndoTests(PoolTestCase):
 
     def test_a_pool_that_was_never_opened(self):
         with (
-            patch('Frontier.house.pools.require_issuer', return_value=SimpleNamespace(root_name='ROOT')),
+            patch('Frontier.house.pools.require_issuer', return_value=self.issuer),
             patch('Frontier.house.pools.treasury_party', return_value=Party({'nVault': 'k'}, 'nVault')),
             patch('Frontier.house.pools.normalize_coin', side_effect=str),
             patch('Frontier.house.pools.new_name', return_value='ROOT/POOL_2'),
@@ -374,6 +375,7 @@ class UndoTests(PoolTestCase):
             pool = pools.open_pool(self.anna, 'TICKETS', 'EVR', '1')
         self.assertEqual((pool.coin_a, pool.coin_b, pool.fee_percent), ('EVR', 'TICKETS', 1))
         self.assertEqual(metadata.call_args.kwargs['terms']['vault'], 'nVault')
+        self.assertEqual((self.balance('anna', 'ROOT'), self.balance('nVault', 'ROOT')), (9, 1))
         fail_action(pool.open_action, 'gone')
         self.assertFalse(TokenPool.objects.filter(pk=pool.pk).exists())
 
@@ -403,6 +405,29 @@ class PageTests(PoolTestCase):
         response = self.post('liquidity', step='preview', action='remove', everything='1')
         self.assertContains(self.confirm_quote(response), 'Took out')
         self.assertEqual(self.balance('nVault', 'EVR'), 0)
+
+    def test_direct_currency_pair_swaps_without_intermediary(self):
+        self.pool.coin_a, self.pool.coin_b = 'APPLES', 'TICKETS'
+        self.pool.save(update_fields=['coin_a', 'coin_b'])
+        for user in ('anna', 'ben'):
+            self.balances[user, 'TICKETS'] = D(10000)
+        self.deposit(self.anna, 1000, 5000)
+        self.client.force_login(self.ben)
+        page = self.client.get(reverse('swap'), {'give': 'TICKETS', 'receive': 'APPLES'})
+        self.assertEqual(page.context['selected'].pool.pk, self.pool.pk)
+        self.assertContains(page, '<option value="TICKETS" selected>', html=False)
+        wrong = self.client.get(reverse('swap'), {'give': 'TICKETS', 'receive': 'UNRELATED'})
+        self.assertIsNone(wrong.context['selected'])
+        self.assertContains(wrong, 'No funded direct pool')
+        self.assertContains(wrong, 'first=TICKETS&amp;second=UNRELATED')
+        before = {coin: self.balance('ben', coin) for coin in ('TICKETS', 'APPLES', 'ROOT', 'EVR')}
+        quote = self.client.post(reverse('swap'), {'pool': self.pool.pk, 'step': 'preview', 'coin': 'TICKETS', 'amount': '100'})
+        self.assertEqual(quote.context['quote']['assets'], ('TICKETS', 'APPLES'))
+        self.assertContains(self.confirm_quote(quote), 'Swapped 100 TICKETS')
+        self.assertEqual(self.balance('ben', 'TICKETS'), before['TICKETS'] - 100)
+        self.assertGreater(self.balance('ben', 'APPLES'), before['APPLES'])
+        self.assertEqual(self.balance('ben', 'ROOT'), before['ROOT'])
+        self.assertEqual(self.balance('ben', 'EVR'), before['EVR'])  # fake builder's network fee is zero
 
     def test_sending_asks_for_the_password(self):
         response = self.post('liquidity', step='confirm', action='add', amount_a='1', amount_b='1', min_shares='100')

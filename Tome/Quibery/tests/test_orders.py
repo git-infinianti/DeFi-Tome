@@ -69,6 +69,15 @@ class Board(TestCase):
         found, _problems = orders.board(self.user, self.vault(keeper=40), DAY)
         self.assertEqual(sorted(one.id for one in found), [f'open:PLUMS:{DAY}', f'thin:1:{DAY}'])
 
+    def test_shared_currency_order_links_to_the_actual_pair(self):
+        self.ties['DEFITOME'] = ('shared', 'DEFITOME')
+        found, _problems = orders.board(self.user, self.vault(keeper=100), DAY)
+        order = next(one for one in found if one.id == f'open:DEFITOME:{DAY}')
+        self.assertIn('currency of the Counting House', order.why)
+        self.assertIn('first=EVR&second=DEFITOME', order.url)
+        self.assertIn('additional Counting House service charge', order.earns)
+        self.assertEqual(order.shown()['tie'], '')
+
     def test_skill_decides_how_many_orders_a_desk_finds(self):
         self.assertEqual(len(orders.board(self.user, self.vault(keeper=0), DAY)[0]), 1)
 

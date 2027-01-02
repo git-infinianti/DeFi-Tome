@@ -14,6 +14,7 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, InvalidOperation, localc
 from django.db import IntegrityError, transaction
 
 from Chain import elsewhere
+from Chain import service_fees
 from Chain.actions import perform, undo_for
 from Chain.chain import (
     DUST,
@@ -456,10 +457,11 @@ def order_pair(first, second):
     return tuple(sorted((first, second), key=lambda coin: (coin != EVR, coin)))
 
 
-def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
+def open_pool(user, first, second, fee_percent=DEFAULT_FEE, *, fee_quote=None):
     """Issue the shares of a new, empty pool into a vault of its own. Returns the TokenPool."""
     fee = read_fee(fee_percent)
     issuer = require_issuer()
+    service_fee = service_fees.quote(issuer).check(fee_quote)
     coin_a, coin_b = order_pair(normalize_coin(first), normalize_coin(second))
     if TokenPool.objects.here().filter(coin_a=coin_a, coin_b=coin_b).exists():
         raise ChainError(f'There already is a pool for {coin_a} and {coin_b}.')
@@ -483,6 +485,7 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
         },
     )
     build = AtomicTransaction(payer)
+    service_fee.add_to(build)
     build.issue_asset(
         'sub', asset, vault.address, quantity=SHARE_SUPPLY, units=8, metadata_cid=cid, owner=treasury_party(issuer),
         # Never more: a share is worth its part of the pool, and new shares would take that from everyone who holds one.
@@ -499,7 +502,7 @@ def open_pool(user, first, second, fee_percent=DEFAULT_FEE):
                 ))
         except IntegrityError as exc:
             raise ChainError(f'There already is a pool for {coin_a} and {coin_b}.') from exc
-    perform(user, 'pool_open', f'Opened a pool for {coin_a} and {coin_b}', build, record=record)
+    perform(user, 'pool_open', f'Opened a pool for {coin_a} and {coin_b}', build, details=service_fee.details(), record=record)
     return opened[0]
 
 

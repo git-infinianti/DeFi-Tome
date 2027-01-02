@@ -10,8 +10,10 @@ from Tome.rpc_client import get_current_network_mode
 from User.password_check import password_required
 from User.templatetags.site_tags import amount as show_amount
 from Wallet.models import TrackedAsset
+from Wallet.asset_names import normalize_asset_name
 
 from . import pools
+from Chain import service_fees
 from Chain.chain import EVR, ChainError, balance, parse_amount, user_addresses
 from Chain.models import ChainAction
 from Chain.page import announce, attempt, chain_page, chain_view
@@ -60,12 +62,12 @@ def coins_held(user):
 
 
 @login_required
-@password_required('open a token pool', recent_ok=True, when=_is_confirm)
+@password_required('open a token pool', recent_ok=True, summarize=service_fees.confirmation)
 @chain_view
 def open_pool(request):
     if request.method == 'POST':
         form = request.POST
-        pool = attempt(request, pools.open_pool, request.user, form.get('first'), form.get('second'), form.get('fee'))
+        pool = attempt(request, pools.open_pool, request.user, form.get('first'), form.get('second'), form.get('fee'), fee_quote=form.get('root_service_fee', ''))
         if pool:
             announce(
                 request, ChainAction.objects.get(pk=pool.open_action_id),
@@ -74,6 +76,7 @@ def open_pool(request):
             return redirect(f'{reverse("liquidity")}?{urlencode({"pool": pool.pk})}')
     return chain_page(request, 'frontier/house/open_pool.html', lambda: {
         'form': request.POST,
+        'service_fee': service_fees.quote(),
         'coins': coins_held(request.user),
         'default_fee': pools.DEFAULT_FEE, 'min_fee': pools.MIN_FEE, 'max_fee': pools.MAX_FEE,
     })
@@ -127,8 +130,15 @@ def swap(request):
 
     def load():
         states = pools.list_pools()
-        selected = _choose(request, states, needs_coins=True)
-        context = {'pools': states, 'selected': selected, 'form': request.POST}
+        give = normalize_asset_name(request.GET.get('give'))
+        receive = normalize_asset_name(request.GET.get('receive'))
+        direct = request.method == 'GET' and bool(give and receive and give != receive and not request.GET.get('pool'))
+        matched = [state for state in states if {state.pool.coin_a, state.pool.coin_b} == {give, receive}] if direct else states
+        selected = _choose(request, matched, needs_coins=True)
+        context = {'pools': states, 'selected': selected,
+                   'form': {'coin': give} if direct else request.POST,
+                   'direct_pair': direct, 'give': give, 'receive': receive,
+                   'direct_matches': matched if direct else []}
         if selected:
             if request.method == 'POST':
                 context['quote'] = attempt(request, _preview_swap, request, selected)

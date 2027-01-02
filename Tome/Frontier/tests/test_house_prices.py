@@ -18,7 +18,9 @@ from Frontier.house.models import PriceReport, PriceSource, TokenPool
 from Frontier.house.price_views import price_chart
 from Chain.actions import fail_action
 from Chain.chain import NodeUnavailable, Party, ChainError
-from Chain.models import ChainAction
+from Chain.models import ChainAction, MainAsset
+from Chain import service_fees
+from Wallet.models import UserWallet, WalletAddress
 
 HOME = 'nHome'
 SECOND = 'nSecond'
@@ -40,6 +42,9 @@ class PriceTestCase(TestCase):
             allow_reporting(user)
         self.sent = []
         self.files = []
+        wallet = UserWallet.objects.create(user=self.carl, entropy='00' * 16)
+        treasury = WalletAddress.objects.create(wallet=wallet, address='nTreasury', wif='key', account=0, index=0, network_mode='testnet')
+        self.issuer = MainAsset.objects.create(root_name='ROOT', treasury=treasury)
         stack = ExitStack()
         self.addCleanup(stack.close)
         party = Party(keys={HOME: 'k1', SECOND: 'k2'}, change=HOME)
@@ -48,7 +53,7 @@ class PriceTestCase(TestCase):
             'publish_metadata': self.publish,
             'normalize_coin': lambda coin: coin.strip().upper(),
             'user_party': lambda user: party,
-            'require_issuer': lambda: SimpleNamespace(root_name='ROOT'),
+            'require_issuer': lambda: self.issuer,
             'treasury_party': lambda issuer: Party(keys={'nTreasury': 'k3'}, change='nTreasury'),
             'new_name': lambda issuer, pattern: f'ROOT{pattern.format(f"{PriceSource.objects.count():08d}")}',
             'call': lambda method, *args: {'name': args[0]},
@@ -91,6 +96,7 @@ class SourceTests(PriceTestCase):
         self.assertEqual((issue['kind'], issue['name'], issue['to'], issue['cid']), ('channel', source.channel_asset, HOME, CID))
         self.assertLessEqual(len(source.channel_asset.partition('~')[2]), 12)
         self.assertEqual(self.files[0][1]['terms']['issued_to'], HOME)
+        self.assertEqual([(to, coin, sats) for _, to, coin, sats, *_ in self.sent[0].moves], [('nTreasury', 'ROOT', 100_000_000), ('nTreasury', 'ROOT!', 100_000_000)])
 
     def test_one_active_source_for_each_person(self):
         source = self.source(self.anna)
@@ -387,7 +393,7 @@ class PageTests(PriceTestCase):
     def test_register_report_and_turn_off(self):
         self.sign_in(self.anna)
         self.assertContains(self.client.get(reverse('submit_price')), 'You need a price source first')
-        self.client.post(reverse('manage_oracle'), {'action': 'register', 'name': 'Anna'})
+        self.client.post(reverse('manage_oracle'), {'action': 'register', 'name': 'Anna', 'root_service_fee': service_fees.quote().token})
         self.client.post(reverse('submit_price'), {'coin': 'gold', 'price': '10'})
         self.assertEqual(prices.trusted_price('GOLD'), 10)
 

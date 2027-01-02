@@ -15,6 +15,8 @@ The public pages of proofs and quibs stay.
 Go to Arcade admin, Quibloom games, Open a new game (`/arcade/quibloom/manage/new/`). You need
 a node for that network that this site can reach, IPFS running, and EVR in an admin's wallet.
 
+Each garden has its own setup, currency, reward fund and rules. Choose an existing asset in your wallet or make a new coin. Deposit real units of the selected asset for its own rewards, shop and upkeep; there is no required universal game currency.
+
 | Coin | What it costs |
 |---|---|
 | A new coin, `ROOT/NAME` under the main asset of the site | 100 EVR. The whole supply goes in the reward fund. More can be made later only if you allow it |

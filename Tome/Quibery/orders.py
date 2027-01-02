@@ -42,7 +42,7 @@ class Order:
     url: str
     finish: tuple
     match: dict = field(default_factory=dict)
-    # 'town', 'company' or '' and its name, when the order is about a coin of a town or a company.
+    # 'town', 'company', 'shared' or '' and its name, when an order concerns a known currency.
     tie: str = ''
     tie_name: str = ''
     # Smaller comes first.
@@ -51,7 +51,9 @@ class Order:
     def shown(self):
         return {
             'id': self.id, 'desk': self.desk, 'kind': self.kind, 'title': self.title, 'why': self.why, 'earns': self.earns,
-            'url': self.url, 'tie': self.tie, 'tie_name': self.tie_name,
+            # The shared currency isn't a single town/company badge; its role is in the description.
+            'url': self.url, 'tie': self.tie if self.tie != 'shared' else '',
+            'tie_name': self.tie_name if self.tie != 'shared' else '',
         }
 
 
@@ -60,11 +62,16 @@ def _link(name, **query):
 
 
 def ties():
-    """coin -> ('town' or 'company', name) for the coins of open towns and companies on this network."""
+    """Known coins and their roles on this network; a shared coin isn't owned by one town."""
+    from Chain.issuer import get_issuer
+    from Chain.models import ChainAction
     from Exchange.models import Company
     from Frontier.models import COIN, Land, Ware
     network = get_current_network_mode()
-    found = {}
+    issuer = get_issuer()
+    found = {issuer.root_name: ('shared', issuer.root_name)} if issuer and (
+        not issuer.action or issuer.action.status == ChainAction.STATUS_CONFIRMED
+    ) else {}
     for asset, title in Ware.objects.filter(
         unit=COIN, land__network_mode=network, land__status__in=(Land.STATUS_OPEN, Land.STATUS_PAUSED),
     ).values_list('asset', 'land__title'):
@@ -78,6 +85,8 @@ def _tie_words(tie):
     if not tie:
         return ''
     kind, name = tie
+    if kind == 'shared':
+        return f' {name} is the currency of the Counting House.'
     return f' It is the coin of the town {name}.' if kind == 'town' else f' It is the coin of the company {name} on the Quib Exchange.'
 
 
@@ -153,8 +162,9 @@ def _keeper(user, day, coins):
             found.append(Order(
                 f'open:{coin}:{day}', rules.KEEPER, 'open', f'Open a pool for {market_symbol(coin)}',
                 f'Nobody can swap {market_symbol(coin)} for EVR in a pool yet.{_tie_words(tie)}',
-                'You set the pool fee, and the fees of every swap go to whoever puts coins in. Opening it costs the network fee.',
-                _link('open_pool'), ('pool_open',), {}, *tie, urgency=6,
+                'You set the pool fee, and the fees of every swap go to whoever puts coins in. Opening it incurs the 100 EVR issuance burn, '
+                'the network fee, and any additional Counting House service charge shown on the form.',
+                _link('open_pool', first=EVR, second=coin), ('pool_open',), {}, *tie, urgency=6,
             ))
     return found
 

@@ -58,7 +58,7 @@ def town_of(coin, network=None):
 
 
 def may_found(user, coin):
-    return owns_coin(user, coin) or (_can_manage_dec_admin(user) and is_of_this_site(coin))
+    return coin != founding.confirmed_root() and (owns_coin(user, coin) or (_can_manage_dec_admin(user) and is_of_this_site(coin)))
 
 
 def coins_to_found(user):
@@ -71,7 +71,7 @@ def coins_to_found(user):
     }
     if _can_manage_dec_admin(user):
         tokens |= {coin for coin in _game_coins() if coin not in tokens and is_of_this_site(coin)}
-    return sorted(coin for coin in tokens - taken if not any(mark in coin for mark in '#~$'))
+    return sorted(coin for coin in tokens - taken - {founding.confirmed_root()} if not any(mark in coin for mark in '#~$'))
 
 
 def coins_to_found_split(user):

@@ -20,7 +20,7 @@ class Command(BaseCommand):
         problems = count = 0
         with using_network_mode(site_network()):
             refresh_actions(limit=100)
-            running = Company.objects.here().filter(~Q(status=Company.CLOSED) | Q(company_terms__payouts__action=None, company_terms__payouts__isnull=False)).distinct()
+            running = Company.objects.here().filter(~Q(status=Company.CLOSED) | Q(company_terms__payouts__action=None, company_terms__payouts__isnull=False) | Q(payroll_vault__isnull=False, payroll_closed=False)).distinct()
             for company in running.select_related('vault', 'founder', 'manager'):
                 try:
                     earnings.refresh(company)

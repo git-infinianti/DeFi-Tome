@@ -1,14 +1,13 @@
 """What an admin fills in to open a town. The options come from the parts of the game, each with its own field."""
-from decimal import ROUND_DOWN, Decimal
 from functools import cached_property
+from decimal import Decimal
 
 from django import forms
 
-from Lucky.models import House
 from Chain.chain import EVR, ChainError
+from Chain.issuer import get_issuer
 from Quibloom import options as option_kinds
 from Quibloom.forms import HeldCoins, _option_field, _text
-from Quibloom.models import Garden
 from Settings import coin_supply
 
 from . import open as opening, options as town_options
@@ -22,18 +21,6 @@ LABELS = {
 }
 
 
-def shared_coins():
-    """The coins of the Quibloom games and casinos that are open here: coin -> where it is used."""
-    found = {}
-    for title, coin in (
-        *Garden.objects.here().filter(status=Garden.STATUS_OPEN).values_list('title', 'coin'),
-        *House.objects.here().filter(status=House.STATUS_OPEN).values_list('title', 'coin'),
-    ):
-        if coin != EVR:
-            found.setdefault(coin, title)
-    return found
-
-
 class TownForm(forms.Form):
     """user pays for the town. held: what held_coins() found."""
 
@@ -42,24 +29,25 @@ class TownForm(forms.Form):
     def __init__(self, *args, user, held=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.user, self.plan = user, None
-        games = shared_coins()
-        # A coin that players know from another game comes first.
-        self.held = sorted(((name, amount) for name, amount in held if name != EVR), key=lambda one: one[0] not in games)
-        self.shared = [(name, games[name], amount) for name, amount in self.held if name in games]
+        self.held = [(name, amount) for name, amount in held if name != EVR]
+        issuer = get_issuer()
+        self.main_coin = issuer.root_name if issuer else ''
+        used = opening.local_coins_in_use()
+        self.local_held = [(name, amount) for name, amount in self.held if name != self.main_coin and name not in used]
+        # A town is a distinct economy: default to a new local currency.
         for unit in UNITS:
             self._add_ware(unit)
         for option in town_options.offered():
             self.fields[option.key] = _option_field(option)
 
     def _add_ware(self, unit):
-        shared = self.shared[0] if unit == COIN and self.shared else None
-        picks = HeldCoins(self.held)
+        picks = HeldCoins(self.local_held if unit == COIN else self.held)
         typing = {'autocapitalize': 'characters', 'autocomplete': 'off'}
         self.fields.update({
-            f'{unit}-from': forms.CharField(initial=opening.EXISTING if shared else opening.NEW, required=False),
+            f'{unit}-from': forms.CharField(initial=opening.NEW, required=False),
             f'{unit}-name': _text('Short name', self._free_name(unit), help_text='Letters and numbers. It can\'t be changed later.', widget=forms.TextInput(attrs=typing)),
             f'{unit}-supply': _text(
-                'How many to make', opening.SUPPLY[unit], help_text=coin_supply.supply_help('All of them start in the town.'),
+                'How many to make', opening.SUPPLY[unit], help_text=('All of them start in the town. The town currency remains reissuable for company founding.' if unit == COIN else coin_supply.supply_help('All of them start in the town.')),
                 widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'off'}),
             ),
             f'{unit}-units': forms.ChoiceField(
@@ -70,18 +58,12 @@ class TownForm(forms.Form):
                 label='Description', required=False, max_length=1000, widget=forms.Textarea(attrs={'rows': 2, 'placeholder': opening.about(unit, '')}),
                 help_text='Everybody can read it on the network. Leave it empty for the one above.',
             ),
-            f'{unit}-coin': forms.CharField(label='Which one', required=False, widget=picks, initial=shared[0] if shared else ''),
+            f'{unit}-coin': forms.CharField(label='Which one', required=False, widget=picks, initial=''),
             f'{unit}-deposit': _text(
-                'How many to put in', self._part(shared[2]) if shared else '', help_text='They go to the town for good. You can\'t take them out again.',
+                'How many to put in', '', help_text='They go to the town for good. You can\'t take them out again.',
                 widget=forms.TextInput(attrs={'inputmode': 'decimal', 'autocomplete': 'off'}),
             ),
         })
-
-    @staticmethod
-    def _part(amount):
-        """Half of what somebody has, in round numbers."""
-        half = amount / 2
-        return f'{half.quantize(Decimal(1), ROUND_DOWN) if half >= 1 else half.normalize():f}'
 
     @staticmethod
     def _free_name(unit):

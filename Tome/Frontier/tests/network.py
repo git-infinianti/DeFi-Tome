@@ -9,7 +9,7 @@ from Chain.models import ChainAction
 from Quibloom.care import GROWS_INTO
 from Quibloom.models import Keeper, Quib
 from Quibloom.quibs import take_out
-from Quibloom.test_coin import CID
+from Quibloom.test_coin import APPLES, CID
 from Quibloom.test_quibs import QuibTestCase
 
 GEMS = 'ROCKS/GEMS'
@@ -22,6 +22,8 @@ class NetworkCase(QuibTestCase):
         super().setUp()
         self.addresses = count(1)
         self.units[GEMS] = 0
+        self.reissuable.add(APPLES)
+        self.ledger['staff', f'{APPLES}!'] = to_sats(1)
         self.metadata = []
         self.ledger['staff', EVR] = to_sats(1000)
         self.ledger['staff', GEMS] = to_sats(900_000)
@@ -32,9 +34,13 @@ class NetworkCase(QuibTestCase):
         def own(user):
             return [user.username]
         for target, stand_in in {
+            'Exchange.companies.user_addresses': own,
+            'Exchange.companies.call': lambda method, asset: {},
             'Frontier.open.user_party': wallet, 'Frontier.open.user_addresses': own,
             'Frontier.open.new_vault': lambda: self.address(f'town{next(self.addresses)}'),
             'Frontier.open.store_asset_metadata': self.publish,
+            'Frontier.open.tolls_work': lambda: False,
+            'Frontier.open.fetch_metadata_json': lambda cid: self.published[cid],
             'Frontier.wharf.user_party': wallet, 'Frontier.wharf.user_addresses': own, 'Frontier.wharf.call': self.call,
             'Frontier.wharf.store_asset_metadata': self.store,
             'Quibloom.forms.held_coins': self.coins_of,

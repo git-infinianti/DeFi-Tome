@@ -24,6 +24,7 @@ from Wallet.models import WalletAddress
 from Wallet.rpc import _resolve_burn_address
 
 from Chain import elsewhere
+from Chain import service_fees
 from Chain.actions import perform, refresh_actions, undo_for
 from Chain.chain import (
     EVR,
@@ -277,11 +278,12 @@ def read_settings(values):
     return settings
 
 
-def open_market(user, coin, values):
+def open_market(user, coin, values, *, fee_quote=None):
     """Start lending one coin. All receipt coins are made now and wait in the vault."""
     if not user.is_staff:
         raise ChainError('Only the people who run this site can start lending a coin.')
     issuer = require_issuer()
+    service_fee = service_fees.quote(issuer).check(fee_quote)
     coin = normalize_coin(coin)
     settings = read_settings(values)
     if LendingMarket.objects.here().filter(coin=coin).exists():
@@ -304,6 +306,7 @@ def open_market(user, coin, values):
         },
     )
     build = AtomicTransaction(user_party(user))
+    service_fee.add_to(build)
     build.issue_asset(
         'sub', receipt, vault.address,
         quantity=RECEIPT_SUPPLY, units=8, metadata_cid=cid, owner=treasury_party(issuer),
@@ -316,7 +319,7 @@ def open_market(user, coin, values):
             coin=coin, receipt_asset=receipt, vault=vault, metadata_cid=cid,
             opened_by=user, open_action=action, **settings,
         )
-    return perform(user, 'lending_open', f'Started lending {symbol}', build, record=record)
+    return perform(user, 'lending_open', f'Started lending {symbol}', build, details=service_fee.details(), record=record)
 
 
 @undo_for('lending_open')
