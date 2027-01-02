@@ -14,7 +14,7 @@ from User.templatetags.site_tags import amount as plain
 
 from Chain import service_fees
 from Chain import elsewhere
-from . import lending
+from . import lending, risk
 from Chain.chain import EVR, ChainError, balance, user_addresses
 from .lending import money
 from Frontier.house.models import LendingMarket, Loan, PriceReport
@@ -53,8 +53,9 @@ def _home_page(request, quote_for=None):
     def load():
         user = request.user if request.user.is_authenticated else None
         states = lending.list_markets(user)
+        coins = risk.town_coins()
         return {
-            'markets': [(state, lending.current_price(state.market.coin, state.market)) for state in states],
+            'markets': [(state, lending.current_price(state.market.coin, state.market), risk.status(state, coins)) for state in states],
             'unsafe_loans': lending.unsafe_loans(),
             'quote': attempt(request, _liquidation_quote, quote_for) if quote_for else None,
         }
@@ -177,7 +178,9 @@ def _borrow_quote(form):
         'rows': [
             ('You receive', money(terms.amount, market.coin)),
             ('You lock up', money(terms.collateral_amount, terms.collateral_coin)),
-            ('Its value now', _evr_value(terms.collateral_value)),
+            ('Conservative collateral value' if terms.protected else 'Its value now', _evr_value(terms.collateral_value)),
+            *([('New town-currency credit limit', f'{terms.borrow_limit}% of conservatively valued collateral'),
+               ('Confirmed observation window', f'{terms.history_hours} hours')] if terms.protected else []),
             ('Yearly rate, fixed for this loan', f'{terms.rate}%'),
             ('Interest for 30 days, about', money(a_month, market.coin)),
             ('Others may pay it off if the locked coins fall below', _evr_value(terms.unsafe_below)),
@@ -219,6 +222,9 @@ def borrow_funds(request):
     return chain_page(request, 'frontier/house/lending_borrow.html', lambda: {
         'markets': [state for state in lending.list_markets() if state.is_ready and state.market.is_open],
         'collateral_coins': _priced_coins(),
+        'town_ltv': risk.ltv_percent(),
+        'town_sources': risk.sources_needed(),
+        'town_warmup': risk.minimum_window_hours(),
         'form': _form(request),
         'quote': _preview(request, _borrow_quote),
     })

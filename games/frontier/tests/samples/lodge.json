@@ -1,5 +1,5 @@
 {"borrow_percent": 50, "limit_percent": 75, "goods_percent": 105, "sale_percent": 5, "repay_first": 100, "loan_days": 30, "sale_hours": 24, "least_loan": "1", "small_loan": "20", "most_loans": 12,
- "idle": "78105.2", "rate": "9.95", "prices": {"berry": "0.0194", "timber": "0.0512", "crystal": "0.2431"},
+ "idle": "78105.2", "credit_room": "35229.08975991", "cash_reserved": "42876.11024009", "rate": "9.95", "prices": {"berry": "0.0194", "timber": "0.0512", "crystal": "0.2431"},
  "held_prices": {"berry": "0.0194", "timber": "0.0512", "crystal": "0.2431"},
  "loans": [
   {"id": 11, "status": "good", "left": null, "lasts": null, "owed": "61.20418825", "borrowed": "60", "interest": "1.20418825", "security_worth": "148.62", "quib_worth": "100",

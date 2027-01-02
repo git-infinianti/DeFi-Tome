@@ -45,7 +45,7 @@
     <h2>Rates and limits now</h2>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Coin</th><th>Yearly rate before your loan</th><th>You can borrow up to</th><th>Unsafe above</th><th>Reward for paying off</th></tr></thead>
+            <thead><tr><th>Coin</th><th>Yearly rate before your loan</th><th>Market limit (town-credit cap may be lower)</th><th>Unsafe above</th><th>Reward for paying off</th></tr></thead>
             <tbody>
             {% for state in markets %}
                 <tr>
@@ -63,7 +63,7 @@
 <div class="info-box">
     <h3>How it works</h3>
     <p>The coins you lock up wait at an address of their own. You get a loan ticket, a one-of-a-kind item with the terms written in it. Creating it costs 5 {% if user_network_mode == 'testnet' %}test {% endif %}EVR.</p>
-    <p>How much you can borrow is worked out with the least favourable prices of the last 24 hours, so that one wrong report can't empty the pot.</p>
+    <p>How much you can borrow uses conservative prices. New loans involving a town currency require at least {{ town_sources }} independent confirmed price reporters, sustained direct EVR pool depth and liquid lending reserves (24 hours of observed history where available, at least {{ town_warmup }} hours to start). The most you can borrow is no more than {{ town_ltv|amount }}% of conservatively valued collateral, and less if liquidity or your market's limits require it. Only new credit is limited this way.</p>
     <p>There is no end date. Interest builds up every second at the rate you start with. Pay part of it back, or all of it, whenever you like.</p>
     <p>Look after the ticket. Whoever holds it can pay the loan back and take the locked coins, so you can also sell or give it to someone.</p>
 </div>

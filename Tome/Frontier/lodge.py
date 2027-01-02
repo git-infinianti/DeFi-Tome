@@ -348,6 +348,12 @@ def _asked_for(turn, data):
     return resident, goods, prices, _worth(turn, resident) + _value(goods, prices)
 
 
+def _credit_room(books):
+    """Keep liquid savings available. Interest owed is not cash in the granary."""
+    from .house.risk import utilization_fraction
+    return max(0, min(books.idle, int(books.worth * utilization_fraction()) - books.lent))
+
+
 def loan_quote(turn, data):
     """What a loan would be like, for the form. Nothing changes. It answers with `problem` where borrow() would refuse."""
     try:
@@ -356,11 +362,13 @@ def loan_quote(turn, data):
     except TownError as exc:
         return {'problem': str(exc)}
     books, rules = Books(turn), turn.rules
-    most = min(most_to_borrow(security, rules['borrow_percent']), books.idle)
-    a_year = books.rate(min(sats, books.idle))
+    room = _credit_room(books)
+    most = min(most_to_borrow(security, rules['borrow_percent']), room)
+    a_year = books.rate(min(sats, room))
     return {
         'problem': '', 'security': plain(security), 'most': plain(most), 'amount': plain(sats), 'is_too_much': sats > most,
-        'savings_are_short': books.idle < most_to_borrow(security, rules['borrow_percent']),
+        'savings_are_short': room < most_to_borrow(security, rules['borrow_percent']),
+        'credit_room': plain(room), 'cash_reserved': plain(books.idle - room),
         'rate': percent_text(a_year), 'used_percent': _used(sats, security),
         **_outlook(turn, sats, security, goods, prices, a_year),
     }
@@ -379,6 +387,10 @@ def borrow(turn, data):
     if Loan.objects.filter(settler=turn.settler, status__in=Loan.RUNNING).count() >= MOST_LOANS:
         raise TownError(f'You already have {MOST_LOANS} loans. Pay one back first.')
     books = Books(turn)
+    if not turn.is_replay and _credit_room(books) < sats <= books.idle:
+        # Historical deeds must still replay exactly as recorded. This guard
+        # only admits new lending; repaying or increasing security is untouched.
+        raise TownError(f'To keep savings available, the lodge can lend only {plain(_credit_room(books))} more right now.')
     loan = Loan.objects.create(land=turn.land, settler=turn.settler, began=turn.now)
     _give(turn, loan, goods, resident)
     books.lend(loan, sats)
@@ -623,6 +635,7 @@ def state(turn):
         'sale_percent': SALE_PERCENT, 'repay_first': rules['repay_first'], 'loan_days': rules['loan_days'], 'sale_hours': rules['sale_hours'],
         'least_loan': plain(_sats(turn, 'least_loan')), 'small_loan': plain(_sats(turn, 'small_loan')), 'most_loans': MOST_LOANS,
         'idle': plain(books.idle), 'rate': percent_text(books.rate()),
+        'credit_room': plain(_credit_room(books)), 'cash_reserved': plain(books.idle - _credit_room(books)),
         'prices': {good: None if price is None else plain(int(price * SATS)) for good, price in new_prices.items()},
         'held_prices': {good: None if price is None else plain(int(price * SATS)) for good, price in prices.items()},
         'loans': [_show_loan(turn, books, loan, pledged[loan.pk], prices, new_prices) for loan in loans if loan.settler_id == me],

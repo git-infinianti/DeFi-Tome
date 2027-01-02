@@ -47,6 +47,7 @@ from Chain.chain import (
     vault_party,
 )
 from Frontier.house.models import LendingMarket, Loan, LoanPayment
+from . import risk
 from Chain.issuer import holds, new_name, publish_metadata, require_issuer, treasury_party
 from Chain.models import ChainAction
 
@@ -494,6 +495,10 @@ class BorrowTerms:
     # In EVR. The loan is unsafe once the collateral is worth less than unsafe_below.
     collateral_value: Decimal
     unsafe_below: Decimal
+    # Admission limit only, never part of the settlement terms of the ticket.
+    protected: bool = False
+    borrow_limit: Decimal | None = None
+    history_hours: int | None = None
 
 
 def _require_no_more_of(coin):
@@ -510,30 +515,51 @@ def _require_no_more_of(coin):
 
 def quote_borrow(market, amount, collateral_coin, collateral_amount):
     """Check a loan against the pot, the prices and the limit. Returns its BorrowTerms."""
+    return _quote_borrow(market, amount, collateral_coin, collateral_amount)
+
+
+def _quote_borrow(market, amount, collateral_coin, collateral_amount, *, check_settled=True):
     _require_open(market)
     amount = parse_amount(amount, market.coin, 'The amount to borrow')
     collateral_coin = normalize_coin(collateral_coin)
     if collateral_coin == market.coin:
         raise ChainError('Lock up a different coin from the one you borrow.')
     collateral_amount = parse_amount(collateral_amount, collateral_coin, 'The amount to lock up')
+    coins = risk.risk_coins(market, collateral_coin)
+    now = timezone.now()
+    safeguards = {coin: risk.assess(coin, now=now) for coin in sorted(coins)}
+    loan_risk, collateral_risk = safeguards.get(market.coin), safeguards.get(collateral_coin)
     loan_price, collateral_price = _price(market.coin, market), _price(collateral_coin, market)
     if not market.elsewhere:  # the other site checks that itself
         _require_no_more_of(collateral_coin)
-    value = collateral_amount * collateral_price
-    # The least favourable prices of the last day decide how much can be borrowed.
-    highest, lowest = _price_range(market.coin, market)[1], _price_range(collateral_coin, market)[0]
-    if amount * highest * 100 > collateral_amount * lowest * market.borrow_limit:
-        most = round_down(collateral_amount * lowest * market.borrow_limit / (highest * 100), market.coin)
+    # Keep the original adverse bounds as a floor on safety as well as the new
+    # confirmed TWAP guard. An older/unconfirmed reported price can only
+    # restrict admission, never expand it past confirmed town-credit bounds.
+    highest = _price_range(market.coin, market)[1]
+    lowest = _price_range(collateral_coin, market)[0]
+    if loan_risk:
+        highest = max(highest, loan_risk.high)
+    if collateral_risk:
+        lowest = min(lowest, collateral_risk.low)
+    value = collateral_amount * (lowest if coins else collateral_price)
+    limit = min(market.borrow_limit, risk.ltv_percent()) if coins else market.borrow_limit
+    if amount * highest * 100 > collateral_amount * lowest * limit:
+        most = round_down(collateral_amount * lowest * limit / (highest * 100), market.coin)
         raise ChainError(
             f'With {money(collateral_amount, collateral_coin)} locked up you can borrow at most {money(most, market.coin)}.'
         )
-    state = _usable_state(market)
+    # The recording callback repeats admission before broadcast, but must
+    # never refresh/resubmit other transactions from inside that DB transaction.
+    state = _usable_state(market) if check_settled else market_state(market)
     if amount > state.cash:
         raise ChainError(f'Only {money(state.cash, market.coin)} is left to borrow right now.')
+    if coins:
+        risk.check_capacity(state, amount, collateral_amount, loan_risk, collateral_risk)
     rate = rate_at(market, (state.lent + amount) / state.total).quantize(Decimal('0.01'), rounding=ROUND_CEILING)
     return BorrowTerms(
         market, amount, collateral_coin, collateral_amount, rate,
-        value, amount * loan_price * 100 / market.liquidation_limit,
+        value, amount * loan_price * 100 / market.liquidation_limit, bool(coins), limit,
+        min((each.history_hours for each in safeguards.values()), default=None),
     )
 
 
@@ -588,6 +614,18 @@ def borrow(user, market, amount, collateral_coin, collateral_amount, max_rate=No
     build.issue_asset('unique', ticket, payer.change, metadata_cid=cid, owner=treasury_party(issuer))
 
     def record(action):
+        # A quote is not a reservation. Count exposure again under a lock,
+        # including other markets using the same town coin, and repeat the
+        # read-only price/depth checks immediately before saving and sending.
+        coins = risk.risk_coins(market, terms.collateral_coin)
+        if coins:
+            risk.lock_town_coins(coins)
+            current = LendingMarket.objects.select_for_update().select_related('vault', 'open_action').get(pk=market.pk)
+            repeated = _quote_borrow(
+                current, terms.amount, terms.collateral_coin, terms.collateral_amount, check_settled=False,
+            )
+            if repeated.rate > terms.rate:
+                raise ChainError('The lending rate changed while this loan was being prepared. Check the new terms.')
         Loan.objects.create(
             market=market, borrower=user, ticket_asset=ticket, escrow=escrow,
             collateral_coin=terms.collateral_coin, collateral_amount=terms.collateral_amount,

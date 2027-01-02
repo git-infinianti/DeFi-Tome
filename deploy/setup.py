@@ -65,6 +65,14 @@ COINGECKO_DEMO_API_KEY=
 ROOT_SERVICE_FEE_MAINNET=1
 ROOT_SERVICE_FEE_TESTNET=1
 
+# Conservative new town-currency credit limits; high values cannot bypass the guard.
+TOWN_CREDIT_REPORT_SOURCES=3
+TOWN_CREDIT_PRICE_HOURS=6
+TOWN_CREDIT_LTV_PERCENT=30
+TOWN_CREDIT_POOL_PERCENT=10
+TOWN_CREDIT_UTILIZATION_PERCENT=80
+TOWN_CREDIT_DIVERGENCE_PERCENT=25
+
 # Emergency stop: True keeps every transaction from being sent
 CHAIN_BROADCAST_PAUSED=False
 # The same for real coins only: False keeps them from being sent, also when the site is on Mainnet

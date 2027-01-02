@@ -265,9 +265,18 @@ class LodgeTests(TownCase):
             turn.move('granary', 'chest', COIN, turn.balance('granary') - 30 * SATS)
             turn.note('test')
         self.refused('The savings have only 30 left', self.ann, 'borrow', amount=50, goods={BERRY: 10_000})
-        self.assertTrue(self.do(self.ann, 'loan_quote', goods={BERRY: 10_000})['result']['savings_are_short'])
-        self.do(self.ann, 'borrow', amount=30, goods={BERRY: 10_000})
-        self.assertEqual(self.see()['granary']['idle'], '0')
+        quote = self.do(self.ann, 'loan_quote', goods={BERRY: 10_000})['result']
+        self.assertTrue(quote['savings_are_short'])
+        self.assertEqual((quote['most'], quote['cash_reserved']), ('24', '6'))
+        self.refused('To keep savings available', self.ann, 'borrow', amount=30, goods={BERRY: 10_000})
+        self.do(self.ann, 'borrow', amount=24, goods={BERRY: 10_000})
+        self.assertEqual(self.see()['granary']['idle'], '6')
+        # Real savings growing by 30 allow another 24 of new credit, not all 30.
+        with take_turn(self.land) as turn:
+            turn.move('chest', 'granary', COIN, 30 * SATS)
+            turn.note('test')
+        quote = self.do(self.ann, 'loan_quote', goods={BERRY: 10_000})['result']
+        self.assertEqual((quote['credit_room'], quote['cash_reserved']), ('24', '12'))
 
     # ---------- Goods in trouble ----------
 

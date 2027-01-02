@@ -12,7 +12,8 @@ from User.templatetags.site_tags import amount as show_amount
 from Wallet.models import TrackedAsset
 from Wallet.asset_names import normalize_asset_name
 
-from . import pools
+from . import pools, valuation
+from Settings.evr_price import for_request as evr_market_for_request, display_amount
 from Chain import service_fees
 from Chain.chain import EVR, ChainError, balance, parse_amount, user_addresses
 from Chain.models import ChainAction
@@ -103,6 +104,9 @@ def _preview_swap(request, state):
     quote = pools.quote_swap(state, coin, parse_amount(request.POST.get('amount'), coin))
     return {
         'elsewhere': state.pool.elsewhere, 'title': 'Check your swap', 'assets': (quote.coin_in, quote.coin_out),
+        'warning': ('This swap has high price impact. A smaller swap or deeper pool may get you a better rate.'
+                    if quote.impact > 5 else 'This swap exceeds the 2% depth target. Review the actual amount received.'
+                    if quote.impact > 2 else ''),
         'rows': [
             ('You give', _coins(quote.amount, quote.coin_in)),
             ('You get about', _coins(quote.receive, quote.coin_out)),
@@ -255,6 +259,13 @@ def liquidity(request):
             if request.method == 'POST':
                 context['quote'] = attempt(request, _preview_liquidity, request, selected)
             context.update(_balances(request.user, selected))
+            if not selected.shares_out:
+                pool = selected.pool
+                estimates = valuation.estimates([pool.coin_a, pool.coin_b], get_current_network_mode(), evr_market_for_request(request))
+                first, second = estimates.get(pool.coin_a), estimates.get(pool.coin_b)
+                if first and second and first['rate'] > 0 and second['rate'] > 0:
+                    context['seed_ratio'] = display_amount(first['rate'] / second['rate'])
+                    context['seed_sources'] = f"{first['source']} / {second['source']}"
         return context
     return chain_page(request, 'frontier/house/liquidity.html', load)
 

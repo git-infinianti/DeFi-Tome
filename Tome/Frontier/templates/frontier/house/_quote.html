@@ -2,6 +2,7 @@
 {# The numbers to agree to before anything is sent. quote.rows holds (label, value) pairs, quote.fields the hidden fields. #}
 <section class="panel onchain-quote" id="quote" aria-label="Check before you confirm">
     <h2>{{ quote.title|shorten }}</h2>
+    {% if quote.warning %}<p role="alert" class="alert">{{ quote.warning }}</p>{% endif %}
     <dl>{% for label, value in quote.rows %}<div><dt>{{ label }}</dt><dd>{{ value|shorten }}</dd></div>{% endfor %}</dl>
     {% if quote.assets %}{% full_names quote.assets.0 quote.assets.1 %}{% else %}{% full_names_in quote.title %}{% endif %}
     {% if quote.elsewhere %}<p class="other-site-note">This is on another DeFi Tome site ({{ quote.elsewhere.site|slice:":8" }}). That site keeps the coins and sets the terms, so only use it if you trust the people who run it. Before your wallet signs, we check that you give and get what is shown here. It usually takes less than a minute.</p>{% endif %}
