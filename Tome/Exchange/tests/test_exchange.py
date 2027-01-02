@@ -152,6 +152,7 @@ class FoundingTests(ExchangeCase):
         self.assertEqual((Company.objects.count(), ChainAction.objects.filter(kind=founding.KIND).count()), (0, 0))
 
     def test_confirmed_root_cannot_be_claimed_as_company_stock(self):
+        self.units['PRACTICE'] = 0
         self.ledger['staff', 'PRACTICE'] = to_sats(100)
         self.ledger['staff', 'PRACTICE!'] = to_sats(1)
         self.reissuable.add('PRACTICE')
