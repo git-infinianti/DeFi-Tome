@@ -53,6 +53,10 @@ EVRLIGHT_RELAYS=
 MAINNET_PEERS=
 TESTNET_PEERS=
 
+# Optional faster chain reconciliation (private Compose ZeroMQ notifications).
+# Scheduled RPC checks continue even if notifications are missed.
+CHAIN_ZMQ_ENABLED=False
+
 # Emergency stop: True keeps every transaction from being sent
 CHAIN_BROADCAST_PAUSED=False
 # The same for real coins only: False keeps them from being sent, also when the site is on Mainnet

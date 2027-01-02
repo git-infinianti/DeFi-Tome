@@ -2,6 +2,7 @@ from django.shortcuts import render, redirect
 from django.http import JsonResponse, HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -1440,6 +1441,7 @@ def portfolio(request):
         'has_bitcoin': bitcoin.is_available(),
         'words_locked': are_locked(request.user),
         'balance_stamp': _balance_stamp(user_wallet, asset_balances) if user_wallet else '',
+        'balance_events_enabled': _balance_events_enabled(network_mode),
     }
     return render(request, 'portfolio/wallet.html', context)
 
@@ -1914,6 +1916,36 @@ def _balance_stamp(user_wallet, asset_balances):
     return hashlib.sha256('\n'.join(shown).encode()).hexdigest()[:16]
 
 
+def _balance_events_enabled(network):
+    return bool(settings.CHAIN_ZMQ_ENABLED and (
+        settings.CHAIN_ZMQ_MAINNET_URL if network == 'mainnet' else settings.CHAIN_ZMQ_TESTNET_URL
+    ))
+
+
+@login_required
+@never_cache
+@require_http_methods(['GET'])
+def balance_events(request):
+    """A cheap, authenticated hint for visible wallet pages; never calls a node.
+
+    The scheduler writes an opaque revision after a synced, chain-specific
+    block/catch-up check. It is not a balance or confirmation decision.
+    """
+    network = _active_network_mode()
+    if not _balance_events_enabled(network) or not WalletPreferences.objects.filter(
+        wallet__user=request.user, auto_sync_balance=True,
+    ).exists():
+        return JsonResponse({'enabled': False, 'network': network, 'revision': None})
+    from Settings.alerts import read_jobs_status
+    jobs = read_jobs_status() or {}
+    events = jobs.get('chain_events')
+    row = events.get(network) if isinstance(events, dict) else None
+    revision = row.get('revision') if isinstance(row, dict) else None
+    if not isinstance(revision, str) or not revision.isascii() or not revision.isdigit() or len(revision) > 32:
+        revision = None
+    return JsonResponse({'enabled': True, 'network': network, 'revision': revision})
+
+
 @login_required
 def sync_balance(request):
     """Explicitly refresh the user's EVR and asset balance snapshots."""
@@ -1925,6 +1957,9 @@ def sync_balance(request):
         if not user_wallet:
             return JsonResponse({'error': 'No wallet.'}, status=404)
         network_mode = _active_network_mode()
+        page_network = request.POST.get('page_network')
+        if page_network and page_network != network_mode:
+            return JsonResponse({'error': 'The site changed network.'}, status=409)
         balance = _sync_user_evr_balance(user_wallet)
         _balances, asset_error = _get_user_asset_balances(request.user)
         if balance is None or asset_error:
@@ -2328,6 +2363,7 @@ def send_funds(request):
         'wallet_preferences': preferences,
         'default_send_currency': default_send_currency,
         'balance_stamp': _balance_stamp(user_wallet, asset_balances),
+        'balance_events_enabled': _balance_events_enabled(network_mode),
         'default_home_tab': default_home_tab,
         'receive_address': receive_address,
         'receive_address_qr_data_uri': receive_address_qr_data_uri,

@@ -595,7 +595,7 @@
                 <div>
                     <h2 id="asset-collection-title">What you own{% if portfolio_assets %}<span class="wallet-count">{{ portfolio_assets|length }}</span>{% endif %}</h2>
                     <p>Coins and items held at your main address.</p>
-                    {% if wallet_preferences.auto_sync_balance %}<p class="muted" role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"></p>{% endif %}
+                    {% if wallet_preferences.auto_sync_balance %}<p class="muted" role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"{% if balance_events_enabled %} data-balance-events="{% url 'balance_events' %}"{% endif %}></p>{% endif %}
                 </div>
                 <div class="actions">
                     <form method="post" action="{% url 'sync_balance' %}">

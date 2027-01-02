@@ -355,6 +355,11 @@ RPC_TESTNET_PATH = config('RPC_TESTNET_PATH', default='/')
 RPC_TESTNET_URL = config('RPC_TESTNET_URL', default='') or None
 
 RPC_TIMEOUT_SECONDS = config('RPC_TIMEOUT_SECONDS', default=10, cast=int)
+# Optional, read-only notification hints from the two private Evrmore Core nodes.
+# RPC remains the authority for every balance and settlement.
+CHAIN_ZMQ_ENABLED = config('CHAIN_ZMQ_ENABLED', default=False, cast=bool)
+CHAIN_ZMQ_TESTNET_URL = config('CHAIN_ZMQ_TESTNET_URL', default='')
+CHAIN_ZMQ_MAINNET_URL = config('CHAIN_ZMQ_MAINNET_URL', default='')
 
 # DEC casino routing for instance fees and game-spend settlements.
 DEC_SYSTEM_FEE_ADDRESS = config('DEC_SYSTEM_FEE_ADDRESS', default='')

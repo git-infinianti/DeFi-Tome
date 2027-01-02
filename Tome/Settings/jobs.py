@@ -20,6 +20,11 @@ def start_in_background():
         return jobs.start_beside_site(
             [connection.settings_dict['NAME'], settings.EVRMORE_AUTH_DATABASE_PATH],
             settings.PROJECT_ROOT / 'backups', settings.PROJECT_ROOT / 'jobs.log',
+            zmq_endpoints=jobs.notification_endpoints(
+                enabled=settings.CHAIN_ZMQ_ENABLED,
+                testnet=settings.CHAIN_ZMQ_TESTNET_URL,
+                mainnet=settings.CHAIN_ZMQ_MAINNET_URL,
+            ),
         )
     except OSError:
         logger.exception('The scheduled jobs could not be started, so unfinished games and payments wait.')

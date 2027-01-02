@@ -34,6 +34,20 @@ for peer in $(echo "${EXTRA_PEERS:-}" | tr ',' ' ') $known_peers "$seed" "host.d
     peers="${peers}addnode=${peer}
 "
 done
+# Both checksum-pinned node binaries support these read-only PUB topics.
+# They are reachable on the Compose network only; no host port is published.
+# If an operator substitutes a build without ZMQ, keep ordinary RPC available.
+zmq_settings=
+case "$(printf '%s' "${CHAIN_ZMQ_ENABLED:-False}" | tr '[:upper:]' '[:lower:]')" in
+    true|1|yes|on)
+        if evrmored -help 2>&1 | grep -q -- '-zmqpubhashblock=' && evrmored -help 2>&1 | grep -q -- '-zmqpubhashtx='; then
+            zmq_settings='zmqpubhashblock=tcp://0.0.0.0:28332
+zmqpubhashtx=tcp://0.0.0.0:28332'
+        else
+            echo "Evrmore binary has no ZMQ support; scheduled RPC checks remain enabled." >&2
+        fi
+        ;;
+esac
 cat > /data/evrmore.conf <<CONF
 ${network_setting}
 server=1
@@ -56,5 +70,6 @@ rpcallowip=10.0.0.0/8
 rpcallowip=172.16.0.0/12
 rpcallowip=192.168.0.0/16
 ${peers}
+${zmq_settings}
 CONF
 exec evrmored -datadir=/data -printtoconsole "$@"
