@@ -26,6 +26,8 @@ from Clubs.sharing import clubs_elsewhere
 from Companion.models import DiscordLink
 from Lightning.holdings import asset_page_context
 from Media.asset_metadata import fetch_metadata_json, read_asset_metadata
+from Settings.evr_price import for_request as evr_market_for_request
+from Frontier.house import valuation
 from Tome.qr import build_qr_data_uri
 from Tome.rpc_client import (
     NETWORK_MAINNET,
@@ -323,8 +325,12 @@ def assets(request):
         {**asset, 'time': moment, 'kind_label': kind_of(asset['name'])['label']}
         for asset, moment in zip(page.object_list, chain.together(chain.block_time, [asset['height'] for asset in page]))
     ]
+    prices_by_asset = valuation.estimates([row['name'] for row in rows], get_current_network_mode(), evr_market_for_request(request))
+    for row in rows:
+        row['valuation'] = prices_by_asset.get(row['name'])
     return _show(request, 'explorer/assets.html', {
         'rows': rows, 'page_obj': page, 'found': len(found), 'total': len(known['assets']),
+        'valuation_testnet': get_current_network_mode() == NETWORK_TESTNET,
         'text': text, 'kinds': kinds, 'chosen': chosen, 'sort': sort,
         'sorts': [(key, label) for key, (label, _key) in directory.SORTS.items()],
     })
@@ -380,6 +386,8 @@ def asset_detail(request, asset_name):
 
     if asset:
         context.update({'asset': asset, **_asset_facts(request, asset_name, main_name, is_control, asset)})
+        context['asset_valuation'] = valuation.estimates([asset_name], network, evr_market_for_request(request)).get(asset_name)
+        context['valuation_testnet'] = network == NETWORK_TESTNET
         cid = '' if is_control else extract_asset_ipfs_hash(asset)
         context['metadata_cid'] = cid
         if cid:

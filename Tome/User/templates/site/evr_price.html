@@ -1,0 +1,12 @@
+{% load tz %}
+<div class="evr-market-price" aria-label="Real-world EVR market reference">
+    <strong>EVR / USD {% if evr_market_reference.price %}${{ evr_market_reference.price }}{% elif evr_market_reference.range %}{{ evr_market_reference.range }}{% else %}Unavailable{% endif %}</strong>
+    {% if evr_market_reference.range %}<span>Sources disagree</span>{% elif evr_market_reference.source_count == 1 %}<span>Single source</span>{% elif evr_market_reference.source_count == 2 %}<span>Average of two sources</span>{% endif %}
+    {% for source in evr_market_reference.sources %}
+        <span class="evr-market-source">
+            {% if source.name == 'coinmarketcap' %}<a href="https://coinmarketcap.com/currencies/evrmore/">CoinMarketCap</a>{% else %}<a href="https://www.coingecko.com/en/coins/evrmore">CoinGecko</a>{% endif %}:
+            {% if source.price %}${{ source.price }} <time datetime="{{ source.updated|utc|date:'c' }}">{{ source.updated|utc|date:'M j, H:i' }} UTC</time>{% if source.stale %} (stale){% elif source.cached %} (cached){% endif %}{% else %}unavailable{% endif %}
+        </span>
+    {% endfor %}
+    {% if user_network_mode == 'testnet' %}<span>Real EVR reference only; testnet coins have no market value.</span>{% endif %}
+</div>

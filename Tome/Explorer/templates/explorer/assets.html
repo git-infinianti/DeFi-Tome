@@ -22,10 +22,11 @@
 {% if text %}<p>{{ found|intcomma }} match{{ found|pluralize:"es" }} for “{{ text }}”.</p>{% endif %}
 
 {% if rows %}
+<p class="muted">Counting House estimates per unit; not guaranteed sale prices.{% if valuation_testnet %} USD equivalents are simulated on testnet.{% endif %}</p>
 <div class="table-wrap"><table>
-    <thead><tr><th>Name</th><th>How many exist</th><th class="wide">More can be made</th><th class="wide">Made</th></tr></thead>
+    <thead><tr><th>Name</th><th>How many exist</th><th>Estimated unit value</th><th class="wide">More can be made</th><th class="wide">Made</th></tr></thead>
     <tbody>{% for row in rows %}
-    <tr><td><a href="{% look 'explorer_asset_detail' row.name %}">{{ row.name|asset_label }}</a></td><td>{{ row.sats|sats }}</td><td class="wide">{{ row.reissuable|yesno:"Yes,No" }}</td><td class="wide"{% if row.time %} title="{{ row.time|unix_time|date:'M j, Y, H:i' }} UTC"{% endif %}>{{ row.time|ago }}</td></tr>
+    <tr><td><a href="{% look 'explorer_asset_detail' row.name %}">{{ row.name|asset_label }}</a></td><td>{{ row.sats|sats }}</td><td>{% if row.valuation %}{{ row.valuation.unit_evr }} EVR{% if row.valuation.unit_usd %}<br>${{ row.valuation.unit_usd }}{% endif %}{% else %}Unpriced{% endif %}</td><td class="wide">{{ row.reissuable|yesno:"Yes,No" }}</td><td class="wide"{% if row.time %} title="{{ row.time|unix_time|date:'M j, Y, H:i' }} UTC"{% endif %}>{{ row.time|ago }}</td></tr>
     {% endfor %}</tbody>
 </table></div>
 {% include "explorer/_pager.html" %}

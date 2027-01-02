@@ -57,6 +57,10 @@ TESTNET_PEERS=
 # Scheduled RPC checks continue even if notifications are missed.
 CHAIN_ZMQ_ENABLED=False
 
+# Optional public EVR/USD quote API keys; keyless requests are tried otherwise.
+CMC_PRO_API_KEY=
+COINGECKO_DEMO_API_KEY=
+
 # Additional whole units of the local confirmed root paid on service creation. 0 disables.
 ROOT_SERVICE_FEE_MAINNET=1
 ROOT_SERVICE_FEE_TESTNET=1

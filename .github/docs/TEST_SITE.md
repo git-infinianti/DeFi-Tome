@@ -300,3 +300,25 @@ the live testnet, a real Windows or Mac computer, Cloudflare, Tailscale, and rea
 ### Optional faster chain reconciliation
 
 ZeroMQ notifications are disabled by default. See the [operator runbook](OPERATOR_RUNBOOK.md#optional-private-zeromq-notifications) for the private Docker wiring, opt-in, fallback and verification. No host ZMQ port is required.
+
+### Public EVR/USD price reference
+
+The header shows the real-world market price of Evrmore (EVR) on both mainnet
+and testnet. This is informational only: testnet assets have no market value,
+and the reference does not participate in swaps, loans, valuations, rewards,
+or payments. The scheduled jobs refresh the same snapshot every ten minutes,
+even when neither node is available. No API requests are made while rendering
+pages. If necessary, refresh manually with `python Tome/manage.py refresh_evr_price`.
+
+The job requests [CoinMarketCap's public quotes API](https://coinmarketcap.com/api/documentation/pro-api-reference/keyless-public-api/)
+for Evrmore (CMC ID 31424) and [CoinGecko's simple price API](https://docs.coingecko.com/demo/reference/simple-price)
+for `evrmore`, in USD. Optional `CMC_PRO_API_KEY` and `COINGECKO_DEMO_API_KEY`
+can be set in `deploy/.env` (Docker) or the local environment if the providers
+require authentication or higher limits. Never expose them in client code.
+The two quotes and their source timestamps are displayed; fresh quotes are
+averaged, unless they differ by more than 10%, in which case the range is
+shown. A single fresh quote is labeled as such. Quotes older than 30 minutes
+are labeled stale and excluded from the current reference. An unavailable
+provider never becomes a zero price. A failed poll preserves the prior quote
+and the timestamp until it becomes stale. All web workers read the same
+`evr-usd-price.json` snapshot beside the site database, written atomically.

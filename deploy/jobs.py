@@ -23,6 +23,7 @@ CHAIN_JOBS = [
     (['reconcile_swap_settlements'], 5 * MINUTE),
     (['reconcile_market_fills'], 5 * MINUTE),
     (['refresh_chain'], 5 * MINUTE),
+    (['refresh_asset_values'], 10 * MINUTE),
     (['pay_welcome_gifts'], 5 * MINUTE),
     (['reconcile_unique_mint_requests'], 5 * MINUTE),
     (['purge_expired_swap_offers'], 60 * MINUTE),
@@ -234,6 +235,7 @@ SHARED_JOBS = [
 ]
 # These need no node. check_alerts emails staff when payments are stuck or these jobs or the backups stop.
 ALWAYS_JOBS = [
+    (['refresh_evr_price'], 10 * MINUTE),
     (['check_alerts'], 15 * MINUTE),
 ]
 DATABASES = [

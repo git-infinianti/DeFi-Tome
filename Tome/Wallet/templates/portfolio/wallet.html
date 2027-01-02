@@ -554,6 +554,7 @@
                 <div>
                     <div class="wallet-hero-name"><strong>{{ user_wallet.name }}</strong><span>Made {{ user_wallet.created_at|date:"M j, Y" }}</span></div>
                     <p class="wallet-balance">{{ user_wallet_balance|amount }} <span>EVR</span></p>
+                    {% if wallet_evr_value.total_usd %}<p class="muted">{% if user_network_mode == 'testnet' %}Simulated equivalent{% else %}Estimated value{% endif %}: ${{ wallet_evr_value.total_usd }}</p>{% endif %}
                 </div>
                 <div class="wallet-hero-actions">
                     <a class="btn btn-primary" href="{% url 'send_funds' %}">Send</a>
@@ -595,6 +596,7 @@
                 <div>
                     <h2 id="asset-collection-title">What you own{% if portfolio_assets %}<span class="wallet-count">{{ portfolio_assets|length }}</span>{% endif %}</h2>
                     <p>Coins and items held at your main address.</p>
+                    <p class="muted">Counting House estimates, not sale guarantees.{% if user_network_mode == 'testnet' %} All amounts in USD are simulated; testnet assets have no real value.{% endif %} <a href="{% url 'price_feeds' %}">Price sources</a>.</p>
                     {% if wallet_preferences.auto_sync_balance %}<p class="muted" role="status" data-refresh-balances="{% url 'sync_balance' %}" data-stamp="{{ balance_stamp }}"{% if balance_events_enabled %} data-balance-events="{% url 'balance_events' %}"{% endif %}></p>{% endif %}
                 </div>
                 <div class="actions">
@@ -614,10 +616,12 @@
                     <div class="asset-copy">
                         <h3 class="asset-title"><a href="{% url 'explorer_asset_detail' asset_name=asset.symbol %}">{{ asset.symbol|asset_name }}</a> <span class="asset-mark">{{ asset.type_label }}</span></h3>
                         <p class="asset-description">{{ asset.description }}</p>
+                        {% if asset.valuation %}<p class="asset-description">{{ asset.valuation.unit_evr }} EVR{% if asset.valuation.unit_usd %} / ${{ asset.valuation.unit_usd }}{% endif %} per unit · {{ asset.valuation.source }}{% if asset.valuation.sources %} ({{ asset.valuation.sources }} source{{ asset.valuation.sources|pluralize }}){% endif %}{% if asset.valuation.pool_reserve %} ({{ asset.valuation.pool_reserve }} EVR in pool){% endif %}</p>{% else %}<p class="asset-description">No current Counting House price</p>{% endif %}
                     </div>
                     <div class="asset-quantity">
                         <strong>{{ asset.quantity }}</strong>
                         <span>{% if asset.is_unique %}item{% elif asset.is_administrator %}control{% else %}available{% endif %}</span>
+                        {% if asset.valuation %}<span>≈ {{ asset.valuation.total_evr }} EVR{% if asset.valuation.total_usd %} / ${{ asset.valuation.total_usd }}{% endif %}</span>{% endif %}
                     </div>
                     <div class="asset-actions">
                         {% if asset.is_administrator %}

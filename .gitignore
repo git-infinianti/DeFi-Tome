@@ -23,3 +23,9 @@ __pycache__/
 
 # The towns of other sites that this one guards, one database each.
 Tome/guarded_towns/
+
+# Runtime public market-price snapshot (written by the scheduled job).
+evr-usd-price.json
+evr-usd-price.json.*
+counting-house-values-*.json
+counting-house-values-*.json.*
