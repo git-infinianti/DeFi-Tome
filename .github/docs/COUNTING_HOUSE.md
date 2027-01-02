@@ -42,11 +42,13 @@ running, and EVR in a staff account: real EVR on the main network. The network b
 
 | Step | Page | EVR |
 |---|---|---|
-| 1. Main asset | `/arcade/frontier/counting-house/setup/` | 500 |
+| 1. Main asset | `/arcade/frontier/counting-house/setup/` | 500 new; 100 existing reissue (metadata only may cost 1 on activated 2.0) |
 | 2. A pool | `/arcade/frontier/counting-house/pools/open/` | 100 each |
 | 3. A price source, then a price | `/arcade/frontier/counting-house/prices/sources/`, `/arcade/frontier/counting-house/prices/report/` | 100 each, reports only a fee |
 | 4. A lending market | `/arcade/frontier/counting-house/lending/open/` | 100 each |
 | 5. A savings desk and its interest | `/arcade/frontier/counting-house/savings/open/` | What you put in |
+
+Choose an existing reissuable main asset if you already have its control token in the staff wallet. Zero new units is allowed; you can fund the treasury from your own ordinary asset balance. New roots can have a chosen initial supply and decimal places. Treasury minting and transfers are separately password-confirmed. Actual mints go into the money record; a previously issued supply is recorded separately.
 
 A loan ticket or savings certificate costs the person who gets it 5 EVR. Wait for a
 block (about a minute) after each step. Borrowing needs a price from the last 24 hours for
