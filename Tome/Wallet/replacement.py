@@ -14,7 +14,7 @@ from DeFi.models import SwapOffer
 from Listings.models import DecPokerAuditAuthority, DecPokerGameInstance, LimitOrder, MarketFillSettlement, SharedMarketTrade, StopLossOrder
 from Lightning.models import BitcoinAddress, LightningListing, LightningPurchase, LightningSale, Payout
 from Listings.fills import sync_order_balance_lock
-from Poker.services import wallet_commitments as poker_commitments
+from Poker.services import wallet_commitments as poker_commitments, wallet_receipts as poker_receipts
 from Settings.networks import site_network
 from Tome.rpc_client import NETWORK_MAINNET, NETWORK_TESTNET
 from User.models import EvrmoreAuthenticationAddress
@@ -113,7 +113,41 @@ def cancel_waiting(user, network):
         stops.update(status='cancelled')
 
 
-def wallet_commitments(user):
+def active_bitcoin_listings(user):
+    """All live listings, including ones hidden by the current network."""
+    return LightningListing.objects.filter(seller=user, status=LightningListing.STATUS_ACTIVE)
+
+
+def end_bitcoin_listings(user):
+    """Take down the user's offers across both networks, without sending any money.
+
+    Open sales still settle and the ordinary background worker returns held items.
+    """
+    return active_bitcoin_listings(user).update(
+        status=LightningListing.STATUS_ENDED,
+        ended_reason='Ended to replace wallet',
+        updated_at=timezone.now(),
+    )
+
+
+def recoverable_poker_receipts(user):
+    """Incoming payments whose destination will survive a wallet replacement."""
+    receipts = poker_receipts(user)
+    if not receipts:
+        return set()
+    # Every stored address is retained when replacing the wallet. Replacement
+    # verifies or reconstructs its key before committing, otherwise it rolls back.
+    known = set(WalletAddress.objects.filter(wallet__user=user).values_list('network_mode', 'address'))
+    known.update(RetiredWalletAddress.objects.filter(wallet__user=user).values_list('network_mode', 'address'))
+    wallet = UserWallet.objects.filter(user=user).first()
+    if wallet:
+        for network, _label in WalletAddress.NETWORK_MODE_CHOICES:
+            if any(mode == network and address and (mode, address) not in known for mode, address in receipts):
+                known.add((network, Wallet(wallet.entropy, wallet.passphrase, network_mode=network).get_address(0)))
+    return {(network, address) for network, address in receipts & known if address}
+
+
+def wallet_commitments(user, *, allow_old_receipts=False):
     """Describe what still relies on the user's current wallet, in plain words."""
     commitments = []
     network = site_network()
@@ -134,19 +168,27 @@ def wallet_commitments(user):
         commitments.append('Wait for your trades in progress to finish.')
     if Payout.objects.filter(user=user, status__in=Payout.OPEN_STATUSES).exists():
         commitments.append('Wait until the bitcoin from your sales has been sent to your address.')
-    if LightningListing.objects.filter(seller=user, status=LightningListing.STATUS_ACTIVE).exists():
+    if active_bitcoin_listings(user).exists():
         commitments.append('End what you have for sale for bitcoin.')
     if orders.exists() or stops.exists():
         commitments.append('Cancel your open market orders.')
     if DecPokerGameInstance.objects.filter(vault_profile__wallet__user=user).exists():
         commitments.append('This wallet pays out poker games, so it cannot be replaced here.')
-    commitments.extend(poker_commitments(user))
+    commitments.extend(poker_commitments(
+        user, retained_addresses=recoverable_poker_receipts(user) if allow_old_receipts else (),
+    ))
     return commitments
 
 
 def replacement_side_effects(user):
     """Things that keep working only after the user has done something, in plain words."""
     effects = []
+    if recoverable_poker_receipts(user):
+        effects.append(
+            'A poker refund or prize may still arrive at your old wallet. '
+            'If its recovery words were exposed, someone else could spend that payment. '
+            'Return here as soon as it arrives to move it to the new wallet.'
+        )
     if MessageChannelPolicy.objects.filter(
         Q(owner_account=user) | Q(manager_account=user), status='active',
     ).exists():
@@ -167,11 +209,11 @@ def replacement_side_effects(user):
     return effects
 
 
-def replace_wallet(user, passphrase=''):
+def replace_wallet(user, passphrase='', *, allow_old_receipts=False):
     """Give the user a wallet with new keys and keep the old one for emptying."""
     with transaction.atomic():
         wallet = UserWallet.objects.select_for_update().get(user=user)
-        commitments = wallet_commitments(user)
+        commitments = wallet_commitments(user, allow_old_receipts=allow_old_receipts)
         if commitments:
             raise WalletBusy(' '.join(commitments))
 

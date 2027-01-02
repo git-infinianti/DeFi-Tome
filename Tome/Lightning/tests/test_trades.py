@@ -15,7 +15,7 @@ from Lightning.models import LightningListing, LightningNode, LightningPurchase,
 from Chain.chain import ChainError
 from Tome.rpc_client import BroadcastBlockedError
 from Wallet.management.commands.rotate_wallet_encryption import ENCRYPTED_FIELDS
-from Wallet.replacement import wallet_commitments
+from Wallet.replacement import end_bitcoin_listings, wallet_commitments
 from Wallet.rpc import BroadcastUncertain, TransactionRejected
 
 from .fakes import FakeNode, TradeTestCase, make_invoice
@@ -593,9 +593,12 @@ class PurchaseTests(TradeTestCase):
         for user in (self.anna, self.ben):
             self.assertIn('Wait for your trades in progress to finish.', wallet_commitments(user))
         self.assertIn('End what you have for sale for bitcoin.', wallet_commitments(self.anna))
+        end_bitcoin_listings(self.anna)
+        self.assertNotIn('End what you have for sale for bitcoin.', wallet_commitments(self.anna))
+        for user in (self.anna, self.ben):
+            self.assertIn('Wait for your trades in progress to finish.', wallet_commitments(user))
         LightningSale.objects.update(status='completed')
         LightningPurchase.objects.update(status='completed')
-        seller.end_listing(purchase.sale.listing)
         self.assertEqual((wallet_commitments(self.anna), wallet_commitments(self.ben)), ([], []))
 
     def test_every_secret_moves_to_the_new_key(self):

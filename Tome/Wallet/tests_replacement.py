@@ -9,6 +9,8 @@ from django.utils import timezone
 
 from DeFi.models import SwapOffer
 from Listings.models import BalanceLock, LimitOrder, MarketFillSettlement, SharedMarketTrade, TradingPair
+from Lightning.models import LightningListing
+from Poker.models import PokerSeat, PokerTable
 from User.models import EvrmoreAuthenticationAddress
 from Wallet.addresses import WalletReplaced, store_wallet_address
 from Wallet.asset_creation import _normalized_asset_name
@@ -20,6 +22,8 @@ from Wallet.replacement import (
     _asset_outputs,
     move_old_wallets,
     replace_wallet,
+    replacement_side_effects,
+    wallet_commitments,
     wallet_predates_key_protection,
 )
 from Wallet.rpc import TransactionRejected, _own_unconfirmed_utxos, _select_asset_inputs
@@ -104,6 +108,117 @@ class ReplaceWalletTests(TestCase):
             replace_wallet(self.user)
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.entropy, OLD_ENTROPY)
+
+    def test_bitcoin_listings_on_both_networks_can_be_ended_from_wallet_page(self):
+        other = User.objects.create_user('other')
+        listings = []
+        for i, (seller, network) in enumerate((
+            (self.user, 'testnet'), (self.user, 'mainnet'), (other, 'mainnet'),
+        )):
+            listings.append(LightningListing.objects.create(
+                seller=seller, network_mode=network, asset_name='GOLD', price_sats=10,
+                offer_id=str(i), refund_key='a', nostr_key='b',
+            ))
+        with self.assertRaisesMessage(WalletBusy, 'End what you have for sale for bitcoin.'):
+            replace_wallet(self.user)
+        self.client.force_login(self.user)
+        url = reverse('replace_wallet')
+        self.assertContains(self.client.get(url), 'End my bitcoin listings')
+        self.client.post(url, {'action': 'end_bitcoin_listings', 'confirm_password': 'wrong'})
+        self.assertEqual(LightningListing.objects.filter(status=LightningListing.STATUS_ACTIVE).count(), 3)
+        with patch('Tome.rpc_client.requests.post', side_effect=AssertionError('no node is needed')):
+            self.client.post(url, {'action': 'end_bitcoin_listings', 'confirm_password': 'pw'})
+        for listing in listings:
+            listing.refresh_from_db()
+        self.assertEqual([listing.status for listing in listings], [
+            LightningListing.STATUS_ENDED, LightningListing.STATUS_ENDED, LightningListing.STATUS_ACTIVE,
+        ])
+        replace_wallet(self.user)
+
+    def test_pending_refund_to_retained_address_allows_explicit_replacement(self):
+        table = PokerTable.objects.create(
+            host=self.user, name='Old table', network_mode='testnet', entry_evr=1,
+            status=PokerTable.STATUS_CANCELLED,
+        )
+        seat = PokerSeat.objects.create(
+            table=table, player=self.user, position=0, entry_address=self.old_address,
+            entry_status=PokerSeat.ENTRY_CHECK, left_at=timezone.now(),
+        )
+        self.assertEqual(wallet_commitments(self.user, allow_old_receipts=True), [])
+        self.assertTrue(any('old wallet' in warning for warning in replacement_side_effects(self.user)))
+        with self.assertRaisesMessage(WalletBusy, 'Wait for your poker refund or prize to arrive.'):
+            replace_wallet(self.user)
+        self.client.force_login(self.user)
+        url = reverse('replace_wallet')
+        self.assertContains(self.client.get(url), 'confirm_old_receipts')
+        self.client.post(url, {'action': 'replace', 'confirm_password': 'pw'})
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.entropy, OLD_ENTROPY)
+        self.client.post(url, {'action': 'replace', 'confirm_password': 'pw', 'confirm_old_receipts': '1'})
+        retired = RetiredWallet.objects.get(user=self.user)
+        self.assertTrue(retired.addresses.filter(network_mode='testnet', address=self.old_address).exists())
+        seat.refresh_from_db()
+        self.assertEqual((seat.entry_status, seat.entry_address), (PokerSeat.ENTRY_CHECK, self.old_address))
+        # Even another replacement keeps access to the original incoming payment.
+        self.assertEqual(wallet_commitments(self.user, allow_old_receipts=True), [])
+        replace_wallet(self.user, allow_old_receipts=True)
+
+    def test_pending_prize_to_retained_address_requires_explicit_replacement(self):
+        table = PokerTable.objects.create(
+            host=self.user, name='Old game', network_mode='mainnet', entry_evr=1,
+            status=PokerTable.STATUS_FINISHED, winner=self.user, prize_status=PokerTable.PRIZE_DUE,
+        )
+        address = Wallet(OLD_ENTROPY, network_mode='mainnet').get_address(0)
+        PokerSeat.objects.create(
+            table=table, player=self.user, position=0, entry_address=address, entry_status=PokerSeat.ENTRY_CONFIRMED,
+        )
+        with self.assertRaisesMessage(WalletBusy, 'Wait for your poker refund or prize to arrive.'):
+            replace_wallet(self.user)
+        retired = replace_wallet(self.user, allow_old_receipts=True)
+        self.assertTrue(retired.addresses.filter(network_mode='mainnet', address=address).exists())
+        table.refresh_from_db()
+        self.assertEqual(table.prize_status, PokerTable.PRIZE_DUE)
+
+    def test_finished_games_and_paid_refunds_do_not_block_replacement(self):
+        cancelled = PokerTable.objects.create(
+            host=self.user, name='Cancelled', network_mode='testnet', entry_evr=1,
+            status=PokerTable.STATUS_CANCELLED,
+        )
+        PokerSeat.objects.create(
+            table=cancelled, player=self.user, position=0, entry_address=self.old_address,
+            entry_status=PokerSeat.ENTRY_REFUNDED, left_at=timezone.now(),
+        )
+        completed = PokerTable.objects.create(
+            host=self.user, name='Completed', network_mode='testnet', entry_evr=1,
+            status=PokerTable.STATUS_FINISHED, winner=self.user, prize_status=PokerTable.PRIZE_PAID,
+        )
+        PokerSeat.objects.create(
+            table=completed, player=self.user, position=0, entry_address=self.old_address,
+            entry_status=PokerSeat.ENTRY_CONFIRMED,
+        )
+        self.assertEqual(wallet_commitments(self.user), [])
+        self.assertFalse(replacement_side_effects(self.user))
+        replace_wallet(self.user)
+
+    def test_unrecoverable_refund_and_active_paid_game_still_protect_wallet(self):
+        table = PokerTable.objects.create(
+            host=self.user, name='Old table', network_mode='mainnet', entry_evr=1,
+            status=PokerTable.STATUS_CANCELLED,
+        )
+        seat = PokerSeat.objects.create(
+            table=table, player=self.user, position=0, entry_address=self.old_address,
+            entry_status=PokerSeat.ENTRY_REFUND_DUE, left_at=timezone.now(),
+        )
+        with self.assertRaisesMessage(WalletBusy, 'Wait for your poker refund or prize to arrive.'):
+            replace_wallet(self.user, allow_old_receipts=True)
+        table.network_mode = 'testnet'
+        table.status = PokerTable.STATUS_PLAYING
+        table.save()
+        seat.left_at = None
+        seat.entry_status = PokerSeat.ENTRY_CONFIRMED
+        seat.save()
+        with self.assertRaisesMessage(WalletBusy, 'Finish or leave your paid poker games.'):
+            replace_wallet(self.user, allow_old_receipts=True)
 
     def test_a_trade_with_another_site_blocks_replacement_until_it_is_answered(self):
         trade = SharedMarketTrade.objects.create(
