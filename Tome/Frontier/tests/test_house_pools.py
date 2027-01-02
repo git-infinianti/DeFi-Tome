@@ -40,6 +40,16 @@ class SwapMathTests(SimpleTestCase):
         self.assertEqual(quote.fee, D('0.3'))
         self.assertEqual(quote.impact, D('9.07'))
 
+    def test_depth_target_scales_and_respects_amount_precision(self):
+        small = make_state(10000, 20000, 100)
+        big = make_state(100000, 200000, 100)
+        self.assertLessEqual(quote_swap(small, 'EVR', small.depth_a).impact, D(2))
+        self.assertGreater(quote_swap(small, 'EVR', small.depth_a + D('0.00000001')).impact, D(2))
+        self.assertLessEqual(quote_swap(small, 'APPLES', small.depth_b).impact, D(2))
+        self.assertAlmostEqual(big.depth_a, small.depth_a * 10, places=6)
+        self.assertLess(abs(big.depth_b - small.depth_b * 10), D('0.1'))
+        self.assertIsNone(make_state(0, 0, 0).depth_a)
+
     def test_the_pool_never_loses(self):
         for coins, amounts in ((('EVR', 'APPLES'), ('0.00012345', '3.33')), (('APPLES', 'TICKETS'), ('77.77', '3'))):
             for fee in ('0.05', '5'):

@@ -39,7 +39,7 @@
         <p>No price right now. Nobody reported one in the last 24 hours, so this coin can't be used to borrow.</p>
         {% endif %}
         {% if item.pool_price %}
-        <p class="price-pool"><strong>In the swap pool: {{ item.pool_price|amount }} EVR{% with usd=item.pool_price|usd_reference:evr_market_reference %}{% if usd %} (≈ ${{ usd }}){% endif %}{% endwith %}.</strong> This comes from swaps and is only here to compare. Loans don't use it.</p>
+        <p class="price-pool"><strong>In the swap pool: {{ item.pool_price|amount }} EVR{% with usd=item.pool_price|usd_reference:evr_market_reference %}{% if usd %} (≈ ${{ usd }}){% endif %}{% endwith %}.</strong> This is an indicative swap price. Existing loan settlement follows reported prices; new town-currency credit also checks sustained confirmed pool history and depth.</p>
         {% endif %}
         <a href="{% url 'price_history' item.coin %}">See every report</a>
     </section>

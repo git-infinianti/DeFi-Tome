@@ -87,10 +87,40 @@ Evrmore knows no prices, so lending rests on a few assumptions. Each one, and wh
 | Enough people report | `COUNTING_HOUSE_MIN_PRICE_SOURCES` (1 by default) sources must have reported a coin in the last 24 hours before it can be borrowed, locked up or paid off. Use 3 or more for coins that matter |
 | A report is current | A report counts for 24 hours. Staff get an email when open loans use a coin with too few current reports, because then nobody can pay off an unsafe loan |
 | A wrong report is noticed before it does harm | A new loan has to be covered at the lowest and highest price of the last 24 hours. An unsafe loan can only be paid off by someone else once it is unsafe at every price of the last `COUNTING_HOUSE_LIQUIDATION_WAIT_MINUTES` (60 by default), and it is then sold at the best of those prices for the borrower |
-| The swap pool is no price source | Its price is only shown beside the reports, and a report far from it needs a second yes. Nobody can move a loan by trading in a pool |
+| A spot swap cannot set a loan's settlement price | Its price is shown beside the reports, and a report far from it needs a second yes. Existing loans still settle using their reported prices; for new town-currency loans there are additional admission checks below |
 
 What is left: a majority of the sources can still agree on a wrong price, and in a real crash lenders wait up to
 the wait before an unsafe loan can be sold. Both are choices for whoever runs the site.
+
+## New credit involving a town currency
+
+New Counting House loans involving a locally recognized town currency (either the coin lent or the collateral) must
+pass a separately checked credit policy. It does not change any existing loan, the reported EVR settlement prices,
+repayments, withdrawals, liquidations, or ordinary swaps. Other coins retain their current lending rules. An originating
+remote site checks its own loans.
+
+- At least three distinct current reporters (or the higher configured minimum) must have confirmed reports, continuously
+  covering a 24-hour window when available. Each report starts at its observed confirmation, expires after at most
+  24 hours, and only the newest report from each reporter counts. The median is weighted by elapsed time. Distinct
+  reporter accounts are not proof of economically independent ownership; price collusion remains possible.
+- The existing ten-minute scheduler observes local confirmed direct EVR pool outputs at a single confirmed chain tip,
+  without counting pending vault transactions, and stores three days of samples. This is a sampled, confirmed-reserve time-weighted price estimate, not a trade-by-trade oracle. A shorter continuous warm-up of at
+  least six hours is allowed until 24 hours of history is available; missing data is never filled in with a spot quote.
+  Stale/gapped history, empty liquidity, a chain reorganization, price divergence, or missing independent reports pause
+  new town credit. A live confirmed pool observation is checked again when quoting or recording a loan.
+- New town-credit collateral is valued at the lower of the report and sustained pool prices; the borrowed side uses
+  the higher. New LTV cannot exceed 30%, or the market's lower limit. Both locked collateral and outstanding borrowed
+  principal use the same per-asset cap of 10% of the minimum observed pool depth, valued conservatively in EVR.
+  A momentary liquidity deposit does not raise the historical cap. Pending closures and payments do not free exposure.
+- The lending market also must retain liquid reserves. The maximum utilization for these new loans is the lesser of
+  80% and the market's comfortable utilization, using confirmed cash and outstanding principal rather than treating
+  future interest as cash. Limits are rechecked under a database lock before recording and broadcasting.
+- In-town lodge loans retain their slow collateral-price and stall-size limits, and now keep at least 20% of the
+  savings book available for withdrawals rather than lending every last coin. Historical town deeds still replay.
+
+The optional TOWN_CREDIT_* settings in the environment can make these thresholds stricter (or extend the warm-up).
+These are EVR/asset reserve ratios rather than fixed fiat-dollar budgets. They reduce, but cannot eliminate, liquidity,
+price and reorganization risk; nobody should consider a credit limit a guarantee that their loan can be repaid.
 
 ## Evrmore 1.1 and 2.0
 
@@ -159,3 +189,17 @@ for an unpriced asset, special asset, or coin lacking an EVR price anchor; no
 USD value is displayed if the real EVR reference is unavailable or divergent.
 Mainnet and testnet have their own Counting House data. Both use the same
 real EVR/USD conversion for display, and all testnet valuations are simulated.
+
+### Liquidity depth and initial ratios
+
+Every funded pair shows the approximate maximum input (for each direction)
+that would have at most 2% constant-product curve impact, excluding the
+separate fee, output-divisibility rounding and execution slippage. The depth
+indicator scales with real reserves and the configured pool fee, not an
+absolute amount of EVR or a token supply. About 50 times the intended typical
+swap on each side is a practical initial target; the first depositor still
+chooses the reserve ratio. Where both assets have an indicative EVR value in
+the Counting House, an empty pool shows their relative EVR-value ratio as an
+optional starting guide. If either is unpriced the ratio is not fabricated.
+No fixed peg, enforced liquidity minimum or blocked swap is introduced. The
+preview explicitly warns above 2% curve impact and flags above 5% as high.

@@ -35,6 +35,8 @@
         {% if selected.shares_out %}
         <p>Both coins go in together, at the pool's current price. Fill in one amount and the other is worked out. Fill in both, and neither goes above what you enter.</p>
         {% else %}
+        {% if seed_ratio %}<p><strong>Reference starting ratio: 1 {{ pool.coin_a|market_symbol }} ≈ {{ seed_ratio }} {{ pool.coin_b|market_symbol }}</strong> ({{ seed_sources }}). This is a guide based on Counting House EVR prices, not a peg or guaranteed market price.</p>{% else %}<p>No credible relative EVR price reference is available for both coins yet. The first deposit is an initial price discovery decision, not a fixed 1:1 price.</p>{% endif %}
+        <p>For roughly 2% curve impact at normal trade sizes, aim to fund about 50 times the typical trade amount on each side.</p>
         <p>This pool is empty. The amounts you put in first set its starting price, so enter two amounts that are worth the same to you.</p>
         {% endif %}
         <dl>

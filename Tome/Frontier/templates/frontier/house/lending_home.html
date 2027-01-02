@@ -21,9 +21,10 @@
 </div>
 {% if not node_problem %}
 <h2>Coins you can lend and borrow</h2>
+<p class="onchain-note">New loans involving a town currency also require sustained independent confirmed prices, a funded direct EVR pool and spare lending reserves. These admission limits do not change existing loans.</p>
 {% if markets %}
 <div class="onchain-grid">
-    {% for state, price in markets %}
+    {% for state, price, credit in markets %}
     <section class="panel">
         <h3>{{ state.market.coin|asset_label }}</h3>
         {% include "site/_elsewhere_place.html" with item=state.market.elsewhere %}
@@ -31,11 +32,13 @@
         <dl>
             <div><dt>Savers earn about</dt><dd>{{ state.savings_rate|floatformat:2 }}% a year</dd></div>
             <div><dt>Borrowers pay</dt><dd>{{ state.borrow_rate|floatformat:2 }}% a year</dd></div>
-            <div><dt>Ready to borrow or take out</dt><dd>{{ state.cash|amount }}</dd></div>
+            <div><dt>Coins liquid in the pot</dt><dd>{{ state.cash|amount }}</dd></div>
+            {% if credit %}<div><dt>Indicative new town credit capacity</dt><dd>{{ credit.available|amount }} {{ state.market.coin|market_symbol }}</dd></div>{% endif %}
             <div><dt>Lent out, with interest due</dt><dd>{{ state.lent|amount }} ({{ state.use_percent|floatformat:1 }}%)</dd></div>
             <div><dt>Price of one</dt><dd>{% if price is None %}No current price{% else %}{{ price|amount }} EVR{% endif %}</dd></div>
             {% if state.user_receipts %}<div><dt>Your part</dt><dd>{{ state.user_value|amount }}</dd></div>{% endif %}
         </dl>
+        {% if credit.reason %}<p class="warning-box">{{ credit.reason }} Repayments and withdrawals still use the existing loan terms and available cash.</p>{% elif credit %}<p><small>{% if credit.history_hours %}Based on {{ credit.history_hours }} hours of continuous observed history. {% else %}This is reserve room before the collateral-specific limit. {% endif %}A new quote checks the actual confirmed reserves again. Collateral and other outstanding loans can reduce the amount available.</small></p>{% endif %}
         {% if state.market.is_open %}
         <a class="btn" href="{% url 'deposit_funds' %}?market={{ state.market.ref }}">Lend</a>
         <a class="btn btn-secondary" href="{% url 'borrow_funds' %}?market={{ state.market.ref }}">Borrow</a>

@@ -11,7 +11,7 @@ from django.db import models
 
 from Chain.models import AMOUNT_FIELD, COIN_FIELD, ChainAction, NetworkQuerySet, Placed, network_field
 
-__all__ = ('TokenPool', 'PoolEntry', 'LendingMarket', 'Loan', 'LoanPayment', 'SavingsDesk', 'SavingsBond', 'PriceSource', 'PriceReport')
+__all__ = ('TokenPool', 'PoolEntry', 'LendingMarket', 'Loan', 'LoanPayment', 'SavingsDesk', 'SavingsBond', 'PriceSource', 'PriceReport', 'TownPoolObservation')
 
 class TokenPool(Placed, models.Model):
     """Two coins at one address. Whoever holds its share coin owns part of both."""
@@ -38,6 +38,21 @@ class TokenPool(Placed, models.Model):
 
     def __str__(self):
         return f'{self.coin_a}/{self.coin_b}'
+
+
+class TownPoolObservation(models.Model):
+    """A read-only observation of confirmed direct EVR pool liquidity for new town-credit decisions."""
+
+    pool = models.ForeignKey(TokenPool, on_delete=models.CASCADE, related_name='credit_observations')
+    observed_at = models.DateTimeField()
+    height = models.PositiveBigIntegerField()
+    block_hash = models.CharField(max_length=64)
+    evr_reserve = models.DecimalField(**AMOUNT_FIELD)
+    town_reserve = models.DecimalField(**AMOUNT_FIELD)
+
+    class Meta:
+        ordering = ('observed_at', 'id')
+        indexes = [models.Index(fields=('pool', 'observed_at'), name='town_credit_pool_time')]
 
 
 class PoolEntry(models.Model):
@@ -122,6 +137,10 @@ class Loan(Placed, models.Model):
     class Meta:
         db_table = 'Practice_loan'
         ordering = ('-id',)
+        indexes = [
+            models.Index(fields=('collateral_coin', 'status'), name='house_loan_collateral_status'),
+            models.Index(fields=('market', 'status'), name='house_loan_market_status'),
+        ]
 
     def __str__(self):
         return self.ticket_asset

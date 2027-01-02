@@ -78,6 +78,15 @@ class PoolState:
         return self.reserve_b / self.reserve_a if self.has_coins else None
 
     @property
+    def depth_a(self):
+        """Largest approximate input keeping the curve impact at or below 2%."""
+        return size_for_impact(self.reserve_a, self.units_a, self.pool.fee_percent) if self.has_coins else None
+
+    @property
+    def depth_b(self):
+        return size_for_impact(self.reserve_b, self.units_b, self.pool.fee_percent) if self.has_coins else None
+
+    @property
     def share_value(self):
         return share_value(self.reserve_a, self.reserve_b, self.shares_out) if self.has_coins else None
 
@@ -166,6 +175,20 @@ def _floor(sats, units):
 
 def _ceil(sats, units):
     return -(-sats // _step(units)) * _step(units)
+
+
+def size_for_impact(reserve, units, fee_percent, percent=2):
+    """Scale an indicative trade size with funded reserves; never a trading limit.
+
+    The constant-product quote measures impact as net input / (reserve + net
+    input). Solve for gross input, rounding down to a whole asset unit. Fees,
+    transfer tolls, output rounding and quote slippage are separate.
+    """
+    if reserve <= 0 or not 0 < percent < 100:
+        return Decimal(0)
+    fee_rate = int(fee_percent * 100)
+    sats = to_sats(reserve) * percent * WHOLE_FEE // ((100 - percent) * (WHOLE_FEE - fee_rate))
+    return to_amount(_floor(sats, units))
 
 
 def part_of(reserve, shares, shares_out, units):
