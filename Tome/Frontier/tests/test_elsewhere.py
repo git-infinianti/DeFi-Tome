@@ -209,7 +209,7 @@ class GuestTests(ElsewhereCase):
         self.assertContains(self.home.get(self.where()), 'Bring only grown quibs')
         self.assertContains(self.there.get(reverse('frontier', args=[self.land.pk])), 'You play here as a guest from')
         state = self.there.get(reverse('frontier_state', args=[self.land.pk])).json()
-        self.assertEqual(len(state['me']['residents']), 1)
+        self.assertEqual(len(state['me']['residents']), 0)  # no free helper any more
         self.assertContains(self.there.get(reverse('frontier_wharf', args=[self.land.pk])), 'You play here as a guest from')
         self.assertTrue(self.guest().user_wallet)
         for url in ('/arcade/frontier/manage/', '/arcade/frontier/manage/new/', '/defi/p2p/dex/'):
@@ -314,6 +314,11 @@ class OverTests(ElsewhereCase):
         self.assertEqual(site['pages']['wharf'], self.base('wharf/'))
         self.assertEqual(self.home.get(site['pages']['arcade']).status_code, 200)
 
+        # The free helper of a player who joined an older town, so that there is somebody to send out.
+        from Frontier import play, residents
+        settler = play.settler_of(self.land, self.guest())
+        Resident.objects.filter(pk=residents.add_helper(settler).pk).update(power=2500)
+        Settler.objects.filter(pk=settler.pk).update(started=True)
         state = self.home.get(site['urls']['state'], headers={'accept': 'application/json'}).json()
         [helper] = state['me']['residents']
         told = self.home.post(site['urls']['act'], json.dumps({'do': 'gather', 'key': 'k1', 'resident': helper['id'], 'good': BERRY, 'hours': 1}),
@@ -347,7 +352,7 @@ class OverTests(ElsewhereCase):
         self.confirm()
         guest = self.guest()
         self.assertEqual(self.in_town(self.land, guest), 20)
-        [_helper, mine] = self.home.get(self.base('api/state/'), headers={'accept': 'application/json'}).json()['me']['residents']
+        [mine] = self.home.get(self.base('api/state/'), headers={'accept': 'application/json'}).json()['me']['residents']
         self.assertTrue(mine['picture'].startswith(self.door), mine)
         self.assertEqual(self.home.get(mine['picture']).headers['Content-Type'], 'image/png')
         self.home.post(self.base('wharf/quib-out/'), {'resident': mine['id']})

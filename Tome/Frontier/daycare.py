@@ -5,6 +5,10 @@ when it arrives. It needs twice the time that it had left to grow up in the Quib
 a baby that takes x days there. A quibling can't work, be security or be rented out until it is grown, and it takes a place in the cabin.
 
 Any player can give a grown quib of their own the job of caretaker. It looks after up to daycare_places quiblings at once, of anybody.
+Where quiblings are paid for and wait, and no caretaker of a player has room, the town has caretakers of its own (civic.py): quibs
+that the system owns, as few as it takes. Players come first: a town caretaker hands its quiblings to a caretaker of a player as soon
+as one has room, and leaves when it has nobody to look after. A town caretaker is never skilled, so it costs the unskilled price, and
+what it earns goes to the chest of the town.
 
 Its upkeep costs a little more in all than raising it in the Quibloom game that it comes from: what that game asks in upkeep a day, in
 EVR, for the days that it had left to grow there, and daycare_markup percent, spread over its longer time here. It is paid ahead, in EVR that the player brought into the town, for as many days as they like, and lies with 'nursery:ID'. From
@@ -28,7 +32,7 @@ from fractions import Fraction
 
 from Quibloom.care import BABY, BABY_FORMS, EGG, EVOLVED, GROWS_INTO, path_of
 
-from . import hire, residents
+from . import hire, residents, civic
 from .clock import DAY, HOUR, MINUTE
 from .models import EVR, Quibling, Resident
 from .options import EVR as EVR_AMOUNT, PERCENT, WHOLE, Option
@@ -144,7 +148,9 @@ def _of(resident):
 
 
 def skill(rules, caretaker):
-    """How skilled a caretaker is, from 0 to 1."""
+    """How skilled a caretaker is, from 0 to 1. A town caretaker is never skilled."""
+    if caretaker.is_civic:
+        return Fraction(0)
     return Fraction(min(caretaker.raised, rules['daycare_skilled']), rules['daycare_skilled'])
 
 
@@ -178,15 +184,18 @@ def _reach(turn, quibling, at):
 
 
 def _settle(turn, quibling, at):
-    """Bring the care and the upkeep of a quibling up to a time. The upkeep goes to the owner of its caretaker."""
+    """Bring the care and the upkeep of a quibling up to a time. The upkeep goes to the owner of its caretaker: for a town caretaker,
+    back to the town, into its chest."""
     if quibling.status != Quibling.CARED or at <= quibling.since:
         return
     cared, owed = _reach(turn, quibling, at)
     quibling.cared, quibling.since = cared, at
     if owed > quibling.paid:
-        turn.move(quibling.owner, quibling.caretaker.settler.owner, EVR, owed - quibling.paid)
-        turn.note('daycare_upkeep', settler=quibling.caretaker.settler, resident=quibling.caretaker_id, quibling=quibling.resident_id,
-                  evr=plain(owed - quibling.paid))
+        caretaker = quibling.caretaker
+        to_town = caretaker.is_civic
+        turn.move(quibling.owner, civic.CHEST if to_town else caretaker.settler.owner, EVR, owed - quibling.paid)
+        turn.note('daycare_upkeep', settler=None if to_town else caretaker.settler, resident=quibling.caretaker_id, quibling=quibling.resident_id,
+                  evr=plain(owed - quibling.paid), to_town=to_town)
         quibling.paid = owed
     quibling.save(update_fields=['cared', 'since', 'paid'])
 
@@ -236,19 +245,67 @@ def _can_pay(turn, quibling, caretaker):
 
 
 def _caretakers(turn):
-    return Resident.objects.filter(land=turn.land, status=Resident.HERE, job=Resident.NURSE).select_related('settler', 'quib').order_by('id')
+    """Those of players first, then the town's."""
+    return Resident.objects.filter(land=turn.land, status=Resident.HERE, job=Resident.NURSE).select_related('settler', 'quib').order_by('settler__is_town', 'id')
 
 
-def _fill(turn, at):
-    """Give quiblings that wait, and are paid for, to caretakers with room: the first to come first."""
+def _waiting(turn):
+    return Quibling.objects.filter(land=turn.land, status=Quibling.WAITING, resident__status=Resident.HERE).select_related('resident__settler').order_by('id')
+
+
+def _give_out(turn, at):
+    """Give quiblings that wait, and are paid for, to caretakers with room: the first to come first, to those of players first."""
     caretakers = [one for one in _caretakers(turn) if _room(turn, one) > 0]
     if not caretakers:
         return
-    waiting = Quibling.objects.filter(land=turn.land, status=Quibling.WAITING, resident__status=Resident.HERE).select_related('resident__settler')
-    for quibling in waiting.order_by('id'):
+    for quibling in _waiting(turn):
         caretaker = next((one for one in caretakers if _room(turn, one) > 0 and _can_pay(turn, quibling, one)), None)
         if caretaker is not None:
             _attach(turn, quibling, caretaker, at)
+
+
+def _to_players(turn, at):
+    """Players first: the quiblings of town caretakers go to caretakers of players that have room, and that their owners can pay."""
+    players = [one for one in _caretakers(turn) if not one.settler.is_town]
+    if not players:
+        return
+    for town in civic.on_duty(turn, Resident.NURSE):
+        for quibling in town.cared_for.filter(status=Quibling.CARED).select_related('resident__settler', 'caretaker__settler').order_by('id'):
+            _settle(turn, quibling, at)
+            caretaker = next((one for one in players if _room(turn, one) > 0 and _can_pay(turn, quibling, one)), None)
+            if caretaker is None:
+                continue
+            _detach(quibling)
+            _attach(turn, quibling, caretaker, at)
+            turn.note('daycare_handed_over', settler=quibling.resident.settler, resident=quibling.resident_id, town=town.pk, caretaker=caretaker.pk)
+
+
+def _fill(turn, at):
+    """Who looks after whom. Players first (_to_players), then quiblings that wait (_give_out). Where a quibling that is paid for still
+    waits, the town has a caretaker of its own generated for it (civic.py), one at a time and no more than it takes. Town caretakers that
+    have nobody to look after leave."""
+    _to_players(turn, at)
+    _give_out(turn, at)
+    if not civic.is_on(turn.rules):
+        return
+    # One that can pay the unskilled price, which is what a town caretaker costs, has nobody with room.
+    while any(_can_pay(turn, one, None) for one in _waiting(turn)) and civic.hire(turn, Resident.NURSE, at) is not None:
+        _give_out(turn, at)
+    for town in civic.on_duty(turn, Resident.NURSE):
+        if not town.cared_for.filter(status=Quibling.CARED).exists():
+            civic.let_go(turn, town, 'not_needed')
+
+
+def _feed_town_quibs(turn):
+    """Town caretakers get their meals. One that the town can't feed stops, and its quiblings wait for another."""
+    for town in civic.on_duty(turn, Resident.NURSE):
+        if civic.feed(turn, town):
+            continue
+        for quibling in town.cared_for.filter(status=Quibling.CARED).select_related('resident__settler', 'caretaker__settler').order_by('id'):
+            _settle(turn, quibling, turn.now)
+            _detach(quibling)
+            turn.note('daycare_waits', settler=quibling.resident.settler, resident=quibling.resident_id)
+        civic.let_go(turn, town, 'no_food')
 
 
 def _grow(turn, quibling, at):
@@ -269,7 +326,8 @@ def _grow(turn, quibling, at):
     quib.pet = grown_pet(quib.pet, quibling.baby, form, quibling.grows, care, proof={
         # Goes into the record of its stats from Quibloom when it leaves for a wallet, which is stored on IPFS and carried by the transfer
         # (wharf.py): anyone can look up these deeds in the record of the town, and the sites that guard it have done them again.
-        'town': turn.land.title, 'pot': turn.land.pot.address, 'grown_at': at, 'caretaker': caretaker.quib.asset,
+        'town': turn.land.title, 'pot': turn.land.pot.address, 'grown_at': at,
+        'caretaker': 'town' if caretaker.quib_id is None else caretaker.quib.asset,
         'care_seconds': quibling.cared, 'raised_as': quibling.baby,
     })
     quib.save(update_fields=['pet'])
@@ -399,6 +457,7 @@ def tick(turn):
     """Quiblings that grow up, or whose upkeep runs out, each at its own time, in the order in which that happens."""
     if not is_open(turn.rules):
         return
+    _feed_town_quibs(turn)
     while True:
         quibling = Quibling.objects.filter(land=turn.land, status=Quibling.CARED, due__lte=turn.now).select_related(
             'resident__settler', 'resident__quib', 'caretaker__settler', 'caretaker__quib').order_by('due', 'id').first()
@@ -424,6 +483,7 @@ def _show_caretaker(turn, caretaker):
         'raises': PATHS[path] if path >= 0 else PATHS[0], 'raised': caretaker.raised,
         'skill': int(skill(turn.rules, caretaker) * 100), 'extra': extra(turn.rules, caretaker),
         'room': _room(turn, caretaker), 'is_mine': turn.settler is not None and caretaker.settler_id == turn.settler.pk,
+        'is_town': caretaker.settler.is_town,
     }
 
 
@@ -448,8 +508,8 @@ def state(turn):
     is_open      whether this town has a daycare. places: quiblings for each caretaker. days: the most days to pay ahead
     skilled      how many quiblings a caretaker raises to be fully skilled, and then skill_fee: percent more a day, skill_power: percent
                  stronger quibs
-    caretakers   all caretakers in town: resident, name, form, raises (sun, moon or thin), raised, skill (percent), extra (percent more a
-                 day than with an unskilled one), room (places left), is_mine
+    caretakers   all caretakers in town, those of players first: resident, name, form, raises (sun, moon or thin), raised, skill (percent),
+                 extra (percent more a day than with an unskilled one), room (places left), is_mine, is_town (a town caretaker, civic.py)
     mine         the quiblings of this player: resident, baby, status (waiting or cared), needs and cared (seconds), left, caretaker
                  and caretaker_name, price (EVR a day now, or with an unskilled caretaker while it waits), base (that), ahead (EVR paid
                  ahead and not used), paid_for (seconds)

@@ -429,7 +429,8 @@ class QuibTests(WharfCase):
         for wrong in (None, 'x', -1, 1.5, [], '9' * 40, 10 ** 30, True):
             with self.subTest(wrong), self.assertRaises(ChainError):
                 wharf.leave_town(self.land, self.anna, wrong)
-        helper = resident.settler.residents.get(quib=None)
+        from Frontier import residents
+        helper = residents.add_helper(resident.settler)  # as a player who joined an older town has it
         self.refuses('helper', wharf.leave_town, self.land, self.anna, helper.pk)
 
     def test_a_failed_way_out(self):

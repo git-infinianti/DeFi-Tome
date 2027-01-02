@@ -62,7 +62,10 @@ func _draw_caretakers(into: Control, daycare: Dictionary, caretakers: Array) -> 
 		var extra := "" if int(one.extra) == 0 else ", %d%% more a day" % int(one.extra)
 		var right: Control = UiTheme.button("Stop", "Quiet", ask_stop.bind(one)) if one.is_mine else LodgeWords.badge("%d free" % int(one.room), UiTheme.TIDE if int(one.room) else UiTheme.MUTED)
 		var quib := Town.quib(int(one.resident)) if one.is_mine else {"id": one.resident, "name": one.name, "form": one.form, "is_helper": false, "picture": ""}
-		column.add_child(LodgeWords.quib(quib, "Raises %s. %s%s" % [RAISES.get(one.raises, RAISES.sun), skill.capitalize() if skill == "new" else skill, extra], right))
+		var about := "Raises %s. %s%s" % [RAISES.get(one.raises, RAISES.sun), skill.capitalize() if skill == "new" else skill, extra]
+		if one.get("is_town", false):
+			about = "Works for the town until a player's caretaker has room. Raises %s, at the price of a new caretaker. Its pay goes to the town." % RAISES.get(one.raises, RAISES.sun)
+		column.add_child(LodgeWords.quib(quib, about, right))
 	column.add_child(LodgeWords.small("A caretaker gets more skilled with each quibling that it raises, up to %d. A fully skilled one costs %d%% more a day, and the quibs that it raises are %d%% stronger while they live here."
 		% [int(daycare.skilled), int(daycare.skill_fee), int(daycare.skill_power)]))
 

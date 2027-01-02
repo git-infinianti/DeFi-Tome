@@ -421,6 +421,41 @@ def _buy(turn, stall, times):
     return True
 
 
+def town_price(land, good, get):
+    """Coins that it takes the town to buy so many of a good at its stall now, with no fee like all that the town buys, or None where
+    the stall can't sell that many."""
+    if get <= 0:
+        return 0
+    coins, goods = _holds(land, good)
+    if not coins or get >= goods:
+        return None
+    sats = up(coins * get, goods - get)
+    while work_out(coins, goods, 'buy', sats, 0)['get'] < get:
+        sats += 1
+    return sats
+
+
+def buy_for_town(turn, good, get, payers):
+    """The town buys so many of a good at its stall, with no fee, and they go back to the wild, like what it buys every half hour
+    (_buy). payers: owners who pay, in order, each as much as it has. Returns the coins, or None where the stall can't sell that many
+    or the payers don't have enough, and then nothing moved."""
+    sats = town_price(turn.land, good, get)
+    if sats is None or sum(turn.balance(one) for one in payers) < sats:
+        return None
+    if not sats:
+        return 0
+    place, left = f'stall:{good}', sats
+    for one in payers:
+        part = min(left, turn.balance(one))
+        turn.move(one, place, COIN, part)
+        left -= part
+    turn.move(place, 'wild', good, get)
+    stall = Stall.objects.get(land=turn.land, good=good)
+    _sample(stall, turn.now)
+    stall.save()
+    return sats
+
+
 def hand_on(turn, good, source, target, some):
     """A part of a stall goes from one player to another. What it earned until now stays with the first."""
     stall = Stall.objects.get(land=turn.land, good=good)

@@ -92,11 +92,14 @@ def end_job(resident, now):
 
 
 def name_of(resident):
-    return 'Town helper' if resident.is_helper else art.title(resident.quib.traits)
+    if resident.is_helper:
+        return 'Town caretaker' if resident.settler.is_town else 'Town helper'
+    return art.title(resident.quib.traits)
 
 
 def form_of(resident):
-    """A quibling shows as the baby that it is, also while it is an egg: that hatches when it arrives."""
+    """A quibling shows as the baby that it is, also while it is an egg: that hatches when it arrives. A town quib and the helper of an
+    older town show as a sun-fed grown quib."""
     if resident.is_helper:
         return 'solquib'
     if resident.young:

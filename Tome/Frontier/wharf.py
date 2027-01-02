@@ -159,33 +159,9 @@ def bring(land, user, unit, amount):
     return Shipment.objects.select_related('action').get(action=action)
 
 
-@on_its_network
-def hire_helper(land, user):
-    """Pay the rent of the town helper from a wallet to the pot. It works once that is in a block (hire.py). Returns the Shipment."""
-    require_open(land)
-    settler = Settler.objects.filter(land=land, user=user).first()
-    problem = hire.why_not_rent(land, settler)
-    if problem:
-        raise ChainError(problem)
-    if settler.shipments.filter(kind=Shipment.HIRE, action__status__in=ChainAction.OPEN_STATUSES).exists() or settler.shipments.filter(
-            kind=Shipment.HIRE, action__status=ChainAction.STATUS_CONFIRMED, settled_at=None).exists():
-        raise ChainError('Your last rent of the helper is still on its way. Wait until it is through.')
-    sats = hire.price(land.rules)
-    amount = to_amount(sats)
-    payer = _payer(user, EVR, amount)
-    build = AtomicTransaction(payer)
-    build.move(payer, land.pot.address, EVR, amount)
-
-    def record(action):
-        same_pot(land)
-        Shipment.objects.create(land=land, settler=settler, kind=Shipment.HIRE, unit=EVR_UNIT, sats=sats, action=action)
-    days = land.rules['helper_rent_days']
-    action = perform(user, 'frontier_hire', f'Rented the town helper of {land.title} for {days} day{"s" * (days != 1)}', build, record=record)
-    return Shipment.objects.select_related('action').get(action=action)
-
-
 @deeds.deed('helper_hired')
 def _helper_hired(turn, data):
+    """A rent of the town helper that was paid before it went away (hire.py). Nothing builds such a payment any more."""
     hire.hired(turn, data)
 
 

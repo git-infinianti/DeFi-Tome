@@ -231,6 +231,8 @@ class TownCase(TestCase):
         'taxes': False,
         # All fees go to the chest, as in towns from before. test_burning.py has the other way.
         'fee_burn_percent': 0,
+        # No town quibs, and all opening coins in the chest. test_civic.py has the other way.
+        'town_quibs': False, 'civic_fund': 0,
         # No land, as in towns from before. test_land.py has it.
         'land': False,
     }
@@ -274,7 +276,7 @@ class TownCase(TestCase):
         pot = WalletAddress.objects.create(wallet=wallet, network_mode='testnet', address=f'pot{number}', wif='x', account=0, index=0)
         names = {COIN: 'Spark', **{good: good.capitalize() for good in GOODS}}
         assets = {unit: f'ROOT/{name.upper()}{number}' for unit, name in names.items()}
-        values = options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen}))
+        values = options.to_json(options.read({**self.USUAL, **self.CHOSEN, **chosen}, as_before=True))
         land = Land.objects.create(
             network_mode='testnet', title=f'Town {number}', pot=pot, created_by=admin, status=Land.STATUS_OPEN,
             options=specialty.settle(values, specialty.seed_of(f'Town {number}', list(assets.values()))),

@@ -26,7 +26,6 @@ urlpatterns = [
     path('<int:land_id>/wharf/take/', views.take, name='frontier_take'),
     path('<int:land_id>/wharf/quib-in/', views.settle, name='frontier_settle'),
     path('<int:land_id>/wharf/quib-out/', views.leave, name='frontier_leave'),
-    path('<int:land_id>/wharf/helper/', views.hire_helper, name='frontier_hire'),
     path('<int:land_id>/wharf/rune-out/', views.rune_out, name='frontier_rune_out'),
     path('<int:land_id>/wharf/rune-in/', views.rune_in, name='frontier_rune_in'),
     path('<int:land_id>/wharf/bond-out/', views.bond_out, name='frontier_bond_out'),

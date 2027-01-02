@@ -21,14 +21,16 @@ from . import clock, daycare, deeds, draws, hire, residents
 from .models import Land, Settler
 from .turn import TownError, plain, take_turn
 
-PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'bonds', 'taxes', 'land')
+PARTS = ('work', 'build', 'market', 'granary', 'certificates', 'lodge', 'watch', 'voyages', 'guilds', 'runes', 'board', 'upkeep', 'rentals', 'night', 'hire', 'daycare', 'bonds', 'taxes',
+         'civic', 'land')
 
 
 def parts():
     return [(name, import_module(f'Frontier.{name}')) for name in PARTS]
 
 
-def settler_of(land, user, helper=True):
+def settler_of(land, user, helper=False):
+    """helper: only for tests of older towns. Nobody gets a free town helper any more (hire.py), and the join deed says so."""
     settler = Settler.objects.filter(land=land, user=user).first()
     if settler is None:
         from .wharf import home_of

@@ -205,17 +205,11 @@ def _bond(land, bond, why_not=''):
 
 
 def _helper(land, settler):
-    """The town helper that can be rented, for the page of the wharf, or None where it is not for rent."""
-    if not hire.price(land.rules):
-        return None
+    """A town helper that this player rented before there were none any more (hire.py), for the page of the wharf, or None."""
     rented = hire.rented_helper(settler) if settler else None
-    left = None
-    if rented is not None:
-        left = max(0, rented.until - clock.now(land))
-    return {
-        'price': to_amount(hire.price(land.rules)), 'days': land.rules['helper_rent_days'], 'power': land.rules['helper_power'],
-        'why_not': hire.why_not_rent(land, settler), 'days_left': None if left is None else round(left / DAY, 1),
-    }
+    if rented is None:
+        return None
+    return {'power': land.rules['helper_power'], 'days_left': round(max(0, rented.until - clock.now(land)) / DAY, 1)}
 
 
 def _at_the_house(land):
@@ -341,24 +335,6 @@ def settle(request, land_id):
     return _go(request, land, wharf.settle_quib, request.POST.get('asset'), say=lambda one: f'{name_of(one.resident)} is on its way into town.')
 
 
-def _hiring(request):
-    land = _land(request.resolver_match.kwargs['land_id'])
-    days = land.rules['helper_rent_days']
-    return (f'{plain(hire.price(land.rules))} {evr_name(land.network_mode)} from your wallet to {land.title}, for the town helper for {days} '
-            f'day{"s" * (days != 1)}, plus a small network fee.')
-
-
-@login_required
-@require_POST
-@password_required('rent the town helper', recent_ok=True, summarize=_hiring)
-def hire_helper(request, land_id):
-    land = _land(land_id)
-    days = land.rules['helper_rent_days']
-    return _go(request, land, wharf.hire_helper, say=lambda one: (
-        f'Your rent for the town helper is on its way. It starts work for {days} day{"s" * (days != 1)} once that is in a block.'
-    ))
-
-
 @login_required
 @require_POST
 @password_required('move this quib to your wallet', recent_ok=True, summarize=_leaving)
@@ -441,7 +417,7 @@ def how(request, land_id):
     return render(request, 'frontier/how.html', {
         'land': land, 'guards': guards_of(land), 'rules': land.rules, 'wares': land.wares, 'coin': land.wares[COIN].name, 'places': _where_it_is(land), 'groups': described(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
         'specialty': specialty.sentences(land.rules, {unit: ware.name for unit, ware in land.wares.items()}),
-        'made': [(ware, to_amount(ware.amount_sats)) for ware in land.wares.values()], 'players': land.settlers.count(),
+        'made': [(ware, to_amount(ware.amount_sats)) for ware in land.wares.values()], 'players': land.settlers.filter(is_town=False).count(),
         'quibs': land.residents.filter(status=Resident.HERE, quib__isnull=False).count(),
         'given': [
             (land.wares[unit], to_amount(sats)) for unit, sats in land.shipments.filter(kind=Shipment.SUPPLY).exclude(settled_at=None)
