@@ -104,7 +104,7 @@
             <input type="text" name="word" id="word" value="{{ word }}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"{% if egg.asset %} readonly{% endif %}>
             <small>{% if egg.asset %}You chose this word before. The draw is fixed now.{% else %}Everyone can read it later, so don't use a password. Leave it empty and we take a random one.{% endif %}</small>
         </div>
-        <details class="explain"><summary>Check it yourself later</summary><div><p class="hash-value">{{ egg.commitment }}</p></div></details>
+        <details class="explain"><summary>Check it yourself later</summary><div><p class="hash-value">{{ egg.commitment }}</p><p>Catalogue version {{ egg.catalogue_version }} is fixed with this offer. Its fingerprint:</p><p class="hash-value">{{ egg.catalogue_hash }}</p>{% if egg.draw_block %}<p>Confirmed {{ egg.draw_block.network }} block {{ egg.draw_block.height }} (six confirmations when offered). The fingerprint binds this block to our secret before you add your word.</p><p class="hash-value">{{ egg.draw_block.hash }}</p>{% endif %}</div></details>
         <div class="quib-field quib-check quib-agree{% if has_forgotten %} has-error{% endif %}">
             <label><input type="checkbox" name="agree" value="yes" required> I understand that this costs what is shown above, that part of it is destroyed, and that the new quib leaves for good if I neglect it.</label>
             {% if has_forgotten %}<p class="quib-error">Tick this box first. Nothing was paid.</p>{% endif %}

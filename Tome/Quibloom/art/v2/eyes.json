@@ -1,0 +1,21 @@
+[
+{"id":"chestnut_eyes","name":"Chestnut eyes","level":0,"eye":"513329","glow":"dc9c70","cheek":"e3a082"},
+{"id":"slate_eyes","name":"Slate eyes","level":0,"eye":"293d59","glow":"789aac","cheek":"f4aab0"},
+{"id":"sea_glass_eyes","name":"Sea-glass eyes","level":0,"eye":"174e57","glow":"8ce0cd","cheek":"edab98"},
+{"id":"honey_eyes","name":"Honey eyes","level":0,"eye":"674c22","glow":"e5ce72","cheek":"f4a26d"},
+{"id":"dimpled_cheeks","name":"Dimpled cheeks","level":0,"eye":"422b30","glow":"cd8a82","cheek":"d58b73","under":[[-1,4,"dark"],[-2,5,"dark"],[0,6,"cheek"]]},
+{"id":"curious_arcs","name":"Curious arcs","level":1,"eye":"2b2949","glow":"a8a7e6","cheek":"ef97bd","over":[[0,-2,"eye"],[1,-3,"eye"],[2,-3,"eye"],[3,-2,"eye"]]},
+{"id":"peach_cheeks","name":"Peach cheeks","level":1,"eye":"6c3746","glow":"f2a78c","cheek":"ff9169","under":[[-2,5,"cheek"],[-1,5,"cheek"],[-1,6,"cheek"],[0,6,"cheek"]]},
+{"id":"juniper_eyes","name":"Juniper eyes","level":1,"eye":"214a31","glow":"99c968","cheek":"e7a882","over":[[-1,2,"eye"]]},
+{"id":"silver_brows","name":"Silver brows","level":1,"eye":"273855","glow":"a9bdf3","cheek":"e2b2d3","over":[[0,-1,"light"],[1,-2,"light"],[2,-2,"light"],[3,-1,"light"]]},
+{"id":"raccoon_crescents","name":"Raccoon crescents","level":2,"eye":"24314a","glow":"9cb0ee","cheek":"eac0a0","under":[[-2,1,"dark"],[-2,2,"dark"],[-1,3,"dark"],[-1,4,"dark"],[0,5,"dark"],[1,5,"dark"],[2,5,"dark"],[3,4,"dark"]]},
+{"id":"amethyst_highlights","name":"Amethyst highlights","level":2,"eye":"42215f","glow":"c6a2f4","cheek":"e7a0bd","under":[[-1,5,"c29de9"],[-1,6,"c29de9"],[0,6,"ffffff"]]},
+{"id":"mint_eyeliner","name":"Mint eyeliner","level":2,"eye":"1c4752","glow":"9de8c8","cheek":"8bd8bb","over":[[-2,0,"glow"],[-1,0,"glow"],[0,-1,"eye"],[1,-1,"glow"],[2,-1,"glow"],[3,-1,"eye"]]},
+{"id":"little_petal_cheeks","name":"Little petal cheeks","level":2,"eye":"5c2f49","glow":"e799bc","cheek":"ef9fc7","under":[[-1,4,"efa6c9"],[-2,5,"efa6c9"],[-1,5,"ffe0aa"],[0,5,"efa6c9"],[-1,6,"efa6c9"]]},
+{"id":"sunbeam_gaze","name":"Sunbeam gaze","level":3,"eye":"765326","glow":"ffe3a2","cheek":"f2b578","under":[[-1,0,"ffbd65"],[-2,0,"ffefae"],[-1,1,"ffefae"],[-2,3,"e89a54"]],"over":[[0,-1,"ffdf9b"],[1,-1,"fff6d0"]]},
+{"id":"dragonfly_gaze","name":"Dragonfly gaze","level":3,"eye":"133744","glow":"a2f2d3","cheek":"b2a1cf","under":[[-2,4,"8be2c2"],[-1,4,"9de5ed"],[-1,5,"e4c6ff"]],"over":[[0,-2,"58c6cb"],[1,-2,"9ff2e4"],[2,-1,"9ff2e4"]]},
+{"id":"moon_crescent_gaze","name":"Moon crescent gaze","level":3,"eye":"383265","glow":"bdb6ef","cheek":"e6b5d9","under":[[-2,3,"e6e3ff"],[-2,4,"c0d7f5"],[-1,5,"c0d7f5"],[0,5,"c0d7f5"],[1,4,"e6e3ff"]],"over":[[1,-2,"c8deff"]]},
+{"id":"constellation_eyes","name":"Constellation eyes","level":4,"eye":"262b6d","glow":"a2eeff","cheek":"db9de2","under":[[-2,4,"ffffff"],[-1,5,"9dd6ff"],[0,6,"ffffff"],[2,6,"f5c5ff"],[1,6,"bda0fd"]],"over":[[0,-2,"e1faff"],[1,-1,"a2eeff"],[2,-2,"ffffff"]]},
+{"id":"prismatic_lashes","name":"Prismatic lashes","level":4,"eye":"432472","glow":"ffa6da","cheek":"91eceb","under":[[-1,5,"ffdb80"],[0,5,"e8a7ff"],[-1,6,"80ecff"],[0,6,"a7faca"]],"over":[[0,-2,"ff9bc0"],[1,-2,"ffbf64"],[2,-2,"91f0b1"],[3,-1,"9ad8ff"]]},
+{"id":"solar_sigil_eyes","name":"Solar sigil eyes","level":4,"eye":"7e3450","glow":"ffd87b","cheek":"f8b47c","under":[[-2,4,"ffc962"],[-1,3,"ffe8af"],[-1,4,"ffffff"],[0,4,"ffc962"],[-1,5,"ffe8af"]],"over":[[0,-2,"ffc377"],[1,-3,"fff6b9"],[2,-2,"ffc377"]]}
+]

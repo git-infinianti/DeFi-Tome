@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from Wallet.models import WalletAddress
 
-from . import draw, interest, options, rewards, upkeep
+from . import draw, interest, options, rewards, trait_stats, upkeep
 from .care import BABY, DAY, GONE, HOUR, NEEDS, WIPE, Pet, as_number
 from .models import Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MAX_TAPS, MAX_TICKS, MIN_SIDE, TICKS, RoundError, replay
@@ -94,6 +94,15 @@ def do(pet, action, arg):
             raise ValueError('This is not a pace.')
         pet.pace = arg
         return True, []
+    if action == 'trait_stats' and pet.is_alive():
+        # Written by the server at the instant a profile becomes active, never
+        # supplied by the browser. The values, not a mutable catalogue lookup,
+        # are what proof replay must use.
+        if not trait_stats.valid(arg):
+            raise ValueError('This is not a valid trait stat profile.')
+        changed = pet.trait_stats != arg
+        pet.trait_stats = dict(arg)
+        return changed, []
     if action == 'play':
         return pet.play(), []
     if action == 'use' and arg in SKIP_HOURS:
@@ -116,6 +125,8 @@ USES = {
 
 def play_care(start, log, until, values):
     """The pet at `until`, when it was `start` and all in the log was done with it."""
+    if 'trait_stats' in start and not trait_stats.valid(start['trait_stats']):
+        raise ValueError('This is not a valid trait stat profile.')
     pet = Pet.from_dict(start, **pet_rules(values))
     for time, action, arg in log:
         pet.advance_to(time)
@@ -497,7 +508,8 @@ def _is_newborn(pet, values):
 
 
 def _same_pet(before, start):
-    return all(before[key] == start.get(key) for key in before if key not in NOT_CHAINED)
+    return (before.get('trait_stats', {}) == start.get('trait_stats', {})
+            and all(before[key] == start.get(key) for key in before if key not in NOT_CHAINED))
 
 
 def _check_grown(proof):

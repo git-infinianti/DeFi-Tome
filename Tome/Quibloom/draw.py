@@ -6,10 +6,11 @@ they can be read in its asset, so that check_draw() gives the same quib to every
 """
 import hashlib
 import json
+import re
 import secrets
 from itertools import combinations
 
-from . import art
+from . import art, trait_stats
 from .care import BABY_FORMS
 from .rules import RARITIES
 
@@ -25,14 +26,47 @@ FRONT = ('face', 'neck')
 LOUD, MOST_LOUD = 4, 2
 QUIET_SLOTS = ('coat', 'scene')
 WHOLE = 1 << 256
+BLOCK_CONFIRMATIONS = 6
+BLOCK_FIELDS = {'network', 'tip_height', 'height', 'hash'}
+
+
+def valid_block(block):
+    """A canonical fingerprint of the confirmed Evrmore block fixed at offer time."""
+    if not isinstance(block, dict) or set(block) != BLOCK_FIELDS:
+        return False
+    tip, height, fingerprint = block['tip_height'], block['height'], block['hash']
+    return (
+        block['network'] in ('mainnet', 'testnet')
+        and type(tip) is int and type(height) is int and tip >= BLOCK_CONFIRMATIONS - 1
+        and height == tip - BLOCK_CONFIRMATIONS + 1
+        and isinstance(fingerprint, str) and re.fullmatch(r'[0-9a-f]{64}', fingerprint) is not None
+        and fingerprint != '0' * 64
+    )
+
+
+def draw_seed(secret, word, asset, turn, block=None):
+    """Keep the original seed unchanged for v1 and unmintable illustrations."""
+    seed = f'{secret}:{word}:{asset}:{turn}'
+    if block is None:
+        return seed
+    if not valid_block(block):
+        raise ValueError('The block of the draw cannot be read.')
+    return f"{seed}:evrmore-block-1:{block['network']}:{block['height']}:{block['hash']}"
 
 
 def new_secret():
     return secrets.token_hex(32)
 
 
-def commitment(secret):
-    return hashlib.sha256(secret.encode('ascii')).hexdigest()
+def commitment(secret, *, block=None):
+    if block is None:
+        return hashlib.sha256(secret.encode('ascii')).hexdigest()
+    if not valid_block(block):
+        raise ValueError('The block of the draw cannot be read.')
+    # Publicly showing this fingerprint before the word binds the exact block
+    # as well as the secret. Different networks/heights cannot be substituted.
+    text = json.dumps({'secret': secret, 'block': block}, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    return hashlib.sha256(f'quibloom-block-commitment-1:{text}'.encode('ascii')).hexdigest()
 
 
 def asset_codes(commitment):
@@ -77,14 +111,22 @@ def family_chances(base, parent_levels):
     return [100 - sum(raised), *raised]
 
 
-def draw(secret, word, asset, chances, turn=0):
-    """Returns (rarity, traits). turn: how many times before the drawn look was already taken."""
-    chance = _Chance(f'{secret}:{word}:{asset}:{turn}')
+def draw(secret, word, asset, chances, turn=0, *, version=art.CATALOGUE_VERSION, block=None, illustration=False):
+    """Returns (rarity, traits). turn: how many times before the drawn look was already taken.
+
+    Version 2 minting requires a pinned block. Without it, v2 can be illustrated
+    for the catalogue but the result cannot pass a mint proof.
+    """
+    if version == 1 and block is not None:
+        raise ValueError('The original catalogue used no block.')
+    if version >= 2 and block is None and not illustration:
+        raise ValueError('A version 2 draw requires a confirmed block.')
+    chance = _Chance(draw_seed(secret, word, asset, turn, block))
     level = _level(chance.below(100), chances)
     traits = dict.fromkeys(('kind', *art.SLOTS), '')
     traits['kind'] = chance.pick(BABY_FORMS)
     # One thing is of exactly this level. Everything else can be of any level up to it.
-    special = chance.pick([slot for slot in ALWAYS + SOMETIMES if _items(slot, level, level)])
+    special = chance.pick([slot for slot in ALWAYS + SOMETIMES if _items(slot, level, level, version)])
     fewest, most = HOW_MANY[level]
     room = fewest + chance.below(most - fewest + 1)
     worn = [special] if special in SOMETIMES else []
@@ -94,11 +136,11 @@ def draw(secret, word, asset, chances, turn=0):
     # The special thing first, so that the others leave it its place.
     for slot in (special, *(slot for slot in ALWAYS + SOMETIMES if slot != special and slot in (*ALWAYS, *worn))):
         highest = min(level, LOUD - 1) if loud == MOST_LOUD and slot not in QUIET_SLOTS else level
-        item = chance.pick(_items(slot, level if slot == special else 0, highest))
+        item = chance.pick(_items(slot, level if slot == special else 0, highest, version))
         traits[slot] = item['id']
         loud += item['level'] == LOUD and slot not in QUIET_SLOTS
-    if art.takes_colour(traits):
-        traits['hat_colour'] = chance.pick(_items('hat_colour', 0, level))['id']
+    if art.takes_colour(traits, version):
+        traits['hat_colour'] = chance.pick(_items('hat_colour', 0, level, version))['id']
     return level, traits
 
 
@@ -106,51 +148,51 @@ def _fits(worn):
     return sum(slot in ON_BODY for slot in worn) <= MOST_ON_BODY and not all(slot in worn for slot in FRONT)
 
 
-def looks_key(traits):
+def looks_key(traits, *, version=art.CATALOGUE_VERSION):
     """Fingerprint of what can be seen. No two quibs may have the same."""
     seen = {slot: value for slot, value in traits.items() if value}
-    if not art.takes_colour(traits):
+    if not art.takes_colour(traits, version):
         seen.pop('hat_colour', None)
     return hashlib.sha256(json.dumps(seen, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def count(level):
+def count(level, *, version=art.CATALOGUE_VERSION):
     """How many different looks there are at a level."""
-    return _count(level, level) - (_count(level, level - 1) if level else 0)
+    return _count(level, level, version) - (_count(level, level - 1, version) if level else 0)
 
 
-def _count(level, highest):
+def _count(level, highest, version):
     """Looks with as many things as at `level`, when nothing is of a level above `highest`."""
-    colours = len(_items('hat_colour', 0, level))
+    colours = len(_items('hat_colour', 0, level, version))
     fewest, most = HOW_MANY[level]
     total = 0
     for number in range(fewest, most + 1):
         for worn in combinations(SOMETIMES, number):
             if _fits(worn):
-                every, plain = (_choices(('eyes', *worn), highest, only_plain) for only_plain in (False, True))
+                every, plain = (_choices(('eyes', *worn), highest, only_plain, version) for only_plain in (False, True))
                 total += plain + (every - plain) * colours
     for slot in QUIET_SLOTS:
-        total *= len(_items(slot, 0, highest))
+        total *= len(_items(slot, 0, highest, version))
     return total * len(BABY_FORMS)
 
 
-def _choices(slots, highest, only_plain):
+def _choices(slots, highest, only_plain, version):
     """How many ways there are to fill all these slots, or to do so without anything that takes a colour."""
     # By how many loud things there are.
     ways = [1] + [0] * MOST_LOUD
     for slot in slots:
-        items = [item for item in _items(slot, 0, highest) if not (only_plain and _takes_colour(slot, item))]
+        items = [item for item in _items(slot, 0, highest, version) if not (only_plain and _takes_colour(slot, item, version))]
         loud = sum(item['level'] == LOUD for item in items)
         ways = [ways[n] * (len(items) - loud) + (ways[n - 1] * loud if n else 0) for n in range(MOST_LOUD + 1)]
     return sum(ways)
 
 
-def _takes_colour(slot, item):
-    return art.takes_colour({slot: item['id']})
+def _takes_colour(slot, item, version):
+    return art.takes_colour({slot: item['id']}, version)
 
 
-def _items(slot, lowest, highest):
-    return [item for item in art.catalogue()[slot] if lowest <= item['level'] <= highest]
+def _items(slot, lowest, highest, version):
+    return [item for item in art.catalogue(version)[slot] if lowest <= item['level'] <= highest]
 
 
 def _level(number, chances):
@@ -202,8 +244,11 @@ def check_draw(record, asset):
 
 
 def _check_commitment(record, asset):
-    if commitment(record['draw']['secret']) != record['draw']['commitment']:
-        return 'The secret is not the one that was fixed before the player chose a word.', False
+    block = record.get('block')
+    if commitment(record['draw']['secret'], block=block) != record['draw']['commitment']:
+        return 'The secret or block is not the one that was fixed before the player chose a word.', False
+    if block is not None:
+        return 'The secret and confirmed Evrmore block fit the fingerprint shown before the player chose a word.', True
     return 'The secret fits the fingerprint that was shown before the player chose a word.', True
 
 
@@ -244,13 +289,28 @@ def _check_family(record, asset):
 
 
 def _check_look(record, asset):
-    if record['catalogue_hash'] != art.catalogue_hash():
-        return 'It was drawn from other lists of things to wear than the ones here, so it cannot be repeated here.', False
+    version = art.version_for_hash(record['catalogue_hash'])
+    if version is None:
+        return 'It was drawn from lists of things to wear that are not known here, so it cannot be repeated here.', False
+    if 'catalogue_version' in record and (type(record['catalogue_version']) is not int or record['catalogue_version'] != version):
+        return 'Its catalogue version does not match the fingerprint.', False
     turn = record['draw']['turn']
     if type(turn) is not int or turn < 0:
         return 'This part cannot be read.', False
-    rarity, traits = draw(record['draw']['secret'], record['draw']['word'], asset, record['chances'], turn)
+    block = record.get('block')
+    if (version >= 2 and not valid_block(block)) or (version == 1 and block is not None):
+        return 'Its confirmed block is missing, invalid, or belongs to another draw format.', False
+    rarity, traits = draw(record['draw']['secret'], record['draw']['word'], asset, record['chances'], turn,
+                          version=version, block=block)
     if (rarity, traits) != (record['rarity'], record['traits']) or type(record['rarity']) is not int:
         return 'Drawn again, it gives another quib.', False
+    # The expanded catalogue mints permanent, meaningful care stats with every
+    # look. Old metadata predates stats and remains valid without these fields.
+    if version >= 2 or 'trait_stats' in record or 'trait_stat_rule' in record:
+        recorded_stats = record.get('trait_stats')
+        if (record.get('trait_stat_rule') != trait_stats.RULE
+                or not trait_stats.valid(recorded_stats)
+                or recorded_stats != trait_stats.profile(traits, version=version)):
+            return 'Its permanent stats do not follow from its drawn traits and stat rule.', False
     again = f' It took {turn + 1} draws, because the looks before were already taken.' if turn else ''
     return f'Drawn again, it gives the same {RARITIES[rarity].lower()} quib.{again}', True

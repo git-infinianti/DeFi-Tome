@@ -215,8 +215,9 @@ def prepare(house, user, claim):
         if claim.quib:
             return claim.quib
         quibs._drop_offer(keeper)
-        secret = draw.new_secret()
-        claim.quib = Quib.objects.create(garden=garden, keeper=keeper, secret=secret, commitment=draw.commitment(secret), won_level=claim.level)
+        claim.quib = Quib.objects.create(
+            garden=garden, keeper=keeper, won_level=claim.level, **quibs.new_draw_fields(garden),
+        )
         claim.save(update_fields=['quib'])
         return claim.quib
 

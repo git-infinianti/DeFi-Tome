@@ -39,6 +39,7 @@ from User.password_check import password_required
 from User.templatetags.site_tags import amount as shown_amount
 
 from . import art, coin, dividends, draw, fund, game, interest, options, proof as proofs, quibs, rewards, rule_changes, rules, upkeep, uptime
+from . import trait_stats
 from .care import BABY, DAY, EGG, GONE
 from .forms import NEW, GameForm, described, held_coins, most_per_day
 from .models import Garden, Payout, Quib, QuibMove
@@ -474,9 +475,10 @@ def _levels(garden, quib=None):
     """How rare each level is and what it earns, all in percent. quib: one on offer, whose level may be won already."""
     values = garden.rules
     chances = draw.chances_of(quib) if quib else draw.chances(values)
+    catalogue_version = quib.catalogue_version if quib else art.CATALOGUE_VERSION
     return [
         {
-            'level': level, 'name': name, 'chance': chances[level], 'looks': draw.count(level),
+            'level': level, 'name': name, 'chance': chances[level], 'looks': draw.count(level, version=catalogue_version),
             'low': rewards.span(values, level)[0], 'high': rewards.span(values, level)[1],
             'average': round(rewards.average(values, level)),
         }
@@ -693,7 +695,11 @@ def quib_page(request, quib_id):
     context['family'] = family_tree(quib)
     if not shown['is_egg']:
         context.update(
-            traits=[(label, name, level, rules.RARITIES[level]) for label, name, level in art.describe(quib.traits)],
+            traits=_trait_details(quib.traits, quib.catalogue_version),
+            has_trait_stats=quib.catalogue_version >= 2,
+            care_bonuses=trait_stats.describe(trait_stats.profile(
+                quib.traits, version=quib.catalogue_version,
+            )) if quib.catalogue_version >= 2 else [],
             draw=_draw_check(quib),
         )
     if quib.saved and quib.saved['stage'] != 'Egg':
@@ -710,6 +716,19 @@ def quib_page(request, quib_id):
         )
         context['document'] = json.dumps(document, indent=1, sort_keys=True)
     return render(request, 'quibloom/quib.html', context)
+
+
+def _trait_details(traits, version):
+    """Each of the minted traits, with the real care effect of that item."""
+    found = []
+    for slot in art.SLOTS:
+        thing = art.item(traits, slot, version=version)
+        if thing is None or (slot == 'hat_colour' and not art.takes_colour(traits, version=version)):
+            continue
+        level = thing['level']
+        effects = trait_stats.describe(trait_stats.item_profile(slot, thing)) if version >= 2 else []
+        found.append((art.LABELS[slot], thing['name'], level, rules.RARITIES[level], effects))
+    return found
 
 
 def _saved(quib):
@@ -766,9 +785,14 @@ def example_picture(request, level):
     """A quib of this level that nobody has, to show what can come out of an egg."""
     if level >= len(rules.RARITIES):
         raise Http404
+    chosen = request.GET.get('catalogue', str(art.CATALOGUE_VERSION))
+    if chosen not in map(str, art.CATALOGUE_VERSIONS):
+        raise Http404
+    version = int(chosen)
     chances = [100 if level == one else 0 for one in range(len(rules.RARITIES))]
-    _level, traits = draw.draw('An example', EXAMPLES[level], '', chances)
-    return _png(f'quibloom-example-{level}-{art.catalogue_hash()}', lambda: art.picture(traits, traits['kind']))
+    _level, traits = draw.draw('An example', EXAMPLES[level], '', chances, version=version, illustration=True)
+    return _png(f'quibloom-example-{art.RENDER_VERSION}-{level}-{art.catalogue_hash(version)}',
+                lambda: art.picture(traits, traits['kind']))
 
 
 @require_GET

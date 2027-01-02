@@ -10,7 +10,7 @@ pace apart, because rewards.py makes less of what is earned later on a day.
 """
 import math
 
-from . import rules
+from . import rules, trait_stats
 
 EGG, BABY, EVOLVED, GONE = range(4)
 
@@ -127,7 +127,7 @@ class Pet:
         """A big drop counts as two drops."""
         if not self.can_feed() or kind not in ('sun', 'moon'):
             return False
-        self.food = min(self.food + DROP * drops, 100.0)
+        self.food = min(self.food + DROP * drops * self._trait_gain(trait_stats.FOOD), 100.0)
         if kind == 'sun':
             self.sun_fed += drops
         else:
@@ -140,8 +140,8 @@ class Pet:
     def play(self):
         if not self.can_play():
             return False
-        self.joy = min(self.joy + ROUND_JOY, 100.0)
-        self.clean = max(self.clean - ROUND_MESS, 0.0)
+        self.joy = min(self.joy + ROUND_JOY * self._trait_gain(trait_stats.JOY), 100.0)
+        self.clean = max(self.clean - ROUND_MESS * (1.0 - self.trait_stats.get(trait_stats.MESS, 0) / 100.0), 0.0)
         self.care_left = self.care_seconds
         self._check_neglect()
         return True
@@ -149,7 +149,7 @@ class Pet:
     def wipe(self, amount=WIPE):
         if not self.can_wipe():
             return False
-        self.clean = min(self.clean + amount, 100.0)
+        self.clean = min(self.clean + amount * self._trait_gain(trait_stats.CLEAN), 100.0)
         self.care_left = self.care_seconds
         self._check_neglect()
         return True
@@ -280,6 +280,7 @@ class Pet:
             'care_sum': self.care_sum, 'was_asleep': self.was_asleep, 'clock_hold': self.clock_hold,
             **({'care_left': self.care_left, 'paid_left': self.paid_left, 'pace': self.pace} if self.care_seconds else {}),
             **({'guest': True} if self.guest else {}),
+            **({'trait_stats': dict(self.trait_stats)} if self.trait_stats else {}),
         }
 
     @classmethod
@@ -324,9 +325,13 @@ class Pet:
             p.pace = int(_num(d, 'pace', FULL_PACE, 0, FULL_PACE))
         p.guest = _flag(d, 'guest', False)
         p.was_asleep = _flag(d, 'was_asleep', p.is_asleep())
+        p.trait_stats = trait_stats.saved(d.get('trait_stats'))
         return p
 
     # Simulation
+
+    def _trait_gain(self, stat):
+        return 1.0 + self.trait_stats.get(stat, 0) / 100.0
 
     def _local_seconds(self):
         return (self.last_time + self.utc_offset) % DAY
@@ -340,6 +345,8 @@ class Pet:
         ]
         if asleep and self.light_on:
             rates[3] = 0.0
+        elif asleep:
+            rates[3] *= self._trait_gain(trait_stats.REST)
         return rates
 
     def _next_step(self):
@@ -457,6 +464,7 @@ class Pet:
             self._note(events, 'woke')
 
     def _reset_life(self):
+        self.trait_stats = {}
         self.food = self.joy = self.clean = self.rest = 100.0
         self.light_on = True
         self.care_left = self.care_seconds

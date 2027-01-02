@@ -19,6 +19,7 @@ var banner_help: Label
 var upkeep_button: Button
 var name_label: Label
 var quib_label: Label
+var traits_label: Label
 var age_label: Label
 var bubbles: VBoxContainer
 var feed_button: CareButton
@@ -38,6 +39,9 @@ func _ready() -> void:
 	var v := fill(8)
 	v.add_child(_top_bar())
 	v.add_child(_meters())
+	traits_label = UiTheme.label("", UiTheme.SMALL, UiTheme.MUTED)
+	traits_label.visible = false
+	v.add_child(traits_label)
 	v.add_child(_banner())
 	upkeep_button = UiTheme.button("", "Quiet", Game.pay_upkeep)
 	v.add_child(upkeep_button)
@@ -177,6 +181,7 @@ func refresh() -> void:
 	age_label.text = UiWords.age(pet)
 	for need in UiTheme.NEEDS:
 		meters[need].show_value(pet.get(need))
+	_show_traits(pet)
 	view.looks = Game.quib.get("looks", {})
 	view.form = pet.form
 	view.glow = clampf(pet.average() / 100.0, 0.0, 1.0)
@@ -198,6 +203,17 @@ func refresh() -> void:
 	timer_sign.visible = pet.night_timer > 0
 	timer_sign.get_node("Word").text = UiWords.count(pet.night_timer, "night")
 	light_button.caption.text = "Light: on" if pet.light_on else "Light: off"
+
+
+## The practical benefit of the quib's active coat, accessories and environment.
+func _show_traits(pet: Pet) -> void:
+	var words: Array[String] = []
+	var labels := {"food_gain": "Feed +%d%%", "joy_gain": "Play +%d%%", "clean_gain": "Clean +%d%%", "rest_gain": "Sleep +%d%%", "play_mess_reduction": "Mess -%d%%"}
+	for stat in Pet.TRAIT_STATS:
+		if pet.trait_stats.has(stat):
+			words.append(labels[stat] % int(pet.trait_stats[stat]))
+	traits_label.visible = not words.is_empty()
+	traits_label.text = "Care bonuses: " + " · ".join(words)
 
 
 ## The most pressing thing to know. A quib can be about to leave for two reasons, and the sooner one counts.

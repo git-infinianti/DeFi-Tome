@@ -12,7 +12,7 @@ from django.db import models
 
 from Chain.models import NetworkQuerySet, network_field
 
-from . import options
+from . import art, options
 
 
 class Garden(models.Model):
@@ -173,6 +173,12 @@ class Quib(models.Model):
 
     secret = models.CharField(max_length=64)
     commitment = models.CharField(max_length=64)
+    # Fixed with the offer, even before a player supplies a word, so an update to
+    # the lists cannot redraw an offered egg. Existing rows were created under v1.
+    catalogue_version = models.PositiveSmallIntegerField(default=art.CATALOGUE_VERSION)
+    # A v2 offer also fixes the latest six-confirmation block before anyone
+    # adds a word. Old offers and minted quibs had no block in their draw.
+    draw_block = models.JSONField(default=dict, blank=True)
     # Set once, by the first attempt to pay, so that trying again never gives another draw.
     word = models.CharField(max_length=64, blank=True)
     # Its level where that was won on a daily wheel of a casino (Lucky.QuibClaim). Then only the look is drawn.
@@ -239,6 +245,10 @@ class Quib(models.Model):
 
     def __str__(self):
         return self.asset or f'Quib {self.pk}'
+
+    @property
+    def catalogue_hash(self):
+        return art.catalogue_hash(self.catalogue_version)
 
     @property
     def home(self):

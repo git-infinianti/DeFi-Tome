@@ -23,6 +23,7 @@ from . import art, draw, game, options, proof, quibs, rewards, rules, upkeep
 from .care import Pet
 from .models import Garden, Keeper, Order, Payout, Quib, QuibMove, Upkeep
 from .test_game import UPKEEP_IN_COIN
+from .test_draw import TEST_BLOCK
 
 STATS = {
     'supply': Decimal(1_000_000_000), 'pot': Decimal(999_000_000), 'burned': Decimal(250_000),
@@ -72,9 +73,17 @@ class PageTestCase(TestCase):
         for name in ('coin.deliver_paid', 'quibs.settle', 'quibs.leave_unpaid_quibs', 'quibs.burn_departed'):
             self.stand_in(name)
         self.stand_in('views.refresh_actions')
+        self.stand_in('quibs.call', side_effect=self.node)
         patcher = patch('Chain.page.refresh_actions')
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def node(self, method, *args):
+        if method == 'getblockcount':
+            return TEST_BLOCK['tip_height']
+        if method == 'getblockhash':
+            return TEST_BLOCK['hash']
+        raise NodeUnavailable('The node is off.')
 
     def stand_in(self, name, **changes):
         patcher = patch(f'Quibloom.{name}', **changes)
@@ -108,10 +117,12 @@ class PageTestCase(TestCase):
         """A quib of a player, who has paid for it."""
         keeper = game.keeper_for(garden, user or self.user)
         secret = f'{Quib.objects.count():064x}'  # the same draws in every run
-        asset = f'PRACTICE#QUIB-{draw.commitment(secret)[:8].upper()}'
-        rarity, traits = draw.draw(secret, word, asset, draw.chances(garden.rules))
+        block = {**TEST_BLOCK, 'network': garden.network_mode}
+        commitment = draw.commitment(secret, block=block)
+        asset = f'PRACTICE#QUIB-{commitment[:8].upper()}'
+        rarity, traits = draw.draw(secret, word, asset, draw.chances(garden.rules), block=block)
         quib = Quib.objects.create(
-            garden=garden, keeper=keeper, status=status, secret=secret, commitment=draw.commitment(secret), word=word,
+            garden=garden, keeper=keeper, status=status, secret=secret, commitment=commitment, draw_block=block, word=word,
             asset=asset, rarity=rarity, traits=traits, looks_key=draw.looks_key(traits), metadata_cid='QmQuib',
         )
         pet = Pet(**proof.pet_rules(garden.rules))

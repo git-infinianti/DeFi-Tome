@@ -20,7 +20,7 @@ func _initialize() -> void:
 		light_rules, refusals, step_size, leave_timer, two_empty_in_12_hours, never_visited, skipping, evolution,
 		evolve_care_mean, clock_back, wrong_clock, time_zone, long_absence, round_trip, bad_data,
 		collection_kept, big_drops, big_drops_evolve, soft_brush, night_timer,
-		night_timer_in_steps, night_timer_lost, old_save, families, pictures]
+		night_timer_in_steps, night_timer_lost, old_save, families, pictures, trait_bonuses]
 	for t in tests:
 		var before := failures
 		t.call()
@@ -544,3 +544,30 @@ func old_save() -> void:
 	ok(q.to_dict() == p.to_dict(), "a 0.2 save loads with no timer")
 	d.night_timer = 99
 	ok(Pet.from_dict(d).night_timer == 3, "clamped")
+
+
+func trait_bonuses() -> void:
+	var p := baby(12)
+	ok(not p.to_dict().has("trait_stats"), "old pet snapshots stay unchanged")
+	p.trait_stats = {"food_gain": 10, "joy_gain": 8, "clean_gain": 6, "play_mess_reduction": 5}
+	p.food = 40.0
+	p.joy = 40.0
+	p.clean = 40.0
+	ok(p.feed("sun") and p.play(), "bonuses don't change care action requirements")
+	near(p.food, 67.5, "food gain")
+	near(p.joy, 61.6, "joy gain")
+	near(p.clean, 28.6, "reduced play mess")
+	ok(p.wipe(), "wipe accepted")
+	near(p.clean, 60.4, "clean gain")
+	var night := baby(23)
+	night.trait_stats = {"rest_gain": 12}
+	night.rest = 40.0
+	night.set_light(false)
+	night.advance_to(DAY0 + 24 * H)
+	near(night.rest, 53.44, "sleep gain only when dark")
+	var loaded := Pet.from_dict(p.to_dict())
+	ok(loaded.trait_stats == p.trait_stats, "stats saved and loaded")
+	ok(Pet.from_dict({"trait_stats": {"food_gain": 25}}).trait_stats.is_empty(), "out of bounds stats rejected")
+	ok(Pet.from_dict({"trait_stats": {"food_gain": 24, "joy_gain": 24}}).trait_stats.is_empty(), "aggregate cap checked")
+	loaded.new_egg(DAY0)
+	ok(loaded.trait_stats.is_empty() and not loaded.to_dict().has("trait_stats"), "a new egg has no visible stats")

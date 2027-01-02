@@ -82,19 +82,31 @@ def best_quib(values):
 
 def record(quib, chances):
     """What the power of a quib follows from. All of it can be read in its asset too."""
-    turn = next((n for n in range(1000) if _level(quib.secret, quib.word, quib.asset, n, chances) == quib.rarity), 0)
-    return {'commitment': quib.commitment, 'secret': quib.secret, 'word': quib.word, 'turn': turn, 'chances': chances}
+    block = quib.draw_block if quib.catalogue_version >= 2 else None
+    if quib.catalogue_version >= 2 and not draw.valid_block(block):
+        raise ValueError('the confirmed block of its draw is missing or invalid')
+    turn = next((n for n in range(1000) if _level(quib.secret, quib.word, quib.asset, n, chances, block=block) == quib.rarity), 0)
+    found = {'commitment': quib.commitment, 'secret': quib.secret, 'word': quib.word, 'turn': turn, 'chances': chances}
+    if block is not None:
+        found.update(catalogue_version=quib.catalogue_version, block=block)
+    return found
 
 
-def _level(secret, word, asset, turn, chances):
+def _level(secret, word, asset, turn, chances, *, block=None):
     """The first thing that a draw decides. It does not depend on the lists of things to wear."""
-    return draw._level(draw._Chance(f'{secret}:{word}:{asset}:{turn}').below(100), chances)
+    return draw._level(draw._Chance(draw.draw_seed(secret, word, asset, turn, block)).below(100), chances)
 
 
 def check_record(found, asset):
     """(rarity, luck) of a quib from its record. Raises ValueError when the record cannot be right."""
-    if draw.commitment(found['secret']) != found['commitment']:
-        raise ValueError('its secret is not the one that was fixed before the draw')
+    version = found.get('catalogue_version', 1)
+    block = found.get('block')
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError('its catalogue version cannot be read')
+    if (version >= 2 and not draw.valid_block(block)) or (version == 1 and block is not None):
+        raise ValueError('the confirmed block of its draw cannot be read')
+    if draw.commitment(found['secret'], block=block) != found['commitment']:
+        raise ValueError('its secret or block is not the one that was fixed before the draw')
     if asset.split('#QUIB-', 1)[1] not in draw.asset_codes(found['commitment']):
         raise ValueError('its name does not come from its draw')
     chances, turn = found['chances'], found['turn']
@@ -102,7 +114,7 @@ def check_record(found, asset):
         raise ValueError('the chances of its draw do not add up to 100')
     if type(turn) is not int or turn < 0:
         raise ValueError('its draw cannot be read')
-    rarity = _level(found['secret'], found['word'], asset, turn, chances)
+    rarity = _level(found['secret'], found['word'], asset, turn, chances, block=block)
     return rarity, luck(found['secret'], found['word'], asset, rarity)
 
 

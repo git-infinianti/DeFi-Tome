@@ -45,10 +45,10 @@ from Chain.chain import (
 from Chain.issuer import holds, require_issuer, treasury_party
 from Chain.models import ChainAction, MainAsset
 from Settings.networks import site_network
-from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed
+from Tome.rpc_client import BroadcastBlockedError, assert_broadcast_allowed, using_network_mode
 from Wallet.rpc import _resolve_burn_address
 
-from . import art, coin, draw, game, interest, places, proof, upkeep, uptime
+from . import art, coin, draw, game, interest, places, proof, trait_stats, upkeep, uptime
 from .care import DAY, EGG
 from .models import Garden, Keeper, Quib, QuibMove, Upkeep
 from .network import on_its_network
@@ -118,11 +118,35 @@ def _next_quib(keeper):
     """The quib that a player gets next. It stays the same until it is paid for, so nobody can try for a better draw."""
     quib = keeper.quibs.filter(status=Quib.STATUS_NEXT).first()
     if quib is None:
-        secret = draw.new_secret()
         quib = Quib.objects.create(
-            garden=keeper.garden, keeper=keeper, status=Quib.STATUS_NEXT, secret=secret, commitment=draw.commitment(secret),
+            garden=keeper.garden, keeper=keeper, status=Quib.STATUS_NEXT, **new_draw_fields(keeper.garden),
         )
     return quib
+
+
+def new_draw_fields(garden):
+    """Fix a v2 offer's secret and confirmed block before the player adds a word."""
+    with using_network_mode(garden.network_mode):
+        tip = call('getblockcount')
+        if type(tip) is not int or tip < draw.BLOCK_CONFIRMATIONS - 1:
+            raise ChainError('The network has not provided a confirmed block for your quib. Try again later.')
+        height = tip - draw.BLOCK_CONFIRMATIONS + 1
+        fingerprint = call('getblockhash', height)
+    block = {'network': garden.network_mode, 'tip_height': tip, 'height': height, 'hash': fingerprint}
+    if not draw.valid_block(block):
+        raise ChainError('The network has not provided a valid confirmed block for your quib. Try again later.')
+    secret = draw.new_secret()
+    return {'secret': secret, 'commitment': draw.commitment(secret, block=block), 'draw_block': block}
+
+
+def _block_of(quib):
+    if quib.catalogue_version == 1:
+        return None
+    block = quib.draw_block
+    if (not draw.valid_block(block) or block['network'] != quib.home.network_mode
+            or draw.commitment(quib.secret, block=block) != quib.commitment):
+        raise ChainError('The confirmed block for your quib cannot be read. Please tell the site admin.')
+    return block
 
 
 @on_its_network
@@ -314,6 +338,7 @@ def _without_parents(quib):
 def _fix_draw(quib, issuer, word):
     """Set the word, the asset and the draw. Later attempts to pay find them as they are."""
     if quib.asset:
+        _block_of(quib)
         return quib
     word = ' '.join(str(word or '').split())[:WORD_LENGTH] or secrets.token_hex(8)
     asset = _asset_name(quib, issuer)
@@ -323,13 +348,18 @@ def _fix_draw(quib, issuer, word):
         game.locked_keeper(garden, user)
         quib.refresh_from_db()
         if quib.asset:
+            _block_of(quib)
             return quib
         chances = draw.chances_of(quib)
+        block = _block_of(quib)
         for turn in range(MAX_TURNS):
-            rarity, traits = draw.draw(quib.secret, word, asset, chances, turn)
+            rarity, traits = draw.draw(quib.secret, word, asset, chances, turn, version=quib.catalogue_version, block=block)
             try:
                 with transaction.atomic():
-                    _set(quib, word=word, asset=asset, rarity=rarity, traits=traits, looks_key=draw.looks_key(traits))
+                    _set(
+                        quib, word=word, asset=asset, rarity=rarity, traits=traits,
+                        looks_key=draw.looks_key(traits, version=quib.catalogue_version),
+                    )
                 return quib
             except IntegrityError:
                 continue  # Another quib looks like this already.
@@ -366,7 +396,7 @@ def _publish(quib):
     unpaid = ' or its upkeep is not paid' if upkeep.applies(quib.garden.rules) else ''
     try:
         image = KuboAPIUploader().upload_bytes(
-            art.picture(quib.traits, form), file_name=f'{quib.asset.replace("#", " ")}.png', cid_version=0,
+            art.picture(quib.traits, form, render_version=quib.catalogue_version), file_name=f'{quib.asset.replace("#", " ")}.png', cid_version=0,
             show_in_files=True,
         ).cid
         metadata = build_asset_metadata(quib.asset, {
@@ -378,7 +408,7 @@ def _publish(quib):
             'type': 'Game pet',
             'keywords': f'quibloom, quib, pet, {rarity.lower()}',
             'image_url': f'ipfs://{image}',
-            'icon': base64.b64encode(art.icon(quib.traits, form)).decode(),
+            'icon': base64.b64encode(art.icon(quib.traits, form, render_version=quib.catalogue_version)).decode(),
         })
         metadata['quibloom'] = record
         metadata = asset_guide.finish(metadata, 'unique', (
@@ -403,8 +433,10 @@ def _record_of(quib):
     """All that is needed to repeat the draw. See draw.check_draw."""
     chances = draw.chances_of(quib)
     drawn = quib.rarity, quib.traits
+    block = _block_of(quib)
     turn = next(
-        (turn for turn in range(MAX_TURNS) if draw.draw(quib.secret, quib.word, quib.asset, chances, turn) == drawn), None,
+        (turn for turn in range(MAX_TURNS)
+         if draw.draw(quib.secret, quib.word, quib.asset, chances, turn, version=quib.catalogue_version, block=block) == drawn), None,
     )
     if turn is None:
         # The lists of things to wear were changed after the draw. The player keeps what was drawn, so no new draw.
@@ -413,9 +445,15 @@ def _record_of(quib):
     record = {
         'version': METADATA_VERSION, 'game': quib.home.title,
         'rarity': quib.rarity, 'rarity_name': RARITIES[quib.rarity], 'traits': quib.traits,
-        'catalogue_hash': art.catalogue_hash(), 'chances': chances,
+        'catalogue_hash': quib.catalogue_hash, 'chances': chances,
         'draw': {'commitment': quib.commitment, 'secret': quib.secret, 'word': quib.word, 'turn': turn},
     }
+    if quib.catalogue_version > 1:
+        record.update(
+            catalogue_version=quib.catalogue_version, render_version=quib.catalogue_version, block=block,
+            trait_stat_rule=trait_stats.RULE,
+            trait_stats=trait_stats.profile(quib.traits, version=quib.catalogue_version),
+        )
     if quib.parent_a_id:
         # An egg of two quibs (families.py): how its parents changed its chances, which draw.check_draw repeats.
         record['family'] = {

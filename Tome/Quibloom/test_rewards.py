@@ -10,10 +10,11 @@ from django.test import SimpleTestCase, TestCase
 from Chain.chain import to_sats
 from Wallet.models import UserWallet, WalletAddress
 
-from . import fund, game, options, proof, rewards, upkeep
+from . import draw, fund, game, options, proof, rewards, upkeep
 from .care import DAY, HOUR
 from .models import Keeper, ProofEntry
 from .test_game import FLAT, PlayerMixin, give_quib, open_garden
+from .test_draw import TEST_BLOCK
 
 VALUES = options.defaults()
 SPARK = rewards.SATS
@@ -37,6 +38,19 @@ class PowerTests(SimpleTestCase):
             self.assertEqual(found[0], rewards.luck('0', 'word', 'A#QUIB-1', level))
             self.assertAlmostEqual(sum(found) / 2000 / rewards.LUCKIEST, (level + 1) / (level + 2), delta=0.03)
         self.assertNotEqual(rewards.luck('0', 'word', 'A#QUIB-1', 0), rewards.luck('0', 'word', 'A#QUIB-2', 0))
+
+    def test_reward_proof_repeats_rarity_from_the_same_confirmed_block(self):
+        secret, word = 'd' * 64, 'water'
+        chances = [55, 25, 13, 6, 1]
+        fingerprint = draw.commitment(secret, block=TEST_BLOCK)
+        asset = f'PRACTICE#QUIB-{fingerprint[:8].upper()}'
+        rarity, _traits = draw.draw(secret, word, asset, chances, 2, block=TEST_BLOCK)
+        record = {'secret': secret, 'word': word, 'commitment': fingerprint, 'turn': 2,
+                  'chances': chances, 'catalogue_version': 2, 'block': TEST_BLOCK}
+        self.assertEqual(rewards.check_record(record, asset), (rarity, rewards.luck(secret, word, asset, rarity)))
+        for block in (None, {**TEST_BLOCK, 'network': 'mainnet'}, {**TEST_BLOCK, 'hash': 'b' * 64}):
+            with self.assertRaises(ValueError):
+                rewards.check_record({**record, 'block': block}, asset)
 
     def test_older_games_have_none(self):
         old = options.from_json({})

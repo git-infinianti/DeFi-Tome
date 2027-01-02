@@ -32,7 +32,7 @@ class DaycareCase(TownCase):
         number = next(_numbers)
         for salt in count():
             secret = f'{number}-{salt}'.rjust(64, '0')
-            _level, traits = draw.draw(secret, 'word', f'ROOT#QUIB-{number:08X}', [100, 0, 0, 0, 0], 0)
+            _level, traits = draw.draw(secret, 'word', f'ROOT#QUIB-{number:08X}', [100, 0, 0, 0, 0], 0, illustration=True)
             if traits['kind'] == baby:
                 break
         pet = Pet(grow_hours=72)

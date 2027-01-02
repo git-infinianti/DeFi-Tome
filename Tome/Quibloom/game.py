@@ -21,7 +21,7 @@ from functools import lru_cache
 from django.db import transaction
 from django.utils import timezone
 
-from . import art, fund, interest, proof, rewards, rules, upkeep, uptime
+from . import art, fund, interest, proof, rewards, rules, trait_stats, upkeep, uptime
 from .care import DAY, EGG, EVOLVED, GONE, HOUR, Pet, as_number
 from .models import Garden, Keeper, ProofEntry, Quib
 from .round import MAX_SIDE, MIN_SIDE, RoundError, replay
@@ -204,6 +204,11 @@ def resume_quib(keeper, quib):
     if pet.is_alive():
         keeper.next_baby = ''
         keeper.care_from = {**keeper.pet, **_brought_in(quib)}
+        # The profile is part of a v2 quib. Preserve the brought-in snapshot
+        # and the exact instant a profile takes effect if it was absent.
+        if proof.do(pet, 'trait_stats', _active_trait_stats(quib))[0]:
+            keeper.care_log.append([pet.last_time, 'trait_stats', dict(pet.trait_stats)])
+            keeper.pet = pet.to_dict()
         keeper.save()
         upkeep.stood_still(quib, pet.last_time, stopped_at, 'out')
 
@@ -373,6 +378,7 @@ class _Turn:
         else:
             self.pet = Pet.from_dict(keeper.pet, **pet_rules)
             self.pet.advance_to(self.now)
+        self._note_trait_stats()
         # The bonus of a baby that grew up in this turn, unless that earned nothing.
         self.no_bonus = self.pet.grew_well and not self.pet.earned_bonus
         self._value_care()
@@ -392,6 +398,24 @@ class _Turn:
             entry = proof.seal_care(self.keeper)
             if entry and self.pet.stage == GONE:
                 self._let_quib_go(entry)
+
+    def _note_trait_stats(self):
+        """Activate the current look only after the previous care has been replayed.
+
+        Only newly generated (v2+) quibs have permanent bonuses. Neither a
+        legacy quib nor its earlier care is changed.
+        """
+        if not self.pet.is_alive():
+            return
+        quib = current_quib(self.keeper)
+        wanted = _active_trait_stats(quib)
+        if wanted != self.pet.trait_stats:
+            if self.keeper.care_from:
+                self.do('trait_stats', wanted)
+            else:
+                # A legacy pet without an open care stretch has no log to change.
+                # Its new snapshot is authoritative from this instant only.
+                self.pet.trait_stats = wanted
 
     def _note_upkeep(self):
         """Write down in the care that upkeep was paid since the last visit. Time that was overdue until then earns nothing."""
@@ -666,6 +690,8 @@ def _quib_state(quib, pet):
         'rarity': None if is_egg else quib.rarity,
         'rarity_name': None if is_egg else rules.RARITIES[quib.rarity],
         'looks': _looks(traits, is_egg) if traits else {},
+        'trait_stats': {} if is_egg else dict(pet.trait_stats),
+        'trait_effects': [] if is_egg else trait_stats.describe(pet.trait_stats),
         'left_reason': quib.left_reason,
     }
 
@@ -674,6 +700,12 @@ def _quib_state(quib, pet):
 def _looks(traits, is_egg):
     """Traits as text, because the same quib is drawn on every visit."""
     return (art.egg_looks if is_egg else art.looks)(json.loads(traits))
+
+
+def _active_trait_stats(quib):
+    if quib is None or quib.status != Quib.STATUS_PLAYING or quib.catalogue_version < 2:
+        return {}
+    return trait_stats.profile(quib.traits, version=quib.catalogue_version)
 
 
 # The actions. Each gets the turn and what the browser sent, which can be anything.
@@ -691,6 +723,7 @@ def _hatch(turn, data):
     pet.add_hatch(1.0, turn.now, keeper.next_baby)
     keeper.next_baby = ''
     quib = current_quib(keeper)
+    pet.trait_stats = _active_trait_stats(quib)
     upkeep.start(quib, turn.now)
     if quib.paid_until is not None:
         pet.set_paid(turn.values['upkeep_first_days'] * DAY)

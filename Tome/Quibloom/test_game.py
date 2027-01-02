@@ -19,6 +19,7 @@ from . import art, draw, game, options, proof, rules
 from .care import EGG, EVOLVED, GONE, HOUR
 from .models import Garden, Keeper, ProofEntry, Quib, QuibMove
 from .test_round import play
+from .test_draw import TEST_BLOCK
 
 NOON = datetime(2026, 12, 28, 12, tzinfo=datetime_timezone.utc)
 _numbers = count(1)
@@ -55,12 +56,14 @@ def open_garden(*, units=0, coin='PRACTICE/SPARK', **values):
 def give_quib(garden, user):
     """A quib as it is once its asset was paid for. Its egg is in the game."""
     secret = draw.new_secret()
-    asset = f'PRACTICE#QUIB-{draw.commitment(secret)[:8].upper()}'
-    rarity, traits = draw.draw(secret, 'word', asset, draw.chances(garden.rules))
+    block = {**TEST_BLOCK, 'network': garden.network_mode}
+    commitment = draw.commitment(secret, block=block)
+    asset = f'PRACTICE#QUIB-{commitment[:8].upper()}'
+    rarity, traits = draw.draw(secret, 'word', asset, draw.chances(garden.rules), block=block)
     with transaction.atomic():
         keeper = game.locked_keeper(garden, user)
         quib = Quib.objects.create(
-            garden=garden, keeper=keeper, status=Quib.STATUS_MAKING, secret=secret, commitment=draw.commitment(secret),
+            garden=garden, keeper=keeper, status=Quib.STATUS_MAKING, secret=secret, commitment=commitment, draw_block=block,
             word='word', rarity=rarity, traits=traits, looks_key=draw.looks_key(traits), asset=asset,
         )
         game.start_quib(keeper, quib)
@@ -175,7 +178,8 @@ class CareTests(PlayerMixin, TestCase):
         self.wait(hours=4)
         events, state = self.act('feed', kind='sun')
         self.assertEqual(events, ['fed_sun'])
-        self.assertAlmostEqual(state['pet']['food'], 100 - 4 * 14 + 25)
+        food_gain = state['pet'].get('trait_stats', {}).get('food_gain', 0)
+        self.assertAlmostEqual(state['pet']['food'], 100 - 4 * 14 + 25 * (1 + food_gain / 100))
         self.act('use', item='moon_drop')
         events, state = self.act('use', item='cloth')
         self.assertEqual(events, ['wiped'])
@@ -200,7 +204,10 @@ class CareTests(PlayerMixin, TestCase):
         self.hatch()
         self.wait(hours=6)
         self.give(**{item: 2 for item in rules.PRICES if item not in rules.STARTER})
-        self.assertAlmostEqual(self.act('use', item='big_sun')[1]['pet']['food'], 66)
+        pet = self.act('use', item='big_sun')[1]['pet']
+        food_gain = pet.get('trait_stats', {}).get('food_gain', 0)
+        fed = 16 + 50 * (1 + food_gain / 100)
+        self.assertAlmostEqual(pet['food'], fed)
         self.assertEqual(self.act('use', item='soft_brush')[1]['pet']['clean'], 100)
         self.refused('use', item='soft_brush')
         self.assertEqual(self.act('use', item='night_timer')[1]['pet']['night_timer'], 3)
@@ -209,7 +216,7 @@ class CareTests(PlayerMixin, TestCase):
         self.refused('use', item='spark_net')
         events, state = self.act('use', item='skip_hour')
         self.assertEqual(events, ['used_skip_hour'])
-        self.assertAlmostEqual(state['pet']['food'], 52)
+        self.assertAlmostEqual(state['pet']['food'], fed - 14)
         self.assertEqual({state['bag'][item] for item in ('big_sun', 'soft_brush', 'night_timer', 'spark_net', 'skip_hour')}, {1})
 
     def test_nothing_works_without_a_living_pet(self):
@@ -385,7 +392,8 @@ class RoundTests(PlayerMixin, TestCase):
         joy = self.state()['pet']['joy']
         played, (events, state) = self.play_round(every=40)
         self.assertEqual(events, ['played'])
-        self.assertAlmostEqual(state['pet']['joy'], joy + 20, delta=0.2)
+        joy_gain = state['pet'].get('trait_stats', {}).get('joy_gain', 0)
+        self.assertAlmostEqual(state['pet']['joy'], joy + 20 * (1 + joy_gain / 100), delta=0.2)
         self.assertEqual(state['round_result'], {
             'score': played.score, 'counted': played.score, 'earned': proof.plain(played.score * Decimal('0.5')),
             'why': '',

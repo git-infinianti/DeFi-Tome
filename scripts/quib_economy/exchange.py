@@ -242,7 +242,7 @@ class World(ExchangeCase):
         chances = [100 if level == rarity else 0 for level in range(5)]
         for salt in range(999):
             secret = f'{number}-{salt}'.rjust(64, '0')
-            _level, traits = draw.draw(secret, 'word', name, chances, 0)
+            _level, traits = draw.draw(secret, 'word', name, chances, 0, illustration=True)
             if traits['kind'] == baby_of(form):
                 break
         quib = Quib.objects.create(
